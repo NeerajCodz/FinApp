@@ -117,7 +117,6 @@ describe('profile draft', () => {
       dirty: true,
     });
   });
-
 });
 
 describe('time zones and photos', () => {
