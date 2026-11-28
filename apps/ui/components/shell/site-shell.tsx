@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ThemeProvider } from '@finapp/ui/web';
 import { CATALOG } from '@/lib/catalog';
+import type { SearchSources } from '@/lib/search';
 import { NAV_LINKS } from '@/lib/site';
 import { DocsSidebar } from './docs-sidebar';
 import { OnPageToc } from './on-page-toc';
@@ -12,7 +13,13 @@ import { PrefsProvider, usePrefs } from './prefs';
 import { SearchDialog } from './search-dialog';
 import { SiteHeader } from './site-header';
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({
+  children,
+  searchSources,
+}: {
+  children: React.ReactNode;
+  searchSources: SearchSources;
+}) {
   const pathname = usePathname();
   const { searchOpen, setSearchOpen } = usePrefs();
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
@@ -66,16 +73,22 @@ function Shell({ children }: { children: React.ReactNode }) {
         </main>
         <OnPageToc onOpenSearch={() => setSearchOpen(true)} />
       </div>
-      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} sources={searchSources} />
     </>
   );
 }
 
-export function SiteShell({ children }: { children: React.ReactNode }) {
+export function SiteShell({
+  children,
+  searchSources,
+}: {
+  children: React.ReactNode;
+  searchSources: SearchSources;
+}) {
   return (
     <ThemeProvider>
       <PrefsProvider>
-        <Shell>{children}</Shell>
+        <Shell searchSources={searchSources}>{children}</Shell>
       </PrefsProvider>
     </ThemeProvider>
   );

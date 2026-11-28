@@ -14,8 +14,6 @@ import {
   Shapes,
   X,
 } from 'lucide-react';
-import { listWidgets } from '@finapp/widgets';
-import { illustrationScenes } from '@finapp/ui/illustrations';
 import {
   MAX_RECENT_SEARCHES,
   RECENT_SEARCHES_LIMIT_STORAGE_KEY,
@@ -34,6 +32,7 @@ import {
   buildSearchTargets,
   searchTargets,
   type SearchGroup,
+  type SearchSources,
   type SearchTarget,
 } from '@/lib/search';
 
@@ -47,25 +46,20 @@ const GROUP_ICONS: Record<SearchGroup, React.ComponentType<{ size?: number }>> =
   Illustrations: ImageIcon,
 };
 
-let cachedTargets: SearchTarget[] | null = null;
-function allTargets(): SearchTarget[] {
-  cachedTargets ??= buildSearchTargets({
-    widgets: listWidgets(),
-    illustrations: Object.keys(illustrationScenes),
-  });
-  return cachedTargets;
-}
-
 const storage = () => (typeof window === 'undefined' ? null : window.localStorage);
 
 export function SearchDialog({
   open,
   onOpenChange,
+  sources,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Widget and illustration names, computed on the server so the shell stays light. */
+  sources: SearchSources;
 }) {
   const router = useRouter();
+  const targets = React.useMemo(() => buildSearchTargets(sources), [sources]);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
   const returnFocus = React.useRef<HTMLElement | null>(null);
@@ -106,15 +100,15 @@ export function SearchDialog({
   }, []);
 
   const recentTargets = React.useMemo(
-    () => resolveRecentSearchEntries(recent, allTargets(), limit),
-    [recent, limit],
+    () => resolveRecentSearchEntries(recent, targets, limit),
+    [recent, limit, targets],
   );
   const groups = React.useMemo(() => {
-    const results = searchTargets(query, allTargets());
+    const results = searchTargets(query, targets);
     return !query.trim() && recentTargets.length
       ? [{ group: 'Recent' as const, items: recentTargets }, ...results]
       : results;
-  }, [query, recentTargets]);
+  }, [query, recentTargets, targets]);
   const flat = groups.flatMap((group) => group.items);
 
   React.useEffect(() => setActive(0), [query]);

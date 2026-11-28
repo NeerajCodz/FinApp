@@ -7,7 +7,21 @@ import '@finapp/ui/web/styles.css';
 import '../../web/app/finance.css';
 import '../../web/app/mcp.css';
 import './showcase.css';
+import { listWidgets } from '@finapp/widgets';
+import { illustrationScenes } from '@finapp/ui/illustrations/scenes';
 import { SiteShell } from '@/components/shell/site-shell';
+import type { SearchSources } from '@/lib/search';
+
+/** Search entries for widgets and illustrations, built on the server. */
+const searchSources: SearchSources = {
+  widgets: listWidgets().map(({ id, title, domain, description }) => ({
+    id,
+    title,
+    domain,
+    description,
+  })),
+  illustrations: Object.keys(illustrationScenes),
+};
 
 /** Brand face: display, headings, buttons and the logo. */
 const spaceGrotesk = Space_Grotesk({
@@ -55,7 +69,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       suppressHydrationWarning
     >
       <body>
-        <SiteShell>{children}</SiteShell>
+        <SiteShell searchSources={searchSources}>{children}</SiteShell>
         <Analytics />
         <SpeedInsights />
       </body>
