@@ -11,6 +11,7 @@ import {
   UsersThree,
 } from '@finapp/ui/icons/native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StaffRoleBadge } from '@finapp/ui/support';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   FinanceEmptyState,
@@ -129,6 +130,7 @@ export default function PublicProfileScreen() {
     api.users.queries.publicProfile,
     handle ? { username: handle } : 'skip',
   );
+  const staffBadge = useQuery(api.admin.roles.staffBadge, handle ? { username: handle } : 'skip');
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const { userId, isConnected, fetchGroupRange } = useLocalSync();
@@ -465,6 +467,7 @@ export default function PublicProfileScreen() {
               </Text>
             </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {staffBadge ? <StaffRoleBadge badge={staffBadge} /> : null}
               {isSelf ? chip('This is you') : null}
               {status === 'friends' ? chip('Friends', true) : null}
               {status === 'incoming' ? chip('Sent you a request') : null}
