@@ -394,7 +394,7 @@ async function sendMutation(
         ruleId: await mapId('recurringRule', payload.ruleId),
       } as never);
       return;
-    case 'recurring.remove':
+    case 'recurring.delete':
       await convex.mutation(api.recurring.mutations.remove, {
         ...payload,
         ruleId: await mapId('recurringRule', payload.ruleId),

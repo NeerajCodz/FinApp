@@ -47,6 +47,8 @@ const back = () =>
 const errorText = (cause: unknown) => {
   const raw = cause instanceof Error ? cause.message : '';
   if (raw.includes('ACCOUNT_IN_TRASH')) return 'Restore its account first.';
+  if (raw.includes('TRASH_EMPTY_IN_PROGRESS'))
+    return 'Trash is still being emptied. Try again shortly.';
   if (raw.includes('NOT_FOUND')) return 'That item is no longer in Trash.';
   return 'Something went wrong. Try again.';
 };
@@ -117,10 +119,19 @@ export default function TrashScreen() {
                     style: 'destructive',
                     onPress: () =>
                       void run(async () => {
+                        let complete = false;
                         for (let round = 0; round < 50; round += 1) {
                           const result = await empty({});
-                          if (!result.more) break;
+                          if (result.inProgress) {
+                            await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
+                            continue;
+                          }
+                          if (!result.more) {
+                            complete = true;
+                            break;
+                          }
                         }
+                        if (!complete) throw new Error('TRASH_EMPTY_IN_PROGRESS');
                       }, 'Trash emptied'),
                   },
                 ])

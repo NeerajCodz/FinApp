@@ -42,6 +42,7 @@ const KIND_ICON: Record<Kind, React.ComponentType<{ size?: number }>> = {
 const errorCopy: Record<string, string> = {
   ACCOUNT_IN_TRASH: 'Restore its account first.',
   NOT_FOUND: 'That item is no longer in Trash.',
+  TRASH_EMPTY_IN_PROGRESS: 'Trash is still being emptied. Try again shortly.',
 };
 const messageFor = (cause: unknown) => {
   const raw = cause instanceof Error ? cause.message : '';
@@ -134,10 +135,19 @@ export default function TrashPage() {
                 void act(
                   'empty',
                   async () => {
+                    let complete = false;
                     for (let round = 0; round < 50; round += 1) {
                       const result = await empty({});
-                      if (!result.more) break;
+                      if (result.inProgress) {
+                        await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
+                        continue;
+                      }
+                      if (!result.more) {
+                        complete = true;
+                        break;
+                      }
                     }
+                    if (!complete) throw new Error('TRASH_EMPTY_IN_PROGRESS');
                   },
                   'Trash emptied.',
                 );
