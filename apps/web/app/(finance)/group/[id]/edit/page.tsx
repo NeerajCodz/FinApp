@@ -567,6 +567,14 @@ export default function GroupSettingsPage() {
         }))}
         canLeave={Boolean(remoteGroup && remoteGroup.ownerId !== userId && cloudGroupId)}
         onLeave={() => void leaveGroup()}
+        onReport={
+          cloudGroupId
+            ? () =>
+                router.push(
+                  `/profile/report?type=group&groupId=${encodeURIComponent(cloudGroupId)}&label=${encodeURIComponent(remoteGroup?.name ?? 'this group')}`,
+                )
+            : undefined
+        }
         balanceGuard={balanceGuard}
         onDismissBalanceGuard={() => setBalanceGuard(null)}
         onSettleFirst={
