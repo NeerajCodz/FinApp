@@ -44,7 +44,6 @@ import {
   reconcileRecurringNotifications,
   type NotificationRecord,
 } from '@/local/notification-events';
-import { retryPushReadQueue } from '@/local/pushReadQueue';
 import { normalizeNotificationPreferences } from '@convex/notifications/domain';
 import { syncOutbox } from '@/local/sync/engine';
 import { nextPushReadRetryDelay, retryPushRead } from '@/local/push-read-retry';
@@ -1081,11 +1080,6 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
   const queuePushReadRef = React.useRef(queuePushRead);
   queuePushReadRef.current = queuePushRead;
   const markOpenedRef = React.useRef<(id: unknown) => Promise<void>>(async () => {});
-  const enqueuePendingPushRead = React.useCallback((id: string) => {
-    if (pendingPushReads.current.includes(id)) return;
-    pendingPushReads.current.push(id);
-    setPendingPushReadVersion((version) => version + 1);
-  }, []);
   React.useEffect(() => {
     if (!userId || !isConnected) return;
     let active = true;
@@ -1188,17 +1182,22 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         queuePushReadRef.current(notificationId);
         return;
       }
-      const records = await readLocal<NotificationRecord>(owner, 'notification');
-      if (pushUserRef.current !== owner) throw new Error('IDENTITY_CHANGED');
-      const local = records.find((record) =>
-        [record.id, record._id, record.cloudId].includes(notificationId),
-      );
-      if (local) await markNotificationAsRead(owner, local);
-      else
-        await pushConvexRef.current.mutation(api.notifications.mutations.markRead, {
-          notificationId: notificationId as Id<'notifications'>,
-          clientMutationId: `push-open:${notificationId}`,
-        });
+      try {
+        const records = await readLocal<NotificationRecord>(owner, 'notification');
+        if (pushUserRef.current !== owner) throw new Error('IDENTITY_CHANGED');
+        const local = records.find((record) =>
+          [record.id, record._id, record.cloudId].includes(notificationId),
+        );
+        if (local) await markNotificationAsRead(owner, local);
+        else
+          await pushConvexRef.current.mutation(api.notifications.mutations.markRead, {
+            notificationId: notificationId as Id<'notifications'>,
+            clientMutationId: `push-open:${notificationId}`,
+          });
+      } catch (error) {
+        if (pushUserRef.current === owner) queuePushReadRef.current(notificationId);
+        throw error;
+      }
     };
     markOpenedRef.current = markOpened;
     void import('expo-notifications')
@@ -1222,8 +1221,6 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
           const path = appPathForNotificationUrl(data?.url);
           if (path) router.push(path as never);
           void markOpened(data?.notificationId).catch((error: unknown) => {
-            if (typeof data?.notificationId === 'string')
-              queuePushReadRef.current(data.notificationId);
             console.warn('[local-sync] Could not mark the opened notification read.', error);
           });
         };
@@ -1242,7 +1239,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       active = false;
       subscription?.remove();
     };
-  }, [enqueuePendingPushRead, router]);
+  }, [router]);
 
   const groupWrites = React.useMemo(() => {
     const context = () => {
