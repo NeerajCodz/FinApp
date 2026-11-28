@@ -62,7 +62,8 @@ export default defineSchema({
     .index('email', ['email'])
     .index('by_identityId', ['identityId'])
     .index('by_username', ['username'])
-    .index('by_phone', ['phone']).index('by_avatarStorageId', ['avatarStorageId']),
+    .index('by_phone', ['phone'])
+    .index('by_avatarStorageId', ['avatarStorageId']),
   userSettings: defineTable({
     userId: v.id('users'),
     currency,
@@ -248,7 +249,9 @@ export default defineSchema({
     mimeType: v.string(),
     size: v.number(),
     createdAt: timestamp,
-  }).index('by_transaction', ['transactionId']).index('by_storage', ['storageId']),
+  })
+    .index('by_transaction', ['transactionId'])
+    .index('by_storage', ['storageId']),
   auditEvents: defineTable({
     actorId: v.id('users'),
     entityType: v.string(),

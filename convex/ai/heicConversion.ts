@@ -1,4 +1,4 @@
-"use node";
+'use node';
 
 /** Pure-JavaScript HEIC decoding runs in Convex's Node action runtime, not V8. */
 import convertHeic from 'heic-convert';

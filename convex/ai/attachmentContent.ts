@@ -86,7 +86,9 @@ export async function attachmentParts(
           size = converted.byteSize;
           data = bytesToBase64(new Uint8Array(converted.data));
         } catch {
-          notes.push(`${label}: couldn't convert this HEIC/HEIF image; save it as JPEG and try again.`);
+          notes.push(
+            `${label}: couldn't convert this HEIC/HEIF image; save it as JPEG and try again.`,
+          );
           continue;
         }
       } else data = bytesToBase64(bytes);

@@ -143,9 +143,9 @@ export const register = mutation({
       file._creationTime < upload.createdAt - 1000 ||
       file._creationTime >
         upload.createdAt +
-        UPLOAD_URL_TTL_MS +
-        UPLOAD_POST_TIMEOUT_MS +
-        UPLOAD_URL_TICKET_MARGIN_MS ||
+          UPLOAD_URL_TTL_MS +
+          UPLOAD_POST_TIMEOUT_MS +
+          UPLOAD_URL_TICKET_MARGIN_MS ||
       now - file._creationTime > finaiAttachmentLimits.registerWindowMs ||
       (await storageInUse(ctx, storageId))
     )
@@ -196,7 +196,6 @@ export const expireUpload = internalMutation({
     await ctx.db.delete(uploadId);
   },
 });
-
 
 async function deleteFile(ctx: MutationCtx, row: Doc<'finaiAttachments'>) {
   if (row.storageId && (await ctx.db.system.get('_storage', row.storageId)))

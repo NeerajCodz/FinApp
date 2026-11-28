@@ -144,13 +144,13 @@ export async function storageInUse(
   ]);
   return Boolean(
     receipt ||
-      directMessage ||
-      groupMessage ||
-      attachment ||
-      attachmentUpload ||
-      receiptUploads.some((upload) => upload._id !== ignoredReceiptUploadId) ||
-      avatar ||
-      user,
+    directMessage ||
+    groupMessage ||
+    attachment ||
+    attachmentUpload ||
+    receiptUploads.some((upload) => upload._id !== ignoredReceiptUploadId) ||
+    avatar ||
+    user,
   );
 }
 

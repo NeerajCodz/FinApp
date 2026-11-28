@@ -50,7 +50,9 @@ describe('orphaned Convex storage cleanup', () => {
       });
       const orphan = await ctx.storage.store(new Blob(['orphan'], { type: 'text/plain' }));
       const userAvatar = await ctx.storage.store(new Blob(['user avatar'], { type: 'image/png' }));
-      const catalogAvatar = await ctx.storage.store(new Blob(['catalog avatar'], { type: 'image/png' }));
+      const catalogAvatar = await ctx.storage.store(
+        new Blob(['catalog avatar'], { type: 'image/png' }),
+      );
       const receipt = await ctx.storage.store(new Blob(['receipt'], { type: 'image/png' }));
       await ctx.db.patch(ownerId, { avatarStorageId: String(userAvatar) });
       await ctx.db.insert('avatars', {
