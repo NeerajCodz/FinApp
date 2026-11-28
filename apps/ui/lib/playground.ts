@@ -107,7 +107,7 @@ export const PLAYGROUND_OVERRIDES: Readonly<Record<string, Override>> = {
   'thinking-orb': {
     defaults: { size: 40, caption: 'Reading your statement' },
     ranges: { size: { min: 16, max: 96, step: 4 } },
-    exclude: ['state', 'label'],
+    exclude: ['label'],
   },
   attachment: {
     defaults: { name: 'receipt-may.pdf', sizeLabel: '240 KB', state: 'uploading', progress: 45 },
@@ -119,7 +119,7 @@ export const PLAYGROUND_OVERRIDES: Readonly<Record<string, Override>> = {
     exclude: ['visible'],
   },
   dialog: { defaults: { title: 'Edit transaction' }, exclude: ['visible'] },
-  popover: { exclude: ['visible'] },
+  popover: { defaults: { visible: true } },
   tooltip: { defaults: { label: 'Synced 2 minutes ago' } },
   command: { defaults: { placeholder: 'Search transactions' } },
   tabs: { defaults: { label: 'Period' } },
@@ -201,6 +201,13 @@ export const PLAYGROUND_OVERRIDES: Readonly<Record<string, Override>> = {
   direction: { defaults: { dir: 'rtl' } },
   'data-table': { defaults: { emptyMessage: 'No rows' } },
   'segmented-bar': { defaults: { caption: 'Dinner split' } },
+  'native-select': { defaults: { label: 'Category', value: 'food' } },
+  'context-menu': { defaults: { menuLabel: 'Transaction actions' } },
+  'onboarding-avatar-picker': { defaults: { label: 'Choose an avatar', selectedId: 'AV8' } },
+  'ranked-bars': { defaults: { max: 0 }, ranges: { max: { min: 0, max: 20000, step: 500 } } },
+  'cash-flow-chart': { defaults: { currency: 'INR', timeZone: 'Asia/Kolkata' } },
+  'breakdown-donut': { defaults: { currency: 'INR' } },
+  'theme-provider': { defaults: { forcedMode: 'dark' } },
 };
 
 const PRESS_HANDLER = /^\(.*\)\s*=>/;

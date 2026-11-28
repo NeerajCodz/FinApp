@@ -79,6 +79,9 @@ const opt = (name: string, type: string, description: string, defaultValue?: str
 const className = opt('className', 'string', 'Extra class names merged onto the root element.');
 const style = opt('style', 'React.CSSProperties', 'Inline styles for the root element.');
 
+const TONE =
+  "'accent' | 'income' | 'expense' | 'split' | 'settlement' | 'warning' | 'destructive' | 'neutral'";
+
 const web = (file: string) => `packages/ui/src/web/${file}`;
 const charts = 'packages/ui/src/charts/web/Charts.tsx';
 const analytics = (file: string) => `packages/ui/src/analytics/web/${file}`;
@@ -896,7 +899,12 @@ export const CATALOG: readonly CatalogEntry[] = [
     source: web('ThinkingOrb.tsx'),
     description: 'FinAI activity indicator drawn in the primary token, with an optional caption.',
     props: [
-      opt('state', 'ThinkingOrbState', 'Animation state.', "'reasoning'"),
+      opt(
+        'state',
+        "'idle' | 'working' | 'reasoning' | 'searching' | 'waiting'",
+        'Animation state.',
+        "'reasoning'",
+      ),
       opt('size', 'number', 'Orb size in px.', '20'),
       opt('label', 'string', 'Accessible name; adds role="progressbar".'),
       opt('caption', 'string', 'Live text next to the orb.'),
@@ -1437,7 +1445,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       req('label', 'string', 'Metric name.'),
       req('value', 'React.ReactNode', 'Metric value.'),
       opt('icon', 'React.ReactNode', 'Leading icon.'),
-      opt('tone', 'VisualTone', 'Colour role.', "'accent'"),
+      opt('tone', TONE, 'Colour role.', "'accent'"),
       opt('trend', "{ label; direction: 'up' | 'down' | 'flat'; good? }", 'Trend chip.'),
       opt('series', 'number[]', 'Sparkline values.'),
     ],
@@ -1456,7 +1464,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     description: 'Tinted headline card for a key figure.',
     props: [
       req('children', 'React.ReactNode', 'Content.'),
-      opt('tone', 'VisualTone', 'Colour role.', "'accent'"),
+      opt('tone', TONE, 'Colour role.', "'accent'"),
     ],
     a11y: ['Container only; add a heading.'],
     related: ['stat-tile', 'card'],
@@ -1473,12 +1481,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     description: 'Rounded tinted well for an icon.',
     props: [
       req('children', 'React.ReactNode', 'Icon.'),
-      opt(
-        'tone',
-        "'accent' | 'income' | 'expense' | 'split' | 'settlement' | 'warning' | 'destructive' | 'neutral'",
-        'Colour role.',
-        "'accent'",
-      ),
+      opt('tone', TONE, 'Colour role.', "'accent'"),
       opt('color', 'string', 'Custom colour instead of a tone.'),
       opt('size', 'number', 'Tile size.', '44'),
       opt('solid', 'boolean', 'Filled instead of tinted.', 'false'),
@@ -1495,10 +1498,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     importPath: '@finapp/ui/web',
     source: web('visual.tsx'),
     description: 'Rounded status label in a tone.',
-    props: [
-      req('label', 'string', 'Text.'),
-      opt('tone', 'VisualTone', 'Colour role.', "'neutral'"),
-    ],
+    props: [req('label', 'string', 'Text.'), opt('tone', TONE, 'Colour role.', "'neutral'")],
     a11y: ['Text carries the status.'],
     related: ['badge'],
     native: true,
@@ -1516,7 +1516,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       req('values', 'number[]', 'Series.'),
       opt('width', 'number', 'Width.', '88'),
       opt('height', 'number', 'Height.', '30'),
-      opt('tone', 'VisualTone', 'Colour role.', "'accent'"),
+      opt('tone', TONE, 'Colour role.', "'accent'"),
     ],
     a11y: ['Decorative; state the trend in text nearby.'],
     related: ['chart-sparkline'],
@@ -1736,7 +1736,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     importPath: '@finapp/ui/charts',
     source: charts,
     description: 'Legend row matching the series palette.',
-    props: [req('series', 'ChartSeries[]', 'Series to list.')],
+    props: [
+      req(
+        'items',
+        '{ label: string; color: string; value?: string; line?: boolean }[]',
+        'Legend rows; line draws a line swatch instead of a dot.',
+      ),
+    ],
     a11y: ['A plain list of labels with swatches.'],
     native: true,
   },
