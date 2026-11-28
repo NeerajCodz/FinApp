@@ -2,6 +2,12 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.1
+
+- Keep the shared version model platform-neutral while accepting native build data from mobile.
+- Aggregate omitted category spending into an Other series and compare SemVer prerelease
+  identifiers numerically.
+
 ## 1.11.0
 
 - `@finapp/ui/charts`: line/area, columns (grouped, stacked, diverging with a line), ranked bars,
