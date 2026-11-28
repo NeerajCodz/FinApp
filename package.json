@@ -6,6 +6,7 @@
   "workspaces": [
     "apps/mobile",
     "apps/web",
+    "apps/ui",
     "packages/ui",
     "packages/widgets",
     "packages/mcp"
