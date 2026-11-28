@@ -62,7 +62,7 @@ export default function NewGroupPage() {
     { initialNumItems: 100 },
   );
   React.useEffect(() => {
-    if (profileSearchStatus === 'CanLoadMore' && profilePages.length < 20) loadMore(1);
+    if (profileSearchStatus === 'CanLoadMore' && profilePages.length < 20) loadMore(100);
   }, [loadMore, profilePages.length, profileSearchStatus]);
   const suggestions = profilePages.slice(0, 20);
   const pickerAvailable =
