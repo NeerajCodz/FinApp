@@ -728,14 +728,22 @@ describe('MCP coverage tools', () => {
         arguments: { confirm: true },
       });
       expect(text(emptied)).toMatch(/^Deleted 3 item\(s\) for good; more remain in Trash\./);
-      expect(backend.calls).toEqual([{ kind: 'mutation', name: 'trash:empty', args: {} }]);
+      backend.mutations['trash:empty'] = () => ({ purged: 0, more: false, inProgress: true });
+      const waiting = await client.callTool({
+        name: 'finapp.finance.trash.empty',
+        arguments: { confirm: true },
+      });
+      expect(text(waiting)).toMatch(
+        /^Deleted 0 item\(s\) for good; a background purge is still running; Trash is not empty yet\./,
+      );
+      expect(backend.calls).toHaveLength(2);
 
       const invalid = await client.callTool({
         name: 'finapp.finance.trash.set_retention',
         arguments: { days: 5 },
       });
       expect(invalid.isError).toBe(true);
-      expect(backend.calls).toHaveLength(1);
+      expect(backend.calls).toHaveLength(2);
       const retention = await client.callTool({
         name: 'finapp.finance.trash.set_retention',
         arguments: { days: 0 },

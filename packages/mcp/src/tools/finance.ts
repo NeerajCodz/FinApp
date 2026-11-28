@@ -862,15 +862,20 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.trash.empty',
     title: 'Empty Trash',
     description:
-      'Permanently delete everything in Trash after explicit user confirmation (up to 100 items per call; when `more` is true, ask before calling again). Cannot be undone. Group expenses are never in Trash.',
+      'Permanently delete everything in Trash after explicit user confirmation (up to 100 items per call; when `more` is true, ask before calling again). An `inProgress` result means a background account/category purge is still running; do not report Trash as empty. Cannot be undone. Group expenses are never in Trash.',
     scope: 'finapp:write:finance',
     destructive: true,
     input: { confirm: confirm('permanently delete everything in Trash') },
     run: () => client.mutation(api.trash.empty, {}),
     summarize: (data) => {
-      const result = data as { purged?: number; more?: boolean } | null;
+      const result = data as { purged?: number; more?: boolean; inProgress?: boolean } | null;
       if (typeof result?.purged !== 'number') return undefined;
-      return `Deleted ${result.purged} item(s) for good${result.more ? '; more remain in Trash' : ''}.`;
+      const status = result.inProgress
+        ? '; a background purge is still running; Trash is not empty yet'
+        : result.more
+          ? '; more remain in Trash'
+          : '';
+      return `Deleted ${result.purged} item(s) for good${status}.`;
     },
   }),
   defineTool({

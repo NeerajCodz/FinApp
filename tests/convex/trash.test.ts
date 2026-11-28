@@ -292,7 +292,11 @@ describe('Trash', () => {
     vi.advanceTimersByTime(400 * DAY);
     await t.mutation(internal.trash.purgeExpired, {});
     expect(await t.run((ctx) => ctx.db.get(ids.lunch))).not.toBeNull();
-    expect(await owner.as.mutation(api.trash.empty, {})).toEqual({ purged: 1, more: false });
+    expect(await owner.as.mutation(api.trash.empty, {})).toEqual({
+      purged: 1,
+      more: false,
+      inProgress: false,
+    });
   });
 
   it('moves a recurring rule to Trash and restores its enabled state', async () => {
@@ -822,7 +826,7 @@ describe('Trash', () => {
       }),
     ).rejects.toThrow('PURGE_IN_PROGRESS');
     const emptied = await owner.as.mutation(api.trash.empty, {});
-    expect(emptied.more).toBe(true);
+    expect(emptied).toMatchObject({ more: false, inProgress: true });
     expect(
       await t.run((ctx) =>
         ctx.db
@@ -833,7 +837,10 @@ describe('Trash', () => {
     ).toHaveLength(0);
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
     expect(await t.run((ctx) => ctx.db.get(ids.accountId))).toBeNull();
-    expect(await owner.as.mutation(api.trash.empty, {})).toMatchObject({ more: false });
+    expect(await owner.as.mutation(api.trash.empty, {})).toMatchObject({
+      more: false,
+      inProgress: false,
+    });
   });
 
   it('keeps group expenses in their ledger deletion path during account purges', async () => {

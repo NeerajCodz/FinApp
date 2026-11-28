@@ -653,7 +653,7 @@ export const purge = mutation({
   },
 });
 
-/** Deletes everything in Trash for good (up to 100 items per call; `more` asks for another). */
+/** Deletes everything in Trash for good, up to 100 items per call. */
 export const empty = mutation({
   args: {},
   handler: async (ctx) => {
@@ -661,6 +661,7 @@ export const empty = mutation({
     if (!user) throw new Error('AUTH_REQUIRED');
     let purged = 0;
     let more = false;
+    let inProgress = false;
     for (const kind of TRASH_KINDS) {
       const rows = await trashedOfKind(ctx, user._id, kind, 100 - purged + 1);
       for (const row of rows) {
@@ -668,16 +669,24 @@ export const empty = mutation({
           more = true;
           break;
         }
-        const result = await purgeItem(ctx, user._id, kind, String(row._id));
-        if (result.purged > 0) purged += 1;
-        if ('more' in result && result.more) {
-          more = true;
-          break;
+        try {
+          const result = await purgeItem(ctx, user._id, kind, String(row._id));
+          if ('more' in result && result.more) {
+            inProgress = true;
+            continue;
+          }
+          if (result.purged > 0) purged += 1;
+        } catch (error) {
+          if (error instanceof Error && error.message === 'CATEGORY_TRASH_IN_PROGRESS') {
+            inProgress = true;
+            continue;
+          }
+          throw error;
         }
       }
       if (more) break;
     }
-    return { purged, more };
+    return { purged, more, inProgress };
   },
 });
 
