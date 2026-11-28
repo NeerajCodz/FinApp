@@ -2,6 +2,10 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.2
+
+- Add an accessible direct-chat action alongside group-card navigation.
+
 ## 1.11.1
 
 - Keep the shared version model platform-neutral while accepting native build data from mobile.

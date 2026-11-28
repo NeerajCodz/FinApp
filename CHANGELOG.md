@@ -6,6 +6,16 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.11.2
+
+Web 1.11.2 · Mobile 1.11.2 · UI 1.11.2 · Backend 1.11.2 · API 1 · Schema 9
+
+This patch completes mobile parity for common social and account workflows.
+
+- **People and groups**: add filters, deterministic suggestion sorting, and direct group-chat entry.
+- **Settings and access**: expose sync retry/error and conflict details, privacy-read failures, security-session loading, and per-tool MCP controls with save feedback.
+- **Authentication**: preserve validated MCP return paths and device timezone through sign-in and onboarding.
+
 ## 1.11.1
 
 Web 1.11.1 · Mobile 1.11.1 · UI 1.11.1 · Backend 1.11.1 · API 1 · Schema 9
