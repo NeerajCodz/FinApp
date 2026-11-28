@@ -151,6 +151,13 @@ export function profileChanges(initial: ProfileDraft, draft: ProfileDraft): Prof
     Object.keys(identity).length > 0 || changes.username !== undefined || Boolean(changes.avatar);
   return changes;
 }
+/** Advance only the fields that completed their writes after a partial profile save. */
+export function profileBaselineAfterPartialSave(
+  baseline: ProfileDraft | undefined,
+  saved: Partial<ProfileDraft>,
+): ProfileDraft | undefined {
+  return baseline ? { ...baseline, ...saved } : baseline;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Time zones
