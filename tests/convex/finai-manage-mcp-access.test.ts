@@ -111,9 +111,15 @@ function resultItems(result: { data: unknown }): unknown[] {
 }
 
 describe('FinAI management tools', () => {
-  const context = (runQuery: (query: unknown, args: Record<string, unknown>) => Promise<unknown>) =>
+  const context = (
+    runQuery: (query: unknown, args: Record<string, unknown>) => Promise<unknown>,
+    runMutation: (
+      mutation: unknown,
+      args: Record<string, unknown>,
+    ) => Promise<unknown> = async () => 'action-id',
+  ) =>
     ({
-      run: { runQuery, runMutation: async () => 'action-id' },
+      run: { runQuery, runMutation },
       userId: 'user-id',
       scope: { type: 'assistant', id: 'conversation' },
       messageId: 'message',
@@ -122,21 +128,42 @@ describe('FinAI management tools', () => {
     }) as unknown;
 
   it('accepts custom-type-only updates for existing other accounts', async () => {
-    const ctx = context(async () => ({
-      _id: 'account',
-      ownerId: 'user-id',
-      name: 'Other',
-      type: 'other',
-      currency: 'INR',
-    }));
+    const proposed: Record<string, unknown>[] = [];
+    const ctx = context(
+      async () => ({
+        _id: 'account',
+        ownerId: 'user-id',
+        name: 'Other',
+        type: 'other',
+        currency: 'INR',
+      }),
+      async (_mutation, args) => {
+        proposed.push(args);
+        return 'action-id';
+      },
+    );
     const result = await runManageTool(
       'propose_account_update',
       { accountId: 'account', customType: 'Travel' },
       ctx,
     );
     expect(result.data).toMatchObject({
-      payload: { accountId: 'account', customType: 'Travel' },
-      lines: [{ label: 'Custom type', value: 'Travel' }],
+      status: 'awaiting_confirmation',
+      actionId: 'action-id',
+      summary: 'Update account “Other”',
+    });
+    expect(result.views).toEqual([
+      {
+        kind: 'action',
+        actionId: 'action-id',
+        title: 'Update account “Other”',
+        lines: [{ label: 'Custom type', value: 'Travel' }],
+      },
+    ]);
+    expect(proposed).toHaveLength(1);
+    expect(proposed[0]).toMatchObject({
+      kind: 'account.update',
+      payload: JSON.stringify({ accountId: 'account', customType: 'Travel' }),
     });
   });
 
