@@ -359,7 +359,7 @@ describe('people hub', () => {
       expect(duration).toBeLessThanOrEqual(25 * 60 * 60_000);
     }
   });
-  it('uses the caller timezone offset instead of the saved timezone', async () => {
+  it('uses the caller east-of-UTC offset instead of the saved timezone', async () => {
     const { t, ids, me } = await seed();
     await t.run(async (ctx) => {
       const now = Date.now();
@@ -382,9 +382,10 @@ describe('people hub', () => {
     });
     const expectedOffset = 330 * 60_000;
     expect(
-      analytics!.days.every(
-        (day) => ((day.dayStart % 86_400_000) + 86_400_000) % 86_400_000 === expectedOffset,
-      ),
+      analytics!.days.every((day) => {
+        const localTime = day.dayStart + expectedOffset;
+        return ((localTime % 86_400_000) + 86_400_000) % 86_400_000 === 0;
+      }),
     ).toBe(true);
   });
 

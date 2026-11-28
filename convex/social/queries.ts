@@ -579,7 +579,7 @@ function activityDayStarts(now: number, timeZone: string | undefined, offsetMinu
   }
   // Offsets are minutes east of UTC (for example, India is +330).
   const offset = offsetMinutes * 60_000;
-  const todayStart = Math.floor((now - offset) / DAY_MS) * DAY_MS + offset;
+  const todayStart = Math.floor((now + offset) / DAY_MS) * DAY_MS - offset;
   return {
     starts: Array.from(
       { length: ACTIVITY_DAYS },

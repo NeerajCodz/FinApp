@@ -180,7 +180,7 @@ export const socialTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.social.queries.personAnalytics, {
         userId: id<'users'>(args.userId),
-        tzOffsetMinutes: args.tzOffsetMinutes,
+        tzOffsetMinutes: args.tzOffsetMinutes ?? 0,
       }),
   }),
   defineTool({
