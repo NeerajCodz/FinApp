@@ -30,6 +30,7 @@ import {
   verifyPasscode,
   type AppLock,
 } from './app-lock';
+import { nextBackgroundAt } from './app-lock-lifecycle';
 
 type LockState = {
   userId: string | null;
@@ -142,6 +143,7 @@ export function AppLockProvider({
   React.useEffect(() => {
     if (userId) void reload(userId);
     else {
+      backgroundAt.current = null;
       ++generation.current;
       setState({ userId: null, lock: null, phase: 'unlocked' });
     }
@@ -163,15 +165,22 @@ export function AppLockProvider({
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
       const previous = activeState.current;
+      const now = Date.now();
+      const backgroundAtOnResume = backgroundAt.current;
       activeState.current = next;
+      backgroundAt.current = nextBackgroundAt(
+        previous,
+        next,
+        backgroundAtOnResume,
+        Boolean(userId),
+        now,
+      );
       if (next === 'background' && previous !== 'background') {
-        // Remember when we left; the lock decides on return (after the timeout).
-        backgroundAt.current = Date.now();
+        // Preserve the start time through iOS's inactive state; evaluate it when active returns.
         if (devicePromptInFlight.current) suppressNextPrompt.current = true;
-      } else if (next === 'active' && previous === 'background' && userId) {
-        const away = backgroundAt.current === null ? Infinity : Date.now() - backgroundAt.current;
-        backgroundAt.current = null;
-        if (!lockTimedOut(away, timeoutRef.current)) return;
+      } else if (next === 'active' && backgroundAtOnResume !== null) {
+        const away = now - backgroundAtOnResume;
+        if (!userId || !lockTimedOut(away, timeoutRef.current)) return;
         ++generation.current;
         lastPrompt.current = -1;
         setState((old) => (old.lock ? { ...old, phase: 'locked', error: undefined } : old));
