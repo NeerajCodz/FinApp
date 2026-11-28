@@ -39,7 +39,7 @@ and moderation**. Nothing else.
   any IP or device identifier the console might store in future. Hashes can't be reversed; they
   only let staff see that the same identifier failed many times.
 - **Key**: the Convex env var `ADMIN_DATA_KEY` (32 random bytes, base64). Without it, a key is
-  derived from `AI_KEYS_SECRET` with HKDF. With neither, writes that need encryption fail; nothing
+  derived from `AI_KEYS_SECRET` (HMAC-SHA-256 subkey). With neither, writes that need encryption fail; nothing
   is ever stored in plaintext. `ADMIN_HASH_SALT` optionally sets a separate hashing salt.
 
 ## AI

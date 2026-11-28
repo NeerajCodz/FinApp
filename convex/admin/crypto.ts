@@ -4,7 +4,8 @@
  * identifiers (failed sign-in usernames, device ids).
  *
  * Key: the Convex env var `ADMIN_DATA_KEY` (32 random bytes, base64 or base64url). When it is
- * unset, a key is derived from `AI_KEYS_SECRET` with HKDF (`info = finapp-admin-data-v1`), so a
+ * unset, a key is derived from `AI_KEYS_SECRET` (HMAC-SHA-256 with the label
+ * `finapp-admin-data-v1`), so a
  * deployment that already has the BYOK vault configured works without a new secret. With
  * neither set, encryption throws `ADMIN_DATA_KEY_NOT_CONFIGURED`: nothing is ever stored in
  * plaintext. Local dev: `bunx convex env set ADMIN_DATA_KEY "$(openssl rand -base64 32)"`.
@@ -47,17 +48,16 @@ async function keyMaterial(): Promise<Uint8Array<ArrayBuffer> | null> {
   if (direct) return direct;
   const vault = decodeKey(process.env.AI_KEYS_SECRET);
   if (!vault) return null;
-  const base = await crypto.subtle.importKey('raw', vault, 'HKDF', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: encoder.encode('finapp-admin'),
-      info: encoder.encode('finapp-admin-data-v1'),
-    },
-    base,
-    256,
+  // A purpose-bound subkey: HMAC-SHA-256(vault secret, label). HMAC is available in every
+  // Convex runtime (queries and mutations included), unlike HKDF.
+  const base = await crypto.subtle.importKey(
+    'raw',
+    vault,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
   );
+  const bits = await crypto.subtle.sign('HMAC', base, encoder.encode('finapp-admin-data-v1'));
   return new Uint8Array(bits);
 }
 
