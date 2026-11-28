@@ -146,6 +146,9 @@ export default function GroupsScreen() {
       error={overviewGroups.length ? undefined : recordsError}
       onCreate={() => router.push('/groups/new' as never)}
       onOpenGroup={(id) => router.push(`/group/${encodeURIComponent(id)}` as never)}
+      onOpenGroupChat={(id) =>
+        router.push({ pathname: '/group/[id]/chat', params: { id } } as never)
+      }
       invitations={invitations}
       invitationsLoading={Boolean(userId && isConnected && invitations === undefined)}
       invitationsError={

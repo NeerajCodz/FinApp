@@ -9,14 +9,20 @@ import { toast } from '@/lib/toast';
 import { Button, Input, Label, PasswordField } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit, isIdentifier } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken } from '@/lib/authRoutes';
+import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
 
 export default function SignInScreen() {
-  const { email: initialIdentifier, nextGroupInviteToken: rawInviteToken } = useLocalSearchParams<{
+  const {
+    email: initialIdentifier,
+    next: rawNext,
+    nextGroupInviteToken: rawInviteToken,
+  } = useLocalSearchParams<{
     email?: string;
+    next?: string;
     nextGroupInviteToken?: string;
   }>();
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
+  const mcpReturnPath = isMcpReturnPath(rawNext) ? rawNext : undefined;
   const [identifier, setIdentifier] = useState(() =>
     typeof initialIdentifier === 'string' ? initialIdentifier : '',
   );
@@ -51,7 +57,8 @@ export default function SignInScreen() {
           pathname: '/(auth)/verify',
           params: {
             email: result.email,
-            next: 'onboarding',
+            next: mcpReturnPath,
+            nextStep: 'onboarding',
             ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
           },
         });
@@ -63,7 +70,11 @@ export default function SignInScreen() {
         const signInResult = await signIn('password', form);
         if (!signInResult.signingIn) throw new Error('Unable to sign in');
         router.replace(
-          inviteToken ? { pathname: '/group/invite', params: { token: inviteToken } } : '/(tabs)',
+          inviteToken
+            ? { pathname: '/group/invite', params: { token: inviteToken } }
+            : mcpReturnPath
+              ? (mcpReturnPath as never)
+              : '/(tabs)',
         );
       } else {
         router.replace({
@@ -76,6 +87,7 @@ export default function SignInScreen() {
             preferred: result.preferred,
             emailUnavailable: result.status === 'email-unavailable' ? 'true' : undefined,
             ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
+            ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
           },
         });
       }
@@ -97,14 +109,13 @@ export default function SignInScreen() {
         <Button
           variant="ghost"
           onPress={() =>
-            router.replace(
-              inviteToken
-                ? {
-                    pathname: '/(auth)/sign-up',
-                    params: { nextGroupInviteToken: inviteToken },
-                  }
-                : '/(auth)/sign-up',
-            )
+            router.replace({
+              pathname: '/(auth)/sign-up',
+              params: {
+                ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
+                ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+              },
+            })
           }
         >
           New here? Create an account

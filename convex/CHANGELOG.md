@@ -2,6 +2,10 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.2
+
+- Version alignment only; no backend API or schema changes in this release.
+
 ## 1.11.1
 
 - Keep MFA and recovery sign-in usable when fallback email delivery fails; alert on other active

@@ -2,6 +2,10 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.2
+
+- Version alignment only; no web-specific feature changes in this release.
+
 ## 1.11.1
 
 - Preserve local edits through sync conflicts and sign-out, and keep finance routes at their intended

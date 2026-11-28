@@ -2,6 +2,12 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.2
+
+- Add People filters and deterministic suggestion sorting; add direct group-chat actions.
+- Surface sync errors, retries and conflict details, privacy read failures, and security-session loading.
+- Add per-tool MCP access controls with save-error feedback; preserve validated auth return paths and timezone.
+
 ## 1.11.1
 
 - Retry queued push-read acknowledgements with bounded, owner-scoped backoff; recheck push

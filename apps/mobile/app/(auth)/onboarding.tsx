@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { deviceTimezone } from '@finapp/ui/finance';
 import { router, useLocalSearchParams } from 'expo-router';
 import { api } from '@convex/_generated/api';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
@@ -29,7 +30,7 @@ import {
 } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken } from '@/lib/authRoutes';
+import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
 type CurrencyCode = (typeof currencies)[number];
 const localeCurrency: CurrencyCode = Intl.NumberFormat()
   .resolvedOptions()
@@ -81,10 +82,12 @@ function currencyLabel(currency: string) {
 }
 
 export default function OnboardingScreen() {
-  const { nextGroupInviteToken: rawInviteToken } = useLocalSearchParams<{
+  const { nextGroupInviteToken: rawInviteToken, next: rawMcpReturnPath } = useLocalSearchParams<{
     nextGroupInviteToken?: string;
+    next?: string;
   }>();
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
+  const mcpReturnPath = isMcpReturnPath(rawMcpReturnPath) ? rawMcpReturnPath : undefined;
   const [step, setStep] = useState(0);
   const [currency, setCurrency] = useState<CurrencyCode>(localeCurrency);
   const [currencyOpen, setCurrencyOpen] = useState(false);
@@ -93,6 +96,7 @@ export default function OnboardingScreen() {
   const [username, setUsername] = useState('');
   const [phone, setPhone] = useState('');
   const [accountName, setAccountName] = useState('');
+  const [timezone, setTimezone] = useState(() => deviceTimezone());
   const [gender, setGender] = useState<'neutral' | 'male' | 'female'>('neutral');
   const [avatarId, setAvatarId] = useState('AV0');
   const [mode, setMode] = useState('personal');
@@ -108,15 +112,24 @@ export default function OnboardingScreen() {
     if (!auth.isAuthenticated) {
       router.replace(
         inviteToken
-          ? { pathname: '/(auth)/sign-in', params: { nextGroupInviteToken: inviteToken } }
-          : '/(auth)/sign-in',
+          ? {
+              pathname: '/(auth)/sign-in',
+              params: {
+                nextGroupInviteToken: inviteToken,
+                ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+              },
+            }
+          : mcpReturnPath
+            ? { pathname: '/(auth)/sign-in', params: { next: mcpReturnPath } }
+            : '/(auth)/sign-in',
       );
     } else if (verification?.emailVerificationTime === undefined) {
       router.replace({
         pathname: '/(auth)/verify',
         params: {
           email: verification?.email ?? '',
-          next: 'onboarding',
+          next: mcpReturnPath,
+          nextStep: 'onboarding',
           ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
         },
       });
@@ -133,11 +146,13 @@ export default function OnboardingScreen() {
     if (profile?.gender === 'neutral' || profile?.gender === 'male' || profile?.gender === 'female')
       setGender(profile.gender);
     if (typeof profile?.avatarId === 'string') setAvatarId(profile.avatarId);
+    if (typeof profile?.timezone === 'string') setTimezone(profile.timezone);
   }, [
     displayName,
     profile?.avatarId,
     profile?.displayName,
     profile?.gender,
+    profile?.timezone,
     profile?.username,
     username,
   ]);
@@ -197,6 +212,7 @@ export default function OnboardingScreen() {
         displayName: displayName.trim(),
         phone: phone.trim() || undefined,
         defaultCurrency: currency,
+        timezone: typeof profile?.timezone === 'string' ? profile.timezone : timezone,
         avatarId,
         gender,
       };
@@ -238,9 +254,11 @@ export default function OnboardingScreen() {
       router.replace(
         inviteToken
           ? { pathname: '/group/invite', params: { token: inviteToken } }
-          : mode === 'shared'
-            ? '/(tabs)/people'
-            : '/(tabs)',
+          : mcpReturnPath
+            ? (mcpReturnPath as never)
+            : mode === 'shared'
+              ? '/(tabs)/people'
+              : '/(tabs)',
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save your profile');

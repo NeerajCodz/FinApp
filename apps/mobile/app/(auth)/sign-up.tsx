@@ -7,13 +7,15 @@ import { toast } from '@/lib/toast';
 import { Button, Input, Label, PasswordField, Typography } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit, isEmail } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken } from '@/lib/authRoutes';
+import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
 
 export default function SignUpScreen() {
-  const { nextGroupInviteToken: rawInviteToken } = useLocalSearchParams<{
+  const { next: rawNext, nextGroupInviteToken: rawInviteToken } = useLocalSearchParams<{
+    next?: string;
     nextGroupInviteToken?: string;
   }>();
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
+  const mcpReturnPath = isMcpReturnPath(rawNext) ? rawNext : undefined;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -41,7 +43,8 @@ export default function SignUpScreen() {
         pathname: '/(auth)/verify',
         params: {
           email: email.trim().toLowerCase(),
-          next: 'onboarding',
+          next: mcpReturnPath,
+          nextStep: 'onboarding',
           ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
         },
       });
@@ -63,14 +66,13 @@ export default function SignUpScreen() {
         <Button
           variant="ghost"
           onPress={() =>
-            router.replace(
-              inviteToken
-                ? {
-                    pathname: '/(auth)/sign-in',
-                    params: { nextGroupInviteToken: inviteToken },
-                  }
-                : '/(auth)/sign-in',
-            )
+            router.replace({
+              pathname: '/(auth)/sign-in',
+              params: {
+                ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
+                ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+              },
+            })
           }
         >
           Already a member? Sign in
