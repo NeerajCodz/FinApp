@@ -30,12 +30,14 @@ type Conversation = Profile & {
   unreadCapped?: boolean;
   lastMessage: null | { text?: string };
 };
-type PeopleFilter = 'all' | 'nearby' | 'mutuals';
+type PeopleFilter = 'all' | 'friends' | 'requests' | 'messages';
+type SuggestionSort = 'mutuals' | 'name';
 
 const filters: { id: PeopleFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'nearby', label: 'Nearby' },
-  { id: 'mutuals', label: 'Mutuals' },
+  { id: 'all', label: 'All people' },
+  { id: 'friends', label: 'Friends' },
+  { id: 'requests', label: 'Requests' },
+  { id: 'messages', label: 'Messages' },
 ];
 
 export default function PeopleScreen() {
@@ -44,6 +46,7 @@ export default function PeopleScreen() {
   const { userId, isConnected } = useLocalSync();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<PeopleFilter>('all');
+  const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('mutuals');
   const [inboxOpen, setInboxOpen] = useState(false);
   const friends = useQuery(api.social.queries.friends, userId && isConnected ? {} : 'skip') as
     Profile[] | undefined;
@@ -78,7 +81,10 @@ export default function PeopleScreen() {
     () => new Set((requests?.outgoing ?? []).map((row) => String(row.user.id))),
     [requests],
   );
-  const requestCount = (requests?.incoming.length ?? 0) + (invitations?.length ?? 0);
+  const requestCount =
+    (requests?.incoming.length ?? 0) +
+    (requests?.outgoing.length ?? 0) +
+    (invitations?.length ?? 0);
 
   async function runAction(action: () => Promise<unknown>) {
     try {
@@ -142,11 +148,30 @@ export default function PeopleScreen() {
     await respondToInvitation({ inviteId: inviteId as Id<'groupInvites'>, response });
   }
 
-  const filteredPeople = (suggestions ?? []).filter((profile) =>
-    filter === 'mutuals' ? profile.mutualFriendCount > 0 : true,
+  const sortedSuggestions = useMemo(
+    () =>
+      [...(suggestions ?? [])].sort((left, right) => {
+        const byName = left.displayName.localeCompare(right.displayName);
+        return suggestionSort === 'mutuals'
+          ? right.mutualFriendCount - left.mutualFriendCount ||
+              byName ||
+              String(left.id).localeCompare(String(right.id))
+          : byName || String(left.id).localeCompare(String(right.id));
+      }),
+    [suggestionSort, suggestions],
   );
+  const filteredFriends = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return (friends ?? []).filter((profile) =>
+      `${profile.displayName} ${profile.username ?? ''}`.toLowerCase().includes(query),
+    );
+  }, [friends, search]);
   const searchResults = (results ?? []).filter((profile) => String(profile.id) !== userId);
   const loading = Boolean(userId && isConnected && suggestions === undefined);
+  const visibleSuggestions = filter === 'all' || filter === 'friends';
+  const visibleFriends = filter === 'all' || filter === 'friends';
+  const visibleRequests = filter === 'all' || filter === 'requests';
+  const visibleConversations = filter === 'all' || filter === 'messages';
 
   return (
     <>
@@ -216,6 +241,11 @@ export default function PeopleScreen() {
             ) : null}
           </Pressable>
         </View>
+        {!isConnected ? (
+          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            You’re offline. Reconnect to find people and send messages.
+          </Typography>
+        ) : null}
 
         <View
           style={{
@@ -243,6 +273,7 @@ export default function PeopleScreen() {
         </View>
 
         <ScrollView
+          accessibilityLabel="Filter people"
           style={{ width: '100%' }}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -261,6 +292,33 @@ export default function PeopleScreen() {
           ))}
         </ScrollView>
 
+        {visibleSuggestions ? (
+          <View
+            accessibilityLabel="Sort people you may know"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          >
+            <Text style={{ color: tokens.foregroundMuted }}>Sort:</Text>
+            <Button
+              size="sm"
+              variant={suggestionSort === 'mutuals' ? 'primary' : 'outline'}
+              accessibilityLabel="Sort by mutual friends"
+              accessibilityState={{ selected: suggestionSort === 'mutuals' }}
+              onPress={() => setSuggestionSort('mutuals')}
+            >
+              Mutual friends
+            </Button>
+            <Button
+              size="sm"
+              variant={suggestionSort === 'name' ? 'primary' : 'outline'}
+              accessibilityLabel="Sort by name"
+              accessibilityState={{ selected: suggestionSort === 'name' }}
+              onPress={() => setSuggestionSort('name')}
+            >
+              Name
+            </Button>
+          </View>
+        ) : null}
+
         {search.trim().length >= 2 ? (
           <SocialSection title="Search results" count={searchResults.length}>
             {results === undefined ? (
@@ -278,24 +336,42 @@ export default function PeopleScreen() {
               />
             )}
           </SocialSection>
-        ) : filter === 'nearby' ? (
-          <FinanceEmptyState
-            kind="people"
-            title="Nearby discovery is not available yet."
-            description="Location details are not part of profiles yet."
-            compact
-          />
-        ) : (
-          <SocialSection
-            title={filter === 'mutuals' ? 'People with mutual friends' : 'People you may know'}
-            count={filteredPeople.length}
-          >
+        ) : null}
+
+        {visibleFriends ? (
+          <SocialSection title="Friends" count={friends?.length ?? 0}>
+            {friends === undefined && userId && isConnected ? (
+              <Text style={{ color: tokens.foregroundMuted }}>Loading friends…</Text>
+            ) : filteredFriends.length ? (
+              filteredFriends
+                .slice(0, filter === 'all' ? 6 : undefined)
+                .map((profile) => personRow(profile, 'Friend'))
+            ) : friends?.length && search.trim() ? (
+              <FinanceEmptyState
+                kind="search"
+                title="No friends match that search."
+                description="Clear the search to see your full network."
+                compact
+              />
+            ) : (
+              <FinanceEmptyState
+                kind="people"
+                title="Your circle starts here."
+                description="Find someone you know and send a friend request to start sharing."
+                compact
+              />
+            )}
+          </SocialSection>
+        ) : null}
+
+        {visibleSuggestions ? (
+          <SocialSection title="People you may know" count={suggestions?.length ?? 0}>
             {loading ? (
               <Text style={{ color: tokens.foregroundMuted }}>
                 Finding people from your mutual connections…
               </Text>
-            ) : filteredPeople.length ? (
-              filteredPeople.map((profile) =>
+            ) : sortedSuggestions.length ? (
+              sortedSuggestions.map((profile) =>
                 personRow(
                   profile,
                   `${profile.mutualFriendCount} mutual ${profile.mutualFriendCount === 1 ? 'friend' : 'friends'}`,
@@ -304,76 +380,93 @@ export default function PeopleScreen() {
             ) : (
               <FinanceEmptyState
                 kind="people"
-                title={filter === 'mutuals' ? 'No mutuals to show yet.' : 'No suggestions yet.'}
+                title="No suggestions yet."
                 description="Add friends to build your network and discover mutual connections."
                 compact
               />
             )}
           </SocialSection>
-        )}
+        ) : null}
 
-        <SocialSection title="Friends" count={friends?.length ?? 0}>
-          {friends === undefined && userId && isConnected ? (
-            <Text style={{ color: tokens.foregroundMuted }}>Loading friends…</Text>
-          ) : friends?.length ? (
-            friends.map((profile) => personRow(profile, 'Friend'))
-          ) : (
-            <FinanceEmptyState
-              kind="people"
-              title="Your circle starts here."
-              description="Find someone you know and send a friend request to start sharing."
-              compact
-            />
-          )}
-        </SocialSection>
-
-        <SocialSection title="Recent conversations" count={conversations?.length ?? 0}>
-          {conversations === undefined && userId && isConnected ? (
-            <Text style={{ color: tokens.foregroundMuted }}>Loading conversations…</Text>
-          ) : conversations?.length ? (
-            conversations.slice(0, 4).map((conversation) => (
-              <SocialPersonRow
-                key={String(conversation.id)}
-                profile={{
-                  id: conversation.userId,
-                  username: conversation.username,
-                  displayName: conversation.displayName ?? 'Finapp user',
-                  avatarId: conversation.avatarId,
-                  avatarUrl: conversation.avatarUrl,
-                }}
-                detail={conversation.lastMessage?.text ?? 'Start the conversation'}
-                onPress={() =>
-                  router.push(`/messages/${encodeURIComponent(String(conversation.id))}` as never)
-                }
-                action={
-                  <Button
-                    size="sm"
-                    variant={conversation.unreadCount ? 'primary' : 'outline'}
-                    accessibilityLabel={
-                      conversation.unreadCount ? `Chat, ${conversation.unreadCount} unread` : 'Chat'
-                    }
-                    onPress={() =>
-                      router.push(
-                        `/messages/${encodeURIComponent(String(conversation.id))}` as never,
-                      )
-                    }
-                  >
-                    {conversation.unreadCount
-                      ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
-                      : 'Chat'}
-                  </Button>
-                }
+        {visibleRequests ? (
+          <SocialSection
+            title="Friend requests"
+            count={(requests?.incoming.length ?? 0) + (requests?.outgoing.length ?? 0)}
+            action={
+              <Button size="sm" variant="outline" onPress={() => setInboxOpen(true)}>
+                Manage requests
+              </Button>
+            }
+          >
+            {requests === undefined && userId && isConnected ? (
+              <Text style={{ color: tokens.foregroundMuted }}>Loading requests…</Text>
+            ) : requests?.incoming.length || requests?.outgoing.length ? (
+              <>
+                {requests.incoming.map((row) => personRow(row.user, 'Wants to connect'))}
+                {requests.outgoing.map((row) => personRow(row.user, 'Request pending'))}
+              </>
+            ) : (
+              <FinanceEmptyState
+                kind="people"
+                title="No friend requests."
+                description="Incoming and sent friend requests will appear here."
+                compact
               />
-            ))
-          ) : (
-            <FinanceEmptyState
-              kind="message"
-              title="No conversations yet."
-              description="Open a friend’s profile and send a message to start a private conversation."
-              compact
-            />
-          )}
-        </SocialSection>
+            )}
+          </SocialSection>
+        ) : null}
+
+        {visibleConversations ? (
+          <SocialSection title="Recent conversations" count={conversations?.length ?? 0}>
+            {conversations === undefined && userId && isConnected ? (
+              <Text style={{ color: tokens.foregroundMuted }}>Loading conversations…</Text>
+            ) : conversations?.length ? (
+              conversations.slice(0, filter === 'all' ? 4 : undefined).map((conversation) => (
+                <SocialPersonRow
+                  key={String(conversation.id)}
+                  profile={{
+                    id: conversation.userId,
+                    username: conversation.username,
+                    displayName: conversation.displayName ?? 'Finapp user',
+                    avatarId: conversation.avatarId,
+                    avatarUrl: conversation.avatarUrl,
+                  }}
+                  detail={conversation.lastMessage?.text ?? 'Start the conversation'}
+                  onPress={() =>
+                    router.push(`/messages/${encodeURIComponent(String(conversation.id))}` as never)
+                  }
+                  action={
+                    <Button
+                      size="sm"
+                      variant={conversation.unreadCount ? 'primary' : 'outline'}
+                      accessibilityLabel={
+                        conversation.unreadCount
+                          ? `Chat, ${conversation.unreadCount} unread`
+                          : 'Chat'
+                      }
+                      onPress={() =>
+                        router.push(
+                          `/messages/${encodeURIComponent(String(conversation.id))}` as never,
+                        )
+                      }
+                    >
+                      {conversation.unreadCount
+                        ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
+                        : 'Chat'}
+                    </Button>
+                  }
+                />
+              ))
+            ) : (
+              <FinanceEmptyState
+                kind="message"
+                title="No conversations yet."
+                description="Open a friend’s profile and send a message to start a private conversation."
+                compact
+              />
+            )}
+          </SocialSection>
+        ) : null}
       </ScrollView>
 
       <RequestsSheet

@@ -113,7 +113,11 @@ export default function SecuritySettingsScreen() {
         description={[
           twoFactor ? 'Two-factor on' : 'Two-factor off',
           lock ? 'app lock on' : 'app lock off',
-          `${sessions?.length ?? 0} signed-in device${sessions?.length === 1 ? '' : 's'}`,
+          !isConnected
+            ? 'device list unavailable offline'
+            : sessions === undefined
+              ? 'loading signed-in devices'
+              : `${sessions.length} signed-in device${sessions.length === 1 ? '' : 's'}`,
         ].join(' · ')}
       />
 
@@ -153,7 +157,22 @@ export default function SecuritySettingsScreen() {
       </SettingsGroup>
 
       <SettingsGroup title="Devices">
-        {(sessions ?? []).map((session) => (
+        {!isConnected ? (
+          <SettingsItem
+            icon={<Smartphone size={19} color={tone()} />}
+            title="Devices unavailable offline"
+            description="Connect to load the signed-in devices on your account."
+          />
+        ) : sessions === undefined ? (
+          <SettingsItem
+            icon={<Smartphone size={19} color={tone('info')} />}
+            title="Loading signed-in devices…"
+            description="Your account’s device sessions are being loaded."
+          />
+        ) : sessions.length === 0 ? (
+          <SettingsItem title="No signed-in devices found" />
+        ) : null}
+        {sessions?.map((session) => (
           <SettingsItem
             key={session.id}
             icon={

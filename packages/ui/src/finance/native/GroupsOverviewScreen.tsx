@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { ChevronRight, Plus, Search } from 'lucide-react-native';
+import { ChevronRight, MessageCircle, Plus, Search } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar, Button, Input, Text, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
@@ -33,6 +33,7 @@ export type GroupsOverviewScreenProps = {
   error?: string;
   onCreate: () => void;
   onOpenGroup: (id: string) => void;
+  onOpenGroupChat: (id: string) => void;
   invitations?: readonly IncomingInvitation[];
   invitationsLoading: boolean;
   invitationsError?: string;
@@ -73,102 +74,125 @@ export function GroupsOverviewScreen(p: GroupsOverviewScreenProps) {
     const activity = lastActivityByGroup.get(group.name);
     const color = group.color ?? DEFAULT_GROUP_COLOR;
     return (
-      <Pressable
+      <View
         key={group.id}
-        accessibilityRole="button"
-        accessibilityLabel={`Open ${group.name}`}
-        onPress={() => p.onOpenGroup(group.id)}
-        style={{
-          width: '100%',
-          minHeight: 112,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 13,
-          borderWidth: 1,
-          borderColor: tokens.borderSubtle,
-          borderRadius: 16,
-          paddingHorizontal: 12,
-          paddingVertical: 12,
-          backgroundColor: tokens.surfaceSubtle,
-        }}
+        style={{ width: '100%', flexDirection: 'row', alignItems: 'stretch', gap: 8 }}
       >
-        <View
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${group.name}`}
+          onPress={() => p.onOpenGroup(group.id)}
           style={{
-            width: 58,
-            height: 58,
-            borderRadius: 14,
+            flex: 1,
+            minWidth: 0,
+            minHeight: 112,
+            flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: color,
+            gap: 13,
+            borderWidth: 1,
+            borderColor: tokens.borderSubtle,
+            borderRadius: 16,
+            paddingHorizontal: 12,
+            paddingVertical: 12,
+            backgroundColor: tokens.surfaceSubtle,
           }}
         >
-          <EntityIcon
-            value={group.icon ?? 'phosphor:UsersThree'}
-            size={32}
-            color={contrastForeground(color)}
-          />
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-          <Typography variant="label" numberOfLines={1} style={{ fontSize: 15 }}>
-            {group.name}
-          </Typography>
-          <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
-            {group.memberCount
-              ? `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'}`
-              : 'Group'}
-            {' · '}
-            {activity ? `Last activity ${activity.date}` : 'No activity yet'}
-          </Text>
-          {members.length > 0 && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 2 }}>
-              {members.slice(0, 4).map((member, index) => (
-                <View
-                  key={`${group.id}:${member.name}:${index}`}
-                  style={{
-                    marginLeft: index ? -9 : 0,
-                    borderRadius: 18,
-                    borderWidth: 2,
-                    borderColor: tokens.background,
-                  }}
-                >
-                  <Avatar
-                    label={member.name}
-                    initials={member.name
-                      .split(/\s+/)
-                      .map((part) => part[0] ?? '')
-                      .join('')
-                      .slice(0, 2)
-                      .toUpperCase()}
-                    size={28}
-                    avatarId={member.avatarId}
-                    imageUrl={member.avatarUrl}
-                  />
-                </View>
-              ))}
-              {group.memberCount > members.length && (
-                <View
-                  style={{
-                    width: 28,
-                    height: 28,
-                    marginLeft: -8,
-                    borderWidth: 2,
-                    borderColor: tokens.background,
-                    borderRadius: 14,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: tokens.surfaceRaised,
-                  }}
-                >
-                  <Text style={{ fontSize: 10, color: tokens.foregroundMuted }}>
-                    +{group.memberCount - members.length}
-                  </Text>
-                </View>
-              )}
-            </View>
-          )}
-        </View>
-        <ChevronRight size={21} color={tokens.foregroundMuted} />
-      </Pressable>
+          <View
+            style={{
+              width: 58,
+              height: 58,
+              borderRadius: 14,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: color,
+            }}
+          >
+            <EntityIcon
+              value={group.icon ?? 'phosphor:UsersThree'}
+              size={32}
+              color={contrastForeground(color)}
+            />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+            <Typography variant="label" numberOfLines={1} style={{ fontSize: 15 }}>
+              {group.name}
+            </Typography>
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
+              {group.memberCount
+                ? `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'}`
+                : 'Group'}
+              {' · '}
+              {activity ? `Last activity ${activity.date}` : 'No activity yet'}
+            </Text>
+            {members.length > 0 && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 2 }}>
+                {members.slice(0, 4).map((member, index) => (
+                  <View
+                    key={`${group.id}:${member.name}:${index}`}
+                    style={{
+                      marginLeft: index ? -9 : 0,
+                      borderRadius: 18,
+                      borderWidth: 2,
+                      borderColor: tokens.background,
+                    }}
+                  >
+                    <Avatar
+                      label={member.name}
+                      initials={member.name
+                        .split(/\s+/)
+                        .map((part) => part[0] ?? '')
+                        .join('')
+                        .slice(0, 2)
+                        .toUpperCase()}
+                      size={28}
+                      avatarId={member.avatarId}
+                      imageUrl={member.avatarUrl}
+                    />
+                  </View>
+                ))}
+                {group.memberCount > members.length && (
+                  <View
+                    style={{
+                      width: 28,
+                      height: 28,
+                      marginLeft: -8,
+                      borderWidth: 2,
+                      borderColor: tokens.background,
+                      borderRadius: 14,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: tokens.surfaceRaised,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, color: tokens.foregroundMuted }}>
+                      +{group.memberCount - members.length}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+          <ChevronRight size={21} color={tokens.foregroundMuted} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open chat for ${group.name}`}
+          onPress={() => p.onOpenGroupChat(group.id)}
+          style={{
+            width: 48,
+            minHeight: 48,
+            alignSelf: 'center',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: tokens.borderSubtle,
+            borderRadius: 14,
+            backgroundColor: tokens.surfaceSubtle,
+          }}
+        >
+          <MessageCircle size={20} color={tokens.foregroundMuted} />
+        </Pressable>
+      </View>
     );
   };
 

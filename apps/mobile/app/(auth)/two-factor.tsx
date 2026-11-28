@@ -9,7 +9,7 @@ import { toast } from '@/lib/toast';
 import { Button, Input, InputOTP, Label, Typography } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken } from '@/lib/authRoutes';
+import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
 
 type Method = 'totp' | 'email' | 'recovery';
 
@@ -34,12 +34,16 @@ const COPY: Record<Method, { label: string; title: string; description: string }
 export default function TwoFactorScreen() {
   const {
     challengeId: rawChallengeId,
+    next: rawNext,
+    mcpReturnPath: rawMcpReturnPath,
     nextGroupInviteToken: rawInviteToken,
     methods: rawMethods,
     preferred,
     emailUnavailable: rawEmailUnavailable,
   } = useLocalSearchParams<{
     challengeId?: string;
+    next?: string;
+    mcpReturnPath?: string;
     nextGroupInviteToken?: string;
     methods?: string;
     preferred?: string;
@@ -71,6 +75,11 @@ export default function TwoFactorScreen() {
   );
   const sendEmailCode = useAction(api.auth.sendTwoFactorEmailCode);
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
+  const mcpReturnPath = isMcpReturnPath(rawMcpReturnPath)
+    ? rawMcpReturnPath
+    : isMcpReturnPath(rawNext)
+      ? rawNext
+      : undefined;
   const challengeId = typeof rawChallengeId === 'string' ? rawChallengeId : '';
   const [code, setCode] = useState('');
   const [pending, setPending] = useState(false);
@@ -90,7 +99,11 @@ export default function TwoFactorScreen() {
       const result = await signIn('password', form);
       if (!result.signingIn) throw new Error('That code could not be verified.');
       router.replace(
-        inviteToken ? { pathname: '/group/invite', params: { token: inviteToken } } : '/(tabs)',
+        inviteToken
+          ? { pathname: '/group/invite', params: { token: inviteToken } }
+          : mcpReturnPath
+            ? (mcpReturnPath as never)
+            : '/(tabs)',
       );
     } catch (cause) {
       const message = formatAuthError(cause, 'verification');
@@ -131,7 +144,10 @@ export default function TwoFactorScreen() {
           ? router.back()
           : router.replace({
               pathname: '/(auth)/sign-in',
-              ...(inviteToken ? { params: { nextGroupInviteToken: inviteToken } } : {}),
+              params: {
+                ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
+                ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+              },
             })
       }
       footer={
@@ -140,7 +156,10 @@ export default function TwoFactorScreen() {
           onPress={() =>
             router.replace({
               pathname: '/(auth)/sign-in',
-              ...(inviteToken ? { params: { nextGroupInviteToken: inviteToken } } : {}),
+              params: {
+                ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
+                ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+              },
             })
           }
         >

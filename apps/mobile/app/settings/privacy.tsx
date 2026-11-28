@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
+  TriangleAlert,
 } from 'lucide-react-native';
 import { Button } from '@finapp/ui/native';
 import {
@@ -61,6 +62,7 @@ export default function PrivacySettingsScreen() {
     !!userId &&
     records.every((state) => !state.loading && !state.error && state.data !== undefined);
 
+  const readErrors = records.some((state) => !!state.error);
   const save = async (patch: PrivacyPatch) => {
     if (!settings) return;
     const previous = settings;
@@ -152,23 +154,43 @@ export default function PrivacySettingsScreen() {
 
       <SettingsGroup title="Your data">
         <SettingsItem
-          icon={<Download size={19} color={tone('primary')} />}
+          icon={
+            readErrors ? (
+              <TriangleAlert size={19} color={tone('warning')} />
+            ) : (
+              <Download size={19} color={tone('primary')} />
+            )
+          }
           tone="primary"
           title="Export your data"
           description={
             ready
               ? `${accounts.data!.length} accounts · ${transactions.data!.length} transactions · ${groups.data!.length} groups`
-              : 'Counting your records…'
+              : readErrors
+                ? 'Couldn’t load your records.'
+                : userId
+                  ? 'Counting your records…'
+                  : 'Sign in to count your records.'
           }
           trailing={
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!ready || exporting}
-              onPress={() => void exportData()}
-            >
-              {exporting ? 'Preparing…' : 'Export'}
-            </Button>
+            readErrors ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => records.forEach((state) => state.error && state.retry())}
+              >
+                Retry
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!ready || exporting}
+                onPress={() => void exportData()}
+              >
+                {exporting ? 'Preparing…' : 'Export'}
+              </Button>
+            )
           }
         />
         <SettingsItem

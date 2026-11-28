@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Linking } from 'react-native';
+import { Alert, Linking, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
@@ -17,19 +17,24 @@ import {
 import {
   SettingsGroup,
   SettingsHero,
+  SettingsItem,
   SettingsLink,
   SettingsScreen,
   SettingsSwitch,
   useSettingsToneColor,
 } from '@finapp/ui/finance';
-import { useTheme } from '@finapp/ui/native';
+import { Typography, useTheme } from '@finapp/ui/native';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import {
+  MOBILE_MCP_DESTRUCTIVE_TOOL_NAMES,
+  MOBILE_MCP_TOOL_CATALOG,
+} from '../../../../../packages/mcp/src/mobileCatalog';
 import {
   createScopeUpdateState,
   queueScopeUpdate,
   syncScopeUpdateFromServer,
-} from '@finapp/mcp/scopeUpdates';
-import type { ScopeUpdateState } from '@finapp/mcp/scopeUpdates';
+} from '../../../../../packages/mcp/src/scopeUpdates';
+import type { ScopeUpdateState } from '../../../../../packages/mcp/src/scopeUpdates';
 
 const back = () => (router.canGoBack() ? router.back() : router.navigate('/settings/ai' as never));
 const SCOPES: Record<string, string> = {
@@ -42,6 +47,12 @@ const SCOPES: Record<string, string> = {
 const when = (at: number) =>
   new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const DASHBOARD = 'https://fin.neeraj.fyi/mcp/dashboard';
+const DOMAIN_LABEL: Record<string, string> = {
+  finance: 'Money',
+  groups: 'Groups',
+  social: 'Social',
+  personal: 'Personal',
+};
 
 export default function McpConnectionsScreen() {
   const { userId, isConnected } = useLocalSync();
@@ -58,6 +69,9 @@ export default function McpConnectionsScreen() {
   const scopeUpdates = React.useRef(new Map<string, ScopeUpdateState>());
   const [settings, setSettings] = React.useState(stored);
   const [open, setOpen] = React.useState<string | null>(null);
+  const [toolSearch, setToolSearch] = React.useState('');
+  const [message, setMessage] = React.useState('');
+  const [savingSettings, setSavingSettings] = React.useState(false);
   React.useEffect(() => {
     if (stored) setSettings(stored);
   }, [stored]);
@@ -71,15 +85,33 @@ export default function McpConnectionsScreen() {
     enabled?: boolean;
     readOnly?: boolean;
     allowDestructive?: boolean;
+    blockedTools?: string[];
   }) => {
-    if (!settings) return;
+    if (!settings || savingSettings) return;
     const previous = settings;
+    setMessage('');
+    setSavingSettings(true);
     setSettings({ ...settings, ...patch });
     try {
       await updateSettings(patch);
     } catch {
       setSettings(previous);
+      setMessage('Could not save MCP settings. Try again.');
+    } finally {
+      setSavingSettings(false);
     }
+  };
+  const blocked = new Set(settings?.blockedTools ?? []);
+  const visibleTools = MOBILE_MCP_TOOL_CATALOG.filter(
+    (tool) =>
+      !toolSearch.trim() ||
+      `${tool.title} ${tool.name}`.toLowerCase().includes(toolSearch.trim().toLowerCase()),
+  );
+  const toggleTool = (name: string, allowed: boolean) => {
+    const next = new Set(blocked);
+    if (allowed) next.delete(name);
+    else next.add(name);
+    void save({ blockedTools: [...next] });
   };
   const active = grants?.filter((grant) => grant.revokedAt === undefined) ?? [];
   return (
@@ -100,7 +132,7 @@ export default function McpConnectionsScreen() {
           title="Allow AI apps"
           description="Off blocks every connected app at once"
           checked={settings?.enabled ?? true}
-          disabled={!live || !settings}
+          disabled={!live || !settings || savingSettings}
           onChange={(enabled) => void save({ enabled })}
         />
         <SettingsSwitch
@@ -109,7 +141,7 @@ export default function McpConnectionsScreen() {
           title="Read-only mode"
           description="Apps can look but not change anything"
           checked={settings?.readOnly ?? false}
-          disabled={!live || !settings?.enabled}
+          disabled={!live || !settings?.enabled || savingSettings}
           onChange={(readOnly) => void save({ readOnly })}
         />
         <SettingsSwitch
@@ -118,16 +150,78 @@ export default function McpConnectionsScreen() {
           title="Allow deletes"
           description="Delete tools always need your confirmation"
           checked={settings?.allowDestructive ?? true}
-          disabled={!live || !settings?.enabled || settings?.readOnly}
+          disabled={!live || !settings?.enabled || settings?.readOnly || savingSettings}
           onChange={(allowDestructive) => void save({ allowDestructive })}
         />
-        <SettingsLink
+        <SettingsItem
           icon={<SlidersHorizontal size={19} color={tone()} />}
-          title="Block individual tools"
-          description={`${settings?.blockedTools.length ?? 0} blocked · manage on the web`}
-          onPress={() => void Linking.openURL('https://fin.neeraj.fyi/settings/ai/mcp')}
+          title="Individual tool access"
+          description={`${settings?.blockedTools.length ?? 0} blocked · manage in Tool access below`}
         />
       </SettingsGroup>
+      <SettingsGroup
+        title="Tool access"
+        description={`${MOBILE_MCP_TOOL_CATALOG.length - blocked.size} of ${MOBILE_MCP_TOOL_CATALOG.length} tools available. Blocked tools are hidden from every app.`}
+      >
+        <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>
+          <TextInput
+            accessibilityLabel="Search tools"
+            placeholder="Search tools"
+            placeholderTextColor={tokens.foregroundMuted}
+            value={toolSearch}
+            onChangeText={setToolSearch}
+            style={{
+              minHeight: 44,
+              borderWidth: 1,
+              borderColor: tokens.borderSubtle,
+              borderRadius: 12,
+              paddingHorizontal: 12,
+              color: tokens.foreground,
+            }}
+          />
+        </View>
+        <SettingsLink
+          title="Allow all tools"
+          description="Make every MCP tool available to connected apps"
+          onPress={
+            !live || !settings || savingSettings || blocked.size === 0
+              ? undefined
+              : () => void save({ blockedTools: [] })
+          }
+        />
+        <SettingsLink
+          title="Block all delete tools"
+          description="Block tools that delete, remove, archive or otherwise destroy data"
+          onPress={
+            !live || !settings || savingSettings
+              ? undefined
+              : () =>
+                  void save({
+                    blockedTools: [...new Set([...blocked, ...MOBILE_MCP_DESTRUCTIVE_TOOL_NAMES])],
+                  })
+          }
+        />
+        {visibleTools.length === 0 ? <SettingsLink title="No tools match your search" /> : null}
+        {visibleTools.map((tool) => (
+          <SettingsSwitch
+            key={tool.name}
+            title={tool.title}
+            description={`${DOMAIN_LABEL[tool.domain] ?? tool.domain} · ${tool.name}${tool.destructive ? ' · Delete' : ''}`}
+            checked={!blocked.has(tool.name)}
+            disabled={!live || !settings || savingSettings}
+            onChange={(allowed) => toggleTool(tool.name, allowed)}
+          />
+        ))}
+      </SettingsGroup>
+      {message ? (
+        <Typography
+          variant="small"
+          accessibilityRole="alert"
+          style={{ color: tokens.destructive, paddingHorizontal: 8 }}
+        >
+          {message}
+        </Typography>
+      ) : null}
       <SettingsGroup title="Connected apps">
         {grants === undefined ? (
           <SettingsLink title={live ? 'Loading…' : 'Connect to see your apps'} />
@@ -157,7 +251,9 @@ export default function McpConnectionsScreen() {
                         <SettingsSwitch
                           key={scope}
                           title={`Change ${SCOPES[scope]!.toLowerCase()}`}
-                          checked={grant.scopes.includes(scope)}
+                          checked={(
+                            scopeUpdates.current.get(String(grant.id))?.scopes ?? grant.scopes
+                          ).includes(scope)}
                           disabled={!live}
                           onChange={(next) => {
                             const grantId = String(grant.id);
@@ -171,7 +267,11 @@ export default function McpConnectionsScreen() {
                                 grantId: grant.id as Id<'mcpOAuthGrants'>,
                                 scopes,
                               }),
-                            ).catch(() => {});
+                            )
+                              .then(() => setMessage(''))
+                              .catch(() =>
+                                setMessage('Could not update app permissions. Try again.'),
+                              );
                           }}
                         />
                       )),

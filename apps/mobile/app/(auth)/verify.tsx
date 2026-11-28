@@ -6,21 +6,30 @@ import { toast } from '@/lib/toast';
 import { Button, InputOTP, Label, Typography } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken } from '@/lib/authRoutes';
+import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
 
 export default function VerifyScreen() {
   const {
     email: rawEmail,
     next: rawNext,
+    nextStep: rawNextStep,
+    mcpReturnPath: rawMcpReturnPath,
     nextGroupInviteToken: rawInviteToken,
   } = useLocalSearchParams<{
     email?: string;
     next?: string;
+    nextStep?: string;
+    mcpReturnPath?: string;
     nextGroupInviteToken?: string;
   }>();
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
   const email = typeof rawEmail === 'string' ? rawEmail : '';
-  const next = rawNext === 'onboarding' ? 'onboarding' : 'tabs';
+  const onboardingNext = rawNextStep === 'onboarding' || rawNext === 'onboarding';
+  const mcpReturnPath = isMcpReturnPath(rawNext)
+    ? rawNext
+    : isMcpReturnPath(rawMcpReturnPath)
+      ? rawMcpReturnPath
+      : undefined;
   const [code, setCode] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -38,14 +47,22 @@ export default function VerifyScreen() {
       const result = await signIn('password', form);
       if (!result.signingIn) throw new Error('That code could not be verified.');
       toast.success('Email verified');
-      if (next === 'onboarding') {
+      if (onboardingNext) {
+        router.replace({
+          pathname: '/(auth)/onboarding',
+          params: {
+            ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
+            ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+          },
+        });
+      } else {
         router.replace(
           inviteToken
-            ? { pathname: '/(auth)/onboarding', params: { nextGroupInviteToken: inviteToken } }
-            : '/(auth)/onboarding',
+            ? { pathname: '/group/invite', params: { token: inviteToken } }
+            : mcpReturnPath
+              ? (mcpReturnPath as never)
+              : '/(tabs)',
         );
-      } else {
-        router.replace('/(tabs)');
       }
     } catch (cause) {
       const message = formatAuthError(cause, 'verification');
@@ -61,7 +78,7 @@ export default function VerifyScreen() {
       eyebrow="Check your inbox"
       title={<>A small step.{`\n`}A clear start.</>}
       description={
-        next === 'onboarding'
+        onboardingNext
           ? `Enter the six-digit code sent to ${email || 'your email address'}. It expires in 10 minutes.`
           : 'Enter the six-digit code sent to the email on your account. It expires in 10 minutes.'
       }
@@ -71,7 +88,11 @@ export default function VerifyScreen() {
           onPress={() =>
             router.replace({
               pathname: '/(auth)/sign-in',
-              params: { email, ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}) },
+              params: {
+                email,
+                ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
+                ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+              },
             })
           }
         >

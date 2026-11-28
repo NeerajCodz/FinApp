@@ -1,7 +1,7 @@
 import '../global.css';
 import React from 'react';
 import Constants from 'expo-constants';
-import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
+import { Stack, useLocalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
 import { ConvexReactClient, useConvexConnectionState, useQuery } from 'convex/react';
 import { ConvexAuthProvider, useConvexAuth } from '@convex-dev/auth/react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -24,6 +24,7 @@ import { LocalSyncProvider, useLocalSync } from '@/providers/LocalSyncProvider';
 import { NotificationEffects } from '@/components/notifications/NotificationEffects';
 import { AppLockProvider } from '@/lib/security/AppLockProvider';
 import { readValidatedLocalUserId } from '@/local/identity';
+import { isMcpReturnPath } from '@/lib/authRoutes';
 import { AppErrorBoundary, StaticErrorFallback } from '@/components/AppErrorBoundary';
 
 const configuredConvexUrl =
@@ -77,10 +78,11 @@ function AccentSync({ children }: { children: React.ReactNode }) {
 
 function AuthGate({ children }: { children: React.ReactNode }) {
   const { isLoading, isAuthenticated } = useConvexAuth();
+  const router = useRouter();
   useSessionLabel(isAuthenticated);
   const { userId: localUserId } = useLocalSync();
   const connection = useConvexConnectionState();
-  const router = useRouter();
+  const { next: rawNext } = useLocalSearchParams<{ next?: string }>();
   const segments = useSegments();
   const { tokens } = useTheme();
   const pathname = usePathname();
@@ -130,7 +132,8 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   // Signed in already: the welcome and sign-in screens aren't for you.
   const entryRoute =
     isAuthRoute &&
-    ['welcome', 'sign-in', 'sign-up'].includes(String((segments as string[])[1] ?? ''));
+    ['welcome', 'sign-in', 'sign-up'].includes(String((segments as string[])[1] ?? '')) &&
+    !isMcpReturnPath(rawNext);
   React.useEffect(() => {
     if (!isLoading && isAuthenticated && entryRoute) router.replace('/(tabs)');
   }, [entryRoute, isAuthenticated, isLoading, router]);

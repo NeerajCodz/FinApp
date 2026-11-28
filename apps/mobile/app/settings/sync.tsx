@@ -10,8 +10,19 @@ import {
   SettingsScreen,
   useSettingsToneColor,
 } from '@finapp/ui/finance';
+import { toast } from '@/lib/toast';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import type { LocalSyncWindow } from '@/local/repository';
+
+function formatConflictRecord(record: Record<string, unknown>): string {
+  return (
+    JSON.stringify(
+      record,
+      (_key, value: unknown) => (typeof value === 'bigint' ? `${value.toString()}n` : value),
+      2,
+    ) ?? 'null'
+  );
+}
 
 const options: { value: LocalSyncWindow; label: string }[] = [
   { value: 7, label: '7 days' },
@@ -33,9 +44,26 @@ export default function SyncSettingsScreen() {
     failedEntries,
     conflicts,
     retryNow,
+    retryEntry,
+    resolveConflict,
   } = useLocalSync();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [activeAction, setActiveAction] = useState<string | null>(null);
+
+  async function runAction(key: string, failureTitle: string, action: () => Promise<void>) {
+    if (activeAction) return;
+    setActiveAction(key);
+    try {
+      await action();
+    } catch (cause) {
+      toast.error(failureTitle, {
+        description: cause instanceof Error ? cause.message : 'Please try again.',
+      });
+    } finally {
+      setActiveAction(null);
+    }
+  }
 
   async function selectWindow(value: LocalSyncWindow) {
     if (saving || value === syncWindow) return;
@@ -51,6 +79,7 @@ export default function SyncSettingsScreen() {
   }
 
   const problems = failedEntries.length + conflicts.length;
+  const needsAttention = problems > 0 || Boolean(syncError);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
   return (
     <SettingsScreen title="Sync" subtitle="Offline copy and syncing" onBack={back}>
@@ -58,7 +87,7 @@ export default function SyncSettingsScreen() {
         icon={
           !isConnected ? (
             <CloudOff size={22} color={tone()} />
-          ) : problems ? (
+          ) : needsAttention ? (
             <TriangleAlert size={22} color={tone('warning')} />
           ) : (
             <Cloud size={22} color={tone('positive')} />
@@ -67,10 +96,12 @@ export default function SyncSettingsScreen() {
         title={
           !isConnected
             ? 'Offline'
-            : isSyncing
-              ? 'Syncing…'
-              : problems
-                ? `${problems} change${problems === 1 ? '' : 's'} need attention`
+            : needsAttention
+              ? syncError && problems === 0
+                ? 'Sync error'
+                : `${problems} change${problems === 1 ? '' : 's'} need attention`
+              : isSyncing
+                ? 'Syncing…'
                 : 'Everything is synced'
         }
         description={
@@ -82,13 +113,90 @@ export default function SyncSettingsScreen() {
           <Button
             size="sm"
             variant="outline"
-            disabled={!isConnected || isSyncing}
-            onPress={() => void retryNow()}
+            disabled={!isConnected || isSyncing || activeAction !== null}
+            onPress={() => void runAction('sync-now', 'Couldn’t sync changes', retryNow)}
           >
             Sync now
           </Button>
         }
       />
+      {syncError ? (
+        <SettingsGroup title="Sync error">
+          <SettingsItem title="Couldn’t sync changes" description={syncError} />
+        </SettingsGroup>
+      ) : null}
+      {failedEntries.length > 0 ? (
+        <SettingsGroup title="Failed changes">
+          {failedEntries.map((entry) => (
+            <SettingsItem
+              key={entry.localId}
+              title={entry.operation}
+              description={entry.lastError ?? 'Cloud rejected this change.'}
+              trailing={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!isConnected || isSyncing || activeAction !== null}
+                  onPress={() =>
+                    void runAction(`retry:${entry.localId}`, 'Couldn’t retry this change', () =>
+                      retryEntry(entry.localId),
+                    )
+                  }
+                >
+                  Retry
+                </Button>
+              }
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
+      {conflicts.length > 0 ? (
+        <SettingsGroup title="Conflicts">
+          {conflicts.map((conflict) => {
+            const localValue = formatConflictRecord(conflict.localRecord);
+            const cloudValue = formatConflictRecord(conflict.cloudRecord);
+            return (
+              <SettingsItem
+                key={conflict.id}
+                title={`${conflict.entityType} · ${conflict.recordId}`}
+                description={`On this device:\n${localValue}\n\nIn cloud:\n${cloudValue}`}
+                trailing={
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isSyncing || activeAction !== null}
+                      onPress={() =>
+                        void runAction(
+                          `resolve:${conflict.id}`,
+                          'Couldn’t resolve this conflict',
+                          () => resolveConflict(conflict.id, 'local'),
+                        )
+                      }
+                    >
+                      Keep this device
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isSyncing || activeAction !== null}
+                      onPress={() =>
+                        void runAction(
+                          `resolve:${conflict.id}`,
+                          'Couldn’t resolve this conflict',
+                          () => resolveConflict(conflict.id, 'cloud'),
+                        )
+                      }
+                    >
+                      Use cloud
+                    </Button>
+                  </>
+                }
+              />
+            );
+          })}
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup title="History on this phone">
         {options.map((option) => (
           <SettingsLink
