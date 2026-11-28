@@ -20,6 +20,18 @@ describe('MCP scope update queue', () => {
 
     expect(update.scopes).toEqual(['finapp:read', 'finapp:write:social']);
   });
+  it('rebases a later toggle on scopes refreshed from another session', async () => {
+    const update = createScopeUpdateState(['finapp:read', 'finapp:write:finance']);
+    const calls: string[][] = [];
+
+    syncScopeUpdateFromServer(update, ['finapp:read', 'finapp:write:social']);
+    await queueScopeUpdate(update, 'finapp:write:groups', true, async (scopes) => {
+      calls.push(scopes);
+    });
+
+    expect(calls).toEqual([['finapp:read', 'finapp:write:social', 'finapp:write:groups']]);
+  });
+
   it('rebases a queued toggle on reactive scopes received during an earlier mutation', async () => {
     const update = createScopeUpdateState(['finapp:read']);
     const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
