@@ -755,10 +755,13 @@ describe('MCP coverage tools', () => {
 
   it('reads the inbox, person analytics and notification status', async () => {
     backend.queries = {
-      'social/queries:peopleHub': () => [
-        { id: 'user-two', displayName: 'Sam', conversationId: 'c-1', unreadCount: 2 },
-        { id: 'user-three', displayName: 'Ana', conversationId: null, unreadCount: 0 },
-      ],
+      'social/queries:peopleHub': () => ({
+        people: [
+          { id: 'user-two', displayName: 'Sam', conversationId: 'c-1', unreadCount: 2 },
+          { id: 'user-three', displayName: 'Ana', conversationId: null, unreadCount: 0 },
+        ],
+        truncated: false,
+      }),
       'social/queries:personAnalytics': () => ({ messagesPerDay: [] }),
       'mcp:notificationState': () => ({
         unreadCount: 4,
@@ -778,6 +781,15 @@ describe('MCP coverage tools', () => {
         kind: 'query',
         name: 'social/queries:personAnalytics',
         args: { userId: 'user-two', tzOffsetMinutes: 330 },
+      });
+      await client.callTool({
+        name: 'finapp.social.people.analytics',
+        arguments: { userId: 'user-two' },
+      });
+      expect(backend.calls[2]).toEqual({
+        kind: 'query',
+        name: 'social/queries:personAnalytics',
+        args: { userId: 'user-two', tzOffsetMinutes: 0 },
       });
       const status = await client.callTool({
         name: 'finapp.personal.notifications.summary',
