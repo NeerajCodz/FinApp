@@ -30,6 +30,7 @@ import {
   verifyPasscode,
   type AppLock,
 } from './app-lock';
+import { nextBackgroundAt } from './app-lock-lifecycle';
 
 type LockState = {
   userId: string | null;
@@ -164,14 +165,21 @@ export function AppLockProvider({
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
       const previous = activeState.current;
+      const now = Date.now();
+      const backgroundAtOnResume = backgroundAt.current;
       activeState.current = next;
+      backgroundAt.current = nextBackgroundAt(
+        previous,
+        next,
+        backgroundAtOnResume,
+        Boolean(userId),
+        now,
+      );
       if (next === 'background' && previous !== 'background') {
         // Preserve the start time through iOS's inactive state; evaluate it when active returns.
-        backgroundAt.current = userId ? Date.now() : null;
         if (devicePromptInFlight.current) suppressNextPrompt.current = true;
-      } else if (next === 'active' && backgroundAt.current !== null) {
-        const away = Date.now() - backgroundAt.current;
-        backgroundAt.current = null;
+      } else if (next === 'active' && backgroundAtOnResume !== null) {
+        const away = now - backgroundAtOnResume;
         if (!userId || !lockTimedOut(away, timeoutRef.current)) return;
         ++generation.current;
         lastPrompt.current = -1;
