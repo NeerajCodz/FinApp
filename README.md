@@ -147,6 +147,9 @@ Configure the following values in the web deployment:
 - `MCP_SIGNING_KEY_ID`: stable key identifier used in JWT headers and JWKS.
 - `MCP_SIGNING_PRIVATE_KEY` and `MCP_SIGNING_PUBLIC_KEY`: matching RS256 PEM
   key pair. Store the private key only in the server environment; never commit it.
+- `CONVEX_DEPLOY_KEY`: server-only Convex deployment key required by MCP OAuth
+  routes to create backend credentials. Set it in every web runtime, including
+  Docker Compose; never expose it to browser code.
 - `MCP_ALLOWED_ORIGINS`: optional comma-separated browser origins for additional
   MCP clients. ChatGPT and Claude origins are allowed by default.
 
