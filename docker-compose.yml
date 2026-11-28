@@ -54,6 +54,7 @@ services:
       - '${FINAPP_WEB_PORT:-3000}:3000'
     environment:
       NEXT_PUBLIC_CONVEX_URL: ${NEXT_PUBLIC_CONVEX_URL:-http://127.0.0.1:2608}
+      CONVEX_DEPLOY_KEY: ${CONVEX_DEPLOY_KEY:-}
       WATCHPACK_POLLING: 'true'
     volumes:
       - .:/workspace
