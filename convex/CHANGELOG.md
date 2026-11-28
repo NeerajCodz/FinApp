@@ -2,6 +2,14 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.1
+
+- Keep MFA and recovery sign-in usable when fallback email delivery fails; alert on other active
+  sign-ins.
+- Maintain MCP grant scopes atomically through token refresh and bound grant revocation work.
+- Protect trash restores and purges from live group references, in-progress cleanup, and repeated
+  expiry scans.
+
 ## 1.11.0
 
 - Category limits replace budgets: `limitAlertPercent`, limit alerts at the alert level and 100%,

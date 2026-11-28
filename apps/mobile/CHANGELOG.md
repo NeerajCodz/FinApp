@@ -2,6 +2,15 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.1
+
+- Retry queued push-read acknowledgements with bounded, owner-scoped backoff; recheck push
+  registration after connectivity returns.
+- Preserve edited receipt amounts across currency precision changes; show native build diagnostics
+  and compare prerelease versions correctly.
+- Route required iOS updates to the release page, relock after timed background resumes, and fix
+  navigation regressions.
+
 ## 1.11.0
 
 - Budget screens removed (old routes open Categories); category limits with alert levels

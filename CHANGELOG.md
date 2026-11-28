@@ -6,6 +6,24 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.11.1
+
+Web 1.11.1 · Mobile 1.11.1 · UI 1.11.1 · Backend 1.11.1 · API 1 · Schema 9
+
+A stability release fixing authentication, synchronization, and data-safety regressions across
+FinApp.
+
+- **Authentication and security**: resilient MFA and recovery sign-in, safer session alerts, and
+  stronger account boundaries.
+- **Offline sync and notifications**: preserve local edits through conflicts and sign-out, retry
+  queued notification reads, and avoid duplicate push registration.
+- **Trash and data safety**: bounded listing and safe restore, purge, and cascade behavior for
+  accounts, categories, and transactions.
+- **MCP and FinAI**: keep OAuth grants consistent through refresh and permission changes; improve
+  bounded analytics and tool behavior.
+- **Mobile and imports**: correct native diagnostics and SemVer comparisons, preserve edited
+  receipt amounts, and expose failed imports.
+
 ## 1.11.0
 
 Web 1.11.0 · Mobile 1.11.0 · UI 1.11.0 · Backend 1.11.0 · API 1 · Schema 9

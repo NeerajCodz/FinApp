@@ -2,6 +2,14 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.11.1
+
+- Preserve local edits through sync conflicts and sign-out, and keep finance routes at their intended
+  full width.
+- Aggregate category analytics accurately and bound unread/analytics work while honoring timezone
+  offsets.
+- Keep sync revisions consistent when offline operations and cloud echoes overlap.
+
 ## 1.11.0
 
 - Budgets pages removed (`/budgets` and `/budget/*` redirect to `/categories`); category limits

@@ -4,26 +4,26 @@
  */
 
 /** The FinApp product release these components shipped in. */
-export const PRODUCT_VERSION = '1.11.0';
+export const PRODUCT_VERSION = '1.11.1';
 export const RELEASE_CHANNEL = 'stable';
 
 /** Independent component versions (SemVer). */
 export const COMPONENT_VERSIONS = {
-  web: '1.11.0',
-  mobile: '1.11.0',
-  ui: '1.11.0',
-  backend: '1.11.0',
+  web: '1.11.1',
+  mobile: '1.11.1',
+  ui: '1.11.1',
+  backend: '1.11.1',
 } as const;
 
 /** Store build numbers for the current mobile version. */
-export const BUILD_NUMBERS = { android: 20, ios: 20 } as const;
+export const BUILD_NUMBERS = { android: 21, ios: 21 } as const;
 
 /**
  * What the running backend speaks. Clients compare their own version with the minimums and
  * ask to update (mobile) or reload (web) when they are older.
  */
 export const BACKEND_INFO = {
-  version: '1.11.0',
+  version: '1.11.1',
   apiVersion: 1,
   schemaVersion: 9,
   minimumMobileVersion: '1.11.0',
