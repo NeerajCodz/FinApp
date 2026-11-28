@@ -186,6 +186,12 @@ describe('FinAI management tools', () => {
     expect(first.data).toMatchObject({ nextCursor: 'all:cursor-2' });
     const second = await runManageTool('list_trash', { cursor: 'all:cursor-2' }, ctx);
     expect(resultItems(second)).toHaveLength(5);
+    const ids = [...resultItems(first), ...resultItems(second)].map((item) => {
+      if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string')
+        throw new Error('Expected Trash item with an id');
+      return item.id;
+    });
+    expect(new Set(ids).size).toBe(45);
     expect(second.data).toMatchObject({ nextCursor: null });
   });
 
