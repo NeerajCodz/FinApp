@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   avatarPhotoProblem,
+  profileBaselineAfterPartialSave,
   phoneProblem,
   profileChanges,
   profileDraftFrom,
@@ -91,6 +92,32 @@ describe('profile draft', () => {
       ).avatar,
     ).toEqual({ kind: 'remove' });
   });
+
+  it('keeps failed fields dirty after committing successful partial-save fields', () => {
+    const photo = {};
+    const draft = {
+      ...base,
+      displayName: 'Asha Updated',
+      username: 'asha_updated',
+      avatar: { kind: 'newPhoto' as const, previewUrl: 'blob:1', file: photo },
+    };
+    const baseline = profileBaselineAfterPartialSave(base, {
+      displayName: draft.displayName,
+      avatar: draft.avatar,
+    });
+
+    expect(baseline).toMatchObject({
+      displayName: 'Asha Updated',
+      username: 'asha',
+      avatar: draft.avatar,
+    });
+    expect(profileChanges(baseline!, draft)).toEqual({
+      identity: {},
+      username: 'asha_updated',
+      dirty: true,
+    });
+  });
+
 });
 
 describe('time zones and photos', () => {

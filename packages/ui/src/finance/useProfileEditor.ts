@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  profileBaselineAfterPartialSave,
   profileChanges,
   validateProfileDraft,
   type ProfileDraft,
@@ -64,7 +65,7 @@ export function useProfileEditor(
     setAttempted(false);
   }, []);
   const commitPartial = React.useCallback((next: ProfileDraft, saved: Partial<ProfileDraft>) => {
-    setBaseline((current) => (current ? { ...current, ...saved } : current));
+    setBaseline((current) => profileBaselineAfterPartialSave(current, saved));
     setDraft(next);
     setAttempted(false);
   }, []);
