@@ -210,7 +210,6 @@ describe('MCP plugin tools', () => {
     }
   });
 
-
   it('hides tools the user turned off in access-control settings', async () => {
     backend.scopes = ['finapp:read', 'finapp:write:groups'];
     backend.access = {
@@ -837,7 +836,6 @@ describe('MCP coverage tools', () => {
       await client.close();
     }
   });
-
 
   it('reads and partially updates privacy settings through convex/security', async () => {
     backend.scopes = ['finapp:read', 'finapp:write:personal'];

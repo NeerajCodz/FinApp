@@ -65,7 +65,10 @@ describe('confidential clients', () => {
       'INVALID_CLIENT',
     );
     await expect(
-      t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, { ...exchange, clientSecret: 'wrong' }),
+      t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
+        ...exchange,
+        clientSecret: 'wrong',
+      }),
     ).rejects.toThrow('INVALID_CLIENT');
     await expect(
       t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
