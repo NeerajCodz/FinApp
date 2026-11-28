@@ -5,7 +5,6 @@ import { useAction, useConvex, useConvexAuth } from 'convex/react';
 import { useAuthActions } from '@convex-dev/auth/react';
 import {
   LockScreen,
-  lockTimedOut,
   lockTimeoutKey,
   parseLockTimeout,
   type LockTimeoutMinutes,
@@ -31,6 +30,7 @@ import {
   type AppLock,
 } from './app-lock';
 import { nextBackgroundAt } from './app-lock-lifecycle';
+import { shouldRelockAfterResume } from './appLockLifecycle';
 
 type LockState = {
   userId: string | null;
@@ -178,9 +178,14 @@ export function AppLockProvider({
       if (next === 'background' && previous !== 'background') {
         // Preserve the start time through iOS's inactive state; evaluate it when active returns.
         if (devicePromptInFlight.current) suppressNextPrompt.current = true;
-      } else if (next === 'active' && backgroundAtOnResume !== null) {
-        const away = now - backgroundAtOnResume;
-        if (!userId || !lockTimedOut(away, timeoutRef.current)) return;
+      } else if (next === 'active' && userId) {
+        const shouldRelock = shouldRelockAfterResume(
+          previous,
+          backgroundAtOnResume,
+          now,
+          timeoutRef.current,
+        );
+        if (!shouldRelock) return;
         ++generation.current;
         lastPrompt.current = -1;
         setState((old) => (old.lock ? { ...old, phase: 'locked', error: undefined } : old));
