@@ -9,7 +9,7 @@ import {
 } from '../../apps/mobile/local/outbox/queue';
 import { deserializeLocalValue } from '../../apps/mobile/local/serialization';
 import { exportCsv } from '../../apps/mobile/lib/export/csv';
-import { retryPushRead } from '../../apps/mobile/local/push-read-retry';
+import { nextPushReadRetryDelay, retryPushRead } from '../../apps/mobile/local/push-read-retry';
 
 describe('offline financial safety', () => {
   it('round trips arbitrary-precision amounts and numeric-looking text', () => {
@@ -75,6 +75,11 @@ describe('offline financial safety', () => {
     );
     expect(marked).toBe(false);
     expect(cancelledAttempts).toBe(1);
+  });
+  it('backs off re-armed push-read batches to a bounded delay', () => {
+    expect([0, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000].map(nextPushReadRetryDelay)).toEqual([
+      1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000,
+    ]);
   });
   it('surfaces financial conflicts for review', () => {
     expect(markConflict('amountMinor')).toEqual({

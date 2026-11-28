@@ -47,7 +47,7 @@ import {
 import { retryPushReadQueue } from '@/local/pushReadQueue';
 import { normalizeNotificationPreferences } from '@convex/notifications/domain';
 import { syncOutbox } from '@/local/sync/engine';
-import { retryPushRead } from '@/local/push-read-retry';
+import { nextPushReadRetryDelay, retryPushRead } from '@/local/push-read-retry';
 import {
   deleteGroupExpense,
   removeSettlement,
@@ -1093,6 +1093,8 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     let rerun = false;
     let cancelWait: (() => void) | null = null;
     const attempted = new Set<string>();
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryDelayMs = 0;
     const pause = (ms: number) => {
       const { promise, resolve } = Promise.withResolvers<void>();
       const timer = setTimeout(() => {
@@ -1106,6 +1108,14 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       };
       return promise;
     };
+    const scheduleRetry = () => {
+      if (!active || retryTimer !== null) return;
+      retryDelayMs = nextPushReadRetryDelay(retryDelayMs);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        flushPushReadsRef.current();
+      }, retryDelayMs);
+    };
     const flush = () => {
       if (running) {
         rerun = true;
@@ -1113,6 +1123,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       }
       running = true;
       void (async () => {
+        let retryNeeded = false;
         do {
           rerun = false;
           for (const read of [...pendingPushReads.current]) {
@@ -1132,12 +1143,24 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
             if (marked && active && pushUserRef.current === userId) {
               const index = pendingPushReads.current.indexOf(read);
               if (index !== -1) pendingPushReads.current.splice(index, 1);
+            } else if (active && pushUserRef.current === userId) {
+              retryNeeded = true;
             }
             if (!active || pushUserRef.current !== userId) break;
           }
         } while (rerun && active && pushUserRef.current === userId);
         attempted.clear();
         running = false;
+        const hasRetryablePending = pendingPushReads.current.some(
+          (read) => !read.userId || read.userId === userId,
+        );
+        if (!hasRetryablePending) {
+          if (retryTimer !== null) clearTimeout(retryTimer);
+          retryTimer = null;
+          retryDelayMs = 0;
+        } else if (retryNeeded && active && pushUserRef.current === userId) {
+          scheduleRetry();
+        }
       })();
     };
     flushPushReadsRef.current = flush;
@@ -1146,6 +1169,10 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       active = false;
       flushPushReadsRef.current = () => {};
       cancelWait?.();
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
     };
   }, [isConnected, userId]);
 
