@@ -5,8 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import { updateRequired } from '@finapp/ui/version';
 import type { ThemeTokens } from '@finapp/ui/tokens';
-
-const ANDROID_STORE_URL = 'https://play.google.com/store/apps/details?id=com.neerajcodz.finapp';
+import { updateDestination } from './updateDestination';
 
 /**
  * Asks the user to update when this build is older than the backend's minimum supported
@@ -38,19 +37,19 @@ export function UpdateRequiredNotice({ tokens }: { tokens: ThemeTokens }) {
       <Text accessibilityRole="alert" style={{ flex: 1, color: tokens.foreground, fontSize: 13 }}>
         This version of Finapp is no longer supported. Update to keep syncing.
       </Text>
-      {Platform.OS === 'ios' ? (
-        <Text style={{ color: tokens.warning, fontWeight: '600', textAlign: 'right' }}>
-          App Store listing unavailable
+      <Pressable
+        accessibilityRole="link"
+        onPress={() =>
+          void Linking.openURL(updateDestination(Platform.OS === 'ios' ? 'ios' : 'android')).catch(
+            () => undefined,
+          )
+        }
+        hitSlop={8}
+      >
+        <Text style={{ color: tokens.primary, fontWeight: '600' }}>
+          {Platform.OS === 'ios' ? 'View release' : 'Update'}
         </Text>
-      ) : (
-        <Pressable
-          accessibilityRole="link"
-          onPress={() => void Linking.openURL(ANDROID_STORE_URL).catch(() => undefined)}
-          hitSlop={8}
-        >
-          <Text style={{ color: tokens.primary, fontWeight: '600' }}>Update</Text>
-        </Pressable>
-      )}
+      </Pressable>
     </View>
   );
 }
