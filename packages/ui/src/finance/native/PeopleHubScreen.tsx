@@ -129,19 +129,32 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
       }}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Text
-          accessibilityRole="header"
-          style={{
-            flex: 1,
-            color: tokens.foreground,
-            fontSize: 30,
-            fontFamily: 'SpaceGrotesk_600SemiBold',
-            letterSpacing: -1,
-          }}
-        >
-          People
-        </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text
+            style={{
+              color: tokens.primary,
+              fontSize: 11,
+              lineHeight: 14,
+              fontFamily: 'Manrope_700Bold',
+              letterSpacing: 1.4,
+            }}
+          >
+            YOUR NETWORK
+          </Text>
+          <Text
+            accessibilityRole="header"
+            style={{
+              color: tokens.foreground,
+              fontSize: 30,
+              lineHeight: 36,
+              fontFamily: 'SpaceGrotesk_600SemiBold',
+              letterSpacing: -1,
+            }}
+          >
+            People
+          </Text>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="People analytics"

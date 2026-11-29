@@ -122,6 +122,8 @@ export type GroupDetailScreenProps = {
   onRemind?: (memberId: string) => void;
   onAddExpense: () => void;
   onOpenActivity: (id: string) => void;
+  /** Opens a member's profile from the People chips (web twin). */
+  onOpenPerson?: (username: string) => void;
   onRetry: () => void;
 };
 
@@ -323,11 +325,45 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
           ))}
           <SettleCard>
             <SectionTitle
+              title="Recent expenses"
+              action={
+                p.onOpenExpenses ? (
+                  <Button size="sm" variant="ghost" onPress={p.onOpenExpenses}>
+                    See all →
+                  </Button>
+                ) : undefined
+              }
+            />
+            {p.activities.length ? (
+              <GroupExpenseTimeline
+                expenses={p.activities.map((activity) => ({
+                  ...activity,
+                  occurredAt: activity.occurredAt ?? 0,
+                  detail: [activity.category, activity.account].filter(Boolean).join(' · '),
+                }))}
+                joins={p.joins}
+                onOpen={p.onOpenActivity}
+              />
+            ) : (
+              <IllustratedState
+                scene="splitBill"
+                title="Your group history starts with an expense"
+                description="Add a shared expense and choose who was part of it."
+                action={
+                  <Button variant="outline" onPress={p.onAddExpense}>
+                    Add expense
+                  </Button>
+                }
+              />
+            )}
+          </SettleCard>
+          <SettleCard>
+            <SectionTitle
               title="Balances"
               caption="Who gets back and who owes, across all time."
               action={
                 <Button size="sm" variant="ghost" onPress={p.onOpenBalances}>
-                  View all
+                  View all →
                 </Button>
               }
             />
@@ -375,40 +411,6 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                 )}
               </>
             ) : null}
-          </SettleCard>
-          <SettleCard>
-            <SectionTitle
-              title="Recent expenses"
-              action={
-                p.onOpenExpenses ? (
-                  <Button size="sm" variant="ghost" onPress={p.onOpenExpenses}>
-                    See all
-                  </Button>
-                ) : undefined
-              }
-            />
-            {p.activities.length ? (
-              <GroupExpenseTimeline
-                expenses={p.activities.map((activity) => ({
-                  ...activity,
-                  occurredAt: activity.occurredAt ?? 0,
-                  detail: [activity.category, activity.account].filter(Boolean).join(' · '),
-                }))}
-                joins={p.joins}
-                onOpen={p.onOpenActivity}
-              />
-            ) : (
-              <IllustratedState
-                scene="splitBill"
-                title="Your group history starts with an expense"
-                description="Add a shared expense and choose who was part of it."
-                action={
-                  <Button variant="outline" onPress={p.onAddExpense}>
-                    Add expense
-                  </Button>
-                }
-              />
-            )}
           </SettleCard>
           <SettleCard>
             <SectionTitle title="Recent settlements" />
@@ -484,6 +486,43 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
             </SettleCard>
           )}
           <RecentMessages chat={p.chat} onOpenChat={p.onOpenChat} />
+          {p.onOpenPerson && p.members.some((member) => member.username) ? (
+            <SettleCard>
+              <SectionTitle title="People" />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+                {p.members
+                  .filter((member) => member.username)
+                  .map((member) => (
+                    <Pressable
+                      key={member.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${member.name}'s profile`}
+                      onPress={() => p.onOpenPerson?.(member.username!)}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: tokens.borderSubtle,
+                        paddingVertical: 4,
+                        paddingLeft: 4,
+                        paddingRight: 12,
+                        backgroundColor: tokens.surfaceSubtle,
+                      }}
+                    >
+                      <GroupAvatar
+                        name={member.name}
+                        avatarUrl={member.avatarUrl}
+                        avatarId={member.avatarId}
+                        size={26}
+                      />
+                      <Typography variant="small">{member.name}</Typography>
+                    </Pressable>
+                  ))}
+              </View>
+            </SettleCard>
+          ) : null}
         </>
       )}
     </ScrollView>
@@ -508,7 +547,7 @@ function RecentMessages({ chat, onOpenChat }: { chat: GroupChatPreview; onOpenCh
         title="Recent messages"
         action={
           <Button size="sm" variant="ghost" onPress={onOpenChat}>
-            Open chat
+            Open chat →
           </Button>
         }
       />

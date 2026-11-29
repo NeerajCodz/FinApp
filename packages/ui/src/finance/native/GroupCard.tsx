@@ -1,8 +1,12 @@
 import React from 'react';
-import { TouchableOpacity, View, type PressableProps } from 'react-native';
-import { Button, Typography, useTheme } from '@finapp/ui/native';
+import { View, type PressableProps } from 'react-native';
+import { Crown } from 'lucide-react-native';
+import { ChatCircle } from '@finapp/ui/icons/native';
+import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
+import { withAlpha } from '../../tokens';
 import { GroupAvatar, GroupPanel, GroupTile } from './GroupPrimitives';
 
+/** One group in the overview list: identity, your balance and the open/chat actions (web twin). */
 export function GroupCard({
   name,
   meta,
@@ -11,7 +15,7 @@ export function GroupCard({
   icon,
   color,
   description,
-  members,
+  members = [],
   role,
   onPress,
   onOpenChat,
@@ -23,88 +27,128 @@ export function GroupCard({
   icon?: string;
   color?: string;
   description?: string;
-  members?: readonly { name: string; avatarId?: string; avatarUrl?: string }[];
+  members?: readonly { name: string; avatarId?: string; avatarUrl?: string | null }[];
   role?: string;
   onPress?: PressableProps['onPress'];
   onOpenChat?: PressableProps['onPress'];
 }) {
   const { tokens } = useTheme();
-  const balanceColor = /you owe|owes group/i.test(meaning)
+  const lower = meaning.toLowerCase();
+  const balanceColor = lower.includes('you owe')
     ? tokens.expense
-    : /owed/i.test(meaning)
+    : lower.includes('owed')
       ? tokens.income
       : tokens.foreground;
+  const manager = role === 'admin' || role === 'owner';
   return (
-    <GroupPanel>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={`${name}, ${meaning} ${balance}`}
-        onPress={onPress ?? undefined}
-        activeOpacity={0.78}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}
-      >
-        <GroupTile icon={icon} color={color} size={64} />
-        <View style={{ flex: 1, gap: 4 }}>
-          <Typography variant="heading">{name}</Typography>
-          {!!description && <Typography variant="caption">{description}</Typography>}
-          <Typography variant="caption">{meta}</Typography>
-        </View>
-      </TouchableOpacity>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {!!members?.length && (
-          <View style={{ flexDirection: 'row' }}>
-            {members.slice(0, 4).map((member, index) => (
-              <View key={`${member.name}-${index}`} style={{ marginLeft: index ? -7 : 0 }}>
-                <GroupAvatar {...member} size={28} />
-              </View>
-            ))}
-            {members.length > 4 && (
-              <Typography variant="caption" style={{ alignSelf: 'center', marginLeft: 6 }}>
-                +{members.length - 4}
-              </Typography>
-            )}
-          </View>
-        )}
-        {!!role && (
-          <Typography variant="caption" style={{ color: tokens.primary }}>
-            {role === 'admin' || role === 'owner' ? `You are an ${role}` : 'Group member'}
-          </Typography>
-        )}
-      </View>
-      <View
-        style={{
-          borderTopWidth: 1,
-          borderColor: tokens.borderSubtle,
-          paddingTop: 12,
-          flexDirection: 'row',
-          justifyContent: 'space-between',
-          gap: 12,
-          alignItems: 'center',
-        }}
-      >
-        <View style={{ flex: 1, gap: 3 }}>
-          <Typography variant="caption" style={{ color: balanceColor }}>
-            {meaning}
-          </Typography>
-          <Typography
-            variant="heading"
-            style={{ color: balanceColor, fontVariant: ['tabular-nums'] }}
+    <GroupPanel style={{ padding: 18, gap: 12, borderRadius: 12 }}>
+      <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
+        <GroupTile icon={icon} color={color} size={55} />
+        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+          <Text
+            numberOfLines={1}
+            style={{ color: tokens.foreground, fontSize: 17, fontFamily: 'Manrope_700Bold' }}
           >
-            {balance}
-          </Typography>
-        </View>
-        <View style={{ gap: 8 }}>
-          {!!onPress && (
-            <Button size="sm" variant="outline" onPress={onPress}>
-              View group
-            </Button>
+            {name}
+          </Text>
+          {!!description && (
+            <Typography variant="caption" numberOfLines={2}>
+              {description}
+            </Typography>
           )}
-          {!!onOpenChat && (
-            <Button size="sm" variant="outline" onPress={onOpenChat}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {members.length > 0 && (
+              <View style={{ flexDirection: 'row' }}>
+                {members.slice(0, 4).map((member, index) => (
+                  <View
+                    key={`${member.name}-${index}`}
+                    style={{
+                      marginLeft: index ? -8 : 0,
+                      borderRadius: 16,
+                      borderWidth: 2,
+                      borderColor: tokens.surfaceSubtle,
+                    }}
+                  >
+                    <GroupAvatar {...member} size={28} />
+                  </View>
+                ))}
+              </View>
+            )}
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
+              {meta}
+            </Text>
+          </View>
+          {!!role && (
+            <View
+              style={{
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                borderRadius: 6,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+                backgroundColor: manager ? withAlpha(tokens.primary, 0.1) : tokens.surfaceRaised,
+              }}
+            >
+              {manager ? <Crown size={13} color={tokens.primary} fill={tokens.primary} /> : null}
+              <Text
+                style={{
+                  color: manager ? tokens.primary : tokens.foregroundMuted,
+                  fontSize: 11,
+                  lineHeight: 15,
+                }}
+              >
+                {role === 'owner'
+                  ? 'Group owner'
+                  : role === 'admin'
+                    ? 'You are an admin'
+                    : 'Member'}
+              </Text>
+            </View>
+          )}
+          <View style={{ gap: 3, marginTop: 4 }}>
+            <Text style={{ color: balanceColor, fontSize: 13, lineHeight: 18 }}>{meaning}</Text>
+            <Text
+              style={{
+                color: balanceColor,
+                fontSize: 23,
+                lineHeight: 30,
+                fontFamily: 'Manrope_700Bold',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {balance}
+            </Text>
+          </View>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        {!!onPress && (
+          <Button size="sm" variant="outline" onPress={onPress} accessibilityLabel={`View ${name}`}>
+            View group
+          </Button>
+        )}
+        {!!onOpenChat && (
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={onOpenChat}
+            accessibilityLabel={`Open chat for ${name}`}
+          >
+            <ChatCircle size={16} color={tokens.foreground} />
+            <Text
+              style={{
+                color: tokens.foreground,
+                fontFamily: 'SpaceGrotesk_600SemiBold',
+                fontSize: 13,
+                marginLeft: 6,
+              }}
+            >
               Open chat
-            </Button>
-          )}
-        </View>
+            </Text>
+          </Button>
+        )}
       </View>
     </GroupPanel>
   );

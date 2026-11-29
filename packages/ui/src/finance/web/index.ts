@@ -146,6 +146,8 @@ export {
   GroupsOverviewScreen,
   type GroupsOverviewScreenProps,
   type GroupOverviewItem,
+  type GroupOverviewSummary,
+  type GroupOverviewActivity,
 } from './GroupsOverviewScreen';
 export {
   InvitationInbox,

@@ -11,7 +11,7 @@ export {
   type FinanceEmptyKind,
   type FinanceEmptyStateProps,
 } from './FinanceEmptyState';
-export { SocialPersonRow, SocialSection } from './SocialComponents';
+export { SocialPersonRow, SocialSection, SocialStat } from './SocialComponents';
 export type { SocialProfileSummary, SocialRelationshipStatus } from '../social';
 export { resolveDefaultCurrency, type CurrencyPreferenceRecord } from '../defaultCurrency';
 export {
@@ -152,6 +152,8 @@ export {
   GroupsOverviewScreen,
   type GroupsOverviewScreenProps,
   type GroupOverviewItem,
+  type GroupOverviewSummary,
+  type GroupOverviewActivity,
 } from './GroupsOverviewScreen';
 export {
   InvitationInbox,
@@ -329,6 +331,7 @@ export {
   SettingsSwitch,
   SettingsChoice,
   SettingsChips,
+  SettingsSelect,
   SettingsTextArea,
   SettingsHero,
   SettingsItem,
