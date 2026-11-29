@@ -3,7 +3,10 @@ import { ArrowUpRight, UsersRound } from 'lucide-react';
 import { Avatar } from '@finapp/ui/web';
 import { formatMinor } from '@convex/shared/money';
 import { FinanceEmptyState } from '../../finance/web/FinanceEmptyState';
+import { homeCopy } from '../copy';
 import type { HomePerson } from '../types';
+
+const copy = homeCopy.people;
 
 export function HomePeople({
   people,
@@ -22,16 +25,16 @@ export function HomePeople({
     <section className="finance-home-panel finance-home-people-panel">
       <div className="finance-home-section-heading">
         <div>
-          <span className="finance-eyebrow">SHARED FINANCES</span>
-          <h2>People you transact with</h2>
+          <span className="finance-eyebrow">{copy.eyebrow}</span>
+          <h2>{copy.title}</h2>
         </div>
         <UsersRound size={18} aria-hidden="true" />
       </div>
       {loading ? (
-        <p className="finance-home-empty">Loading shared activity…</p>
+        <p className="finance-home-empty">{copy.loading}</p>
       ) : error ? (
         <p className="finance-home-empty" role="status">
-          Shared activity couldn’t load. The rest of your dashboard is still available.
+          {copy.error}
         </p>
       ) : people.length ? (
         <div className="finance-home-people-rail">
@@ -51,7 +54,7 @@ export function HomePeople({
                 size={42}
               />
               <span className="finance-home-person-name">{person.name}</span>
-              <small>{person.transactionCount} shared transactions</small>
+              <small>{copy.count(person.transactionCount)}</small>
               <strong>{formatMinor(person.amountMinor, currency)}</strong>
               <ArrowUpRight size={14} aria-hidden="true" />
             </button>
@@ -61,8 +64,8 @@ export function HomePeople({
         <FinanceEmptyState
           kind="group"
           compact
-          title="No shared activity yet"
-          description="Shared expenses with group members will appear here once you transact together."
+          title={copy.emptyTitle}
+          description={copy.emptyDescription}
         />
       )}
     </section>

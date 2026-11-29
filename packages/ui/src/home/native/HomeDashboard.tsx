@@ -9,6 +9,7 @@ import { HomePeople } from './HomePeople';
 import { HomeRecent } from './HomeRecent';
 import type { HomeDashboardProps } from '../types';
 
+/** Same sections, order and copy as the web dashboard (see `homeSectionOrder`), stacked for phones. */
 export function HomeDashboard(props: HomeDashboardProps) {
   return (
     <View style={{ gap: 22 }}>
@@ -17,6 +18,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
       <HomeFlowLimits
         data={props.data}
         currency={props.currency}
+        onOpenAnalytics={props.onOpenAnalytics}
         onOpenCategory={props.onOpenCategory}
         onSeeAllCategories={props.onSeeAllCategories}
       />
@@ -29,6 +31,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
       />
       <HomeRecent
         data={props.data}
+        currency={props.currency}
         onOpenTransaction={props.onOpenTransaction}
         onSeeAll={props.onSeeAllTransactions}
       />

@@ -1,11 +1,16 @@
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
-import { Wallet } from '@finapp/ui/icons/native';
-import { Button, Card, SectionHeader, Typography, useTheme } from '@finapp/ui/native';
+import { ArrowUpRight, PiggyBank } from '@finapp/ui/icons/native';
+import { Button, Card, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { CategoryIcon } from '@finapp/ui/finance';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
+import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
+import { HomeHeadingAction, HomeSectionHeading } from './HomeSectionHeading';
+
+const goalsCopy = homeCopy.goals;
+const categoriesCopy = homeCopy.categories;
 
 export function HomeGoalsCategories({
   data,
@@ -30,13 +35,10 @@ export function HomeGoalsCategories({
   return (
     <View style={{ gap: 12 }}>
       <Card style={{ gap: 5 }}>
-        <SectionHeader
-          title="Savings & goals"
-          action={
-            <Button variant="ghost" size="sm" onPress={onSeeAllGoals}>
-              See all
-            </Button>
-          }
+        <HomeSectionHeading
+          eyebrow={goalsCopy.eyebrow}
+          title={goalsCopy.title}
+          action={<HomeHeadingAction label={goalsCopy.action} onPress={onSeeAllGoals} />}
         />
         {data.goals.length ? (
           data.goals.map((goal) => {
@@ -68,7 +70,7 @@ export function HomeGoalsCategories({
                     backgroundColor: tokens.surfaceSubtle,
                   }}
                 >
-                  <Wallet size={17} color={tokens.primary} />
+                  <PiggyBank size={17} color={tokens.primary} />
                 </View>
                 <View style={{ flex: 1, gap: 4 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 6 }}>
@@ -99,31 +101,29 @@ export function HomeGoalsCategories({
                     {formatMinor(goal.targetMinor, goal.currency || currency)}
                   </Typography>
                 </View>
+                <ArrowUpRight size={14} color={tokens.foregroundMuted} />
               </TouchableOpacity>
             );
           })
         ) : (
           <FinanceEmptyState
             kind="goal"
-            title="No active savings goals yet."
-            description="Choose a target and track your progress over time."
             compact
+            title={goalsCopy.emptyTitle}
+            description={goalsCopy.emptyDescription}
             action={
               <Button size="sm" variant="outline" onPress={onSeeAllGoals}>
-                Create a goal
+                {goalsCopy.emptyAction}
               </Button>
             }
           />
         )}
       </Card>
       <Card style={{ gap: 5 }}>
-        <SectionHeader
-          title="Spend by category"
-          action={
-            <Button variant="ghost" size="sm" onPress={onSeeAllCategories}>
-              See all
-            </Button>
-          }
+        <HomeSectionHeading
+          eyebrow={categoriesCopy.eyebrow}
+          title={categoriesCopy.title}
+          action={<HomeHeadingAction label={categoriesCopy.action} onPress={onSeeAllCategories} />}
         />
         {data.categories.length ? (
           data.categories.map((category) => {
@@ -169,13 +169,13 @@ export function HomeGoalsCategories({
           })
         ) : (
           <FinanceEmptyState
-            kind="analytics"
-            title="No spending in this period."
-            description="Category spending will appear here when transactions are recorded."
+            kind="category"
             compact
+            title={categoriesCopy.emptyTitle}
+            description={categoriesCopy.emptyDescription}
             action={
               <Button size="sm" variant="outline" onPress={onSeeAllCategories}>
-                Browse categories
+                {categoriesCopy.emptyAction}
               </Button>
             }
           />

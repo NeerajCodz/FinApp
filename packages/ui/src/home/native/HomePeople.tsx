@@ -1,10 +1,15 @@
 import React from 'react';
 import { ScrollView, TouchableOpacity, View } from 'react-native';
-import { UsersThree } from '@finapp/ui/icons/native';
-import { Avatar, SectionHeader, Text, Typography, useTheme } from '@finapp/ui/native';
+import { ArrowUpRight, UsersThree } from '@finapp/ui/icons/native';
+import { Avatar, Card, Text, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
-import type { HomePerson } from '../types';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
+import { homeCopy } from '../copy';
+import type { HomePerson } from '../types';
+import { HomeSectionHeading } from './HomeSectionHeading';
+
+const copy = homeCopy.people;
+
 export function HomePeople({
   people,
   loading,
@@ -20,19 +25,20 @@ export function HomePeople({
 }) {
   const { tokens } = useTheme();
   return (
-    <View style={{ gap: 9 }}>
-      <SectionHeader
-        title="People you transact with"
-        action={<UsersThree size={17} color={tokens.foregroundMuted} />}
+    <Card style={{ gap: 10 }}>
+      <HomeSectionHeading
+        eyebrow={copy.eyebrow}
+        title={copy.title}
+        action={<UsersThree size={18} color={tokens.foregroundMuted} />}
       />
       {loading ? (
-        <Typography variant="small">Loading shared activity…</Typography>
+        <Typography variant="small">{copy.loading}</Typography>
       ) : error ? (
         <Text
           accessibilityLiveRegion="polite"
           style={{ color: tokens.foregroundMuted, lineHeight: 20 }}
         >
-          Shared activity couldn’t load. The rest of your dashboard is still available.
+          {copy.error}
         </Text>
       ) : people.length ? (
         <ScrollView
@@ -44,7 +50,7 @@ export function HomePeople({
             <TouchableOpacity
               key={person.id}
               accessibilityRole={person.username ? 'button' : undefined}
-              accessibilityLabel={`${person.name}, ${person.transactionCount} shared transactions`}
+              accessibilityLabel={`${person.name}, ${copy.count(person.transactionCount)}`}
               disabled={!person.username}
               onPress={() => person.username && onOpenPerson(person.username)}
               activeOpacity={0.76}
@@ -58,9 +64,12 @@ export function HomePeople({
                 borderColor: tokens.borderSubtle,
                 borderRadius: 15,
                 padding: 12,
-                backgroundColor: tokens.card,
+                backgroundColor: tokens.surfaceSubtle,
               }}
             >
+              <View style={{ position: 'absolute', top: 10, right: 10 }}>
+                <ArrowUpRight size={14} color={tokens.foregroundMuted} />
+              </View>
               <Avatar
                 initials={person.name.trim().slice(0, 1).toLocaleUpperCase() || 'F'}
                 label={person.name}
@@ -76,7 +85,7 @@ export function HomePeople({
                 {person.name}
               </Typography>
               <Typography variant="caption" numberOfLines={1}>
-                {person.transactionCount} shared transactions
+                {copy.count(person.transactionCount)}
               </Typography>
               <Typography variant="small" numberOfLines={1}>
                 {formatMinor(person.amountMinor, currency)}
@@ -87,11 +96,11 @@ export function HomePeople({
       ) : (
         <FinanceEmptyState
           kind="group"
-          title="No shared activity yet."
-          description="Shared expenses with group members will appear here once you transact together."
           compact
+          title={copy.emptyTitle}
+          description={copy.emptyDescription}
         />
       )}
-    </View>
+    </Card>
   );
 }

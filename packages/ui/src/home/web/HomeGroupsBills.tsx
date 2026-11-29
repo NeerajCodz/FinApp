@@ -1,8 +1,12 @@
 import React from 'react';
 import { ArrowUpRight, CalendarClock, UsersRound } from 'lucide-react';
 import { formatMinor } from '@convex/shared/money';
+import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
 import { FinanceEmptyState } from '../../finance/web/FinanceEmptyState';
+
+const groupsCopy = homeCopy.groups;
+const billsCopy = homeCopy.bills;
 
 export function HomeGroupsBills({
   data,
@@ -22,11 +26,11 @@ export function HomeGroupsBills({
       <section className="finance-home-panel">
         <div className="finance-home-section-heading">
           <div>
-            <span className="finance-eyebrow">SHARED WITH OTHERS</span>
-            <h2>Groups</h2>
+            <span className="finance-eyebrow">{groupsCopy.eyebrow}</span>
+            <h2>{groupsCopy.title}</h2>
           </div>
           <button type="button" onClick={onSeeAllGroups}>
-            See all
+            {groupsCopy.action}
           </button>
         </div>
         {data.groups.length ? (
@@ -44,8 +48,8 @@ export function HomeGroupsBills({
                 <span className="finance-home-group-main">
                   <strong>{group.name}</strong>
                   <small>
-                    {group.memberCount} members ·{' '}
-                    {formatMinor(group.spentMinor, group.currency || currency)} spent
+                    {groupsCopy.members(group.memberCount)} ·{' '}
+                    {groupsCopy.spent(formatMinor(group.spentMinor, group.currency || currency))}
                   </small>
                 </span>
                 <ArrowUpRight size={15} aria-hidden="true" />
@@ -56,20 +60,20 @@ export function HomeGroupsBills({
           <FinanceEmptyState
             kind="group"
             compact
-            title="No shared groups yet"
-            description="Share expenses and keep track of balances together."
-            action={<a href="/groups">Create a group</a>}
+            title={groupsCopy.emptyTitle}
+            description={groupsCopy.emptyDescription}
+            action={<a href="/groups">{groupsCopy.emptyAction}</a>}
           />
         )}
       </section>
       <section className="finance-home-panel">
         <div className="finance-home-section-heading">
           <div>
-            <span className="finance-eyebrow">NEXT 30 DAYS</span>
-            <h2>Recurring &amp; bills</h2>
+            <span className="finance-eyebrow">{billsCopy.eyebrow}</span>
+            <h2>{billsCopy.title}</h2>
           </div>
           <button type="button" onClick={onSeeAllBills}>
-            See all
+            {billsCopy.action}
           </button>
         </div>
         {data.upcomingBills.length ? (
@@ -96,9 +100,9 @@ export function HomeGroupsBills({
           <FinanceEmptyState
             kind="recurring"
             compact
-            title="No bills due in the next 30 days"
-            description="Upcoming recurring payments will appear here."
-            action={<a href="/recurring">Manage recurring</a>}
+            title={billsCopy.emptyTitle}
+            description={billsCopy.emptyDescription}
+            action={<a href="/recurring">{billsCopy.emptyAction}</a>}
           />
         )}
       </section>

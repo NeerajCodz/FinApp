@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import {
-  Bell,
-  CalendarDays,
-  ClockCounterClockwise,
-  MagnifyingGlass,
-} from '@finapp/ui/icons/native';
+import { Bell, CalendarDays, MagnifyingGlass, ShieldCheck } from '@finapp/ui/icons/native';
 import { Button, IconButton, Input, Sheet, Text, Typography, useTheme } from '@finapp/ui/native';
+import { homeCopy } from '../copy';
 import type { HomeAccountOption } from '../types';
+
+const copy = homeCopy.header;
 
 export function HomeHeader({
   accounts,
@@ -30,7 +28,7 @@ export function HomeHeader({
   onSearchChange: (value: string) => void;
   onAccountChange: (id: string) => void;
   onChooseDate: () => void;
-  onOpenSync: () => void;
+  onOpenSync?: () => void;
   syncLabel?: string;
   syncIcon?: React.ReactNode;
   notificationCount?: number;
@@ -38,43 +36,77 @@ export function HomeHeader({
 }) {
   const { tokens } = useTheme();
   const [accountOpen, setAccountOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
   return (
     <View style={{ gap: 13 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 10,
-        }}
-      >
-        <View style={{ gap: 4, flex: 1, paddingRight: 88 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+        <View style={{ gap: 4, flex: 1 }}>
+          <Text
+            style={{
+              color: tokens.foregroundSubtle,
+              fontFamily: 'SpaceGrotesk_600SemiBold',
+              fontSize: 10,
+              lineHeight: 14,
+              letterSpacing: 1.3,
+            }}
+          >
+            {copy.eyebrow}
+          </Text>
           <Typography variant="title" style={{ fontSize: 28, lineHeight: 32 }}>
-            Home
+            {copy.title}
           </Typography>
-          <Typography variant="small">Your money, clearly in view.</Typography>
+          <Typography variant="small">{copy.subtitle}</Typography>
         </View>
-        <View style={{ position: 'absolute', top: 0, right: 0, flexDirection: 'row', gap: 4 }}>
-          <IconButton label={syncLabel ?? 'Open sync status'} variant="ghost" onPress={onOpenSync}>
-            {syncIcon ?? <ClockCounterClockwise size={19} color={tokens.foregroundMuted} />}
-          </IconButton>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
           {!!onOpenNotifications && (
-            <IconButton
-              label={
-                notificationCount > 0
-                  ? `Notifications, ${notificationCount} unread`
-                  : 'Notifications'
-              }
-              variant="outline"
-              onPress={onOpenNotifications}
-              style={{ borderRadius: 22 }}
-            >
-              <Bell
-                size={18}
-                color={notificationCount > 0 ? tokens.primary : tokens.foregroundMuted}
-              />
+            <View>
+              <IconButton
+                label={
+                  notificationCount > 0
+                    ? `Notifications, ${notificationCount} unread`
+                    : 'Notifications'
+                }
+                variant="outline"
+                onPress={onOpenNotifications}
+              >
+                <Bell
+                  size={18}
+                  color={notificationCount > 0 ? tokens.primary : tokens.foregroundMuted}
+                />
+              </IconButton>
+              {notificationCount > 0 ? (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    right: -6,
+                    top: -6,
+                    minWidth: 20,
+                    height: 20,
+                    paddingHorizontal: 5,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: tokens.primary,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: tokens.primaryForeground,
+                      fontFamily: 'SpaceGrotesk_600SemiBold',
+                      fontSize: 11,
+                      lineHeight: 14,
+                    }}
+                  >
+                    {notificationCount > 99 ? '99+' : notificationCount}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          )}
+          {!!onOpenSync && (
+            <IconButton label={syncLabel ?? copy.syncLabel} variant="outline" onPress={onOpenSync}>
+              {syncIcon ?? <ShieldCheck size={18} color={tokens.foregroundMuted} />}
             </IconButton>
           )}
         </View>
@@ -84,36 +116,40 @@ export function HomeHeader({
           variant="outline"
           size="sm"
           onPress={onChooseDate}
+          accessibilityLabel={`Spending period, ${dateLabel}`}
           style={{ flex: 1, justifyContent: 'flex-start', paddingHorizontal: 10 }}
         >
-          <CalendarDays size={15} color={tokens.foregroundMuted} /> {dateLabel}
+          <CalendarDays size={15} color={tokens.foregroundMuted} style={{ marginRight: 6 }} />
+          {dateLabel}
         </Button>
         <Button
           variant="outline"
           size="sm"
           onPress={() => setAccountOpen(true)}
+          accessibilityLabel={`${copy.accountFilterLabel}, ${selectedAccount?.name ?? copy.allAccounts}`}
           style={{ flex: 1, justifyContent: 'flex-start', paddingHorizontal: 10 }}
         >
-          {selectedAccount?.name ?? 'All accounts'}
+          {selectedAccount?.name ?? copy.allAccounts}
         </Button>
-        <IconButton
-          label={searchOpen ? 'Hide transaction search' : 'Search transactions'}
-          variant="outline"
-          onPress={() => setSearchOpen((open) => !open)}
-        >
-          <MagnifyingGlass size={17} color={tokens.foreground} />
-        </IconButton>
       </View>
-      {!!searchOpen && (
+      <View style={{ justifyContent: 'center' }}>
         <Input
-          accessibilityLabel="Search transactions"
-          placeholder="Search transactions"
+          accessibilityLabel={copy.searchLabel}
+          placeholder={copy.searchPlaceholder}
           value={search}
           onChangeText={onSearchChange}
-          autoFocus
+          returnKeyType="search"
+          style={{ minHeight: 44, paddingLeft: 40 }}
         />
-      )}
-      <Sheet visible={accountOpen} onClose={() => setAccountOpen(false)} title="Choose account">
+        <View pointerEvents="none" style={{ position: 'absolute', left: 14 }}>
+          <MagnifyingGlass size={16} color={tokens.foregroundMuted} />
+        </View>
+      </View>
+      <Sheet
+        visible={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        title={copy.accountFilterLabel}
+      >
         <View style={{ gap: 6 }}>
           <Button
             variant={selectedAccountId ? 'ghost' : 'primary'}
@@ -123,7 +159,7 @@ export function HomeHeader({
             }}
             style={{ justifyContent: 'flex-start' }}
           >
-            All accounts
+            {copy.allAccounts}
           </Button>
           {accounts.map((account) => (
             <Button
@@ -135,12 +171,9 @@ export function HomeHeader({
               }}
               style={{ justifyContent: 'flex-start' }}
             >
-              {account.name} · {account.currency}
+              {account.name}
             </Button>
           ))}
-          {!accounts.length && (
-            <Text style={{ color: tokens.foregroundMuted }}>No active accounts.</Text>
-          )}
         </View>
       </Sheet>
     </View>
