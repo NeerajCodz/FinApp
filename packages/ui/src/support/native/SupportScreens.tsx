@@ -10,6 +10,7 @@ import {
   SUPPORT_SUBJECT_MAX,
   supportErrorText,
   supportPrivacyNote,
+  crashTicketNote,
   supportStatusCopy,
   type ReportSubmission,
   type ReportTargetType,
@@ -153,13 +154,21 @@ export function SupportNewTicketScreen({
   categories,
   onBack,
   onSubmit,
+  initialCategory = '',
+  initialSubject = '',
+  linkedCrash = false,
 }: {
   categories: SupportOption[] | undefined;
+  /** Prefill (a ticket opened from a crash screen: category `bug`). */
+  initialCategory?: string;
+  initialSubject?: string;
+  /** The ticket carries a crash report; say so. */
+  linkedCrash?: boolean;
   onBack?: () => void;
   onSubmit: (input: { category: string; subject: string; message: string }) => Promise<unknown>;
 }) {
-  const [category, setCategory] = React.useState('');
-  const [subject, setSubject] = React.useState('');
+  const [category, setCategory] = React.useState(initialCategory);
+  const [subject, setSubject] = React.useState(initialSubject);
   const [message, setMessage] = React.useState('');
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -189,6 +198,7 @@ export function SupportNewTicketScreen({
           placeholder="Steps, what you expected, what happened. No passwords or card numbers."
           onChangeText={setMessage}
         />
+        {linkedCrash ? <Note>{crashTicketNote}</Note> : null}
         <Note>{supportPrivacyNote}</Note>
         {error ? <ErrorText>{error}</ErrorText> : null}
         <Button

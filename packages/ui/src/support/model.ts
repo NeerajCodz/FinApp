@@ -48,6 +48,10 @@ export const REPORT_DESCRIPTION_MAX = 2000;
 export const supportPrivacyNote =
   'Only what you write here is shared with the Finapp team. Your transactions, balances and chats stay private.';
 
+/** Shown on a ticket opened from a crash screen. */
+export const crashTicketNote =
+  'A crash report is attached: error details, app version and device type only. Add what you were doing if you can.';
+
 export function reportTitle(type: ReportTargetType): string {
   switch (type) {
     case 'user':
