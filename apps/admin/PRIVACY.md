@@ -29,6 +29,26 @@ and moderation**. Nothing else.
 - Email addresses, phone numbers, passwords and second-factor secrets.
 - IP addresses and device identifiers in the clear.
 
+## Crash reports
+
+When the web app, the mobile app or this console hits an error, it reports it (staff with
+`VIEW_CRASHES` see them under Crashes). A report holds diagnostics only:
+
+- error name, the message, stack and React component stack, all scrubbed on the device and again
+  on the server: emails, amounts, long numbers, quoted values (form entries), ids and usernames are
+  replaced with placeholders, URL query strings are dropped, sizes are capped. Code identifiers
+  such as a property name or a Convex function path are kept so errors stay diagnosable;
+- the screen route with ids stripped (`/group/:id/expenses`) and the last 20 breadcrumbs, which
+  are event kinds only (`nav:/groups`, `net:offline`);
+- app, component and backend versions, platform, OS version, device class or model, JS engine,
+  build channel, online state, time, Convex error code, and a client/backend version-skew flag;
+- a salted hash of a random install id, and the user id when signed in.
+
+Never included: amounts, notes, message text, form values or anything else from the app's data.
+Message, stacks and breadcrumbs are encrypted at rest. Reports are rate-limited per install,
+queued offline and kept 30 days; resolved crash groups are deleted after 180 days without new
+reports. The support AI diagnosis reads only these diagnostics.
+
 ## Protection at rest
 
 - **Encrypted** (AES-256-GCM, `convex/admin/crypto.ts`): support ticket subjects and messages,
