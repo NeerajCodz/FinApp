@@ -523,7 +523,12 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
   const previousReminderUserId = React.useRef<string | null>(null);
   const isConnected = connection.isWebSocketConnected;
   const authenticatedUserId = typeof currentProfile?._id === 'string' ? currentProfile._id : null;
-  const userId = authenticatedUserId ?? (!isConnected ? storedUserId : null);
+  // While online the profile query briefly reloads whenever the auth token refreshes or the
+  // socket reconnects. Keep the identity this device last validated during that window instead
+  // of dropping to null, which flashed the full-screen "Checking your account…" gate mid-use.
+  // A real sign-out still clears storedUserId (effect below), so this never outlives the session.
+  const profilePending = auth.isLoading || (auth.isAuthenticated && currentProfile === undefined);
+  const userId = authenticatedUserId ?? (!isConnected || profilePending ? storedUserId : null);
   const validatedOnline = Boolean(auth.isAuthenticated && isConnected && authenticatedUserId);
   const scopedStatus = statusUserId === userId ? status : emptyStatus;
   const scopedFailedEntries = statusUserId === userId ? failedEntries : [];
