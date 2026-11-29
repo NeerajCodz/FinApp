@@ -100,6 +100,26 @@
         "vitest": "^4.1.11",
       },
     },
+    "apps/ui": {
+      "name": "@finapp/ui-showcase",
+      "version": "1.11.0",
+      "dependencies": {
+        "@finapp/ui": "workspace:*",
+        "@finapp/widgets": "workspace:*",
+        "@vercel/analytics": "^2.0.1",
+        "@vercel/speed-insights": "^1.2.0",
+        "lucide-react": "^0.468.0",
+        "next": "^16.3.6",
+        "react": "19.2.3",
+        "react-dom": "19.2.3",
+      },
+      "devDependencies": {
+        "@types/react": "~19.2.4",
+        "@types/react-dom": "~19.2.4",
+        "typescript": "~6.0.3",
+        "vitest": "^4.1.11",
+      },
+    },
     "apps/web": {
       "name": "@finapp/web",
       "version": "1.11.0",
@@ -523,6 +543,8 @@
     "@finapp/mobile": ["@finapp/mobile@workspace:apps/mobile"],
 
     "@finapp/ui": ["@finapp/ui@workspace:packages/ui"],
+
+    "@finapp/ui-showcase": ["@finapp/ui-showcase@workspace:apps/ui"],
 
     "@finapp/web": ["@finapp/web@workspace:apps/web"],
 
