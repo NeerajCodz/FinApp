@@ -181,6 +181,7 @@ export {
   type GroupDetailMember,
   type GroupDetailActivity,
   type GroupDetailSettlement,
+  type GroupChatPreview,
 } from './GroupDetailScreen';
 export { TransactionsScreen, TransactionCards } from './TransactionsScreen';
 export type { TransactionTableItem, TransactionsScreenProps } from './TransactionsScreen';

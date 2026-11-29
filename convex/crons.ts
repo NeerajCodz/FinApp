@@ -22,6 +22,9 @@ crons.daily(
   {},
 );
 
+// Public API housekeeping: idempotency keys, OAuth codes, rate buckets, audit and webhook logs.
+crons.hourly('public API cleanup', { minuteUTC: 23 }, internal.publicApi.maintenance.cleanup, {});
+
 // Admin console: prunes usage counters past retention and snapshots storage and user totals.
 crons.daily(
   'admin usage rollup',

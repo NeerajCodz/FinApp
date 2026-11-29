@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import {
   Button,
   IconButton,
@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   ChartLineUp,
+  ChatCircle,
   Gear,
   Plus,
   Wallet,
@@ -22,8 +23,8 @@ import { formatMinor } from '@convex/shared/money';
 import { layoutTokens, space } from '../../tokens';
 import { simplifyDebts } from '@convex/splits/domain';
 import type { BalanceMap, TimelineJoin } from '../groupSettle';
-import { GroupChatScreen, type GroupChatScreenProps } from './GroupChatScreen';
-import { GroupTile, type GroupMetadata } from './GroupPrimitives';
+import type { GroupChatItem } from './GroupChatScreen';
+import { GroupAvatar, GroupTile, type GroupMetadata } from './GroupPrimitives';
 import {
   GroupExpenseTimeline,
   IllustratedState,
@@ -72,6 +73,13 @@ export type GroupDetailSettlement = {
   date?: string;
   note?: string;
 };
+export type GroupChatPreview = {
+  items: readonly GroupChatItem[];
+  loading: boolean;
+  canSend: boolean;
+  connected: boolean;
+  error?: string;
+};
 export type GroupDetailScreenProps = {
   group?: GroupMetadata & { name: string; currency: string; icon?: string; color?: string };
   loading: boolean;
@@ -99,7 +107,8 @@ export type GroupDetailScreenProps = {
   settlements: readonly GroupDetailSettlement[];
   settlementsLoading: boolean;
   settlementsError?: string;
-  chat: GroupChatScreenProps;
+  /** The latest messages, previewed here; the chat itself is its own screen. */
+  chat: GroupChatPreview;
   onBack: () => void;
   onOpenChat: () => void;
   onOpenAnalytics: () => void;
@@ -192,6 +201,11 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
             </Typography>
           ) : null}
         </View>
+        {p.group ? (
+          <IconButton label="Open group chat" variant="ghost" onPress={p.onOpenChat}>
+            <ChatCircle size={20} color={tokens.foreground} />
+          </IconButton>
+        ) : null}
         {p.group ? (
           <IconButton label="Group settings" variant="ghost" onPress={p.onOpenSettings}>
             <Gear size={20} color={tokens.foreground} />
@@ -468,20 +482,103 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
               ))}
             </SettleCard>
           )}
-          <GroupChatScreen
-            {...p.chat}
-            group={p.group}
-            members={p.members.map((member) => ({
-              ...member,
-              avatarUrl: member.avatarUrl ?? undefined,
-            }))}
-            embedded
-            onOpenGroup={p.onOpenBalances}
-            onAddExpense={p.onAddExpense}
-            onOpenSettings={p.onOpenSettings}
-          />
+          <RecentMessages chat={p.chat} onOpenChat={p.onOpenChat} />
         </>
       )}
     </ScrollView>
+  );
+}
+
+/** What a preview row says for a message: its text, or what was shared. */
+function groupChatPreviewText(item: GroupChatItem): string {
+  if (item.text) return item.text;
+  if (item.ai) return item.ai.status === 'error' ? 'FinAI couldn’t answer' : 'FinAI is replying…';
+  if (item.audioUrl !== undefined) return 'Voice message';
+  return item.attachmentUrl ? 'Shared a bill image' : 'Bill image no longer available';
+}
+
+/** The latest few messages with a way into the full chat screen (like the web group page). */
+function RecentMessages({ chat, onOpenChat }: { chat: GroupChatPreview; onOpenChat: () => void }) {
+  const { tokens } = useTheme();
+  const messages = (chat.items ?? []).filter((item) => item.kind === 'message').slice(-4);
+  return (
+    <SettleCard>
+      <SectionTitle
+        title="Recent messages"
+        action={
+          <Button size="sm" variant="ghost" onPress={onOpenChat}>
+            Open chat
+          </Button>
+        }
+      />
+      {messages.map((item) => {
+        const name = item.ownMessage ? 'You' : (item.sender ?? (item.ai ? 'FinAI' : 'Member'));
+        return (
+          <Pressable
+            key={item.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${name}: ${groupChatPreviewText(item)}. Open chat`}
+            onPress={onOpenChat}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space.sm,
+              paddingVertical: 6,
+              borderRadius: 12,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <GroupAvatar
+              name={name}
+              avatarUrl={item.senderAvatarUrl}
+              avatarId={item.senderAvatarId}
+              size={32}
+            />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="label" numberOfLines={1}>
+                {name}
+              </Typography>
+              <Typography
+                variant="caption"
+                numberOfLines={1}
+                style={{ color: tokens.foregroundMuted }}
+              >
+                {groupChatPreviewText(item)}
+              </Typography>
+            </View>
+            <Typography variant="caption" style={{ color: tokens.foregroundSubtle }}>
+              {item.date}
+            </Typography>
+          </Pressable>
+        );
+      })}
+      {!messages.length &&
+        (chat.loading ? (
+          <ListSkeleton rows={2} />
+        ) : chat.error ? (
+          <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
+            {chat.error}
+          </Typography>
+        ) : (
+          <IllustratedState
+            scene={chat.canSend ? 'group' : 'offline'}
+            title={chat.canSend ? 'No messages yet' : 'Chat is offline'}
+            description={
+              chat.canSend
+                ? 'Start the conversation with your group.'
+                : chat.connected
+                  ? 'Sync the group to load its messages.'
+                  : 'Connect and sync the group to load messages.'
+            }
+            action={
+              chat.canSend ? (
+                <Button variant="outline" onPress={onOpenChat}>
+                  <ChatCircle size={16} color={tokens.foreground} /> Open chat
+                </Button>
+              ) : undefined
+            }
+          />
+        ))}
+    </SettleCard>
   );
 }
