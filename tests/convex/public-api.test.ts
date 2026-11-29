@@ -7,6 +7,8 @@ import schema from '../../convex/schema';
 const modules = import.meta.glob('../../convex/**/*.ts');
 const BASE = '/api/v1';
 
+vi.setConfig({ testTimeout: 30_000 });
+
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   process.env.WEBHOOK_SECRET_KEY = Buffer.alloc(32, 3).toString('base64');

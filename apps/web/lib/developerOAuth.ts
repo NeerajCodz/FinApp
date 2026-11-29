@@ -65,6 +65,14 @@ type Credentials = {
   via: string;
 };
 
+function adminClientOrNull() {
+  try {
+    return convexAdminClient();
+  } catch {
+    return null;
+  }
+}
+
 export async function developerToken(form: URLSearchParams, credentials: Credentials) {
   const invalidClient = () =>
     Response.json(
@@ -76,7 +84,8 @@ export async function developerToken(form: URLSearchParams, credentials: Credent
     );
   if (credentials.clientAssertion) return invalidClient();
   const grantType = form.get('grant_type');
-  const client = convexClient();
+  const client = adminClientOrNull();
+  if (!client) return Response.json({ error: 'server_error' }, { status: 503 });
   const secret = credentials.clientSecret ? { clientSecret: credentials.clientSecret } : {};
   try {
     if (grantType === 'authorization_code') {
