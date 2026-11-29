@@ -4,17 +4,23 @@ import { formatMinor } from '@convex/shared/money';
 import { CashFlowChart } from '../../analytics/web/CashFlowChart';
 import { Meter } from '../../charts/web';
 import { FinanceEmptyState } from '../../finance/web/FinanceEmptyState';
+import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
+
+const flowCopy = homeCopy.cashFlow;
+const limitsCopy = homeCopy.categoryLimits;
 
 /** Cash flow beside "Category limits": the categories closest to their monthly limit. */
 export function HomeFlowLimits({
   data,
   currency,
+  onOpenAnalytics,
   onOpenCategory,
   onSeeAllCategories,
 }: {
   data: HomeDashboardData;
   currency: string;
+  onOpenAnalytics?: () => void;
   onOpenCategory: (id: string) => void;
   onSeeAllCategories: () => void;
 }) {
@@ -23,23 +29,29 @@ export function HomeFlowLimits({
       <section className="finance-home-panel finance-home-flow-panel">
         <div className="finance-home-section-heading">
           <div>
-            <span className="finance-eyebrow">YEAR TO DATE</span>
-            <h2>Cash flow</h2>
+            <span className="finance-eyebrow">{flowCopy.eyebrow}</span>
+            <h2>{flowCopy.title}</h2>
           </div>
-          <a href="/analytics">
-            Analytics <ArrowUpRight size={14} aria-hidden="true" />
-          </a>
+          {onOpenAnalytics ? (
+            <button type="button" onClick={onOpenAnalytics}>
+              {flowCopy.action} <ArrowUpRight size={14} aria-hidden="true" />
+            </button>
+          ) : (
+            <a href="/analytics">
+              {flowCopy.action} <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+          )}
         </div>
         <CashFlowChart buckets={data.cashFlow} currency={currency} />
       </section>
       <section className="finance-home-panel finance-home-budget-panel">
         <div className="finance-home-section-heading">
           <div>
-            <span className="finance-eyebrow">THIS MONTH</span>
-            <h2>Category limits</h2>
+            <span className="finance-eyebrow">{limitsCopy.eyebrow}</span>
+            <h2>{limitsCopy.title}</h2>
           </div>
           <button type="button" onClick={onSeeAllCategories}>
-            See all
+            {limitsCopy.action}
           </button>
         </div>
         {data.categoryLimits.length ? (
@@ -79,9 +91,9 @@ export function HomeFlowLimits({
           <FinanceEmptyState
             kind="budget"
             compact
-            title="No category limits yet"
-            description="Set a monthly limit on a category to track spending against it."
-            action={<a href="/categories">Set a category limit</a>}
+            title={limitsCopy.emptyTitle}
+            description={limitsCopy.emptyDescription}
+            action={<a href="/categories">{limitsCopy.emptyAction}</a>}
           />
         )}
       </section>

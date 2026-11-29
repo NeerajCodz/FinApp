@@ -16,6 +16,7 @@ export function HomeDashboard(props: HomeDashboardProps) {
       <HomeFlowLimits
         data={props.data}
         currency={props.currency}
+        onOpenAnalytics={props.onOpenAnalytics}
         onOpenCategory={props.onOpenCategory}
         onSeeAllCategories={props.onSeeAllCategories}
       />

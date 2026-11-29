@@ -1,8 +1,12 @@
 import React from 'react';
 import { ArrowUpRight, PiggyBank } from 'lucide-react';
 import { formatMinor } from '@convex/shared/money';
+import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
 import { FinanceEmptyState } from '../../finance/web/FinanceEmptyState';
+
+const goalsCopy = homeCopy.goals;
+const categoriesCopy = homeCopy.categories;
 
 export function HomeGoalsCategories({
   data,
@@ -28,11 +32,11 @@ export function HomeGoalsCategories({
       <section className="finance-home-panel">
         <div className="finance-home-section-heading">
           <div>
-            <span className="finance-eyebrow">BUILDING TOWARD</span>
-            <h2>Savings &amp; goals</h2>
+            <span className="finance-eyebrow">{goalsCopy.eyebrow}</span>
+            <h2>{goalsCopy.title}</h2>
           </div>
           <button type="button" onClick={onSeeAllGoals}>
-            See all
+            {goalsCopy.action}
           </button>
         </div>
         {data.goals.length ? (
@@ -74,20 +78,20 @@ export function HomeGoalsCategories({
           <FinanceEmptyState
             kind="goal"
             compact
-            title="No active savings goals yet"
-            description="Set a target and build progress one contribution at a time."
-            action={<a href="/goals">Create a goal</a>}
+            title={goalsCopy.emptyTitle}
+            description={goalsCopy.emptyDescription}
+            action={<a href="/goals">{goalsCopy.emptyAction}</a>}
           />
         )}
       </section>
       <section className="finance-home-panel">
         <div className="finance-home-section-heading">
           <div>
-            <span className="finance-eyebrow">THIS PERIOD</span>
-            <h2>Spend by category</h2>
+            <span className="finance-eyebrow">{categoriesCopy.eyebrow}</span>
+            <h2>{categoriesCopy.title}</h2>
           </div>
           <button type="button" onClick={onSeeAllCategories}>
-            See all
+            {categoriesCopy.action}
           </button>
         </div>
         {data.categories.length ? (
@@ -119,9 +123,9 @@ export function HomeGoalsCategories({
           <FinanceEmptyState
             kind="category"
             compact
-            title="No spending recorded in this period"
-            description="Category spending appears when transactions are posted."
-            action={<a href="/categories">Browse categories</a>}
+            title={categoriesCopy.emptyTitle}
+            description={categoriesCopy.emptyDescription}
+            action={<a href="/categories">{categoriesCopy.emptyAction}</a>}
           />
         )}
       </section>

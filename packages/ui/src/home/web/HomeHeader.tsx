@@ -2,6 +2,9 @@ import React from 'react';
 import { Bell, CalendarDays, Search, ShieldCheck } from 'lucide-react';
 import type { HomeAccountOption } from '../types';
 import { CustomSelect } from '@finapp/ui/web';
+import { homeCopy } from '../copy';
+
+const copy = homeCopy.header;
 
 /** Trigger styling that matches the other toolbar controls (same height, radius and type). */
 const accountTriggerStyle: React.CSSProperties = {
@@ -41,9 +44,9 @@ export function HomeHeader({
   return (
     <header className="finance-home-toolbar">
       <div className="finance-home-title">
-        <span className="finance-eyebrow">PERSONAL FINANCE</span>
-        <h1>Home</h1>
-        <p>Your money, clearly in view.</p>
+        <span className="finance-eyebrow">{copy.eyebrow}</span>
+        <h1>{copy.title}</h1>
+        <p>{copy.subtitle}</p>
       </div>
       <div className="finance-home-controls">
         <button className="finance-home-filter" type="button" onClick={onChooseDate}>
@@ -52,12 +55,12 @@ export function HomeHeader({
         </button>
         <CustomSelect
           className="finance-home-account-filter"
-          aria-label="Filter by account"
+          aria-label={copy.accountFilterLabel}
           value={selectedAccountId}
           style={accountTriggerStyle}
           onChange={(event) => onAccountChange(event.currentTarget.value)}
         >
-          <option value="">All accounts</option>
+          <option value="">{copy.allAccounts}</option>
           {accounts.map((account) => (
             <option key={account.id} value={account.id}>
               {account.name}
@@ -66,10 +69,10 @@ export function HomeHeader({
         </CustomSelect>
         <label className="finance-home-search">
           <Search size={16} aria-hidden="true" />
-          <span className="finance-sr-only">Search transactions</span>
+          <span className="finance-sr-only">{copy.searchLabel}</span>
           <input
-            aria-label="Search transactions"
-            placeholder="Search"
+            aria-label={copy.searchLabel}
+            placeholder={copy.searchPlaceholder}
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
           />
@@ -98,7 +101,7 @@ export function HomeHeader({
             <button
               className="finance-home-sync"
               type="button"
-              aria-label="Open sync status"
+              aria-label={copy.syncLabel}
               onClick={onOpenSync}
             >
               <ShieldCheck size={18} aria-hidden="true" />

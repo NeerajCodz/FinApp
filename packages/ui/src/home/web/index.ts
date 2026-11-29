@@ -9,3 +9,12 @@ export { HomeGoalsCategories } from './HomeGoalsCategories';
 export type { HomeDashboardProps, HomePerson, HomeAccountOption } from '../types';
 export type { HomeDashboardData, HomeBucket, HomeTransactionItem, HomeRecord } from '../model';
 export { buildHomeDashboard } from '../model';
+export {
+  formatHomeDateLabel,
+  homeCopy,
+  homeMetricOrder,
+  homePeriodOptions,
+  homePeriodRange,
+  homeSectionOrder,
+  parseHomeCustomDate,
+} from '../copy';

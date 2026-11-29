@@ -3,7 +3,10 @@ import { ArrowUpRight as OpenIcon } from 'lucide-react';
 import { TransactionRow } from '@finapp/ui/finance';
 import { formatTransactionDate } from '../../finance/datetime';
 import { FinanceEmptyState } from '../../finance/web/FinanceEmptyState';
+import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
+
+const copy = homeCopy.recent;
 
 export function HomeRecent({
   data,
@@ -20,11 +23,11 @@ export function HomeRecent({
     <section className="finance-home-panel finance-home-recent-panel">
       <div className="finance-home-section-heading">
         <div>
-          <span className="finance-eyebrow">LATEST ACTIVITY</span>
-          <h2>Recent transactions</h2>
+          <span className="finance-eyebrow">{copy.eyebrow}</span>
+          <h2>{copy.title}</h2>
         </div>
         <button type="button" onClick={onSeeAll}>
-          View all <OpenIcon size={14} aria-hidden="true" />
+          {copy.action} <OpenIcon size={14} aria-hidden="true" />
         </button>
       </div>
       {data.transactions.length ? (
@@ -46,6 +49,7 @@ export function HomeRecent({
                   transaction.type as 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment'
                 }
                 semanticType={transaction.groupId ? 'split' : undefined}
+                status={transaction.status === 'pending' ? copy.pending : undefined}
                 onPress={() => onOpenTransaction(transaction.id)}
               />
             </div>
@@ -55,8 +59,8 @@ export function HomeRecent({
         <FinanceEmptyState
           kind="activity"
           compact
-          title="No transactions match your filters"
-          description="Recent activity will appear here when it matches the selected filters."
+          title={copy.emptyTitle}
+          description={copy.emptyDescription}
         />
       )}
     </section>
