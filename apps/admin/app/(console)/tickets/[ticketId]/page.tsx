@@ -340,6 +340,11 @@ function TicketView({ ticketId }: { ticketId: Id<'supportTickets'> }) {
             <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
             <Pill tone={priorityTone(ticket.priority)}>{ticket.priority}</Pill>
             <Pill>{ticket.categoryLabel}</Pill>
+            {ticket.crashGroupId ? (
+              <Link href={`/crashes/${ticket.crashGroupId}`}>
+                <Pill tone="bad">Linked crash report</Pill>
+              </Link>
+            ) : null}
             <span className="admin-muted">opened {formatDate(ticket.createdAt, true)}</span>
           </div>
         </div>

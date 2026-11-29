@@ -200,3 +200,13 @@ export function priorityTone(priority: string) {
       ? ('warn' as const)
       : undefined;
 }
+
+export function crashTone(status: string) {
+  return status === 'regressed'
+    ? ('bad' as const)
+    : status === 'new'
+      ? ('warn' as const)
+      : status === 'resolved'
+        ? ('good' as const)
+        : ('accent' as const);
+}

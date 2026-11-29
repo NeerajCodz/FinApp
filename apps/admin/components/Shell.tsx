@@ -8,6 +8,7 @@ import { useConvexAuth, useQuery } from 'convex/react';
 import {
   Activity,
   BarChart3,
+  Bug,
   Crown,
   Flag,
   LayoutDashboard,
@@ -30,6 +31,7 @@ import { Avatar, Button, Spinner, useTheme } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { AdminPermission } from '@convex/admin/permissions';
 import { AdminProvider, type StaffMe } from '@/lib/admin';
+import { CrashAlertBanner } from './CrashAlerts';
 
 type NavItem = {
   href: string;
@@ -45,6 +47,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { href: '/', label: 'Dashboard', icon: LayoutDashboard, any: ['VIEW_ANALYTICS'] },
       { href: '/analytics', label: 'Analytics', icon: BarChart3, any: ['VIEW_ANALYTICS'] },
+      { href: '/crashes', label: 'Crashes', icon: Bug, any: ['VIEW_CRASHES'] },
     ],
   },
   {
@@ -264,6 +267,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 </div>
               </div>
             ) : null}
+            <CrashAlertBanner />
             {children}
           </main>
         </div>
