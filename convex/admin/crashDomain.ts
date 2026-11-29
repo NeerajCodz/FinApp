@@ -62,6 +62,12 @@ export function cleanLabel(value: unknown, max: number = CRASH_LIMITS.short): st
   return clean || undefined;
 }
 
+/** Control characters (except tab and newline), built without a regex literal for lint. */
+const CONTROL_CHARS = new RegExp(
+  `[${String.fromCharCode(0)}-${String.fromCharCode(8)}${String.fromCharCode(11)}-${String.fromCharCode(31)}]`,
+  'g',
+);
+
 function cap(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
@@ -85,7 +91,7 @@ export function scrubText(value: unknown, max: number = CRASH_LIMITS.message): s
       .replace(OPAQUE_ID, '<id>')
       .replace(LONG_NUMBER, '<num>')
       .replace(USERNAME, '$1@<user>')
-      .replace(/[\u0000-\u0008\u000b-\u001f]/g, '')
+      .replace(CONTROL_CHARS, '')
       .trim(),
     max,
   );
