@@ -39,3 +39,46 @@ describe('home dashboard category limits', () => {
     expect(dashboard().categoryLimits[0]?.spentMinor).toBe(1000n);
   });
 });
+
+describe('home dashboard with no or partial local data', () => {
+  const empty = {
+    now,
+    startAt: now - 86_400_000,
+    endAt: now + 1,
+    currency: 'INR',
+    accounts: [],
+    transactions: [],
+    categories: [],
+    groups: [],
+    groupMembers: [],
+    recurringRules: [],
+    goals: [],
+    goalContributions: [],
+  };
+
+  it('builds an empty dashboard before anything has synced', () => {
+    const data = buildHomeDashboard(empty);
+    expect(data.balanceMinor).toBe(0n);
+    expect(data.upcomingBillsCount).toBe(0);
+    expect(data.cashFlow).toHaveLength(12);
+    expect(data.transactions).toEqual([]);
+    expect(data.categoryLimits).toEqual([]);
+  });
+
+  it('tolerates records with missing fields', () => {
+    expect(() =>
+      buildHomeDashboard({
+        ...empty,
+        search: 'x',
+        accounts: [{ id: 'a' }],
+        transactions: [{ id: 't' }, { id: 'u', status: 'posted', occurredAt: now }],
+        categories: [{}],
+        groups: [{ id: 'g' }],
+        groupMembers: [{}],
+        recurringRules: [{ id: 'r' }],
+        goals: [{ id: 'goal' }],
+        goalContributions: [{}],
+      }),
+    ).not.toThrow();
+  });
+});
