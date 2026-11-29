@@ -29,6 +29,8 @@ export const ADMIN_PERMISSIONS = [
   'MANAGE_REPORTS',
   'MANAGE_ANNOUNCEMENTS',
   'MANAGE_SETTINGS',
+  'VIEW_CRASHES',
+  'MANAGE_CRASHES',
 ] as const;
 
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -65,6 +67,14 @@ export const PERMISSION_LABELS: Record<AdminPermission, { label: string; descrip
     description: 'Post system notices to everyone.',
   },
   MANAGE_SETTINGS: { label: 'Manage settings', description: 'Console settings.' },
+  VIEW_CRASHES: {
+    label: 'View crashes',
+    description: 'Crash groups, occurrences, version skew and AI diagnosis.',
+  },
+  MANAGE_CRASHES: {
+    label: 'Manage crashes',
+    description: 'Set crash status, mark resolved versions, dismiss crash alerts.',
+  },
 };
 
 /** The Owner role's position: above anything a role editor can produce. */

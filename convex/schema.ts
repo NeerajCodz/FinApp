@@ -1090,8 +1090,13 @@ export default defineSchema({
     createdAt: timestamp,
     updatedAt: timestamp,
     closedAt: optionalTime,
+    /** A crash this ticket was opened from (`crashReports.clientId`) and its group. */
+    crashClientId: optionalText,
+    crashGroupId: v.optional(v.id('crashGroups')),
   })
     .index('by_user_updatedAt', ['userId', 'updatedAt'])
+    .index('by_crashClientId', ['crashClientId'])
+    .index('by_crashGroup', ['crashGroupId'])
     .index('by_status_updatedAt', ['status', 'updatedAt'])
     .index('by_assignee_updatedAt', ['assigneeId', 'updatedAt'])
     .index('by_updatedAt', ['updatedAt'])
@@ -1155,4 +1160,85 @@ export default defineSchema({
     updatedAt: timestamp,
     updatedBy: v.optional(v.id('users')),
   }).index('by_key', ['key']),
+  /**
+   * Crash occurrences reported by the apps. Diagnostics only: scrubbed error name and title,
+   * versions, platform and device class. Stack, component stack, breadcrumbs and the scrubbed
+   * message are encrypted in `details`. The install id is a salted hash. Pruned after 30 days.
+   */
+  crashReports: defineTable({
+    groupId: v.id('crashGroups'),
+    /** Client-generated id, so a support ticket can link to a report that is still queued. */
+    clientId: v.string(),
+    userId: v.optional(v.id('users')),
+    installHash: v.string(),
+    kind: v.string(),
+    platform: v.string(),
+    appVersion: v.string(),
+    /** The backend version that received the report (authoritative). */
+    backendVersion: v.string(),
+    /** The backend version the client last saw (from `system.info`). */
+    clientBackendVersion: optionalText,
+    channel: optionalText,
+    osVersion: optionalText,
+    deviceModel: optionalText,
+    jsEngine: optionalText,
+    route: optionalText,
+    convexCode: optionalText,
+    online: v.boolean(),
+    skew: optionalText,
+    /** Encrypted JSON: message, stack, componentStack, breadcrumbs. */
+    details: v.string(),
+    occurredAt: timestamp,
+    receivedAt: timestamp,
+  })
+    .index('by_group_receivedAt', ['groupId', 'receivedAt'])
+    .index('by_receivedAt', ['receivedAt'])
+    .index('by_install_receivedAt', ['installHash', 'receivedAt'])
+    .index('by_clientId', ['clientId']),
+  /** Crashes grouped by fingerprint (error name, normalized message, top stack frames). */
+  crashGroups: defineTable({
+    fingerprint: v.string(),
+    name: v.string(),
+    /** Scrubbed, normalized message. */
+    title: v.string(),
+    topFrame: optionalText,
+    status: v.union(
+      v.literal('new'),
+      v.literal('investigating'),
+      v.literal('resolved'),
+      v.literal('regressed'),
+    ),
+    resolvedInVersion: optionalText,
+    count: v.number(),
+    userCount: v.number(),
+    /** Capped list of affected users (for counting distinct users). */
+    affectedUserIds: v.array(v.id('users')),
+    versions: v.array(v.object({ version: v.string(), count: v.number() })),
+    platforms: v.array(v.object({ platform: v.string(), count: v.number() })),
+    lastVersion: v.string(),
+    skewCount: v.number(),
+    firstSeen: timestamp,
+    lastSeen: timestamp,
+    lastSpikeAlertAt: optionalTime,
+    /** Encrypted JSON from the AI diagnosis. */
+    aiDiagnosis: optionalText,
+    aiDiagnosedAt: optionalTime,
+  })
+    .index('by_fingerprint', ['fingerprint'])
+    .index('by_lastSeen', ['lastSeen'])
+    .index('by_status_lastSeen', ['status', 'lastSeen']),
+  /** Alerts for staff with VIEW_CRASHES: new groups, spikes, regressions, version skew. */
+  crashAlerts: defineTable({
+    kind: v.union(v.literal('new'), v.literal('spike'), v.literal('regression'), v.literal('skew')),
+    groupId: v.optional(v.id('crashGroups')),
+    /** Dedupe key ("skew:1.11.2>1.10.1:2026-11-29"). */
+    key: v.string(),
+    detail: v.string(),
+    createdAt: timestamp,
+    acknowledgedAt: optionalTime,
+    acknowledgedBy: v.optional(v.id('users')),
+  })
+    .index('by_createdAt', ['createdAt'])
+    .index('by_key', ['key'])
+    .index('by_acknowledgedAt', ['acknowledgedAt', 'createdAt']),
 });
