@@ -36,6 +36,7 @@
       "browser": "./src/support/web/index.ts",
       "default": "./src/support/web/index.ts"
     },
+    "./crash/web": "./src/crash/web.tsx",
     "./chat": {
       "react-native": "./src/chat/native/index.ts",
       "browser": "./src/chat/web/index.ts",
