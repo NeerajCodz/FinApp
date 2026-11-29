@@ -120,6 +120,32 @@ export type ReleaseNotes = {
  */
 export const RELEASE_NOTES: readonly ReleaseNotes[] = [
   {
+    version: '1.12.0',
+    summary: 'A developer platform, support from your profile, and a mobile app that matches web.',
+    highlights: [
+      {
+        title: 'FinApp API',
+        detail: 'Connect your own apps with access tokens, OAuth apps and webhooks.',
+      },
+      {
+        title: 'Support and reports',
+        detail: 'Open a ticket or report a problem from your profile.',
+      },
+      {
+        title: 'Mobile Home and chats',
+        detail: 'The same Home as web, and full-screen FinAI, group and direct chats.',
+      },
+      {
+        title: 'Update prompts',
+        detail: 'The app tells you when a new version is out and opens the right download.',
+      },
+      {
+        title: 'Crash reports',
+        detail: 'When something breaks we learn what broke, never your data.',
+      },
+    ],
+  },
+  {
     version: '1.11.0',
     summary: 'Budgets fold into categories, new charts and a new notifications inbox.',
     highlights: [

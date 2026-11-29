@@ -2,6 +2,14 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.0
+
+- Native home sections match web; shared home copy (`home/copy.ts`); `CalendarClock` and
+  `PiggyBank` native icons.
+- Native chat frame, header and route options for full-screen chats; FinAI history view.
+- Support, report and developer settings screens; crash reporter.
+- `apps/ui` showcase documents every export.
+
 ## 1.11.2
 
 - Add an accessible direct-chat action alongside group-card navigation.

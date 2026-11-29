@@ -2,6 +2,18 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.0
+
+- Schema 10. Public API: `/api/v1` HTTP routes, `personalAccessTokens`, `developerApps` and
+  grants (OAuth 2.1 + PKCE), webhooks with signed deliveries and retries, rate limits,
+  idempotency, developer audit; env `WEBHOOK_SECRET_KEY` (optional `PUBLIC_API_IP_SALT`,
+  `PUBLIC_API_URL`).
+- Admin: roles and permissions, bans enforced in auth, usage counters (event kinds only),
+  analytics, audit log, support tickets with AI triage, reports, announcements; env
+  `ADMIN_DATA_KEY`; bootstrap with `admin/roles:bootstrapOwner`.
+- Crash reports: ingest, fingerprint grouping, regressions, version-skew alerts, AI diagnosis,
+  30-day pruning.
+
 ## 1.11.2
 
 - Version alignment only; no backend API or schema changes in this release.
