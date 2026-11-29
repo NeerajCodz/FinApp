@@ -168,7 +168,13 @@ export const categories = query({
 });
 
 export const create = mutation({
-  args: { category: v.string(), subject: v.string(), message: v.string() },
+  args: {
+    category: v.string(),
+    subject: v.string(),
+    message: v.string(),
+    /** Opened from a crash screen: the crash report's client id (it may still be queued). */
+    crashClientId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
     if (!user || user.deletedAt !== undefined) throw supportError('AUTH_REQUIRED');
@@ -188,6 +194,21 @@ export const create = mutation({
       throw supportError('SUPPORT_TOO_MANY_OPEN');
     const now = Date.now();
     const context = cryptoContext.ticket(String(user._id));
+    const crashClientId =
+      args.crashClientId && /^[0-9a-f]{16,64}$/.test(args.crashClientId)
+        ? args.crashClientId
+        : undefined;
+    // Link only to a report from this user (or one not signed in, e.g. a crash at startup).
+    const crash = crashClientId
+      ? await ctx.db
+          .query('crashReports')
+          .withIndex('by_clientId', (q) => q.eq('clientId', crashClientId))
+          .first()
+      : null;
+    const crashGroupId =
+      crash && (crash.userId === undefined || crash.userId === user._id)
+        ? crash.groupId
+        : undefined;
     const ticketId = await ctx.db.insert('supportTickets', {
       number: await nextTicketNumber(ctx),
       userId: user._id,
@@ -201,6 +222,8 @@ export const create = mutation({
       userUnread: false,
       createdAt: now,
       updatedAt: now,
+      ...(crashClientId && (!crash || crashGroupId) ? { crashClientId } : {}),
+      ...(crashGroupId ? { crashGroupId } : {}),
     });
     const ticket = (await ctx.db.get(ticketId))!;
     await appendMessage(ctx, ticket, user._id, 'user', message, false);
@@ -398,6 +421,7 @@ export const staffDetail = query({
           .map((other) => ticketSummary(ctx, other)),
       ),
       canManage: admin.permissions.has('MANAGE_TICKETS'),
+      crashGroupId: admin.permissions.has('VIEW_CRASHES') ? (ticket.crashGroupId ?? null) : null,
     };
   },
 });
