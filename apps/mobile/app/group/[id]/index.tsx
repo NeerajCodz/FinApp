@@ -1,13 +1,11 @@
 import React from 'react';
-import { useMutation, useQuery } from 'convex/react';
-import * as ImagePicker from 'expo-image-picker';
+import { useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { formatMinor } from '@convex/shared/money';
 import { router, useLocalSearchParams } from 'expo-router';
 import { recordTime } from '@finapp/ui/chat';
 import { useNudge } from '@/hooks/useNudge';
-import { useFinaiDecide } from '@/hooks/useFinaiDecide';
 import { useGroupLedger } from '@/hooks/useGroupLedger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import {
@@ -57,16 +55,9 @@ export default function GroupHomeScreen() {
   );
   const chatMessages = useQuery(
     api.groups.queries.chatMessages,
-    canUseGroupChat ? { groupId: cloudGroupId as Id<'groups'>, limit: 20 } : 'skip',
+    canUseGroupChat ? { groupId: cloudGroupId as Id<'groups'>, limit: 6 } : 'skip',
   );
-  const createChatUploadUrl = useMutation(api.groups.mutations.createChatUploadUrl);
-  const sendChatText = useMutation(api.groups.mutations.sendChatText);
-  const decideFinai = useFinaiDecide();
   const { nudge } = useNudge();
-  const sendBillAttachment = useMutation(api.groups.mutations.sendBillAttachment);
-  const [chatDraft, setChatDraft] = React.useState('');
-  const [chatPending, setChatPending] = React.useState(false);
-  const [chatError, setChatError] = React.useState('');
   const expenseMetadata = (expense: LocalRecord) => {
     const category = categories.data?.find(
       (record) =>
@@ -84,88 +75,6 @@ export default function GroupHomeScreen() {
     };
   };
 
-  async function submitChatMessage() {
-    if (!canUseGroupChat) {
-      setChatError(
-        isConnected
-          ? 'Sync this group before sending messages.'
-          : 'You are offline. Reconnect to send group messages.',
-      );
-      return;
-    }
-    if (!chatDraft.trim() || chatPending) return;
-    setChatPending(true);
-    setChatError('');
-    try {
-      await sendChatText({
-        groupId: cloudGroupId as Id<'groups'>,
-        text: chatDraft.trim(),
-      });
-      setChatDraft('');
-    } catch (cause) {
-      setChatError(cause instanceof Error ? cause.message : 'Could not send this message.');
-    } finally {
-      setChatPending(false);
-    }
-  }
-
-  async function pickBillImage() {
-    if (!canUseGroupChat) {
-      setChatError(
-        isConnected
-          ? 'Sync this group before uploading attachments.'
-          : 'You are offline. Reconnect to upload a group attachment.',
-      );
-      return;
-    }
-    if (chatPending) return;
-    setChatError('');
-    let selection: ImagePicker.ImagePickerResult;
-    try {
-      selection = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.85,
-      });
-    } catch (cause) {
-      setChatError(cause instanceof Error ? cause.message : 'Could not open the image picker.');
-      return;
-    }
-    if (selection.canceled) return;
-    const asset = selection.assets[0];
-    const mimeType = asset?.mimeType?.toLowerCase();
-    if (
-      !asset ||
-      !mimeType ||
-      !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) ||
-      (asset.fileSize !== undefined && asset.fileSize > 5 * 1024 * 1024)
-    ) {
-      setChatError('Choose a JPEG, PNG, or WebP bill image up to 5 MB.');
-      return;
-    }
-    setChatPending(true);
-    try {
-      const uploadUrl = await createChatUploadUrl({ groupId: cloudGroupId as Id<'groups'> });
-      const image = await (await fetch(asset.uri)).blob();
-      if (!image.size || image.size > 5 * 1024 * 1024) throw new Error('INVALID_BILL_IMAGE');
-      const response = await fetch(uploadUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': mimeType },
-        body: image,
-      });
-      if (!response.ok) throw new Error('BILL_UPLOAD_FAILED');
-      const result = (await response.json()) as { storageId?: string };
-      if (!result.storageId) throw new Error('BILL_UPLOAD_FAILED');
-      const messageId = await sendBillAttachment({
-        groupId: cloudGroupId as Id<'groups'>,
-        storageId: result.storageId as Id<'_storage'>,
-      });
-      if (!messageId) throw new Error('INVALID_BILL_IMAGE');
-    } catch (cause) {
-      setChatError(cause instanceof Error ? cause.message : 'Could not upload this bill image.');
-    } finally {
-      setChatPending(false);
-    }
-  }
   const groupSettlementIds = recordIds(group ?? {});
   const recentSettlements = (localSettlements.data ?? [])
     .filter(
@@ -193,71 +102,24 @@ export default function GroupHomeScreen() {
         `Member ${memberId.slice(-6)}`,
     );
   };
-  const chatTimelineItems = [
-    ...recent.map((expense) => ({
-      id: `expense:${recordId(expense)}`,
-      kind: 'expense' as const,
-      createdAt: recordTime(expense),
-      expense,
-    })),
-    ...recentSettlements.map((settlement) => ({
-      id: `settlement:${recordId(settlement)}`,
-      kind: 'settlement' as const,
-      createdAt: recordTime(settlement),
-      settlement,
-    })),
-    ...(chatMessages ?? []).map((message) => ({
-      id: `message:${message.id}`,
-      kind: 'message' as const,
-      createdAt: message.createdAt,
-      message,
-    })),
-  ].sort((left, right) => left.createdAt - right.createdAt);
-  const groupChatItems: GroupChatItem[] = chatTimelineItems.map((item) => {
-    const date = new Date(item.createdAt).toLocaleString();
-    if (item.kind === 'message') {
-      const message = item.message;
-      const ownMessage = message.senderId === userId;
-      return {
-        id: item.id,
-        kind: 'message',
-        date,
-        accessibleLabel: `${ownMessage ? 'You' : message.senderName}, ${date}`,
-        sender: message.senderName,
-        senderAvatarUrl: message.senderAvatarUrl,
-        senderAvatarId: message.senderAvatarId,
-        ownMessage,
-        text: message.kind === 'text' || message.kind === 'ai' ? message.text : undefined,
-        attachmentUrl: message.kind === 'bill' ? message.attachmentUrl : undefined,
-        ai: message.ai,
-      };
-    }
-    if (item.kind === 'expense') {
-      const expense = item.expense;
-      return {
-        id: item.id,
-        kind: 'expense',
-        date: formatTransactionDate(recordTime(expense), Boolean(expense.hasTime)),
-        accessibleLabel: `Shared expense: ${String(expense.title ?? 'Group expense')}`,
-        title: String(expense.title ?? 'Group expense'),
-        amountMinor: expense.amountMinor as bigint,
-        currency: String(group?.currency ?? ledger?.currency ?? ''),
-        ...expenseMetadata(expense),
-        onPress: () =>
-          router.push({ pathname: '/transaction/[id]', params: { id: recordId(expense) } }),
-      };
-    }
-    const settlement = item.settlement;
-    const from = settlementMemberName(String(settlement.fromUserId));
-    const to = settlementMemberName(String(settlement.toUserId));
+  // The group home previews the latest messages; the chat route is the full conversation.
+  const groupChatItems: GroupChatItem[] = (chatMessages ?? []).map((message) => {
+    const date = new Date(message.createdAt).toLocaleString();
+    const ownMessage = message.senderId === userId;
     return {
-      id: item.id,
-      kind: 'settlement',
-      date: formatTransactionDate(recordTime(settlement), true),
-      accessibleLabel: `Settlement: ${from} paid ${to}`,
-      title: `${from} paid ${to}`,
-      amountMinor: settlement.amountMinor as bigint,
-      currency: String(group?.currency ?? ledger?.currency ?? ''),
+      id: `message:${message.id}`,
+      kind: 'message',
+      createdAt: message.createdAt,
+      date,
+      accessibleLabel: `${ownMessage ? 'You' : message.senderName}, ${date}`,
+      sender: message.senderName,
+      senderAvatarUrl: message.senderAvatarUrl,
+      senderAvatarId: message.senderAvatarId,
+      ownMessage,
+      text: message.kind === 'text' || message.kind === 'ai' ? message.text : undefined,
+      attachmentUrl: message.kind === 'bill' ? message.attachmentUrl : undefined,
+      ...(message.kind === 'audio' ? { audioUrl: message.attachmentUrl } : {}),
+      ai: message.ai,
     };
   });
   const detailMembers: GroupDetailMember[] = remoteGroup?.members
@@ -381,32 +243,10 @@ export default function GroupHomeScreen() {
         settlementsLoading={localSettlements.loading}
         settlementsError={localSettlements.error?.message}
         chat={{
-          embedded: true,
-          group: group
-            ? {
-                name: String(group.name ?? 'Group'),
-                currency: String(group.currency ?? ledger?.currency ?? ''),
-                icon:
-                  remoteGroup?.icon ?? (typeof group.icon === 'string' ? group.icon : undefined),
-                color:
-                  remoteGroup?.color ?? (typeof group.color === 'string' ? group.color : undefined),
-              }
-            : undefined,
-          members: detailMembers.map((member) => ({
-            ...member,
-            avatarUrl: member.avatarUrl ?? undefined,
-          })),
           items: groupChatItems,
-          onFinaiDecide: decideFinai,
           loading: canUseGroupChat && chatMessages === undefined,
           canSend: canUseGroupChat,
           connected: isConnected,
-          draft: chatDraft,
-          pending: chatPending,
-          error: chatError || undefined,
-          onDraftChange: setChatDraft,
-          onSend: () => void submitChatMessage(),
-          onChooseBillImage: () => void pickBillImage(),
         }}
         onBack={() => router.back()}
         onOpenChat={() => router.push({ pathname: '/group/[id]/chat', params: { id: id ?? '' } })}

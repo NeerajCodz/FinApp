@@ -22,6 +22,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { recordId, recordIds } from '@/lib/ledger';
 import type { LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { ChatRouteOptions } from '@/components/ChatRouteOptions';
 
 const PAGE_SIZE = 30;
 
@@ -345,83 +346,101 @@ export default function GroupChatRoute() {
   }
 
   return (
-    <GroupChatScreen
-      group={
-        group
-          ? {
-              name: group.name ?? 'Group',
-              currency: group.currency ?? '',
-              icon: remoteGroup?.icon ?? group.icon,
-              color: remoteGroup?.color ?? group.color,
-            }
-          : undefined
-      }
-      members={members}
-      typingNames={typingNames}
-      onFinaiDecide={decideFinai}
-      onTypingChange={(active) => (active ? typing.onDraftChange('typing') : typing.stop())}
-      onOpenGroup={() => router.push({ pathname: '/group/[id]', params: { id: id ?? '' } })}
-      onAddExpense={() => router.push({ pathname: '/group/[id]/new', params: { id: id ?? '' } })}
-      onOpenSettings={() => router.push({ pathname: '/group/[id]/edit', params: { id: id ?? '' } })}
-      items={items}
-      loading={
-        groups.loading ||
-        transactions.loading ||
-        (canUseChat && (history.status === 'LoadingFirstPage' || loadingUnread))
-      }
-      canLoadOlder={history.status === 'CanLoadMore'}
-      loadingOlder={history.status === 'LoadingMore'}
-      onLoadOlder={() => history.loadMore(PAGE_SIZE)}
-      firstUnreadId={firstUnreadId ?? undefined}
-      pinned={(chatMeta?.pinned ?? []).map((pin) => ({
-        id: String(pin.id),
-        text: pin.text,
-        senderName: String(pin.senderId) === String(userId) ? 'You' : pin.senderName,
-        canUnpin: canPinAny || String(pin.senderId) === String(userId),
-      }))}
-      onTogglePin={(messageId, pinned) =>
-        void setPinned({ messageId: messageId as Id<'groupMessages'>, pinned }).catch((cause) =>
-          toast.error(cause instanceof Error ? cause.message : 'Could not update the pin.'),
-        )
-      }
-      onReact={(messageId, emoji) =>
-        void toggleReaction({ messageId: messageId as Id<'groupMessages'>, emoji }).catch((cause) =>
-          toast.error(cause instanceof Error ? cause.message : 'Could not update this reaction.'),
-        )
-      }
-      onRetry={optimistic.retry}
-      onDiscard={optimistic.discard}
-      onSeenLatest={onSeenLatest}
-      canSend={canUseChat}
-      connected={isConnected}
-      draft={draft}
-      pending={uploading}
-      error={
-        error || groups.error?.message || memberships.error?.message || transactions.error?.message
-      }
-      onDraftChange={setDraft}
-      onSend={sendMessage}
-      onChooseBillImage={() => void chooseBillImage()}
-      onSendVoice={(clip) => {
-        if (!canUseChat) {
-          setError('Connect to send a voice message.');
-          return;
+    <>
+      <ChatRouteOptions />
+      <GroupChatScreen
+        group={
+          group
+            ? {
+                name: group.name ?? 'Group',
+                currency: group.currency ?? '',
+                icon: remoteGroup?.icon ?? group.icon,
+                color: remoteGroup?.color ?? group.color,
+              }
+            : undefined
         }
-        void optimistic.send(
-          { kind: 'audio', audioUrl: clip.uri, durationMs: clip.durationMs, senderName: 'You' },
-          async () => {
-            const uploadUrl = await createChatUploadUrl({ groupId: cloudGroupId as Id<'groups'> });
-            const storageId = await uploadVoice(uploadUrl, clip);
-            await sendVoiceMessage({
-              groupId: cloudGroupId as Id<'groups'>,
-              storageId: storageId as Id<'_storage'>,
-              durationMs: clip.durationMs,
-            });
-          },
-        );
-      }}
-      onlineCount={scopeState?.participants.filter((person) => person.active).length}
-      onBack={() => router.back()}
-    />
+        members={members}
+        typingNames={typingNames}
+        onFinaiDecide={decideFinai}
+        onTypingChange={(active) => (active ? typing.onDraftChange('typing') : typing.stop())}
+        // Back to the group home when the chat was opened from it, instead of stacking another.
+        onOpenGroup={() => router.dismissTo({ pathname: '/group/[id]', params: { id: id ?? '' } })}
+        onAddExpense={() => router.push({ pathname: '/group/[id]/new', params: { id: id ?? '' } })}
+        onOpenSettings={() =>
+          router.push({ pathname: '/group/[id]/edit', params: { id: id ?? '' } })
+        }
+        items={items}
+        loading={
+          groups.loading ||
+          transactions.loading ||
+          (canUseChat && (history.status === 'LoadingFirstPage' || loadingUnread))
+        }
+        canLoadOlder={history.status === 'CanLoadMore'}
+        loadingOlder={history.status === 'LoadingMore'}
+        onLoadOlder={() => history.loadMore(PAGE_SIZE)}
+        firstUnreadId={firstUnreadId ?? undefined}
+        pinned={(chatMeta?.pinned ?? []).map((pin) => ({
+          id: String(pin.id),
+          text: pin.text,
+          senderName: String(pin.senderId) === String(userId) ? 'You' : pin.senderName,
+          canUnpin: canPinAny || String(pin.senderId) === String(userId),
+        }))}
+        onTogglePin={(messageId, pinned) =>
+          void setPinned({ messageId: messageId as Id<'groupMessages'>, pinned }).catch((cause) =>
+            toast.error(cause instanceof Error ? cause.message : 'Could not update the pin.'),
+          )
+        }
+        onReact={(messageId, emoji) =>
+          void toggleReaction({ messageId: messageId as Id<'groupMessages'>, emoji }).catch(
+            (cause) =>
+              toast.error(
+                cause instanceof Error ? cause.message : 'Could not update this reaction.',
+              ),
+          )
+        }
+        onRetry={optimistic.retry}
+        onDiscard={optimistic.discard}
+        onSeenLatest={onSeenLatest}
+        canSend={canUseChat}
+        connected={isConnected}
+        draft={draft}
+        pending={uploading}
+        error={
+          error ||
+          groups.error?.message ||
+          memberships.error?.message ||
+          transactions.error?.message
+        }
+        onDraftChange={setDraft}
+        onSend={sendMessage}
+        onChooseBillImage={() => void chooseBillImage()}
+        onSendVoice={(clip) => {
+          if (!canUseChat) {
+            setError('Connect to send a voice message.');
+            return;
+          }
+          void optimistic.send(
+            { kind: 'audio', audioUrl: clip.uri, durationMs: clip.durationMs, senderName: 'You' },
+            async () => {
+              const uploadUrl = await createChatUploadUrl({
+                groupId: cloudGroupId as Id<'groups'>,
+              });
+              const storageId = await uploadVoice(uploadUrl, clip);
+              await sendVoiceMessage({
+                groupId: cloudGroupId as Id<'groups'>,
+                storageId: storageId as Id<'_storage'>,
+                durationMs: clip.durationMs,
+              });
+            },
+          );
+        }}
+        onlineCount={scopeState?.participants.filter((person) => person.active).length}
+        onBack={() =>
+          router.canGoBack()
+            ? router.back()
+            : router.replace({ pathname: '/group/[id]', params: { id: id ?? '' } })
+        }
+      />
+    </>
   );
 }
