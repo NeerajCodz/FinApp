@@ -7,6 +7,7 @@
     "apps/mobile",
     "apps/web",
     "apps/admin",
+    "apps/docs",
     "apps/ui",
     "packages/ui",
     "packages/widgets",
@@ -18,6 +19,8 @@
     "dev:admin": "bun run --cwd apps/admin dev",
     "build:web": "bun run --cwd apps/web build",
     "build:admin": "bun run --cwd apps/admin build",
+    "dev:docs": "bun run --cwd apps/docs dev",
+    "build:docs": "bun run --cwd apps/docs build",
     "dev:ui": "bun run --cwd apps/ui dev",
     "build:ui": "bun run --cwd apps/ui build",
     "widgets:preview": "bun run --cwd packages/widgets preview",
@@ -31,11 +34,11 @@
     "typecheck:admin": "bun run --cwd apps/admin typecheck",
     "typecheck:widgets": "bun run --cwd packages/widgets typecheck",
     "typecheck:ui": "bun run --cwd apps/ui typecheck",
-    "typecheck": "bun run typecheck:mobile && bun run typecheck:web && bun run typecheck:admin && bun run typecheck:widgets && bun run typecheck:mcp && bun run typecheck:ui",
+    "typecheck": "bun run typecheck:mobile && bun run typecheck:web && bun run typecheck:admin && bun run typecheck:widgets && bun run typecheck:mcp && bun run typecheck:ui && bun run typecheck:docs",
     "test": "bun run --cwd apps/mobile test && bun run test:web && bun run test:ui",
     "test:web": "bun run --cwd apps/web test",
     "test:ui": "bun run --cwd apps/ui test",
-    "lint": "bun run --cwd apps/mobile lint && bun run --cwd apps/web lint && bun run --cwd apps/admin lint && bun run --cwd apps/ui lint && bunx eslint packages/ui/src packages/widgets packages/mcp --max-warnings=0",
+    "lint": "bun run --cwd apps/mobile lint && bun run --cwd apps/web lint && bun run --cwd apps/admin lint && bun run --cwd apps/ui lint && bun run --cwd apps/docs lint && bunx eslint packages/ui/src packages/widgets packages/mcp --max-warnings=0",
     "format:check": "bunx prettier --check .",
     "expo:doctor": "bun run --cwd apps/mobile expo:doctor",
     "validate": "bun run version:check && bun run typecheck && bun run test && bun run lint && bun run format:check && bun run expo:doctor",
@@ -50,6 +53,7 @@
     "version:release": "changeset version && node scripts/version.mjs adopt",
     "changeset": "changeset",
     "typecheck:mcp": "bun run --cwd packages/mcp typecheck",
+    "typecheck:docs": "bun run --cwd apps/docs typecheck",
     "build": "bun run build:web && bun run build:admin"
   },
   "devDependencies": {
@@ -75,6 +79,7 @@
     "convex": "^1.46.0",
     "fflate": "^0.8.3",
     "heic-convert": "^2.1.0",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "zod": "^4.6.7"
   }
 }

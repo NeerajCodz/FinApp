@@ -2,6 +2,7 @@ import { api, internal } from '@convex/_generated/api';
 import { decodeJwt } from 'jose';
 import { readClientCredentials } from '@convex/shared/mcpClients';
 import { convexAdminClient, mcpResourceUrl, prepareMcpAccessTokenSigner } from '@finapp/mcp/oauth';
+import { developerToken, isAppClientId } from '@/lib/developerOAuth';
 
 export const runtime = 'nodejs';
 
@@ -69,6 +70,8 @@ export async function POST(request: Request) {
     }
   }
   if (!clientId) return Response.json({ error: 'invalid_request' }, { status: 400 });
+  // Public API developer apps issue opaque API tokens; MCP clients continue below.
+  if (isAppClientId(clientId)) return developerToken(form, { ...credentials, clientId });
   if (grantType !== 'authorization_code' && grantType !== 'refresh_token')
     return Response.json({ error: 'unsupported_grant_type' }, { status: 400 });
   const rawScope = grantType === 'refresh_token' ? form.get('scope') : null;
