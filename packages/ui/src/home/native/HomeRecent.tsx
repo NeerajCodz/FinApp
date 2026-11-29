@@ -1,11 +1,10 @@
 import React from 'react';
-import { Card } from '@finapp/ui/native';
 import { TransactionRow } from '@finapp/ui/finance';
 import { formatTransactionDate } from '../../finance/datetime';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
-import { HomeHeadingAction, HomeSectionHeading } from './HomeSectionHeading';
+import { HomeHeadingAction, HomePanel, HomeSectionHeading } from './HomeSectionHeading';
 
 const copy = homeCopy.recent;
 
@@ -21,7 +20,7 @@ export function HomeRecent({
   onSeeAll: () => void;
 }) {
   return (
-    <Card style={{ gap: 4 }}>
+    <HomePanel>
       <HomeSectionHeading
         eyebrow={copy.eyebrow}
         title={copy.title}
@@ -55,6 +54,6 @@ export function HomeRecent({
           description={copy.emptyDescription}
         />
       )}
-    </Card>
+    </HomePanel>
   );
 }

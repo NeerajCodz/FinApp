@@ -329,6 +329,41 @@ function FriendRequestActions({
   );
 }
 
+/** Web `.rowAction`: a 34px bordered square under the row (always shown on touch screens). */
+function RowAction({
+  label,
+  danger,
+  onPress,
+  children,
+}: {
+  label: string;
+  danger?: boolean;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => ({
+        width: 34,
+        height: 34,
+        borderRadius: 11,
+        borderWidth: 1,
+        borderColor: pressed ? (danger ? tokens.destructive : tokens.primary) : tokens.borderSubtle,
+        backgroundColor: tokens.card,
+        alignItems: 'center',
+        justifyContent: 'center',
+      })}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 function NotificationRow({
   item,
   now,
@@ -384,9 +419,9 @@ function NotificationRow({
               flexDirection: 'row',
               alignItems: 'flex-start',
               gap: 12,
-              paddingHorizontal: 14,
-              paddingTop: 14,
-              paddingBottom: extra ? 8 : 14,
+              paddingHorizontal: 12,
+              paddingTop: 13,
+              paddingBottom: 4,
               opacity: pressed ? 0.75 : 1,
             })}
           >
@@ -424,16 +459,16 @@ function NotificationRow({
                 >
                   {kind}
                 </Text>
-                <Text style={{ color: tokens.foregroundSubtle, fontSize: 11.5 }}>·</Text>
-                <Text style={{ color: tokens.foregroundMuted, fontSize: 11.5 }}>
+                <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>·</Text>
+                <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
                   {notificationTime(item.createdAt, now)}
                 </Text>
               </View>
               <Text
                 style={{
                   color: unread ? tokens.foreground : tokens.foregroundMuted,
-                  fontSize: 15,
-                  lineHeight: 20,
+                  fontSize: 16,
+                  lineHeight: 21,
                   fontFamily: unread ? 'SpaceGrotesk_600SemiBold' : 'SpaceGrotesk_500Medium',
                 }}
               >
@@ -441,7 +476,7 @@ function NotificationRow({
               </Text>
               <Text
                 numberOfLines={3}
-                style={{ color: tokens.foregroundMuted, fontSize: 13, lineHeight: 19 }}
+                style={{ color: tokens.foregroundMuted, fontSize: 14, lineHeight: 20 }}
               >
                 {item.body}
               </Text>
@@ -458,8 +493,33 @@ function NotificationRow({
             </View>
           </Pressable>
           {extra ? (
-            <View style={{ paddingLeft: 70, paddingRight: 14, paddingBottom: 14 }}>{extra}</View>
+            <View style={{ paddingTop: 6, paddingLeft: 68, paddingRight: 12 }}>{extra}</View>
           ) : null}
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'flex-end',
+              gap: 4,
+              paddingTop: 2,
+              paddingRight: 10,
+              paddingBottom: 10,
+              paddingLeft: 68,
+            }}
+          >
+            <RowAction
+              label={unread ? `Mark “${item.title}” as read` : `Mark “${item.title}” as unread`}
+              onPress={onToggleRead}
+            >
+              {unread ? (
+                <CheckCheck size={16} color={tokens.foregroundMuted} />
+              ) : (
+                <CircleDot size={16} color={tokens.foregroundMuted} />
+              )}
+            </RowAction>
+            <RowAction label={`Delete “${item.title}”`} danger onPress={onDelete}>
+              <Trash2 size={16} color={tokens.foregroundMuted} />
+            </RowAction>
+          </View>
         </View>
       </View>
     </SwipeRow>
@@ -579,9 +639,10 @@ export function NotificationsScreen({
             numberOfLines={1}
             style={{
               color: tokens.foreground,
-              fontSize: 28,
+              fontSize: 26,
+              lineHeight: 30,
               fontFamily: 'SpaceGrotesk_600SemiBold',
-              letterSpacing: -0.8,
+              letterSpacing: -0.9,
             }}
           >
             Notifications
@@ -589,18 +650,33 @@ export function NotificationsScreen({
           <Text
             accessibilityLiveRegion="polite"
             numberOfLines={1}
-            style={{ color: tokens.foregroundMuted, fontSize: 13 }}
+            style={{ color: tokens.foregroundMuted, fontSize: 14 }}
           >
             {subtitle}
           </Text>
         </View>
         {inbox.unread > 0 ? (
-          <SettingsIconButton
-            label="Mark all as read"
-            onPress={busy ? () => undefined : onMarkAllRead}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mark all read"
+            accessibilityState={{ disabled: !!busy }}
+            disabled={busy}
+            onPress={onMarkAllRead}
+            hitSlop={6}
+            style={({ pressed }) => ({
+              width: 42,
+              height: 42,
+              borderRadius: 13,
+              borderWidth: 1,
+              borderColor: withAlpha(tokens.primary, 0.4),
+              backgroundColor: withAlpha(tokens.primary, pressed ? 0.2 : 0.12),
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: busy ? 0.55 : 1,
+            })}
           >
-            <CheckCheck size={19} color={tokens.primary} />
-          </SettingsIconButton>
+            <CheckCheck size={16} color={tokens.primary} />
+          </Pressable>
         ) : null}
         <SettingsIconButton label="Notification settings" onPress={onOpenSettings}>
           <Settings2 size={19} color={tokens.foreground} />
@@ -708,11 +784,6 @@ export function NotificationsScreen({
           })}
         </ScrollView>
       ) : null}
-      {items && items.length > 0 ? (
-        <Text style={{ color: tokens.foregroundSubtle, fontSize: 11.5 }}>
-          Swipe right to mark read or unread, left to delete.
-        </Text>
-      ) : null}
       {!items && !loadError ? <InboxSkeleton /> : null}
     </View>
   );
@@ -773,18 +844,56 @@ export function NotificationsScreen({
             </View>
           </View>
         )}
-        renderItem={({ item }) => (
-          <NotificationRow
-            item={item}
-            now={inbox.now}
-            openable={canOpen ? canOpen(item) : true}
-            extra={extraFor(item)}
-            onOpen={() => onOpen(item)}
-            onToggleRead={() => (item.readAt === undefined ? onMarkRead(item) : onMarkUnread(item))}
-            onDelete={() => remove(item)}
-          />
-        )}
-        ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
+        renderItem={({ item, index, section }) => {
+          const first = index === 0;
+          const last = index === section.data.length - 1;
+          return (
+            // Each section's rows share one bordered card, split by hairlines, as on the web.
+            <View
+              style={{
+                paddingHorizontal: 4,
+                paddingTop: first ? 4 : 0,
+                paddingBottom: last ? 4 : 0,
+                marginBottom: last ? 10 : 0,
+                borderLeftWidth: 1,
+                borderRightWidth: 1,
+                borderTopWidth: first ? 1 : 0,
+                borderBottomWidth: last ? 1 : 0,
+                borderColor: tokens.borderSubtle,
+                borderTopLeftRadius: first ? 20 : 0,
+                borderTopRightRadius: first ? 20 : 0,
+                borderBottomLeftRadius: last ? 20 : 0,
+                borderBottomRightRadius: last ? 20 : 0,
+                backgroundColor: tokens.card,
+              }}
+            >
+              {first ? null : (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 16,
+                    right: 18,
+                    height: 1,
+                    zIndex: 1,
+                    backgroundColor: tokens.borderSubtle,
+                  }}
+                />
+              )}
+              <NotificationRow
+                item={item}
+                now={inbox.now}
+                openable={canOpen ? canOpen(item) : true}
+                extra={extraFor(item)}
+                onOpen={() => onOpen(item)}
+                onToggleRead={() =>
+                  item.readAt === undefined ? onMarkRead(item) : onMarkUnread(item)
+                }
+                onDelete={() => remove(item)}
+              />
+            </View>
+          );
+        }}
         ListEmptyComponent={
           inbox.filtered && inbox.filtered.length === 0 ? (
             <FinanceEmptyState

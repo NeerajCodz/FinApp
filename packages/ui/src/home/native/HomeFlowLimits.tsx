@@ -1,13 +1,18 @@
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
-import { Button, Card, Typography } from '@finapp/ui/native';
+import { Typography } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { Meter } from '../../charts/native';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { CashFlowChart } from '../../analytics/native/CashFlowChart';
 import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
-import { HomeHeadingAction, HomeSectionHeading } from './HomeSectionHeading';
+import {
+  HomeEmptyAction,
+  HomeHeadingAction,
+  HomePanel,
+  HomeSectionHeading,
+} from './HomeSectionHeading';
 
 const flowCopy = homeCopy.cashFlow;
 const limitsCopy = homeCopy.categoryLimits;
@@ -28,7 +33,7 @@ export function HomeFlowLimits({
 }) {
   return (
     <View style={{ gap: 12 }}>
-      <Card style={{ gap: 13 }}>
+      <HomePanel>
         <HomeSectionHeading
           eyebrow={flowCopy.eyebrow}
           title={flowCopy.title}
@@ -39,8 +44,8 @@ export function HomeFlowLimits({
           }
         />
         <CashFlowChart buckets={data.cashFlow} currency={currency} />
-      </Card>
-      <Card style={{ gap: 8 }}>
+      </HomePanel>
+      <HomePanel>
         <HomeSectionHeading
           eyebrow={limitsCopy.eyebrow}
           title={limitsCopy.title}
@@ -84,14 +89,10 @@ export function HomeFlowLimits({
             compact
             title={limitsCopy.emptyTitle}
             description={limitsCopy.emptyDescription}
-            action={
-              <Button size="sm" variant="outline" onPress={onSeeAllCategories}>
-                {limitsCopy.emptyAction}
-              </Button>
-            }
+            action={<HomeEmptyAction label={limitsCopy.emptyAction} onPress={onSeeAllCategories} />}
           />
         )}
-      </Card>
+      </HomePanel>
     </View>
   );
 }

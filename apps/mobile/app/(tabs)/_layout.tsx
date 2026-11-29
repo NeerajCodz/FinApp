@@ -4,9 +4,10 @@ import { Slot, router, usePathname } from 'expo-router';
 import { ClockCounterClockwise, House, Plus, User, UsersThree } from '@finapp/ui/icons/native';
 import { Button, Separator, Sheet, Text, Typography } from '@finapp/ui/native';
 import { useTheme } from '@finapp/ui/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { quickAddActions } from '@finapp/ui/quick-add';
 import { TAB_BAR_HEIGHT } from '@/lib/tabBar';
+import { TabAppBar } from '@/components/TabAppBar';
 
 const ADD_SIZE = 52;
 
@@ -126,7 +127,11 @@ export default function TabsLayout() {
           paddingBottom: TAB_BAR_HEIGHT + insets.bottom,
         }}
       >
-        <Slot />
+        <TabAppBar />
+        {/* The app bar owns the top inset, so the tab screens start right below it. */}
+        <SafeAreaInsetsContext.Provider value={{ ...insets, top: 0 }}>
+          <Slot />
+        </SafeAreaInsetsContext.Provider>
       </View>
       <BottomBar onAdd={() => setOpen(true)} />
       <Sheet visible={open} onClose={() => setOpen(false)} title="Add">
