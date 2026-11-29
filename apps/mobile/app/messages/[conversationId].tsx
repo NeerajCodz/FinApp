@@ -1,13 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import * as ImagePicker from 'expo-image-picker';
-import { ArrowLeft } from '@finapp/ui/icons/native';
-import { Avatar, IconButton, Text, Typography, useTheme } from '@finapp/ui/native';
+import { UserCircle } from '@finapp/ui/icons/native';
+import { Avatar, Button, IconButton, Typography, useTheme } from '@finapp/ui/native';
 import {
+  ChatHeader,
+  ChatScreenFrame,
   ChatThread,
   firstUnreadMessageId,
   useLiveTypists,
@@ -17,13 +19,13 @@ import {
   useTypingSender,
   type ChatMessage,
 } from '@finapp/ui/chat';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toast } from '@/lib/toast';
 import type { NativeVoiceClip } from '@finapp/ui/chat';
 import { useFinaiDecide } from '@/hooks/useFinaiDecide';
 import { FinaiSurface } from '@finapp/ui/ai';
 import { FINAI_MENTION, finaiChatOverrides, finaiTypingNames } from '@finapp/ui/ai/finai';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { ChatRouteOptions } from '@/components/ChatRouteOptions';
 
 const PAGE_SIZE = 30;
 const extensionMimeTypes: Record<string, string> = {
@@ -53,23 +55,25 @@ export default function DirectConversationScreen() {
     Array.isArray(routeId) ? routeId[0] : routeId
   ) as Id<'directConversations'>;
   const { tokens } = useTheme();
-  const insets = useSafeAreaInsets();
-  const { userId } = useLocalSync();
+  const { userId, isConnected } = useLocalSync();
+  // Messages are online only: nothing is queried signed out or offline.
+  const live = Boolean(userId && isConnected && conversationId);
   const [text, setText] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [attachError, setAttachError] = useState('');
   const history = usePaginatedQuery(
     api.directMessages.queries.messagesPage,
-    conversationId ? { conversationId } : 'skip',
+    live ? { conversationId } : 'skip',
     { initialNumItems: PAGE_SIZE },
   );
   const meta = useQuery(
     api.directMessages.queries.conversationMeta,
-    conversationId ? { conversationId } : 'skip',
+    live ? { conversationId } : 'skip',
   );
-  const conversations = useQuery(api.directMessages.queries.listConversations, {});
+  const conversations = useQuery(api.directMessages.queries.listConversations, live ? {} : 'skip');
   const presence = useQuery(
     api.presence.queries.scopeState,
-    conversationId ? { scopeType: 'direct', scopeId: conversationId } : 'skip',
+    live ? { scopeType: 'direct', scopeId: conversationId } : 'skip',
   );
   const sendText = useMutation(api.directMessages.mutations.sendText);
   const createUpload = useMutation(api.directMessages.mutations.createImageUpload);
@@ -84,13 +88,13 @@ export default function DirectConversationScreen() {
     toast.error(error instanceof Error ? error.message : 'Message could not be sent'),
   );
   const typing = useTypingSender(
-    conversationId
+    live
       ? (active) => setTyping({ scopeType: 'direct', scopeId: conversationId, typing: active })
       : undefined,
   );
   const typistIds = useLiveTypists(presence?.typing);
   const onSeenLatest = useReadMarker(
-    conversationId
+    live
       ? (readAt) => markRead({ scopeType: 'direct', scopeId: conversationId, readAt })
       : undefined,
     meta?.myLastReadAt,
@@ -158,7 +162,7 @@ export default function DirectConversationScreen() {
 
   function submitText() {
     const value = text.trim();
-    if (!value || !conversationId) return;
+    if (!value || !live) return;
     setText('');
     typing.stop();
     optimistic.send({ kind: 'text', text: value, senderName: 'You' }, () =>
@@ -166,7 +170,8 @@ export default function DirectConversationScreen() {
     );
   }
   async function attachImage() {
-    if (!conversationId || uploading) return;
+    if (!live || uploading) return;
+    setAttachError('');
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -178,14 +183,14 @@ export default function DirectConversationScreen() {
       const mimeType =
         asset.mimeType?.toLowerCase() ?? (extension ? extensionMimeTypes[extension] : undefined);
       if (!mimeType || !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
-        toast.error('Choose a JPEG, PNG, or WebP image');
+        setAttachError('Choose a JPEG, PNG, or WebP image.');
         return;
       }
       setUploading(true);
       const image = await (await fetch(asset.uri)).blob();
       if (!image.size || image.size > 5 * 1024 * 1024) {
         setUploading(false);
-        toast.error('Choose an image up to 5 MB.');
+        setAttachError('Choose an image up to 5 MB.');
         return;
       }
       // Stay busy until the upload and message have settled, so one tap is one upload.
@@ -207,68 +212,83 @@ export default function DirectConversationScreen() {
     }
   }
 
+  const username = conversation?.username?.replace(/^@+/, '');
+  const openProfile = username
+    ? () => router.push(`/@${encodeURIComponent(username)}` as never)
+    : undefined;
+  const subtitle = [username ? `@${username}` : '', presenceLabel].filter(Boolean).join(' · ');
+  const notice = (title: string, description: string, action?: React.ReactNode) => (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }}>
+      <Typography variant="heading" style={{ textAlign: 'center' }}>
+        {title}
+      </Typography>
+      <Typography variant="caption" style={{ textAlign: 'center', color: tokens.foregroundMuted }}>
+        {description}
+      </Typography>
+      {action}
+    </View>
+  );
+
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: tokens.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={0}
-    >
-      <View
-        style={{
-          paddingTop: insets.top + 6,
-          paddingHorizontal: 12,
-          paddingBottom: 10,
-          borderBottomWidth: 1,
-          borderBottomColor: tokens.borderSubtle,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
-        <IconButton label="Go back" variant="ghost" onPress={() => router.back()}>
-          <ArrowLeft size={21} color={tokens.foreground} />
-        </IconButton>
-        {conversation ? (
-          <Avatar
-            label={peerName}
-            initials={peerName.slice(0, 2).toUpperCase()}
-            size={40}
-            avatarId={conversation.avatarId}
-            imageUrl={conversation.avatarUrl}
+    <>
+      <ChatRouteOptions />
+      <ChatScreenFrame
+        accessibilityLabel="Direct conversation"
+        header={
+          <ChatHeader
+            title={conversation?.displayName ?? 'Conversation'}
+            subtitle={subtitle || undefined}
+            subtitleActive={typistIds.length > 0}
+            leading={
+              conversation ? (
+                <Avatar
+                  label={peerName}
+                  initials={peerName.slice(0, 2).toUpperCase()}
+                  size={40}
+                  avatarId={conversation.avatarId}
+                  imageUrl={conversation.avatarUrl}
+                />
+              ) : null
+            }
+            onBack={() => (router.canGoBack() ? router.back() : router.replace('/people' as never))}
+            onPressTitle={openProfile}
+            titleActionLabel={`${peerName}, open profile`}
+            actions={
+              openProfile ? (
+                <IconButton
+                  label={`Open ${peerName}'s profile`}
+                  variant="ghost"
+                  onPress={openProfile}
+                >
+                  <UserCircle size={21} color={tokens.foreground} />
+                </IconButton>
+              ) : null
+            }
           />
-        ) : null}
-        <View style={{ flex: 1 }}>
-          <Typography variant="label">{conversation?.displayName ?? 'Conversation'}</Typography>
-          <Text
-            style={{
-              color: typistIds.length ? tokens.primary : tokens.foregroundMuted,
-              fontSize: 12,
-            }}
-            accessibilityLiveRegion="polite"
-          >
-            {presenceLabel}
-          </Text>
-        </View>
-      </View>
-      {conversations !== undefined && !conversation ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-          <Typography variant="body">
-            This conversation is unavailable or you are not a participant.
-          </Typography>
-        </View>
-      ) : (
-        <View
-          style={{
-            flex: 1,
-            paddingHorizontal: 12,
-            paddingTop: 6,
-            paddingBottom: Math.max(insets.bottom, 10),
-          }}
-        >
+        }
+      >
+        {!userId ? (
+          notice(
+            'Sign in to message',
+            'Direct messages are tied to your account.',
+            <Button variant="outline" onPress={() => router.push('/sign-in' as never)}>
+              Sign in
+            </Button>,
+          )
+        ) : !isConnected ? (
+          notice('You’re offline', 'Reconnect to load and send messages in this conversation.')
+        ) : conversations !== undefined && !conversation ? (
+          notice(
+            'Conversation unavailable',
+            'This conversation is unavailable or you are not a participant.',
+          )
+        ) : (
           <ChatThread
             mode="direct"
             messages={messages}
-            loading={history.status === 'LoadingFirstPage' || loadingUnread}
+            loading={
+              history.status === 'LoadingFirstPage' || conversations === undefined || loadingUnread
+            }
             canLoadOlder={history.status === 'CanLoadMore'}
             loadingOlder={history.status === 'LoadingMore'}
             onLoadOlder={() => history.loadMore(PAGE_SIZE)}
@@ -307,6 +327,7 @@ export default function DirectConversationScreen() {
             onSeenLatest={onSeenLatest}
             emptyTitle={`Say hello to ${peerName}`}
             emptyDescription="Messages, photos and reactions appear here instantly."
+            error={attachError || undefined}
             composer={{
               draft: text,
               onDraftChange: (value) => {
@@ -317,7 +338,7 @@ export default function DirectConversationScreen() {
               onBlur: typing.stop,
               onAttach: () => void attachImage(),
               onSendVoice: (clip) => {
-                if (!conversationId) return;
+                if (!live) return;
                 void optimistic.send(
                   {
                     kind: 'audio',
@@ -343,8 +364,8 @@ export default function DirectConversationScreen() {
               mentions: [FINAI_MENTION],
             }}
           />
-        </View>
-      )}
-    </KeyboardAvoidingView>
+        )}
+      </ChatScreenFrame>
+    </>
   );
 }
