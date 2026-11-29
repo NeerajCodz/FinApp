@@ -7,7 +7,7 @@
  * current code. Sign-in uses `verifySecondFactor` (see `auth.ts`).
  */
 import { getAuthUserId } from '@convex-dev/auth/server';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
@@ -287,6 +287,9 @@ export async function verifySecondFactor(
 async function signedInUser(ctx: ActionCtx): Promise<Id<'users'>> {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new Error('AUTH_REQUIRED');
+  // Banned or suspended accounts can't change their sign-in factors (convex/admin).
+  if (!(await ctx.runQuery(internal.admin.account.signInAllowed, { userId })))
+    throw new ConvexError({ code: 'ACCOUNT_SUSPENDED' });
   return userId;
 }
 
