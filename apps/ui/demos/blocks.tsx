@@ -226,7 +226,12 @@ function BalanceCardsBlock() {
 }
 
 const dayLabel = (at: number) =>
-  new Date(at).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' });
+  new Date(at).toLocaleDateString('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Kolkata',
+  });
 
 function TransactionListBlock() {
   const days = [...new Set(transactions.map((t) => dayLabel(t.at)))];
