@@ -1,292 +1,271 @@
-import { FinanceEmptyState } from './FinanceEmptyState';
 import React from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { ArrowLeft } from '@finapp/ui/icons/native';
-import { Button, IconButton, Progress, Typography, useTheme } from '@finapp/ui/native';
-import type { ThemeTokens } from '../../tokens';
-import { formatMinor } from '@convex/shared/money';
-import { EntityIcon } from './EntityIconPicker';
-import { Money } from './Money';
-import { ColumnChart, compactMoney, fullMoney } from '../../charts/native';
-import { toMajor } from '../../analytics/chart-utils';
+import { Button, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
+import { formatMinor } from '../money';
 import type { GoalAnalyticsPanelProps } from '../goalAnalytics';
+import {
+  Panel,
+  Metrics,
+  Ring,
+  Legend,
+  Bars,
+  Trend,
+  Milestones,
+  ContributionTable,
+  colors,
+} from './GoalsParts';
 
 export type { GoalAnalyticsPanelProps, GoalTrendMonth } from '../goalAnalytics';
 
-export function GoalAnalyticsPanel({
-  name,
-  icon,
-  color,
-  currency,
-  saved,
-  target,
-  remaining,
-  percent,
-  months,
-  insights,
-  history = [],
-  loading = false,
-  error,
-  available = true,
-  onBack,
-  onRetry,
-}: GoalAnalyticsPanelProps) {
+/** Native twin of the web goal analytics page: same sections, copy and order. */
+export function GoalAnalyticsPanel(p: GoalAnalyticsPanelProps) {
   const { tokens } = useTheme();
-  const surface = tokens.surfaceRaised;
-  const accent = color ?? tokens.primary;
-  if (loading || error || !available)
-    return (
-      <View style={{ gap: 18 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          {!!onBack && (
-            <IconButton label="Back to goal" variant="ghost" onPress={onBack}>
-              <ArrowLeft size={20} color={tokens.foreground} />
-            </IconButton>
-          )}
-          <View>
-            <Typography variant="title">Goal analytics</Typography>
-            <Typography variant="small">Track your progress and contribution history.</Typography>
-          </View>
-        </View>
-        {loading ? (
-          <Typography variant="small">Loading goal analytics…</Typography>
-        ) : error ? (
-          <View accessibilityRole="alert" style={{ gap: 10 }}>
-            <Text style={{ color: tokens.destructive }}>{error}</Text>
-            {!!onRetry && (
-              <Button variant="outline" onPress={onRetry}>
-                Retry
-              </Button>
-            )}
-            <Button variant="outline" onPress={() => onBack?.()}>
-              Back to goal
-            </Button>
-          </View>
-        ) : (
-          <Typography variant="small">Goal unavailable.</Typography>
-        )}
-      </View>
-    );
+  const m = p.insights;
+  const history = p.history ?? [];
+  const sources = m?.sources ?? [];
+  const chartColors = [tokens.primary, ...colors];
+  const sourceTotal = sources.reduce((n, r) => n + r.amount, 0n);
+  const other = p.saved > sourceTotal ? p.saved - sourceTotal : 0n;
+  const sourceRows = [
+    ...sources.map((r) => ({ name: r.name, amount: r.amount, color: r.color })),
+    ...(other > 0n
+      ? [{ name: 'Manual / unavailable account', amount: other, color: undefined }]
+      : []),
+  ];
+  let running = p.saved - p.months.reduce((n, r) => n + r.amount, 0n);
+  const cumulative = p.months.map((r) => ({ label: r.label, amount: (running += r.amount) }));
+  const forecast =
+    m?.forecastDate && m.averageMonthly
+      ? {
+          label: new Date(m.forecastDate).toLocaleDateString(undefined, {
+            month: 'short',
+            year: 'numeric',
+          }),
+          amount: p.target,
+        }
+      : null;
+  const now = new Date();
+  const stacked = p.months.map((month, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - (p.months.length - 1 - i), 1);
+    const end = new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime();
+    const entries = history.filter((r) => r.occurredAt >= date.getTime() && r.occurredAt < end);
+    const segments = sources.map((r, j) => ({
+      amount: entries.filter((e) => e.accountId === r.id).reduce((n, e) => n + e.amount, 0n),
+      color: r.color ?? chartColors[j % chartColors.length],
+      name: r.name,
+    }));
+    const mapped = segments.reduce((n, r) => n + r.amount, 0n);
+    segments.push({
+      amount: month.amount > mapped ? month.amount - mapped : 0n,
+      color: chartColors[3]!,
+      name: 'Manual / unavailable account',
+    });
+    return { ...month, segments };
+  });
+  const muted = { fontSize: 12, lineHeight: 18, color: tokens.foregroundMuted };
+
   return (
-    <View style={{ gap: 16 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {!!onBack && (
-          <IconButton label="Back to goal" variant="ghost" onPress={onBack}>
-            <ArrowLeft size={20} color={tokens.foreground} />
-          </IconButton>
-        )}
-        <View>
-          <Typography variant="title">Goal analytics</Typography>
-          <Typography variant="small">Track your progress and contribution history.</Typography>
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View
-          style={{
-            width: 48,
-            height: 48,
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 14,
-            backgroundColor: accent,
-          }}
+    <View style={{ gap: 13 }}>
+      {!!p.onBack && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to goals"
+          onPress={p.onBack}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}
         >
-          <EntityIcon value={icon ?? 'lucide:Target'} size={23} color={tokens.background} />
-        </View>
-        <Typography variant="heading">{name}</Typography>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {[
-          { label: 'Saved amount', amount: saved },
-          { label: 'Target amount', amount: target },
-          { label: 'Remaining', amount: remaining },
-        ].map(({ label, amount }) => (
-          <View
-            key={label}
-            style={{ flex: 1, gap: 5, padding: 12, borderRadius: 14, backgroundColor: surface }}
+          <ArrowLeft size={18} color={tokens.foregroundMuted} />
+          <Text
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: 13, color: tokens.foregroundMuted }}
           >
-            <Typography variant="caption">{label}</Typography>
-            <Money amountMinor={amount} currency={currency} />
-          </View>
-        ))}
-      </View>
-      <View style={{ gap: 10, padding: 16, borderRadius: 16, backgroundColor: surface }}>
-        <Typography variant="heading">Saved vs target</Typography>
-        <Progress value={Math.min(100, Math.max(0, percent))} color={accent} />
-        <Text style={{ color: tokens.foreground }}>
-          {percent}% complete · {formatMinor(remaining, currency)} remaining
+            {`Goals › ${p.name} › Analytics`}
+          </Text>
+        </Pressable>
+      )}
+      <View style={{ gap: 6 }}>
+        <Typography variant="title">Goal analytics</Typography>
+        <Text style={{ color: tokens.foregroundMuted }}>
+          Track your progress, analyze contributions, and stay on top of your goal.
         </Text>
       </View>
-      {!!insights && (
-        <>
-          <View style={{ gap: 8 }}>
-            <InsightCard
-              label="Average per month"
-              value={
-                insights.averageMonthly === null
-                  ? 'Not enough history'
-                  : formatMinor(insights.averageMonthly, currency)
-              }
-              tokens={tokens}
-            />
-            <InsightCard
-              label="Best month"
-              value={
-                insights.bestMonth
-                  ? `${insights.bestMonth.label} · ${formatMinor(insights.bestMonth.amount, currency)}`
-                  : 'No contributions yet'
-              }
-              tokens={tokens}
-            />
-            <InsightCard
-              label="Projected target"
-              value={
-                insights.forecastDate === null
-                  ? 'Not enough history'
-                  : new Date(insights.forecastDate).toLocaleDateString()
-              }
-              tokens={tokens}
-            />
-            <InsightCard
-              label="Needed to meet target date"
-              value={
-                insights.requiredMonthly === null
-                  ? 'No future target date'
-                  : `${formatMinor(insights.requiredMonthly, currency)} / month`
-              }
-              detail={
-                insights.onTrackScore === null
-                  ? 'On-track estimate unavailable'
-                  : `${insights.onTrackScore}% of required pace`
-              }
-              tokens={tokens}
-            />
-          </View>
-          <View style={{ gap: 10, padding: 16, borderRadius: 16, backgroundColor: surface }}>
-            <Typography variant="heading">Progress milestones</Typography>
-            {insights.milestones.map((milestone) => (
-              <View
-                key={milestone.percent}
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  paddingVertical: 8,
-                  borderBottomWidth: 1,
-                  borderColor: tokens.borderSubtle,
-                }}
-              >
-                <Typography variant="small">
-                  {milestone.percent}% · {formatMinor(milestone.amount, currency)}
-                </Typography>
-                <Typography variant="small">
-                  {milestone.achievedAt !== undefined
-                    ? `Reached ${new Date(milestone.achievedAt).toLocaleDateString()}`
-                    : milestone.projectedAt !== undefined
-                      ? `Projected ${new Date(milestone.projectedAt).toLocaleDateString()}`
-                      : 'Not yet reached'}
-                </Typography>
-              </View>
-            ))}
-          </View>
-          <View style={{ gap: 8, padding: 16, borderRadius: 16, backgroundColor: surface }}>
-            <Typography variant="heading">Contribution sources</Typography>
-            {insights.sources.length === 0 ? (
-              <FinanceEmptyState
-                kind="contribution"
-                title="No linked contributions yet."
-                description="Link a savings account to follow contributions toward this goal."
-                compact
-              />
-            ) : (
-              insights.sources.map((source) => (
-                <View
-                  key={source.id}
-                  style={{
-                    flexDirection: 'row',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    paddingVertical: 8,
-                    borderBottomWidth: 1,
-                    borderColor: tokens.borderSubtle,
-                  }}
-                >
-                  <Typography variant="small">
-                    {source.name} · {source.sharePercent}%
-                  </Typography>
-                  <Money amountMinor={source.amount} currency={currency} />
-                </View>
-              ))
-            )}
-          </View>
-        </>
-      )}
-      <View style={{ gap: 14, padding: 16, borderRadius: 16, backgroundColor: surface }}>
-        <Typography variant="heading">Monthly contributions · last 6 months</Typography>
-        <ColumnChart
-          caption={`Monthly contribution totals in ${currency}`}
-          height={170}
-          labels={months.map((month) => month.label)}
-          series={[
-            {
-              id: 'contributions',
-              label: 'Contributed',
-              values: months.map((month) => toMajor(month.amount, currency)),
-              color: accent,
-            },
-          ]}
-          format={(value) => fullMoney(value, currency)}
-          axisFormat={(value) => compactMoney(value, currency)}
-        />
+      <View
+        style={{
+          alignSelf: 'flex-start',
+          paddingHorizontal: 14,
+          paddingVertical: 9,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: tokens.borderSubtle,
+          backgroundColor: tokens.background,
+        }}
+      >
+        <Text style={{ fontSize: 13 }}>
+          {p.name} · {p.percent}% complete
+        </Text>
       </View>
-      <View style={{ gap: 8 }}>
-        <Typography variant="heading">Recent contributions</Typography>
-        {history.length === 0 ? (
-          <FinanceEmptyState
-            kind="contribution"
-            title="No contributions recorded yet."
-            description="Contributions you make toward this goal will appear here."
-            compact
+      {p.loading ? (
+        <Text accessibilityLiveRegion="polite" style={muted}>
+          Loading goal analytics…
+        </Text>
+      ) : p.error ? (
+        <Panel title="Analytics unavailable">
+          <Text accessibilityRole="alert">{p.error}</Text>
+          {!!p.onRetry && <Button onPress={p.onRetry}>Retry</Button>}
+        </Panel>
+      ) : p.available === false ? (
+        <Panel title="Goal unavailable">
+          <Text>No saved goal available.</Text>
+        </Panel>
+      ) : (
+        <>
+          <Metrics
+            items={[
+              {
+                label: 'On-track score',
+                value:
+                  m?.onTrackScore === null || m?.onTrackScore === undefined
+                    ? 'Not available'
+                    : `${m.onTrackScore}%`,
+                detail: 'Of required monthly pace',
+              },
+              {
+                label: 'Average monthly contribution',
+                value:
+                  m?.averageMonthly === null || m?.averageMonthly === undefined
+                    ? 'No history'
+                    : formatMinor(m.averageMonthly, p.currency),
+                detail: 'Last six calendar months',
+              },
+              {
+                label: 'Best month',
+                value: m?.bestMonth
+                  ? formatMinor(m.bestMonth.amount, p.currency)
+                  : 'No contributions',
+                detail: m?.bestMonth?.label,
+              },
+              {
+                label: 'Completion forecast',
+                value: m?.forecastDate
+                  ? new Date(m.forecastDate).toLocaleDateString(undefined, {
+                      month: 'short',
+                      year: 'numeric',
+                    })
+                  : 'Not enough history',
+                detail: 'At your recorded pace',
+              },
+              {
+                label: 'Remaining amount',
+                value: formatMinor(p.remaining, p.currency),
+                detail: `${Math.max(0, 100 - p.percent)}% left to reach goal`,
+              },
+            ]}
           />
-        ) : (
-          history.map((entry) => (
+          <Panel title="Saved vs Target" description="Your progress towards the goal">
+            <Ring
+              segments={[
+                { amount: p.saved, name: 'Saved' },
+                { amount: p.remaining, color: tokens.surfaceRaised, name: 'Remaining' },
+              ]}
+              value={`${p.percent}%`}
+              label="Completed"
+            />
+            <View style={{ gap: 8 }}>
+              {[
+                { label: 'Saved amount', amount: p.saved },
+                { label: 'Remaining amount', amount: p.remaining },
+                { label: 'Target amount', amount: p.target },
+              ].map((row) => (
+                <View key={row.label}>
+                  <Text style={muted}>{row.label}</Text>
+                  <Text style={{ fontSize: 14, fontFamily: 'Manrope_700Bold' }}>
+                    {formatMinor(row.amount, p.currency)}
+                  </Text>
+                </View>
+              ))}
+            </View>
             <View
-              key={entry.id}
               style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                paddingVertical: 12,
-                borderBottomWidth: 1,
-                borderColor: tokens.borderSubtle,
+                padding: 12,
+                borderRadius: 10,
+                backgroundColor: tokens.surfaceRaised,
               }}
             >
-              <Typography variant="small">
-                {new Date(entry.occurredAt).toLocaleDateString()}
-              </Typography>
-              <Money amountMinor={entry.amount} currency={currency} />
+              <Text style={{ fontSize: 12, lineHeight: 18 }}>
+                {m?.onTrackScore !== null && m?.onTrackScore !== undefined
+                  ? `${m.onTrackScore}% of the pace needed to meet your target date.`
+                  : 'Set a target date and record contributions to estimate your pace.'}
+              </Text>
             </View>
-          ))
-        )}
-      </View>
-    </View>
-  );
-}
-function InsightCard({
-  label,
-  value,
-  detail,
-  tokens,
-}: {
-  label: string;
-  value: string;
-  detail?: string;
-  tokens: ThemeTokens;
-}) {
-  return (
-    <View style={{ gap: 4, padding: 14, borderRadius: 14, backgroundColor: tokens.surfaceRaised }}>
-      <Typography variant="caption">{label}</Typography>
-      <Typography variant="bodyLarge">{value}</Typography>
-      {!!detail && <Text style={{ color: tokens.foregroundMuted }}>{detail}</Text>}
+          </Panel>
+          <Panel
+            title="Monthly contributions"
+            description="Amount contributed to this goal over time"
+          >
+            <Bars rows={stacked} currency={p.currency} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {sourceRows.map((r, i) => (
+                <View key={r.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: r.color ?? chartColors[i % chartColors.length],
+                    }}
+                  />
+                  <Text style={{ fontSize: 11, color: tokens.foregroundMuted }}>{r.name}</Text>
+                </View>
+              ))}
+            </View>
+          </Panel>
+          <Panel title="Contribution sources" description="Which accounts fund this goal">
+            <Ring
+              segments={sourceRows}
+              value={formatMinor(p.saved, p.currency)}
+              label="Total contributed"
+            />
+            <Legend rows={sourceRows} currency={p.currency} />
+          </Panel>
+          <Panel
+            title="Projected completion"
+            description="Based on your current contribution trend"
+          >
+            <Trend
+              rows={forecast ? [...cumulative, forecast] : cumulative}
+              target={p.target}
+              currency={p.currency}
+            />
+            <Text style={muted}>
+              {forecast
+                ? 'Last point is a projection; earlier points are recorded savings.'
+                : 'Record more contributions to estimate completion.'}
+            </Text>
+          </Panel>
+          <Panel
+            title="Pace vs Target"
+            description="Monthly contributions compared with the required pace"
+          >
+            <Bars rows={p.months} target={m?.requiredMonthly ?? undefined} currency={p.currency} />
+            <Text style={muted}>
+              {m?.requiredMonthly
+                ? `${formatMinor(m.requiredMonthly, p.currency)} / month required to meet target date.`
+                : 'No future target date set.'}
+            </Text>
+          </Panel>
+          <Panel title="Milestones" description="Track key milestones on your journey">
+            <Milestones
+              saved={p.saved}
+              target={p.target}
+              currency={p.currency}
+              rows={m?.milestones}
+            />
+          </Panel>
+          <Panel title="Recent contributions" description="Your latest contributions to this goal">
+            <ContributionTable history={history} currency={p.currency} accounts={sources} />
+          </Panel>
+        </>
+      )}
     </View>
   );
 }

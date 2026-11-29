@@ -590,10 +590,16 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
             contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', padding: 18, gap: 8 }}
           >
             <FinaiLogo size={44} />
-            <Typography variant="title" style={{ marginTop: 8 }}>
+            <Typography
+              variant="heading"
+              style={{ marginTop: 8, fontFamily: 'SpaceGrotesk_600SemiBold' }}
+            >
               What do you want to know?
             </Typography>
-            <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            <Typography
+              variant="body"
+              style={{ fontSize: 14, lineHeight: 21, color: tokens.foregroundMuted }}
+            >
               Ask about spending, category limits, groups or friends, or tell me what to add.
             </Typography>
             {!p.available ? (
@@ -618,7 +624,9 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
                     opacity: !p.available || busy ? 0.5 : 1,
                   })}
                 >
-                  <Typography variant="small">{suggestion}</Typography>
+                  <Typography variant="body" style={{ fontSize: 14, lineHeight: 20 }}>
+                    {suggestion}
+                  </Typography>
                 </Pressable>
               ))}
             </View>

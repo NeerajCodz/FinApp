@@ -1,6 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
-import { Button, Input, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Input, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
+import { ArrowLeft, NotePencil, Plus } from '@finapp/ui/icons/native';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { formatMinor } from '../money';
 import { buildGoalAnalyticsModel } from '../goalAnalytics';
@@ -31,21 +32,36 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
   });
   return (
     <Page>
-      <Button variant="ghost" onPress={p.onBack}>
-        ‹ Goals
-      </Button>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back to goals"
+        onPress={p.onBack}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}
+      >
+        <ArrowLeft size={16} color={tokens.foregroundMuted} />
+        <Text
+          numberOfLines={1}
+          style={{ flexShrink: 1, fontSize: 13, color: tokens.foregroundMuted }}
+        >
+          {`Goals › ${g.name}`}
+        </Text>
+      </Pressable>
       <View style={{ flexDirection: 'row', gap: 13, alignItems: 'center' }}>
         <View
           style={{
             width: 58,
             height: 58,
             borderRadius: 11,
-            backgroundColor: g.color ?? tokens.surfaceRaised,
+            backgroundColor: `${g.color ?? tokens.primary}26`,
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <EntityIcon value={g.icon ?? 'lucide:Target'} size={30} color={tokens.primary} />
+          <EntityIcon
+            value={g.icon ?? 'lucide:Target'}
+            size={30}
+            color={g.color ?? tokens.primary}
+          />
         </View>
         <View style={{ flex: 1, gap: 5 }}>
           <Typography variant="title">{g.name}</Typography>
@@ -69,9 +85,13 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
         <>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
             <Button variant="outline" onPress={p.onEdit}>
-              Edit goal
+              <NotePencil size={16} color={tokens.foreground} />
+              {'Edit goal'}
             </Button>
-            <Button onPress={() => setContribute((v) => !v)}>＋ Contribution</Button>
+            <Button onPress={() => setContribute((v) => !v)}>
+              <Plus size={16} color={tokens.primaryForeground} />
+              {'Add contribution'}
+            </Button>
             <Button variant="outline" onPress={p.onAnalytics}>
               Analytics
             </Button>
@@ -100,7 +120,11 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
           )}
           <Metrics
             items={[
-              { label: 'Target amount', value: formatMinor(g.target, g.currency) },
+              {
+                label: 'Target amount',
+                value: formatMinor(g.target, g.currency),
+                detail: g.goalType ?? 'Savings goal',
+              },
               {
                 label: 'Saved so far',
                 value: formatMinor(g.saved, g.currency),
@@ -109,6 +133,7 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
               {
                 label: 'Remaining',
                 value: formatMinor(g.target > g.saved ? g.target - g.saved : 0n, g.currency),
+                detail: `${Math.max(0, 100 - g.percent)}% left to go`,
               },
               {
                 label: 'Monthly contribution',
@@ -116,7 +141,7 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                   g.monthlyContributionMinor !== undefined
                     ? formatMinor(g.monthlyContributionMinor, g.currency)
                     : 'Not set',
-                detail: 'Planned; transfers manual',
+                detail: 'Planned, manual transfers',
               },
               {
                 label: 'Projected completion',
@@ -126,6 +151,7 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                       year: 'numeric',
                     })
                   : 'Not enough history',
+                detail: 'At recorded savings pace',
               },
               {
                 label: 'Avg. monthly progress',
@@ -133,6 +159,7 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                   m.averageMonthly === null
                     ? 'No history'
                     : formatMinor(m.averageMonthly, g.currency),
+                detail: 'Last six calendar months',
               },
             ]}
           />

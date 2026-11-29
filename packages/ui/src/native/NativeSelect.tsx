@@ -14,6 +14,8 @@ export type NativeSelectProps = {
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityHint?: string;
+  /** Keep the label for screen readers only (like web's aria-label). */
+  hideLabel?: boolean;
 };
 
 export function NativeSelect({
@@ -24,6 +26,7 @@ export function NativeSelect({
   disabled = false,
   style,
   accessibilityHint,
+  hideLabel = false,
 }: NativeSelectProps) {
   const { tokens } = useTheme();
   const [expanded, setExpanded] = React.useState(false);
@@ -31,7 +34,9 @@ export function NativeSelect({
 
   return (
     <View style={style}>
-      <Text style={{ marginBottom: 6, fontSize: 13, fontWeight: '600' }}>{label}</Text>
+      {hideLabel ? null : (
+        <Text style={{ marginBottom: 6, fontSize: 13, fontWeight: '600' }}>{label}</Text>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${selected?.label ?? (options.length ? 'Choose an option' : 'No options available')}`}

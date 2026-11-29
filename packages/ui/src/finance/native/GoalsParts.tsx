@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, ScrollView, useWindowDimensions } from 'react-native';
 import { Text, Typography, useTheme } from '@finapp/ui/native';
+import { CalendarDays, Flag, PieChart, Target, TrendingUp, Wallet } from 'lucide-react-native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatMinor } from '../money';
@@ -45,10 +46,12 @@ export function Columns({ children }: { children: React.ReactNode }) {
 export function Panel({
   title,
   description,
+  action,
   children,
 }: {
   title: string;
   description?: string;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const { tokens } = useTheme();
@@ -57,15 +60,26 @@ export function Panel({
       style={{
         padding: 16,
         gap: 11,
-        borderRadius: 11,
+        borderRadius: 14,
         borderWidth: 1,
         borderColor: tokens.borderSubtle,
-        backgroundColor: tokens.surfaceSubtle,
+        backgroundColor: tokens.card,
       }}
     >
-      <Typography variant="heading" style={{ fontSize: 17 }}>
-        {title}
-      </Typography>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
+        <Typography variant="heading" style={{ fontSize: 18, flexShrink: 1 }}>
+          {title}
+        </Typography>
+        {action}
+      </View>
       {!!description && (
         <Text style={{ fontSize: 12, lineHeight: 18, color: tokens.foregroundMuted }}>
           {description}
@@ -75,51 +89,67 @@ export function Panel({
     </View>
   );
 }
+const metricIcons = [Target, Wallet, PieChart, CalendarDays, Flag, TrendingUp];
 export function Metrics({
   items,
 }: {
-  items: readonly { label: string; value: string | number; detail?: string }[];
+  items: readonly { label: string; value: string | number; detail?: string; tone?: string }[];
 }) {
   const { tokens } = useTheme();
+  const tones = [
+    tokens.primary,
+    tokens.chart.blue,
+    tokens.chart.violet,
+    tokens.chart.yellow,
+    tokens.destructive,
+    tokens.chart.cyan,
+  ];
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9 }}>
-      {items.map((r, i) => (
-        <View
-          key={r.label}
-          style={{
-            flexGrow: 1,
-            flexBasis: '46%',
-            padding: 14,
-            gap: 5,
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: tokens.borderSubtle,
-            backgroundColor: tokens.surfaceSubtle,
-          }}
-        >
+      {items.map((r, i) => {
+        const Icon = metricIcons[i % metricIcons.length]!;
+        const tone = r.tone ?? tones[i % tones.length]!;
+        return (
           <View
+            key={r.label}
             style={{
-              width: 30,
-              height: 30,
-              borderRadius: 7,
-              backgroundColor: tokens.surfaceRaised,
-              alignItems: 'center',
-              justifyContent: 'center',
+              flexGrow: 1,
+              flexBasis: '46%',
+              minWidth: 0,
+              padding: 14,
+              gap: 10,
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: tokens.borderSubtle,
+              backgroundColor: tokens.card,
             }}
           >
-            <Text style={{ color: i === 1 ? tokens.destructive : tokens.primary, fontSize: 18 }}>
-              {['◎', '▣', '◔', '▦', '⚑', '↗'][i % 6]}
-            </Text>
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                backgroundColor: `${tone}1f`,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Icon size={20} color={tone} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={{ fontSize: 12, color: tokens.foregroundMuted }}>{r.label}</Text>
+              <Typography variant="heading" numberOfLines={1} style={{ fontSize: 19 }}>
+                {r.value}
+              </Typography>
+              {!!r.detail && (
+                <Text style={{ fontSize: 11, color: tokens.foregroundMuted }}>{r.detail}</Text>
+              )}
+            </View>
           </View>
-          <Text style={{ fontSize: 12, color: tokens.foregroundMuted }}>{r.label}</Text>
-          <Typography variant="heading" style={{ fontSize: 21 }}>
-            {r.value}
-          </Typography>
-          {!!r.detail && (
-            <Text style={{ fontSize: 11, color: tokens.foregroundMuted }}>{r.detail}</Text>
-          )}
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
