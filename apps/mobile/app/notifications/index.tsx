@@ -83,9 +83,7 @@ export default function NotificationsRoute() {
       busy={busy}
       topInset={insets.top}
       bottomInset={insets.bottom}
-      onBack={() =>
-        router.canGoBack() ? router.back() : router.replace('/(tabs)/network' as never)
-      }
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))}
       onOpenSettings={() => router.push('/settings/notifications')}
       refreshing={refreshing}
       onRefresh={() => {
