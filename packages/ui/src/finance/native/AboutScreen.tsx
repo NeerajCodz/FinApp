@@ -47,6 +47,8 @@ export type AboutScreenProps = {
   update: UpdateState;
   /** Opens the store or release page for a newer version. */
   onUpdate?: () => void;
+  /** Checks for a newer version now, ignoring any throttle. */
+  onCheckForUpdates?: () => void;
   onBack?: () => void;
   onOpenPrivacy?: () => void;
   /** Shares or copies the diagnostics text. */
@@ -153,7 +155,31 @@ function LinkRow({
   );
 }
 
-function UpdateStatus({ update, onUpdate }: { update: UpdateState; onUpdate?: () => void }) {
+function UpdateStatus({
+  update,
+  onUpdate,
+  onCheck,
+}: {
+  update: UpdateState;
+  onUpdate?: () => void;
+  onCheck?: () => void;
+}) {
+  const { tokens } = useTheme();
+  const status = <UpdateStatusLine update={update} onUpdate={onUpdate} />;
+  if (!onCheck || update.kind === 'checking' || update.kind === 'required') return status;
+  return (
+    <View style={{ alignItems: 'center', gap: 6 }}>
+      {status}
+      <Pressable accessibilityRole="button" onPress={onCheck} hitSlop={8}>
+        <Text style={{ color: tokens.primary, fontSize: 12.5, fontFamily: 'Manrope_700Bold' }}>
+          Check for updates
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function UpdateStatusLine({ update, onUpdate }: { update: UpdateState; onUpdate?: () => void }) {
   const { tokens } = useTheme();
   const line = (icon: React.ReactNode, text: string, color: string) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -221,6 +247,7 @@ export function AboutScreen({
   notes,
   update,
   onUpdate,
+  onCheckForUpdates,
   onBack,
   onOpenPrivacy,
   onShareDiagnostics,
@@ -515,7 +542,7 @@ export function AboutScreen({
           {pill(`v${productVersion}`, true)}
           {pill(channel)}
         </View>
-        <UpdateStatus update={update} onUpdate={onUpdate} />
+        <UpdateStatus update={update} onUpdate={onUpdate} onCheck={onCheckForUpdates} />
       </View>
 
       {twoColumn ? (

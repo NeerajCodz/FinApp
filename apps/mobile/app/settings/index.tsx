@@ -7,6 +7,7 @@ import {
   Bell,
   Bot,
   CircleUserRound,
+  CircleArrowUp,
   Coins,
   Eye,
   Info,
@@ -27,6 +28,9 @@ import {
 import { useTheme } from '@finapp/ui/native';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { useAppUpdate } from '@/providers/UpdateProvider';
+import { isNewerVersion, updateStatusLabel } from '@/lib/updates/model';
+import { toast } from '@/lib/toast';
 
 const back = () =>
   router.canGoBack() ? router.back() : router.navigate('/(tabs)/profile' as never);
@@ -43,6 +47,28 @@ export default function SettingsHubScreen() {
   const active = grants?.filter((grant) => grant.revokedAt === undefined).length ?? 0;
   const currency = typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR';
   const go = (path: string) => () => router.push(path as never);
+  const update = useAppUpdate();
+  const [manualCheck, setManualCheck] = React.useState(false);
+  const updateReady = update.status.kind === 'available' || update.status.kind === 'required';
+  async function checkForUpdates() {
+    if (updateReady) {
+      update.requestSheet();
+      return;
+    }
+    setManualCheck(true);
+    try {
+      const result = await update.check(true);
+      if (result.release && isNewerVersion(result.release.version, update.currentVersion))
+        update.requestSheet();
+      else if (!result.ok)
+        toast.info('Couldn’t check for updates', {
+          description: 'Check your connection and try again.',
+        });
+      else toast.success('You’re on the latest version');
+    } finally {
+      setManualCheck(false);
+    }
+  }
   return (
     <SettingsScreen title="Settings" subtitle="Account, preferences, AI and privacy" onBack={back}>
       <SettingsGroup title="Account">
@@ -139,6 +165,17 @@ export default function SettingsHubScreen() {
           title="Privacy"
           description="Who can find you, export and account"
           onPress={go('/settings/privacy')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="App">
+        <SettingsLink
+          icon={<CircleArrowUp size={19} color={tone(updateReady ? 'primary' : 'positive')} />}
+          tone={updateReady ? 'primary' : 'positive'}
+          title="Check for updates"
+          description={`Finapp v${update.currentVersion}`}
+          value={manualCheck ? 'Checking…' : updateStatusLabel(update.status)}
+          onPress={manualCheck ? undefined : () => void checkForUpdates()}
         />
         <SettingsLink
           icon={<Info size={19} color={tone()} />}

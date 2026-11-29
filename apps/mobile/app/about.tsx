@@ -8,14 +8,16 @@ import { api } from '@convex/_generated/api';
 import { PRODUCT_VERSION, RELEASE_CHANNEL } from '@convex/shared/version';
 import { AboutScreen } from '@finapp/ui/finance';
 import {
-  RELEASES_URL,
   diagnosticsText,
   releaseNotesFor,
   updateState,
   versionRows,
+  type UpdateState,
 } from '@finapp/ui/version';
 import { CoinLogo } from '@/components/brand/CoinLogo';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { useAppUpdate } from '@/providers/UpdateProvider';
+import { toast } from '@/lib/toast';
 
 export default function AboutRoute() {
   const insets = useSafeAreaInsets();
@@ -31,10 +33,33 @@ export default function AboutRoute() {
     nativeBuildNumber: Constants.nativeBuildVersion,
     nativePlatform: Platform.OS === 'ios' ? 'ios' : 'android',
   });
-  const storeUrl =
-    Platform.OS === 'ios'
-      ? RELEASES_URL
-      : `market://details?id=${Constants.expoConfig?.android?.package ?? ''}`;
+  const appUpdate = useAppUpdate();
+  const [checking, setChecking] = React.useState(false);
+  // GitHub releases know about new versions before the backend does; the backend decides
+  // whether this build is still supported.
+  const backendState = updateState('mobile', live);
+  const update: UpdateState =
+    backendState.kind === 'required'
+      ? backendState
+      : appUpdate.status.kind === 'available'
+        ? { kind: 'newer', latest: appUpdate.status.version }
+        : backendState.kind === 'newer'
+          ? backendState
+          : appUpdate.status.kind === 'current'
+            ? { kind: 'current' }
+            : backendState;
+  async function checkNow() {
+    setChecking(true);
+    try {
+      const result = await appUpdate.check(true);
+      if (!result.ok)
+        toast.info('Couldn’t check for updates', {
+          description: 'Check your connection and try again.',
+        });
+    } finally {
+      setChecking(false);
+    }
+  }
 
   return (
     <AboutScreen
@@ -43,12 +68,9 @@ export default function AboutRoute() {
       channel={RELEASE_CHANNEL}
       rows={rows}
       notes={releaseNotesFor(PRODUCT_VERSION)}
-      update={updateState('mobile', live)}
-      onUpdate={() =>
-        void Linking.openURL(storeUrl).catch(() =>
-          Linking.openURL(RELEASES_URL).catch(() => undefined),
-        )
-      }
+      update={checking ? { kind: 'checking' } : update}
+      onUpdate={appUpdate.openUpdate}
+      onCheckForUpdates={checking ? undefined : () => void checkNow()}
       onBack={() =>
         router.canGoBack() ? router.back() : router.replace('/(tabs)/profile' as never)
       }
