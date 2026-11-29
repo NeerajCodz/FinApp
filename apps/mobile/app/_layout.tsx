@@ -14,6 +14,7 @@ import type { AccentValue } from '@finapp/ui/tokens';
 import Storage from 'expo-sqlite/kv-store';
 import { api } from '@convex/_generated/api';
 import { FinaiLauncher } from '@/components/FinaiLauncher';
+import { AppShell } from '@/components/AppShell';
 import { useSessionLabel } from '@/hooks/useSessionLabel';
 import { TAB_BAR_HEIGHT } from '@/lib/tabBar';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
@@ -220,21 +221,23 @@ function ThemedStack() {
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          headerTitle: '',
-          headerBackVisible: false,
-          headerShadowVisible: false,
-          headerStyle: { backgroundColor: tokens.background },
-          headerTintColor: tokens.foreground,
-          contentStyle: { backgroundColor: tokens.background },
-          animation: reduceMotion ? 'none' : 'fade_from_bottom',
-          animationDuration: reduceMotion ? 0 : 280,
-        }}
-      >
-        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      </Stack>
+      <AppShell>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            headerTitle: '',
+            headerBackVisible: false,
+            headerShadowVisible: false,
+            headerStyle: { backgroundColor: tokens.background },
+            headerTintColor: tokens.foreground,
+            contentStyle: { backgroundColor: tokens.background },
+            animation: reduceMotion ? 'none' : 'fade_from_bottom',
+            animationDuration: reduceMotion ? 0 : 280,
+          }}
+        >
+          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        </Stack>
+      </AppShell>
     </>
   );
 }
