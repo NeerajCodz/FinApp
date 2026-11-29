@@ -16,7 +16,8 @@ import { api } from '@convex/_generated/api';
 import { FinaiLauncher } from '@/components/FinaiLauncher';
 import { useSessionLabel } from '@/hooks/useSessionLabel';
 import { TAB_BAR_HEIGHT } from '@/lib/tabBar';
-import { UpdateRequiredNotice } from '@/components/UpdateRequiredNotice';
+import { UpdatePrompt } from '@/components/UpdatePrompt';
+import { UpdateProvider } from '@/providers/UpdateProvider';
 import { AccountSuspendedNotice } from '@/components/AccountSuspendedNotice';
 import { CrashReporting } from '@/components/CrashReporting';
 import { secureTokenStorage } from '@/lib/auth/session';
@@ -191,7 +192,11 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       {!invitationRoute && (
         <BackendConnectionNotice isConnected={connection.isWebSocketConnected} tokens={tokens} />
       )}
-      {!invitationRoute && <UpdateRequiredNotice tokens={tokens} />}
+      {!invitationRoute && (
+        <UpdatePrompt
+          ready={!isAuthRoute && !privateRoute && !publicProfileRoute && !!localUserId}
+        />
+      )}
       <AccountSuspendedNotice tokens={tokens} />
     </AppLockProvider>
   );
@@ -257,7 +262,7 @@ export default function RootLayout() {
       <ConvexAuthProvider client={convexClient} storage={secureTokenStorage}>
         <LocalSyncProvider>
           <CrashReporting />
-          {content}
+          <UpdateProvider>{content}</UpdateProvider>
         </LocalSyncProvider>
       </ConvexAuthProvider>
     </GestureHandlerRootView>
