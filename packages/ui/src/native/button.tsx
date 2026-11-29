@@ -115,7 +115,11 @@ export function Button({
           pointerEvents="none"
           style={{
             alignSelf: 'stretch',
-            flex: 1,
+            // Auto basis: `flex: 1` (basis 0) collapsed the label to nothing when the button
+            // sized to its content, leaving icon-only buttons such as "Edit profile".
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 'auto',
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: contentJustify,
