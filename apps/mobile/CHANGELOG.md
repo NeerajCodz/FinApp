@@ -2,6 +2,18 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.0
+
+- Home is the same dashboard as web (metrics, cash flow, limits, people, recent, groups, bills,
+  goals, categories) with a native period sheet; People and Network stay on their tabs.
+- FinAI, group chat and direct messages are full screens with a chat header, keyboard-safe
+  composer on Android and iOS, and side-slide navigation; FinAI history is a full view; the
+  group page shows a Recent messages preview.
+- Update prompts from GitHub releases (ABI-matched APK, Later, Skip), a blocking screen when an
+  update is required, and Settings → Check for updates. Adds `expo-device`.
+- Support and Report screens under Profile; crash reporting from the error boundary, the global
+  handler and promise rejections.
+
 ## 1.11.2
 
 - Add People filters and deterministic suggestion sorting; add direct group-chat actions.

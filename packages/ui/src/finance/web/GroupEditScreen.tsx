@@ -81,6 +81,8 @@ export type GroupEditScreenProps = {
   /** Non-owners may leave the group. */
   canLeave?: boolean;
   onLeave?: () => void;
+  /** Report this group to Finapp moderators. */
+  onReport?: () => void;
   /** Open balance blocking a leave/remove; renders the "Settle first" dialog. */
   balanceGuard?: { memberName: string; self: boolean; balance: OutstandingBalance } | null;
   onSettleFirst?: () => void;
@@ -535,6 +537,11 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
             <Button variant="outline" onPress={p.onBack}>
               View group & balances
             </Button>
+            {p.onReport ? (
+              <Button variant="ghost" onPress={p.onReport}>
+                Report group
+              </Button>
+            ) : null}
           </section>
           {p.canLeave && p.onLeave && (
             <section className={settleStyles.danger}>

@@ -1,6 +1,21 @@
-const ANDROID_STORE_URL = 'https://play.google.com/store/apps/details?id=com.neerajcodz.finapp';
-const IOS_RELEASE_URL = 'https://github.com/NeerajCodz/FinApp/releases/latest';
+import {
+  RELEASES_PAGE_URL,
+  isNewerVersion,
+  pickUpdateTarget,
+  type LatestRelease,
+} from '@/lib/updates/model';
 
-export function updateDestination(platform: 'ios' | 'android'): string {
-  return platform === 'ios' ? IOS_RELEASE_URL : ANDROID_STORE_URL;
+/**
+ * Where "Update" opens. With a newer GitHub release known, Android gets that release's APK
+ * for this device (or the universal APK, or the release page) and iOS gets the release page.
+ * Without one, both open the latest release page, where the APKs are published.
+ */
+export function updateDestination(
+  platform: 'ios' | 'android',
+  known?: { currentVersion: string; release: LatestRelease | null; abis?: readonly string[] },
+): string {
+  const release = known?.release;
+  if (release && isNewerVersion(release.version, known.currentVersion))
+    return pickUpdateTarget(release, platform, known.abis).url;
+  return RELEASES_PAGE_URL;
 }

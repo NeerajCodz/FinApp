@@ -4,7 +4,15 @@ import { useConvexAuth, useQueries, type RequestForQueries } from 'convex/react'
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@convex/_generated/api';
-import { HomeDashboard, buildHomeDashboard, type HomeRecord } from '@finapp/ui/home';
+import {
+  HomeDashboard,
+  buildHomeDashboard,
+  formatHomeDateLabel,
+  homeCopy,
+  homePeriodRange,
+  parseHomeCustomDate,
+  type HomeRecord,
+} from '@finapp/ui/home';
 import {
   normalizeNotificationPreferences,
   notificationTypes,
@@ -40,24 +48,10 @@ export default function DashboardPage() {
   const [dateError, setDateError] = React.useState('');
   const [selectedAccountId, setSelectedAccountId] = React.useState('');
   const [search, setSearch] = React.useState('');
-  const range = React.useMemo(() => {
-    const start = period === 'Custom date' && appliedDate ? new Date(appliedDate) : new Date(now);
-    if (period === 'Today') start.setHours(0, 0, 0, 0);
-    else if (period === 'This week') {
-      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-      start.setHours(0, 0, 0, 0);
-    } else if (period === 'Custom date' && appliedDate) start.setHours(0, 0, 0, 0);
-    else {
-      start.setDate(1);
-      start.setHours(0, 0, 0, 0);
-    }
-    const end = new Date(start);
-    if (period === 'Today' || (period === 'Custom date' && appliedDate))
-      end.setDate(end.getDate() + 1);
-    else if (period === 'This week') end.setDate(end.getDate() + 7);
-    else end.setMonth(end.getMonth() + 1);
-    return { startAt: start.getTime(), endAt: end.getTime() };
-  }, [appliedDate, now, period]);
+  const range = React.useMemo(
+    () => homePeriodRange(period, now, appliedDate),
+    [appliedDate, now, period],
+  );
   React.useEffect(() => {
     if (identityReady && !userId && !authLoading && !isAuthenticated) router.replace('/welcome');
   }, [authLoading, identityReady, isAuthenticated, router, userId]);
@@ -129,7 +123,7 @@ export default function DashboardPage() {
       currency: typeof account.currency === 'string' ? account.currency : currency,
     }))
     .filter((account) => account.id.length > 0);
-  const dateLabel = `${new Date(range.startAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${new Date(range.endAt - 1).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  const dateLabel = formatHomeDateLabel(range.startAt, range.endAt);
   const peopleLoading = isConnected && peopleQuery === undefined;
   if (!userId) return null;
 
@@ -174,17 +168,9 @@ export default function DashboardPage() {
         }}
         onDateChange={setCustomDate}
         onApplyDate={() => {
-          const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(customDate.trim());
-          const selected = match
-            ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-            : null;
-          if (
-            !selected ||
-            selected.getFullYear() !== Number(match?.[1]) ||
-            selected.getMonth() + 1 !== Number(match?.[2]) ||
-            selected.getDate() !== Number(match?.[3])
-          ) {
-            setDateError('Enter a valid date as YYYY-MM-DD.');
+          const selected = parseHomeCustomDate(customDate);
+          if (!selected) {
+            setDateError(homeCopy.period.invalid);
             return;
           }
           setAppliedDate(selected);

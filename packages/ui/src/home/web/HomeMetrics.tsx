@@ -1,48 +1,47 @@
 import React from 'react';
 import { ArrowDownRight, ArrowUpRight, CalendarClock, Wallet } from 'lucide-react';
 import { formatMinor } from '@convex/shared/money';
+import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
+
+const copy = homeCopy.metrics;
 
 export function HomeMetrics({ data, currency }: { data: HomeDashboardData; currency: string }) {
   const items = [
     {
-      label: 'Total balance',
+      ...copy.balance,
       value: formatMinor(data.balanceMinor, currency),
-      note: 'Across selected accounts',
       icon: Wallet,
       kind: 'balance',
     },
     {
-      label: 'Spent this period',
+      ...copy.spent,
       value: formatMinor(data.spentMinor, currency),
-      note: 'Posted expenses',
       icon: ArrowDownRight,
       kind: 'expense',
     },
     {
-      label: 'Income this period',
+      ...copy.income,
       value: formatMinor(data.incomeMinor, currency),
-      note: 'Posted income',
       icon: ArrowUpRight,
       kind: 'income',
     },
     {
-      label: 'Net cash flow',
+      ...copy.net,
       value: formatMinor(data.netMinor, currency),
-      note: 'Income minus spending',
       icon: ArrowUpRight,
       kind: 'net',
     },
     {
-      label: 'Upcoming bills',
+      label: copy.bills.label,
       value: formatMinor(data.upcomingBillsMinor, currency),
-      note: `${data.upcomingBillsCount} due in the next 30 days`,
+      note: copy.bills.note(data.upcomingBillsCount),
       icon: CalendarClock,
       kind: 'bills',
     },
   ];
   return (
-    <section className="finance-home-metrics" aria-label="Financial overview">
+    <section className="finance-home-metrics" aria-label={copy.label}>
       {items.map(({ label, value, note, icon: Icon, kind }) => (
         <article className={`finance-home-metric finance-home-metric-${kind}`} key={label}>
           <div className="finance-home-metric-top">

@@ -1,55 +1,50 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
-import { Button, Card, SectionHeader, Tabs, Typography } from '@finapp/ui/native';
+import { Button, Card, Typography } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { Meter } from '../../charts/native';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { CashFlowChart } from '../../analytics/native/CashFlowChart';
+import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
-type CashFlowRange = 'week' | 'month' | 'year';
+import { HomeHeadingAction, HomeSectionHeading } from './HomeSectionHeading';
 
-const cashFlowTabs = [
-  { label: 'Week', value: 'week' },
-  { label: 'Month', value: 'month' },
-  { label: 'Year', value: 'year' },
-];
+const flowCopy = homeCopy.cashFlow;
+const limitsCopy = homeCopy.categoryLimits;
 
-/** Cash flow and "Category limits": the categories closest to their monthly limit. */
+/** Cash flow (year to date) and "Category limits": the categories closest to their monthly limit. */
 export function HomeFlowLimits({
   data,
   currency,
+  onOpenAnalytics,
   onOpenCategory,
   onSeeAllCategories,
 }: {
   data: HomeDashboardData;
   currency: string;
+  onOpenAnalytics?: () => void;
   onOpenCategory: (id: string) => void;
   onSeeAllCategories: () => void;
 }) {
-  const [cashFlowRange, setCashFlowRange] = useState<CashFlowRange>('month');
-  const rangeLabel = `THIS ${cashFlowRange.toUpperCase()}`;
   return (
     <View style={{ gap: 12 }}>
       <Card style={{ gap: 13 }}>
-        <SectionHeader
-          title="Cash flow"
-          action={<Typography variant="caption">{rangeLabel}</Typography>}
+        <HomeSectionHeading
+          eyebrow={flowCopy.eyebrow}
+          title={flowCopy.title}
+          action={
+            onOpenAnalytics ? (
+              <HomeHeadingAction label={flowCopy.action} onPress={onOpenAnalytics} arrow />
+            ) : undefined
+          }
         />
-        <Tabs
-          tabs={cashFlowTabs}
-          value={cashFlowRange}
-          onChange={(value) => setCashFlowRange(value as CashFlowRange)}
-        />
-        <CashFlowChart buckets={data.cashFlowRanges[cashFlowRange]} currency={currency} />
+        <CashFlowChart buckets={data.cashFlow} currency={currency} />
       </Card>
       <Card style={{ gap: 8 }}>
-        <SectionHeader
-          title="Category limits"
-          action={
-            <Button variant="ghost" size="sm" onPress={onSeeAllCategories}>
-              See all
-            </Button>
-          }
+        <HomeSectionHeading
+          eyebrow={limitsCopy.eyebrow}
+          title={limitsCopy.title}
+          action={<HomeHeadingAction label={limitsCopy.action} onPress={onSeeAllCategories} />}
         />
         {data.categoryLimits.length ? (
           data.categoryLimits.map((limit) => {
@@ -86,12 +81,12 @@ export function HomeFlowLimits({
         ) : (
           <FinanceEmptyState
             kind="budget"
-            title="No category limits yet."
-            description="Set a monthly limit on a category to give your spending a plan."
             compact
+            title={limitsCopy.emptyTitle}
+            description={limitsCopy.emptyDescription}
             action={
               <Button size="sm" variant="outline" onPress={onSeeAllCategories}>
-                Set a category limit
+                {limitsCopy.emptyAction}
               </Button>
             }
           />

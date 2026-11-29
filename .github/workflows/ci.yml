@@ -22,6 +22,14 @@ jobs:
         run: bun run build:web
         env:
           NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:2608
+      - name: Build docs site
+        run: bun run build:docs
+      - name: Build admin console
+        run: bun run build:admin
+        env:
+          NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:2608
+      - name: Build UI showcase
+        run: bun run build:ui
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - run: bun run expo:doctor

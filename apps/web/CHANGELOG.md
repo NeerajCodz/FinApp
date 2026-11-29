@@ -2,6 +2,16 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.0
+
+- Settings → API & developer: personal access tokens, connected apps, webhooks, your OAuth apps
+  and activity; `/api/v1` proxy and `/oauth/consent`, `/oauth/revoke`.
+- Profile → Support (tickets with replies) and Report (users, groups, bugs); staff badges on
+  public profiles; suspended-account screen.
+- Crash reporting from error pages, `window.onerror` and unhandled rejections, with "Report this
+  problem".
+- Home copy is shared with mobile; recent transactions show a Pending label.
+
 ## 1.11.2
 
 - Version alignment only; no web-specific feature changes in this release.

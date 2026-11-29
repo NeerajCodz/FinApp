@@ -6,6 +6,36 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.12.0
+
+Web 1.12.0 · Mobile 1.12.0 · UI 1.12.0 · Backend 1.12.0 · API 1 · Schema 10
+
+A FinApp developer platform, an admin console, crash reports, and a mobile app that matches the
+web.
+
+- **Public API**: a REST API at `/api/v1` with an OpenAPI 3.1 spec, cursor pagination,
+  idempotency keys and per-token rate limits, covering profile, accounts, transactions,
+  categories, goals, groups, splits, settlements, recurring, notifications, analytics and export.
+- **Personal access tokens**: `fa_pat_` tokens with fine-grained read and write scopes, expiry,
+  last-used time, regenerate and revoke, in Settings → API & developer.
+- **OAuth apps and webhooks**: register apps that connect with OAuth 2.1 and PKCE, see and revoke
+  connected apps, and subscribe to signed webhooks with retries and a delivery log.
+- **Docs site**: guides for every FinApp feature, the MCP server, the developer platform and a
+  full API reference.
+- **Support and reports**: open support tickets and report users, groups or bugs from your
+  profile. Ticket messages and reports are encrypted.
+- **Crash reports**: when something goes wrong the app reports what broke (never your data), and
+  the error screen can open a support ticket for you.
+- **Mobile Home**: the same dashboard as web, section for section, with the period picker.
+- **Mobile chats**: FinAI, group chat and direct messages open as full screens with a header, a
+  composer that stays above the keyboard, and FinAI chat history as its own view.
+- **Update prompts**: the Android app tells you when a new release is out and opens the right APK
+  for your phone; Settings has "Check for updates".
+- **Staff tools**: an admin console with Discord-style roles and badges, usage-only analytics,
+  moderation and bans, support tickets with AI triage, and crash diagnosis. It sees usage counts
+  only, never amounts, notes or messages.
+- **UI showcase**: a gallery of every FinApp component, chart, widget, icon and illustration.
+
 ## 1.11.2
 
 Web 1.11.2 · Mobile 1.11.2 · UI 1.11.2 · Backend 1.11.2 · API 1 · Schema 9

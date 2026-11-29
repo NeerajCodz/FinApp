@@ -31,7 +31,8 @@ export type HomeDashboardProps = {
   syncIcon?: ReactNode;
   notificationCount?: number;
   onOpenNotifications?: () => void;
-  /** Opens the FinAI assistant. */
+  /** Opens Analytics from the cash-flow card; web links to `/analytics` when omitted. */
+  onOpenAnalytics?: () => void;
   onOpenTransaction: (id: string) => void;
   onSeeAllTransactions: () => void;
   onOpenGoal: (id: string) => void;

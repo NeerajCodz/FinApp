@@ -1,5 +1,7 @@
 import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
+import { emitForSyncChange } from '../publicApi/webhooks';
+import { trackOperation } from '../admin/usage';
 
 export type SyncEntity =
   | 'users'
@@ -69,6 +71,7 @@ export async function recordSyncChange(
     document: document === undefined ? undefined : sanitize(document),
     clientMutationId,
   });
+  await emitForSyncChange(ctx, scopeUserId, entityType, documentId, updatedAt, document, deletedAt);
   return revision;
 }
 
@@ -114,6 +117,7 @@ export async function storeMutationReceipt(
     revision,
     createdAt: Date.now(),
   });
+  await trackOperation(ctx, actorId, operation);
 }
 
 export async function replayMutationResult(
@@ -165,6 +169,6 @@ export async function publishMutationResult(
       actorRevision,
       updatedAt,
     );
-  }
+  } else await trackOperation(ctx, actorId, operation);
   return actorRevision;
 }

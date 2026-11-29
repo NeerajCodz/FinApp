@@ -12,6 +12,15 @@ artifacts/
 apps/web/.next/
 apps/web/out/
 apps/web/node_modules/
+apps/docs/.next/
+apps/docs/out/
+apps/docs/node_modules/
+apps/ui/.next/
+apps/ui/node_modules/
+apps/ui/tsconfig.tsbuildinfo
 
 # Local agent skills (skills-lock.json stays tracked)
 .agents/
+
+apps/admin/.next/
+apps/admin/node_modules/

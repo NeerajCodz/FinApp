@@ -948,4 +948,456 @@ export default defineSchema({
     .index('by_avatarId', ['avatarId'])
     .index('by_gender_avatarId', ['gender', 'avatarId'])
     .index('by_storage', ['storageId']),
+  // ---- Public API ----
+  /** Personal access tokens (`fa_pat_…`): only a SHA-256 digest and a short prefix are kept. */
+  personalAccessTokens: defineTable({
+    userId: v.id('users'),
+    name: v.string(),
+    tokenPrefix: v.string(),
+    tokenHash: v.string(),
+    scopes: v.array(v.string()),
+    /** Absent: never expires. */
+    expiresAt: optionalTime,
+    /** Lifetime in days used for `expiresAt`, reapplied when the token is regenerated. */
+    expiryDays: v.optional(v.number()),
+    lastUsedAt: optionalTime,
+    /** Salted hash fingerprint of the last caller IP (never the address). */
+    lastUsedIpHash: optionalText,
+    createdAt: timestamp,
+    regeneratedAt: optionalTime,
+    revokedAt: optionalTime,
+  })
+    .index('by_token_hash', ['tokenHash'])
+    .index('by_user_createdAt', ['userId', 'createdAt']),
+  /** Third-party OAuth apps registered by developers (OAuth 2.1 code + PKCE). */
+  developerApps: defineTable({
+    ownerId: v.id('users'),
+    clientId: v.string(),
+    name: v.string(),
+    description: optionalText,
+    logoUrl: optionalText,
+    homepageUrl: optionalText,
+    redirectUris: v.array(v.string()),
+    /** The most an authorization may grant. */
+    scopes: v.array(v.string()),
+    clientType: v.union(v.literal('confidential'), v.literal('public')),
+    clientSecretHash: optionalText,
+    clientSecretPrefix: optionalText,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+    .index('by_client_id', ['clientId'])
+    .index('by_owner', ['ownerId']),
+  developerAppCodes: defineTable({
+    codeHash: v.string(),
+    appId: v.id('developerApps'),
+    userId: v.id('users'),
+    redirectUri: v.string(),
+    codeChallenge: v.string(),
+    scopes: v.array(v.string()),
+    expiresAt: timestamp,
+    consumedAt: optionalTime,
+    createdAt: timestamp,
+  })
+    .index('by_code_hash', ['codeHash'])
+    .index('by_expiresAt', ['expiresAt']),
+  /** A user's authorization of an app; holds digests of its current access and refresh tokens. */
+  developerAppGrants: defineTable({
+    appId: v.id('developerApps'),
+    userId: v.id('users'),
+    scopes: v.array(v.string()),
+    accessTokenHash: optionalText,
+    accessExpiresAt: optionalTime,
+    refreshTokenHash: optionalText,
+    /** The refresh token rotated out last; presenting it again revokes the grant. */
+    previousRefreshTokenHash: optionalText,
+    refreshExpiresAt: optionalTime,
+    lastUsedAt: optionalTime,
+    lastUsedIpHash: optionalText,
+    createdAt: timestamp,
+    revokedAt: optionalTime,
+  })
+    .index('by_access_hash', ['accessTokenHash'])
+    .index('by_refresh_hash', ['refreshTokenHash'])
+    .index('by_previous_refresh_hash', ['previousRefreshTokenHash'])
+    .index('by_user_createdAt', ['userId', 'createdAt'])
+    .index('by_app', ['appId']),
+  /** Token buckets for API rate limiting, one per credential. */
+  apiRateLimits: defineTable({
+    key: v.string(),
+    tokens: v.number(),
+    updatedAt: timestamp,
+  })
+    .index('by_key', ['key'])
+    .index('by_updatedAt', ['updatedAt']),
+  /** Stored responses for `Idempotency-Key` replays (24 hours). */
+  apiIdempotencyKeys: defineTable({
+    principal: v.string(),
+    key: v.string(),
+    requestHash: v.string(),
+    status: v.number(),
+    body: v.string(),
+    createdAt: timestamp,
+    expiresAt: timestamp,
+  })
+    .index('by_principal_key', ['principal', 'key'])
+    .index('by_expiresAt', ['expiresAt']),
+  webhookEndpoints: defineTable({
+    userId: v.id('users'),
+    /** Set when an OAuth app created the endpoint through the API. */
+    appId: v.optional(v.id('developerApps')),
+    url: v.string(),
+    description: optionalText,
+    events: v.array(v.string()),
+    enabled: v.boolean(),
+    /** The signing secret is derived from this salt and WEBHOOK_SECRET_KEY; it is never stored. */
+    secretSalt: v.string(),
+    secretPrefix: v.string(),
+    previousSecretSalt: optionalText,
+    previousSecretExpiresAt: optionalTime,
+    consecutiveFailures: v.number(),
+    disabledReason: optionalText,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }).index('by_user', ['userId']),
+  webhookEvents: defineTable({
+    userId: v.id('users'),
+    type: v.string(),
+    /** JSON body sent to endpoints. */
+    payload: v.string(),
+    createdAt: timestamp,
+  }).index('by_createdAt', ['createdAt']),
+  /** Delivery log: status codes and timings only, never response bodies. */
+  webhookDeliveries: defineTable({
+    endpointId: v.id('webhookEndpoints'),
+    eventId: v.id('webhookEvents'),
+    userId: v.id('users'),
+    eventType: v.string(),
+    attempt: v.number(),
+    status: v.union(
+      v.literal('pending'),
+      v.literal('succeeded'),
+      v.literal('retrying'),
+      v.literal('failed'),
+    ),
+    responseStatus: v.optional(v.number()),
+    durationMs: v.optional(v.number()),
+    errorCode: optionalText,
+    nextAttemptAt: optionalTime,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+    .index('by_endpoint_createdAt', ['endpointId', 'createdAt'])
+    .index('by_createdAt', ['createdAt']),
+  /** Developer audit log: usage metadata for tokens, apps and webhooks (no request data). */
+  developerAuditEvents: defineTable({
+    userId: v.id('users'),
+    kind: v.string(),
+    actorType: v.union(v.literal('user'), v.literal('pat'), v.literal('app')),
+    tokenId: v.optional(v.id('personalAccessTokens')),
+    appId: v.optional(v.id('developerApps')),
+    grantId: v.optional(v.id('developerAppGrants')),
+    label: optionalText,
+    method: optionalText,
+    route: optionalText,
+    status: v.optional(v.number()),
+    ipHash: optionalText,
+    createdAt: timestamp,
+  })
+    .index('by_user_createdAt', ['userId', 'createdAt'])
+    .index('by_createdAt', ['createdAt']),
+
+  // ---- Admin console ----
+  // Staff roles, moderation, usage counters, support tickets and reports. Nothing here holds
+  // finance content: usage rows carry event kinds and counts only, and free text people write
+  // to staff (tickets, report descriptions, staff notes) is AES-GCM encrypted
+  // (convex/admin/crypto.ts).
+  /** Discord-style staff roles. Higher `position` ranks higher; `system: 'owner'` tops all. */
+  adminRoles: defineTable({
+    name: v.string(),
+    color: v.string(),
+    /** Badge: an emoji or an icon key shown next to the name. */
+    icon: optionalText,
+    position: v.number(),
+    permissions: v.array(v.string()),
+    /** Shown as a staff badge on public profiles. */
+    hoist: v.boolean(),
+    mentionable: v.boolean(),
+    system: v.optional(v.literal('owner')),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }).index('by_position', ['position']),
+  adminMembers: defineTable({
+    userId: v.id('users'),
+    roleIds: v.array(v.id('adminRoles')),
+    addedBy: v.optional(v.id('users')),
+    addedAt: timestamp,
+  }).index('by_user', ['userId']),
+  /** Every admin action (who did what to which target); `detail` never holds user content. */
+  adminAuditLog: defineTable({
+    actorId: v.id('users'),
+    action: v.string(),
+    targetType: v.string(),
+    targetId: optionalText,
+    detail: optionalText,
+    createdAt: timestamp,
+  })
+    .index('by_createdAt', ['createdAt'])
+    .index('by_actor_createdAt', ['actorId', 'createdAt'])
+    .index('by_target', ['targetType', 'targetId']),
+  /** Bans and temporary suspensions. Active while `liftedAt` is unset and `expiresAt` is ahead. */
+  accountRestrictions: defineTable({
+    userId: v.id('users'),
+    kind: v.union(v.literal('ban'), v.literal('suspension')),
+    /** Encrypted reason (shown to the user and staff). */
+    reason: v.string(),
+    expiresAt: optionalTime,
+    createdBy: v.id('users'),
+    createdAt: timestamp,
+    liftedAt: optionalTime,
+    liftedBy: v.optional(v.id('users')),
+  })
+    .index('by_user_createdAt', ['userId', 'createdAt'])
+    .index('by_createdAt', ['createdAt']),
+  /** Staff-only notes about a user (encrypted). */
+  adminNotes: defineTable({
+    userId: v.id('users'),
+    authorId: v.id('users'),
+    body: v.string(),
+    createdAt: timestamp,
+  }).index('by_user_createdAt', ['userId', 'createdAt']),
+  /** Daily event counts per whitelisted metric, sharded to spread writes (sum over shards). */
+  usageDaily: defineTable({
+    day: timestamp,
+    metric: v.string(),
+    shard: v.number(),
+    count: v.number(),
+    updatedAt: timestamp,
+  })
+    .index('by_metric_day_shard', ['metric', 'day', 'shard'])
+    .index('by_day', ['day']),
+  /** Per-user daily counts per metric (event kinds only). Pruned after 120 days. */
+  userUsageDaily: defineTable({
+    userId: v.id('users'),
+    day: timestamp,
+    metric: v.string(),
+    count: v.number(),
+  })
+    .index('by_user_metric_day', ['userId', 'metric', 'day'])
+    .index('by_user_day', ['userId', 'day'])
+    .index('by_day', ['day']),
+  /** Last activity and platform per user (for DAU/WAU/MAU and the users table). */
+  userActivity: defineTable({
+    userId: v.id('users'),
+    firstSeenAt: timestamp,
+    lastActiveAt: timestamp,
+    lastActiveDay: timestamp,
+    lastPlatform: optionalText,
+  })
+    .index('by_user', ['userId'])
+    .index('by_lastActiveAt', ['lastActiveAt']),
+  /** Daily activity counts per group (messages and ledger events; never their content). */
+  groupActivityDaily: defineTable({
+    groupId: v.id('groups'),
+    day: timestamp,
+    count: v.number(),
+  })
+    .index('by_group_day', ['groupId', 'day'])
+    .index('by_day', ['day']),
+  /** Sign-ins, failed sign-ins, MFA changes, bans and admin access. Identifiers are hashed. */
+  securityEvents: defineTable({
+    kind: v.string(),
+    userId: v.optional(v.id('users')),
+    actorId: v.optional(v.id('users')),
+    identifierHash: optionalText,
+    platform: optionalText,
+    createdAt: timestamp,
+  })
+    .index('by_createdAt', ['createdAt'])
+    .index('by_kind_createdAt', ['kind', 'createdAt'])
+    .index('by_user_createdAt', ['userId', 'createdAt']),
+  supportTickets: defineTable({
+    number: v.number(),
+    userId: v.id('users'),
+    category: v.string(),
+    /** Encrypted. */
+    subject: v.string(),
+    status: v.union(
+      v.literal('open'),
+      v.literal('pending'),
+      v.literal('resolved'),
+      v.literal('closed'),
+    ),
+    priority: v.union(
+      v.literal('low'),
+      v.literal('normal'),
+      v.literal('high'),
+      v.literal('urgent'),
+    ),
+    assigneeId: v.optional(v.id('users')),
+    /** AI triage (the summary is encrypted). */
+    aiCategory: optionalText,
+    aiPriority: optionalText,
+    aiSummary: optionalText,
+    aiTriagedAt: optionalTime,
+    duplicateOf: v.optional(v.id('supportTickets')),
+    messageCount: v.number(),
+    lastMessageAt: timestamp,
+    lastAuthor: v.union(v.literal('user'), v.literal('staff')),
+    /** Staff replied since the user last opened the ticket. */
+    userUnread: v.boolean(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    closedAt: optionalTime,
+    /** A crash this ticket was opened from (`crashReports.clientId`) and its group. */
+    crashClientId: optionalText,
+    crashGroupId: v.optional(v.id('crashGroups')),
+  })
+    .index('by_user_updatedAt', ['userId', 'updatedAt'])
+    .index('by_crashClientId', ['crashClientId'])
+    .index('by_crashGroup', ['crashGroupId'])
+    .index('by_status_updatedAt', ['status', 'updatedAt'])
+    .index('by_assignee_updatedAt', ['assigneeId', 'updatedAt'])
+    .index('by_updatedAt', ['updatedAt'])
+    .index('by_number', ['number']),
+  /** Ticket thread. `internal` notes are staff-only. Bodies are encrypted. */
+  supportMessages: defineTable({
+    ticketId: v.id('supportTickets'),
+    authorId: v.id('users'),
+    author: v.union(v.literal('user'), v.literal('staff'), v.literal('system')),
+    internal: v.boolean(),
+    body: v.string(),
+    createdAt: timestamp,
+  }).index('by_ticket_createdAt', ['ticketId', 'createdAt']),
+  /** Staff reply templates. */
+  cannedReplies: defineTable({
+    title: v.string(),
+    body: v.string(),
+    createdBy: v.id('users'),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }).index('by_updatedAt', ['updatedAt']),
+  /** User reports. The description is encrypted; reported messages are referenced, not copied. */
+  reports: defineTable({
+    reporterId: v.id('users'),
+    targetType: v.union(
+      v.literal('user'),
+      v.literal('group'),
+      v.literal('message'),
+      v.literal('bug'),
+    ),
+    targetUserId: v.optional(v.id('users')),
+    targetGroupId: v.optional(v.id('groups')),
+    targetMessageId: optionalText,
+    reason: v.string(),
+    description: v.string(),
+    status: v.union(v.literal('open'), v.literal('dismissed'), v.literal('actioned')),
+    resolution: optionalText,
+    handledBy: v.optional(v.id('users')),
+    handledAt: optionalTime,
+    createdAt: timestamp,
+  })
+    .index('by_status_createdAt', ['status', 'createdAt'])
+    .index('by_reporter_createdAt', ['reporterId', 'createdAt'])
+    .index('by_targetUser', ['targetUserId']),
+  /** System notices shown to every user while active. */
+  announcements: defineTable({
+    title: v.string(),
+    body: v.string(),
+    severity: v.union(v.literal('info'), v.literal('warning'), v.literal('critical')),
+    active: v.boolean(),
+    startsAt: timestamp,
+    endsAt: optionalTime,
+    createdBy: v.id('users'),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }).index('by_active_startsAt', ['active', 'startsAt']),
+  /** Console settings and counters (key/value). */
+  adminSettings: defineTable({
+    key: v.string(),
+    value: v.any(),
+    updatedAt: timestamp,
+    updatedBy: v.optional(v.id('users')),
+  }).index('by_key', ['key']),
+  /**
+   * Crash occurrences reported by the apps. Diagnostics only: scrubbed error name and title,
+   * versions, platform and device class. Stack, component stack, breadcrumbs and the scrubbed
+   * message are encrypted in `details`. The install id is a salted hash. Pruned after 30 days.
+   */
+  crashReports: defineTable({
+    groupId: v.id('crashGroups'),
+    /** Client-generated id, so a support ticket can link to a report that is still queued. */
+    clientId: v.string(),
+    userId: v.optional(v.id('users')),
+    installHash: v.string(),
+    kind: v.string(),
+    platform: v.string(),
+    appVersion: v.string(),
+    /** The backend version that received the report (authoritative). */
+    backendVersion: v.string(),
+    /** The backend version the client last saw (from `system.info`). */
+    clientBackendVersion: optionalText,
+    channel: optionalText,
+    osVersion: optionalText,
+    deviceModel: optionalText,
+    jsEngine: optionalText,
+    route: optionalText,
+    convexCode: optionalText,
+    online: v.boolean(),
+    skew: optionalText,
+    /** Encrypted JSON: message, stack, componentStack, breadcrumbs. */
+    details: v.string(),
+    occurredAt: timestamp,
+    receivedAt: timestamp,
+  })
+    .index('by_group_receivedAt', ['groupId', 'receivedAt'])
+    .index('by_receivedAt', ['receivedAt'])
+    .index('by_install_receivedAt', ['installHash', 'receivedAt'])
+    .index('by_clientId', ['clientId']),
+  /** Crashes grouped by fingerprint (error name, normalized message, top stack frames). */
+  crashGroups: defineTable({
+    fingerprint: v.string(),
+    name: v.string(),
+    /** Scrubbed, normalized message. */
+    title: v.string(),
+    topFrame: optionalText,
+    status: v.union(
+      v.literal('new'),
+      v.literal('investigating'),
+      v.literal('resolved'),
+      v.literal('regressed'),
+    ),
+    resolvedInVersion: optionalText,
+    count: v.number(),
+    userCount: v.number(),
+    /** Capped list of affected users (for counting distinct users). */
+    affectedUserIds: v.array(v.id('users')),
+    versions: v.array(v.object({ version: v.string(), count: v.number() })),
+    platforms: v.array(v.object({ platform: v.string(), count: v.number() })),
+    lastVersion: v.string(),
+    skewCount: v.number(),
+    firstSeen: timestamp,
+    lastSeen: timestamp,
+    lastSpikeAlertAt: optionalTime,
+    /** Encrypted JSON from the AI diagnosis. */
+    aiDiagnosis: optionalText,
+    aiDiagnosedAt: optionalTime,
+  })
+    .index('by_fingerprint', ['fingerprint'])
+    .index('by_lastSeen', ['lastSeen'])
+    .index('by_status_lastSeen', ['status', 'lastSeen']),
+  /** Alerts for staff with VIEW_CRASHES: new groups, spikes, regressions, version skew. */
+  crashAlerts: defineTable({
+    kind: v.union(v.literal('new'), v.literal('spike'), v.literal('regression'), v.literal('skew')),
+    groupId: v.optional(v.id('crashGroups')),
+    /** Dedupe key ("skew:1.11.2>1.10.1:2026-11-29"). */
+    key: v.string(),
+    detail: v.string(),
+    createdAt: timestamp,
+    acknowledgedAt: optionalTime,
+    acknowledgedBy: v.optional(v.id('users')),
+  })
+    .index('by_createdAt', ['createdAt'])
+    .index('by_key', ['key'])
+    .index('by_acknowledgedAt', ['acknowledgedAt', 'createdAt']),
 });

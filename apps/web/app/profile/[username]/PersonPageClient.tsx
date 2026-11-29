@@ -11,11 +11,13 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ChartColumn,
+  Flag,
   MessageCircle,
   UserPlus,
   UsersRound,
 } from 'lucide-react';
 import { Avatar, Empty } from '@finapp/ui/web';
+import { StaffRoleBadge } from '@finapp/ui/support';
 import {
   Money,
   FinanceEmptyState,
@@ -92,6 +94,7 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
   const endAt = Date.now() + 1;
   const startAt = endAt - NINETY_DAYS_MS;
   const person = profile?.username.toLowerCase() === handle ? profile : null;
+  const staffBadge = useQuery(api.admin.roles.staffBadge, person ? { username: handle } : 'skip');
   const otherId = person?.id && person.id !== userId ? (person.id as Id<'users'>) : null;
   const live = Boolean(userId && isConnected && otherId);
   const relationship = useQuery(
@@ -424,6 +427,7 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
                   {presence ? <span> · {presence}</span> : null}
                 </p>
                 <div className="profile-chips">
+                  {staffBadge ? <StaffRoleBadge badge={staffBadge} /> : null}
                   {isSelf ? <span className="profile-chip">This is you</span> : null}
                   {status === 'friends' ? (
                     <span className="profile-chip profile-chip--ok">Friends</span>
@@ -473,6 +477,14 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
                         <ChartColumn size={18} />
                       </Link>
                     ) : null}
+                    <Link
+                      className="profile-icon-button"
+                      href={`/profile/report?type=user&username=${encodeURIComponent(person.username)}`}
+                      aria-label={`Report ${person.displayName}`}
+                      title="Report"
+                    >
+                      <Flag size={18} />
+                    </Link>
                   </>
                 ) : (
                   <Link className="profile-action profile-action--primary" href="/sign-in">

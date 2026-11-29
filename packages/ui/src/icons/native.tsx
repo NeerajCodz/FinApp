@@ -11,6 +11,7 @@ import {
   ChartColumn as LucideChartBar,
   MessageCircle as LucideChatCircle,
   Target as LucideTarget,
+  CalendarClock as LucideCalendarClock,
   CalendarDays as LucideCalendarDays,
   Car as LucideCar,
   ChevronRight as LucideCaretRight,
@@ -33,6 +34,7 @@ import {
   NotebookPen as LucideNotePencil,
   Palette as LucidePalette,
   Phone as LucidePhone,
+  PiggyBank as LucidePiggyBank,
   Plus as LucidePlus,
   ReceiptText as LucideReceiptText,
   ShoppingBag as LucideShoppingBag,
@@ -70,6 +72,7 @@ export const Bell = withWeight(LucideBell);
 export const Check = withWeight(LucideCheck);
 export const ChartLineUp = withWeight(LucideChartLineUp);
 export const Filter = withWeight(LucideFilter);
+export const CalendarClock = withWeight(LucideCalendarClock);
 export const CalendarDays = withWeight(LucideCalendarDays);
 export const Car = withWeight(LucideCar);
 export const CaretRight = withWeight(LucideCaretRight);
@@ -90,6 +93,7 @@ export const NotePencil = withWeight(LucideNotePencil);
 export const Palette = withWeight(LucidePalette);
 export const Landmark = withWeight(LucideLandmark);
 export const Phone = withWeight(LucidePhone);
+export const PiggyBank = withWeight(LucidePiggyBank);
 export const MoreHorizontal = withWeight(LucideMoreHorizontal);
 export const Plus = withWeight(LucidePlus);
 export const ShieldCheck = withWeight(LucideShieldCheck);
