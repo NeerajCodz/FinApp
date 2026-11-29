@@ -9,6 +9,9 @@ import { api } from '@convex/_generated/api';
 import { ThemeProvider, useTheme } from '@finapp/ui/web';
 import type { AccentValue } from '@finapp/ui/tokens';
 import { BrowserSyncProvider, useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
+import { CrashReporting } from '@/components/CrashReporting';
+// Installs window error handlers as soon as the app loads (reports queue until Convex is up).
+import '@/lib/crash';
 
 function ThemedToaster() {
   const { tokens, isDark } = useTheme();
@@ -105,6 +108,7 @@ function ApplicationProviders({ children }: { children: ReactNode }) {
 
   return (
     <ConvexAuthProvider client={client}>
+      <CrashReporting />
       <ThemeProvider>
         <BrowserSyncProvider>
           <AccentSync>{children}</AccentSync>

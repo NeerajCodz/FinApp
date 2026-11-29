@@ -6,7 +6,15 @@ import { router } from 'expo-router';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { useConvex, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import { Bot, KeyRound, PlugZap, Trash2 as Trash, LayoutDashboard } from 'lucide-react-native';
+import {
+  Bot,
+  Flag,
+  KeyRound,
+  LifeBuoy,
+  PlugZap,
+  Trash2 as Trash,
+  LayoutDashboard,
+} from 'lucide-react-native';
 import { unregisterPush } from '@/lib/push';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
@@ -407,6 +415,23 @@ export default function ProfileScreen() {
             last
           />
         </View>
+
+        <SettingsGroup title="Help">
+          <SettingsLink
+            icon={<LifeBuoy size={19} color={tone('info')} />}
+            tone="info"
+            title="Support"
+            description="Open a ticket and talk to the Finapp team"
+            onPress={() => router.push('/support' as never)}
+          />
+          <SettingsLink
+            icon={<Flag size={19} color={tone('warning')} />}
+            tone="warning"
+            title="Report a problem"
+            description="Report a person, a group or a bug"
+            onPress={() => router.push('/report' as never)}
+          />
+        </SettingsGroup>
 
         <ProfileActionRow
           icon={Info}

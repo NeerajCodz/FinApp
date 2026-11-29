@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { RouteStatus, primaryButton } from '@/components/feedback/RouteStatus';
+import { RouteStatus } from '@/components/feedback/RouteStatus';
+import { CrashActions } from '@/components/feedback/CrashActions';
 
 export default function RouteError({
   error,
@@ -19,11 +20,7 @@ export default function RouteError({
       title="Something went wrong here."
       description="Your saved financial data is safe. Try again, or head back to your dashboard."
       detail={error.digest}
-      action={
-        <button type="button" style={primaryButton} onClick={() => retry()}>
-          Try again
-        </button>
-      }
+      action={<CrashActions error={error} retryLabel="Try again" onRetry={() => retry()} />}
     />
   );
 }
