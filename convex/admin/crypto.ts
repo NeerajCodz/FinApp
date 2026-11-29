@@ -140,4 +140,5 @@ export const cryptoContext = {
   report: (reporterId: string) => `report:${reporterId}`,
   note: (userId: string) => `admin-note:${userId}`,
   restriction: (userId: string) => `restriction:${userId}`,
+  crash: (groupId: string) => `crash:${groupId}`,
 } as const;

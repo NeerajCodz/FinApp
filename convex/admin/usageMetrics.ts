@@ -50,6 +50,7 @@ export const AGGREGATE_METRICS = {
   'storage.bytes': { label: 'Stored bytes (daily snapshot)' },
   'storage.files': { label: 'Stored files (daily snapshot)' },
   'users.total': { label: 'Total users (daily snapshot)' },
+  'crash.reports': { label: 'Crash reports' },
 } as const satisfies Record<string, { label: string }>;
 
 export type FeatureMetric = keyof typeof FEATURE_METRICS;

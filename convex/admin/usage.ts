@@ -264,6 +264,7 @@ export const dailyRollup = internalMutation({
   handler: async (ctx) => {
     await ctx.scheduler.runAfter(0, internal.admin.usage.prune, {});
     await ctx.scheduler.runAfter(0, internal.admin.usage.snapshotStorage, {});
+    await ctx.scheduler.runAfter(0, internal.admin.crashes.prune, {});
     return null;
   },
 });
