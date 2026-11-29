@@ -8,6 +8,7 @@
  *   apps/mobile/package.json          components.mobile
  *   apps/mobile/app.json              expo.version, android.versionCode, ios.buildNumber
  *   packages/ui/package.json          components.ui
+ *   apps/ui/package.json              components.ui (the showcase documents @finapp/ui)
  *   convex/shared/version.ts          BACKEND_INFO + product/component versions (generated)
  *
  * Usage:
@@ -221,6 +222,7 @@ function derivedOutputs(manifest) {
     ['apps/web/package.json', 'web'],
     ['apps/mobile/package.json', 'mobile'],
     ['packages/ui/package.json', 'ui'],
+    ['apps/ui/package.json', 'ui'],
   ]) {
     const pkg = readJson(file);
     writeJson(file, { ...pkg, version: manifest.components[component] }, outputs);
