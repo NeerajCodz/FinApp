@@ -3,11 +3,11 @@
  * /oauth/authorize, /oauth/token and /oauth/revoke endpoints. MCP clients keep their own flow;
  * these helpers only run for developer-app client ids.
  */
-import { api } from '@convex/_generated/api';
+import { api, internal } from '@convex/_generated/api';
 import { isAppClientId } from '@convex/publicApi/tokens';
 import { isApiScope, scopesOutside, type ApiScope } from '@convex/publicApi/scopes';
 import { authorizationRedirect } from '@finapp/mcp/metadata';
-import { convexClient } from '@finapp/mcp/oauth';
+import { convexAdminClient, convexClient } from '@finapp/mcp/oauth';
 
 export { isAppClientId };
 
@@ -85,7 +85,7 @@ export async function developerToken(form: URLSearchParams, credentials: Credent
       const codeVerifier = form.get('code_verifier');
       if (!code || !redirectUri || !codeVerifier)
         return Response.json({ error: 'invalid_request' }, { status: 400 });
-      const tokens = await client.mutation(api.publicApi.oauthApps.exchangeCode, {
+      const tokens = await client.mutation(internal.publicApi.oauthApps.exchangeCode, {
         clientId: credentials.clientId,
         code,
         redirectUri,
@@ -97,7 +97,7 @@ export async function developerToken(form: URLSearchParams, credentials: Credent
     if (grantType === 'refresh_token') {
       const refreshToken = form.get('refresh_token');
       if (!refreshToken) return Response.json({ error: 'invalid_request' }, { status: 400 });
-      const tokens = await client.mutation(api.publicApi.oauthApps.refresh, {
+      const tokens = await client.mutation(internal.publicApi.oauthApps.refresh, {
         clientId: credentials.clientId,
         refreshToken,
         ...secret,
@@ -117,7 +117,7 @@ export async function developerRevoke(form: URLSearchParams, credentials: Creden
   const token = form.get('token');
   if (!token) return Response.json({ error: 'invalid_request' }, { status: 400 });
   try {
-    await convexClient().mutation(api.publicApi.oauthApps.revokeToken, {
+    await convexAdminClient().mutation(internal.publicApi.oauthApps.revokeToken, {
       clientId: credentials.clientId,
       token,
       ...(credentials.clientSecret ? { clientSecret: credentials.clientSecret } : {}),

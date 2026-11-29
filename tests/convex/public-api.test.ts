@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
-import { api } from '../../convex/_generated/api';
+import { api, internal } from '../../convex/_generated/api';
 import schema from '../../convex/schema';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
@@ -383,7 +383,7 @@ describe('OAuth apps', () => {
       scopes: ['profile:read'],
     });
     await expect(
-      t.mutation(api.publicApi.oauthApps.exchangeCode, {
+      t.mutation(internal.publicApi.oauthApps.exchangeCode, {
         clientId: app.clientId,
         clientSecret: 'fa_cs_wrong',
         code,
@@ -392,7 +392,7 @@ describe('OAuth apps', () => {
       }),
     ).rejects.toThrow('INVALID_CLIENT');
     await expect(
-      t.mutation(api.publicApi.oauthApps.exchangeCode, {
+      t.mutation(internal.publicApi.oauthApps.exchangeCode, {
         clientId: app.clientId,
         clientSecret: app.clientSecret,
         code,
@@ -400,7 +400,7 @@ describe('OAuth apps', () => {
         codeVerifier: 'w'.repeat(43),
       }),
     ).rejects.toThrow('INVALID_GRANT');
-    const tokens = (await t.mutation(api.publicApi.oauthApps.exchangeCode, {
+    const tokens = (await t.mutation(internal.publicApi.oauthApps.exchangeCode, {
       clientId: app.clientId,
       clientSecret: app.clientSecret,
       code,
@@ -412,14 +412,14 @@ describe('OAuth apps', () => {
     expect((await call(tokens.access_token, 'GET', '/me')).status).toBe(200);
     expect((await call(tokens.access_token, 'GET', '/transactions')).status).toBe(403);
 
-    const rotated = (await t.mutation(api.publicApi.oauthApps.refresh, {
+    const rotated = (await t.mutation(internal.publicApi.oauthApps.refresh, {
       clientId: app.clientId,
       clientSecret: app.clientSecret,
       refreshToken: tokens.refresh_token,
     })) as { access_token: string; refresh_token: string };
     expect((await call(tokens.access_token, 'GET', '/me')).status).toBe(401);
     expect((await call(rotated.access_token, 'GET', '/me')).status).toBe(200);
-    const reuse = await t.mutation(api.publicApi.oauthApps.refresh, {
+    const reuse = await t.mutation(internal.publicApi.oauthApps.refresh, {
       clientId: app.clientId,
       clientSecret: app.clientSecret,
       refreshToken: tokens.refresh_token,

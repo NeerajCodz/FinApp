@@ -5,7 +5,13 @@
  * codes and tokens are stored only as SHA-256 digests.
  */
 import { v } from 'convex/values';
-import { mutation, query, type MutationCtx, type QueryCtx } from '../_generated/server';
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { getOptionalUser, requireUser } from '../shared/auth';
 import { MAX_REDIRECT_URIS, validRedirectUri } from '../shared/mcpClients';
@@ -435,8 +441,11 @@ async function sha256Base64url(value: string) {
   return base64url(new Uint8Array(digest));
 }
 
-/** Token endpoint, `authorization_code` grant (PKCE S256 required). */
-export const exchangeCode = mutation({
+/**
+ * Token endpoint, `authorization_code` grant (PKCE S256 required). Internal: only the web
+ * token route calls it, with the deployment's admin key (like the MCP code exchange).
+ */
+export const exchangeCode = internalMutation({
   args: {
     clientId: v.string(),
     clientSecret: v.optional(v.string()),
@@ -500,7 +509,7 @@ export const exchangeCode = mutation({
  * Token endpoint, `refresh_token` grant. Refresh tokens rotate on every use; presenting a
  * rotated-out token again revokes the whole authorization (token theft signal).
  */
-export const refresh = mutation({
+export const refresh = internalMutation({
   args: { clientId: v.string(), clientSecret: v.optional(v.string()), refreshToken: v.string() },
   handler: async (ctx, args) => {
     if (args.refreshToken.length > 256) oauthError('invalid_grant');
@@ -548,7 +557,7 @@ export const refresh = mutation({
 });
 
 /** RFC 7009 revocation: revoking either token ends the authorization. Always succeeds. */
-export const revokeToken = mutation({
+export const revokeToken = internalMutation({
   args: { clientId: v.string(), clientSecret: v.optional(v.string()), token: v.string() },
   handler: async (ctx, args) => {
     const app = await authenticateClient(ctx, args.clientId, args.clientSecret);
