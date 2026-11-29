@@ -6,13 +6,13 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   TextInput,
   View,
   useWindowDimensions,
   type TextInputProps,
 } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   AtSign,
   BadgeCheck,

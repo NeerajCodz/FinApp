@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, TouchableOpacity, View } from 'react-native';
+import { Modal, TouchableOpacity, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { CalendarDays, CaretRight } from '@finapp/ui/icons/native';
 import { Typography, useTheme } from '@finapp/ui/native';
 import {

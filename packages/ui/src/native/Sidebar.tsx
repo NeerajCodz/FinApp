@@ -1,13 +1,6 @@
 import React from 'react';
-import {
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import { Linking, ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable } from './Pressable';
 import { useTheme } from './ThemeProvider';
 
 export type SidebarProps = {

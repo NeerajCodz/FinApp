@@ -1,5 +1,6 @@
 import React from 'react';
-import { ScrollView, View, Pressable } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { Button, Input, Text, Typography, useTheme } from '@finapp/ui/native';
 import { Money } from './Money';

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   ArrowLeft,
   CalendarDays,

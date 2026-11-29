@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable } from './Pressable';
 import { useTheme } from './ThemeProvider';
 
 export type QuestionnaireField =

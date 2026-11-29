@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { Button, IconTile, Text, Textarea, Typography, useTheme } from '@finapp/ui/native';
 import { Check, NotePencil, TriangleAlert } from '@finapp/ui/icons/native';
 import { space, withAlpha } from '../../tokens';

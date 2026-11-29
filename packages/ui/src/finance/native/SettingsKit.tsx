@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Pressable,
   ScrollView,
   Switch,
   TextInput,
@@ -8,6 +7,7 @@ import {
   useWindowDimensions,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, CaretRight } from '@finapp/ui/icons/native';
 import { Text, useTheme } from '@finapp/ui/native';

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { IconButton, Typography, useTheme } from '@finapp/ui/native';
 import { Plus, UsersThree } from 'phosphor-react-native';
 import { Money } from './Money';

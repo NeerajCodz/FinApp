@@ -1,5 +1,6 @@
 import React from 'react';
-import { Alert, Linking, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Linking, ScrollView, TextInput, View } from 'react-native';
+import { Pressable } from '@finapp/ui/native';
 import { router } from 'expo-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';

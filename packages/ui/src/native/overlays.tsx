@@ -7,10 +7,10 @@ import {
   Modal,
   PanResponder,
   Platform,
-  Pressable,
   StyleSheet,
   View,
 } from 'react-native';
+import { Pressable } from './Pressable';
 import { motionTokens } from '../tokens';
 import { useReducedMotion } from './motion';
 import { useTheme } from './ThemeProvider';

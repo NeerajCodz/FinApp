@@ -3,11 +3,11 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
-  Pressable,
   type PressableProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from './Pressable';
 import { motionTokens } from '../tokens';
 
 /** Live reduce-motion preference; animations should collapse to instant changes when true. */

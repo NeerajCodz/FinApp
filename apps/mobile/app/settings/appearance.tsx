@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from '@finapp/ui/native';
 import { Check, Palette, Pipette } from 'lucide-react-native';
 import { router } from 'expo-router';
 import {

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, Text, View, type ViewProps } from 'react-native';
+import { Text, View, type ViewProps } from 'react-native';
+import { Pressable } from './Pressable';
 import { useTheme } from './ThemeProvider';
 import { layoutTokens } from '../tokens';
 

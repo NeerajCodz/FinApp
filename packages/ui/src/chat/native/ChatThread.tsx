@@ -6,12 +6,12 @@ import {
   FlatList,
   Image,
   Modal,
-  Pressable,
   TextInput,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   ArrowClockwise,
   ArrowDown,

@@ -11,11 +11,11 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'phosphor-react-native';
 import { IconButton } from '../../native/button';

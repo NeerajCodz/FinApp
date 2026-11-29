@@ -4,7 +4,8 @@
  * light/dark and custom accents.
  */
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LockKeyhole } from 'lucide-react-native';
 import { Avatar } from '../../native/feedback';

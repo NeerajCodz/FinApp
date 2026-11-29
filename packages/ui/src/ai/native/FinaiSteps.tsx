@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { CaretRight, CheckCircle, WarningCircle } from 'phosphor-react-native';
 import { useTheme } from '../../native/ThemeProvider';
 import { ThinkingOrb } from '../../native/ThinkingOrb';

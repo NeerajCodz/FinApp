@@ -1,12 +1,6 @@
 import React from 'react';
-import {
-  Pressable,
-  TextInput,
-  View,
-  type StyleProp,
-  type TextInputProps,
-  type ViewStyle,
-} from 'react-native';
+import { TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { Pressable } from './Pressable';
 import { useTheme } from './ThemeProvider';
 import { Text } from './typography';
 

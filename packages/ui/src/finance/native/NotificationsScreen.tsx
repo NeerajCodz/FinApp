@@ -3,13 +3,13 @@ import {
   AccessibilityInfo,
   Animated,
   PanResponder,
-  Pressable,
   RefreshControl,
   ScrollView,
   SectionList,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   ArrowLeftRight,
   ArrowRight,

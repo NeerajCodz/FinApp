@@ -1,4 +1,4 @@
-import { Pressable } from 'react-native';
+import { Pressable } from '@finapp/ui/native';
 import { router } from 'expo-router';
 import { PeopleHubScreen, type HubPerson } from '@finapp/ui/finance';
 import { Avatar } from '@finapp/ui/native';

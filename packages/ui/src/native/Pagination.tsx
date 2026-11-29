@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Pressable } from './Pressable';
 import { useTheme } from './ThemeProvider';
 
 export type PaginationProps = {

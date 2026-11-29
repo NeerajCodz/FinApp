@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { Button, Input, Textarea, useTheme } from '../../native';
 import { SettingsChips, SettingsGroup, SettingsScreen } from '../../finance/native/SettingsKit';
 import {

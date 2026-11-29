@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Pressable } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
 import { EntityIcon } from './EntityIconPicker';
 import { formatMinor } from '../money';

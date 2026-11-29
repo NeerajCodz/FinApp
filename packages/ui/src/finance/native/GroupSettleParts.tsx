@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   AlertDialog,
   AvatarStack,

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Pressable } from '@finapp/ui/native';
 import { Search, UserPlus } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';

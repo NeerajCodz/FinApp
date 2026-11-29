@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CaretRight, ChartBar, MagnifyingGlass } from '@finapp/ui/icons/native';
 import { Avatar, Text, useTheme } from '@finapp/ui/native';

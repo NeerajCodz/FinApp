@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { StatusPill, Typography, useTheme, type VisualTone } from '@finapp/ui/native';
 import { withAlpha } from '../../tokens';
 import type { AllocationTone } from '../groupExpenseDraft';

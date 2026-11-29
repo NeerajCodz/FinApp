@@ -2,7 +2,8 @@
  * Voice messages on mobile (expo-audio): a recorder hook and a compact player bubble.
  */
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,

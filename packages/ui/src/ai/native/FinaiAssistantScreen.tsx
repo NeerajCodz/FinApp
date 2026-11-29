@@ -11,11 +11,11 @@ import {
   FlatList,
   Image,
   Linking,
-  Pressable,
   ScrollView,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   ArrowDown,
   ArrowUp,

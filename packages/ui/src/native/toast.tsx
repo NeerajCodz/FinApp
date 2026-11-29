@@ -1,5 +1,6 @@
 import React from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { useReducedMotion } from './motion';
 import { useTheme } from './ThemeProvider';
 import { Text } from './typography';

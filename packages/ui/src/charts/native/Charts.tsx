@@ -3,7 +3,8 @@
  * plot), a legend for 2+ series and accessible summaries. Same specs and palette as the web set.
  */
 import React from 'react';
-import { Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Text, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import Svg, {
   Circle,
   Defs,
