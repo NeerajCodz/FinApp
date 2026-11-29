@@ -13,9 +13,11 @@ import {
   Bot,
   ChartNoAxesCombined,
   Coins,
+  Flag,
   Info,
   KeyRound,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Mail,
   Palette,
@@ -293,6 +295,23 @@ export default function ProfilePage() {
             icon={<Info size={19} />}
             title="About"
             onPress={() => router.push('/about')}
+          />
+        </SettingsGroup>
+
+        <SettingsGroup title="Help">
+          <SettingsLink
+            icon={<LifeBuoy size={19} />}
+            tone="info"
+            title="Support"
+            description="Open a ticket and talk to the Finapp team"
+            onPress={() => router.push('/profile/support')}
+          />
+          <SettingsLink
+            icon={<Flag size={19} />}
+            tone="warning"
+            title="Report a problem"
+            description="Report a person, a group or a bug"
+            onPress={() => router.push('/profile/report')}
           />
         </SettingsGroup>
 

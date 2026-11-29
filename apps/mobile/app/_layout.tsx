@@ -18,6 +18,8 @@ import { useSessionLabel } from '@/hooks/useSessionLabel';
 import { TAB_BAR_HEIGHT } from '@/lib/tabBar';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
 import { UpdateProvider } from '@/providers/UpdateProvider';
+import { AccountSuspendedNotice } from '@/components/AccountSuspendedNotice';
+import { CrashReporting } from '@/components/CrashReporting';
 import { secureTokenStorage } from '@/lib/auth/session';
 import { resolveConvexUrl } from '@/lib/convex-url';
 import { BackendConnectionNotice } from '@/components/BackendConnectionNotice';
@@ -195,6 +197,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
           ready={!isAuthRoute && !privateRoute && !publicProfileRoute && !!localUserId}
         />
       )}
+      <AccountSuspendedNotice tokens={tokens} />
     </AppLockProvider>
   );
 }
@@ -258,6 +261,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ConvexAuthProvider client={convexClient} storage={secureTokenStorage}>
         <LocalSyncProvider>
+          <CrashReporting />
           <UpdateProvider>{content}</UpdateProvider>
         </LocalSyncProvider>
       </ConvexAuthProvider>
