@@ -18,7 +18,7 @@ A new or idle token starts with a full bucket. Each request takes one token from
 
 ## Headers
 
-Every authenticated response (successful or not) includes:
+Every response to an authenticated request that has the right scope (including `429`s) includes:
 
 | Header                  | Meaning                                 |
 | ----------------------- | --------------------------------------- |
