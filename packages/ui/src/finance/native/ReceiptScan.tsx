@@ -68,7 +68,7 @@ export function ReceiptScanCard(p: ReceiptScanCardProps) {
       </View>
     );
   return (
-    <View style={frame}>
+    <View style={[frame, { borderStyle: 'dashed', backgroundColor: tokens.surfaceSubtle }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <IconTile tone="accent" size={40}>
           <ReceiptText size={20} color={tokens.primary} />
@@ -76,7 +76,7 @@ export function ReceiptScanCard(p: ReceiptScanCardProps) {
         <View style={{ flex: 1 }}>
           <Typography variant="label">Scan receipt</Typography>
           <Typography variant="caption">
-            Fill this in from a photo of the bill, items included.
+            Take or pick a photo of the bill. Items are filled in for you.
           </Typography>
         </View>
       </View>
@@ -89,7 +89,7 @@ export function ReceiptScanCard(p: ReceiptScanCardProps) {
           style={{ flex: 1 }}
           accessibilityLabel="Scan receipt with the camera"
         >
-          Camera
+          Take photo
         </Button>
         <Button
           size="sm"
@@ -99,7 +99,7 @@ export function ReceiptScanCard(p: ReceiptScanCardProps) {
           style={{ flex: 1 }}
           accessibilityLabel="Scan receipt from your photos"
         >
-          Photos
+          Choose image
         </Button>
       </View>
     </View>

@@ -176,6 +176,7 @@ export default function TransactionsRoute() {
       onClearSelection={() => setSelectedIds([])}
       onDeleteSelected={deleteSelected}
       onCreate={() => router.push('/transaction/new')}
+      onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/activity'))}
     />
   );
 }
