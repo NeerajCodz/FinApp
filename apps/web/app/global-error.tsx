@@ -2,7 +2,8 @@
 
 import '@finapp/ui/web/styles.css';
 import { useEffect } from 'react';
-import { RouteStatus, primaryButton } from '@/components/feedback/RouteStatus';
+import { RouteStatus } from '@/components/feedback/RouteStatus';
+import { CrashActions } from '@/components/feedback/CrashActions';
 
 export default function GlobalError({
   error,
@@ -22,11 +23,7 @@ export default function GlobalError({
           title="Finapp hit a snag."
           description="Reload to continue. Your saved financial data is safe."
           detail={error.digest}
-          action={
-            <button type="button" style={primaryButton} onClick={() => retry()}>
-              Reload
-            </button>
-          }
+          action={<CrashActions error={error} retryLabel="Reload" onRetry={() => retry()} />}
         />
       </body>
     </html>
