@@ -5,6 +5,8 @@ import { Toaster } from 'sonner';
 import { ConvexAuthProvider } from '@convex-dev/auth/react';
 import { ConvexReactClient } from 'convex/react';
 import { ThemeProvider, useTheme } from '@finapp/ui/web';
+import { CrashReporting } from '@/components/CrashReporting';
+import '@/lib/crash';
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
 
@@ -51,6 +53,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <ConvexAuthProvider client={client} storageNamespace="finapp-admin">
+      <CrashReporting />
       <ThemeProvider>
         {children}
         <ThemedToaster />
