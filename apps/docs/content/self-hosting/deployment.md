@@ -56,6 +56,7 @@ The Convex deployment serves a public REST API at `/api/v1` on its **site URL** 
 | `MCP_ISSUER_URL`          | Convex (optional) | The web app's origin, used for the OAuth URLs in the OpenAPI document.                                                                                               |
 | `FINAPP_API_UPSTREAM_URL` | Web (optional)    | Where the web app's `/api/v1` proxy forwards. Defaults to `CONVEX_SITE_URL`, or the `.convex.site` twin of `NEXT_PUBLIC_CONVEX_URL`. Set it for self-hosted Convex.  |
 | `NEXT_PUBLIC_DOCS_URL`    | Web (optional)    | The docs site, linked from Settings → API & developer.                                                                                                               |
+| `CONVEX_DEPLOY_KEY`       | Web               | Also used by `/oauth/token` and `/oauth/revoke` to exchange and refresh developer-app tokens through internal functions (the same key the MCP token flow uses).      |
 
 Generate the key with `openssl rand -base64 32` and set it with `bunx convex env set WEBHOOK_SECRET_KEY …`.
 
