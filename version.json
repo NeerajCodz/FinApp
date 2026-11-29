@@ -1,21 +1,21 @@
 {
   "$schema": "./scripts/version.schema.json",
-  "version": "1.11.2",
+  "version": "1.12.0",
   "channel": "stable",
   "components": {
-    "web": "1.11.2",
-    "mobile": "1.11.2",
-    "ui": "1.11.2",
-    "backend": "1.11.2"
+    "web": "1.12.0",
+    "mobile": "1.12.0",
+    "ui": "1.12.0",
+    "backend": "1.12.0"
   },
   "build": {
-    "android": 22,
-    "ios": 22
+    "android": 23,
+    "ios": 23
   },
   "compatibility": {
     "minimumMobileVersion": "1.11.0",
     "minimumWebVersion": "1.11.0",
     "apiVersion": 1,
-    "schemaVersion": 9
+    "schemaVersion": 10
   }
 }
