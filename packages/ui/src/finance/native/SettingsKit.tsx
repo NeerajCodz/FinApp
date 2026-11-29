@@ -1,13 +1,7 @@
 import React from 'react';
-import {
-  ScrollView,
-  Switch,
-  TextInput,
-  View,
-  useWindowDimensions,
-  type ViewStyle,
-} from 'react-native';
+import { ScrollView, TextInput, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { Pressable } from '../../native/Pressable';
+import { NativeSelect } from '../../native/NativeSelect';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, CaretRight } from '@finapp/ui/icons/native';
 import { Text, useTheme } from '@finapp/ui/native';
@@ -78,6 +72,7 @@ export function SettingsScreen({
             style={{
               color: tokens.foreground,
               fontSize: 28,
+              lineHeight: 34,
               fontFamily: 'SpaceGrotesk_600SemiBold',
               letterSpacing: -0.8,
             }}
@@ -229,23 +224,49 @@ function RowText({
   title,
   description,
   danger,
+  badge,
 }: {
   title: string;
   description?: string;
   danger?: boolean;
+  badge?: string;
 }) {
   const { tokens } = useTheme();
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-      <Text
-        style={{
-          color: danger ? tokens.expense : tokens.foreground,
-          fontSize: 15,
-          fontWeight: '600',
-        }}
-      >
-        {title}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <Text
+          style={{
+            color: danger ? tokens.expense : tokens.foreground,
+            fontSize: 15,
+            fontWeight: '600',
+          }}
+        >
+          {title}
+        </Text>
+        {badge ? (
+          <View
+            style={{
+              paddingHorizontal: 7,
+              paddingVertical: 2,
+              borderRadius: 999,
+              backgroundColor: `${tokens.primary}2E`,
+            }}
+          >
+            <Text
+              style={{
+                color: tokens.primary,
+                fontSize: 10.5,
+                lineHeight: 14,
+                fontWeight: '700',
+                letterSpacing: 0.4,
+              }}
+            >
+              {badge}
+            </Text>
+          </View>
+        ) : null}
+      </View>
       {description ? (
         <Text style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
           {description}
@@ -289,6 +310,7 @@ export function SettingsLink({
   title,
   description,
   value,
+  badge,
   danger,
   onPress,
 }: {
@@ -297,11 +319,16 @@ export function SettingsLink({
   tone?: Tone;
   title: string;
   description?: string;
+  /** Trailing value; like web, it is hidden on phone widths (under 560pt). */
   value?: string;
+  /** Small pill after the title (e.g. "Default"). */
+  badge?: string;
   danger?: boolean;
   onPress?: () => void;
 }) {
   const { tokens } = useTheme();
+  const { width } = useWindowDimensions();
+  const showValue = Boolean(value) && width >= 560;
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : 'text'}
@@ -314,8 +341,8 @@ export function SettingsLink({
       ]}
     >
       <RowIcon icon={icon} tone={danger ? 'danger' : tone} />
-      <RowText title={title} description={description} danger={danger} />
-      {value ? (
+      <RowText title={title} description={description} danger={danger} badge={badge} />
+      {showValue ? (
         <Text
           numberOfLines={1}
           style={{ maxWidth: '38%', color: tokens.foregroundMuted, fontSize: 13 }}
@@ -357,15 +384,32 @@ export function SettingsSwitch({
     >
       <RowIcon icon={icon} tone={tone} />
       <RowText title={title} description={description} />
-      <Switch
-        value={checked}
-        disabled={disabled}
-        onValueChange={onChange}
-        trackColor={{ false: tokens.surfaceSubtle, true: tokens.primary }}
-        thumbColor={checked ? tokens.primaryForeground : tokens.foreground}
+      {/* Same 46x28 pill as the web `.switch`; the row itself is the accessible switch. */}
+      <View
         accessibilityElementsHidden
-        importantForAccessibility="no"
-      />
+        importantForAccessibility="no-hide-descendants"
+        style={{
+          width: 46,
+          height: 28,
+          borderRadius: 999,
+          backgroundColor: checked ? tokens.primary : tokens.surfaceRaised,
+          borderWidth: checked ? 0 : 1,
+          borderColor: tokens.borderSubtle,
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            position: 'absolute',
+            top: 3,
+            left: checked ? 21 : 3,
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            backgroundColor: checked ? tokens.primaryForeground : tokens.foreground,
+          }}
+        />
+      </View>
     </Pressable>
   );
 }
@@ -434,6 +478,40 @@ export function SettingsChoice<T extends string>({
           );
         })}
       </View>
+    </View>
+  );
+}
+
+/** A row with a dropdown on the right, like the web `SettingsSelect`. */
+export function SettingsSelect<T extends string>({
+  title,
+  description,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  title: string;
+  description?: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  disabled?: boolean;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <View style={[rowStyle, { alignItems: 'flex-start', opacity: disabled ? 0.55 : 1 }]}>
+      <View style={{ flex: 1, minWidth: 0, paddingTop: 4 }}>
+        <RowText title={title} description={description} />
+      </View>
+      <NativeSelect
+        hideLabel
+        label={title}
+        value={value}
+        disabled={disabled}
+        options={options.map((option) => ({ value: option.value, label: option.label }))}
+        onChange={(next) => onChange(next as T)}
+        style={{ width: '46%' }}
+      />
     </View>
   );
 }

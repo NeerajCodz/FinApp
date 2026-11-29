@@ -107,7 +107,7 @@ export default function SyncSettingsScreen() {
         description={
           !isConnected
             ? 'Changes save on this phone and sync when you reconnect.'
-            : (syncError ?? 'Finapp keeps an encrypted copy on this phone so it works offline.')
+            : (syncError ?? 'Finapp keeps a copy on this phone so it opens fast and works offline.')
         }
         action={
           <Button
@@ -116,7 +116,7 @@ export default function SyncSettingsScreen() {
             disabled={!isConnected || isSyncing || activeAction !== null}
             onPress={() => void runAction('sync-now', 'Couldn’t sync changes', retryNow)}
           >
-            Sync now
+            {isSyncing ? 'Syncing…' : 'Sync now'}
           </Button>
         }
       />
@@ -197,7 +197,10 @@ export default function SyncSettingsScreen() {
           })}
         </SettingsGroup>
       ) : null}
-      <SettingsGroup title="History on this phone">
+      <SettingsGroup
+        title="History on this phone"
+        description="How far back to download automatically. Older items load when you open them; nothing already here is removed."
+      >
         {options.map((option) => (
           <SettingsLink
             key={String(option.value)}
@@ -209,7 +212,7 @@ export default function SyncSettingsScreen() {
             }
             tone={syncWindow === option.value ? 'primary' : undefined}
             title={option.label}
-            value={syncWindow === option.value ? 'Selected' : undefined}
+            badge={syncWindow === option.value ? 'Selected' : undefined}
             onPress={
               saving || syncWindow === option.value
                 ? undefined
@@ -217,10 +220,6 @@ export default function SyncSettingsScreen() {
             }
           />
         ))}
-        <SettingsItem
-          title="How this works"
-          description="Items older than this load when you open them. Nothing already on this phone is removed."
-        />
       </SettingsGroup>
       {error ? (
         <SettingsGroup>

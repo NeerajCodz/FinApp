@@ -30,30 +30,30 @@ export default function AiSettingsHub() {
       onBack={back}
     >
       <SettingsHero
-        icon={<FinaiLogo size={26} />}
+        icon={<FinaiLogo size={28} />}
         title={finai?.enabled === false ? 'FinAI is off' : 'FinAI is on'}
-        description="Every change FinAI prepares waits for your confirmation."
+        description="Your assistant for spending, category limits, goals and splits. Every change it prepares waits for your confirmation."
       />
       <SettingsGroup>
         <SettingsLink
           icon={<Bot size={19} color={tone('violet')} />}
           tone="violet"
           title="FinAI"
-          description="Personality, data access, actions, chats and history"
+          description="Personality, language, what it can read, actions, chat mentions and history"
           onPress={() => router.push('/settings/ai/finai' as never)}
         />
         <SettingsLink
           icon={<KeyRound size={19} color={tone('warning')} />}
           tone="warning"
           title="API keys (BYOK)"
-          description="OpenAI, Anthropic, Gemini, OpenRouter or compatible"
+          description="Use your own OpenAI, Anthropic, Gemini, OpenRouter or compatible key"
           onPress={() => router.push('/settings/ai/keys' as never)}
         />
         <SettingsLink
           icon={<PlugZap size={19} color={tone('info')} />}
           tone="info"
           title="MCP connections"
-          description="Apps like ChatGPT and Claude"
+          description="Apps like ChatGPT and Claude that can use your Finapp"
           value={grants ? `${active} active` : undefined}
           onPress={() => router.push('/settings/ai/mcp' as never)}
         />
@@ -61,7 +61,7 @@ export default function AiSettingsHub() {
           icon={<LayoutDashboard size={19} color={tone('primary')} />}
           tone="primary"
           title="MCP dashboard"
-          description="Tools, activity and OAuth setup (opens the web)"
+          description="Server URL, tools, widgets, activity and OAuth setup"
           onPress={() => void Linking.openURL('https://fin.neeraj.fyi/mcp/dashboard')}
         />
       </SettingsGroup>

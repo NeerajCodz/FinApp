@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { TextInput } from 'react-native';
 import { router } from 'expo-router';
 import { Coins, Search } from 'lucide-react-native';
 import { currencies } from '@convex/shared/validators';
-import { useTheme } from '@finapp/ui/native';
+import { Text, useTheme } from '@finapp/ui/native';
 import {
   SettingsGroup,
   SettingsHero,
@@ -18,7 +18,41 @@ import type { LocalRecord } from '@/local/repository';
 import { commitLocalWrite } from '@/local/commands';
 import { toast } from '@/lib/toast';
 
+/**
+ * Names and narrow symbols for the supported currencies. Hermes ships without
+ * Intl.DisplayNames and narrow currency symbols, so the web's Intl output is spelled out here.
+ */
+const CURRENCY_INFO: Record<string, { name: string; symbol: string }> = {
+  INR: { name: 'Indian Rupee', symbol: '₹' },
+  USD: { name: 'US Dollar', symbol: '$' },
+  EUR: { name: 'Euro', symbol: '€' },
+  GBP: { name: 'British Pound', symbol: '£' },
+  JPY: { name: 'Japanese Yen', symbol: '¥' },
+  AUD: { name: 'Australian Dollar', symbol: '$' },
+  CAD: { name: 'Canadian Dollar', symbol: '$' },
+  CHF: { name: 'Swiss Franc', symbol: 'CHF' },
+  CNY: { name: 'Chinese Yuan', symbol: '¥' },
+  HKD: { name: 'Hong Kong Dollar', symbol: '$' },
+  SGD: { name: 'Singapore Dollar', symbol: '$' },
+  AED: { name: 'United Arab Emirates Dirham', symbol: 'AED' },
+  SAR: { name: 'Saudi Riyal', symbol: 'SAR' },
+  NZD: { name: 'New Zealand Dollar', symbol: '$' },
+  SEK: { name: 'Swedish Krona', symbol: 'kr' },
+  NOK: { name: 'Norwegian Krone', symbol: 'kr' },
+  DKK: { name: 'Danish Krone', symbol: 'kr' },
+  ZAR: { name: 'South African Rand', symbol: 'R' },
+  BRL: { name: 'Brazilian Real', symbol: 'R$' },
+  MXN: { name: 'Mexican Peso', symbol: '$' },
+  KRW: { name: 'South Korean Won', symbol: '₩' },
+  TRY: { name: 'Turkish Lira', symbol: '₺' },
+  THB: { name: 'Thai Baht', symbol: '฿' },
+  PLN: { name: 'Polish Zloty', symbol: 'zł' },
+  IDR: { name: 'Indonesian Rupiah', symbol: 'Rp' },
+  MYR: { name: 'Malaysian Ringgit', symbol: 'RM' },
+};
+
 function currencyLabel(currency: string) {
+  if (CURRENCY_INFO[currency]) return CURRENCY_INFO[currency].name;
   try {
     return new Intl.DisplayNames(['en'], { type: 'currency' }).of(currency) ?? currency;
   } catch {
@@ -27,15 +61,7 @@ function currencyLabel(currency: string) {
 }
 
 function currencySymbol(currency: string) {
-  try {
-    return (
-      new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
-        .formatToParts(0)
-        .find((part) => part.type === 'currency')?.value ?? currency
-    );
-  } catch {
-    return currency;
-  }
+  return CURRENCY_INFO[currency]?.symbol ?? currency;
 }
 
 /** The default currency for new accounts, category limits, groups and transactions. */
@@ -89,10 +115,11 @@ export default function CurrencySettingsScreen() {
       <SettingsHero
         icon={<Coins size={22} color={tone('primary')} />}
         title={`${currencyLabel(selected)} (${selected})`}
-        description="Used for new accounts, category limits, groups and transactions. Past entries keep their own currency."
+        description={`${currencySymbol(selected)} is used for new accounts, category limits, groups and transactions. Past entries keep their own currency.`}
       />
       <SettingsGroup title="Choose a currency">
         <SettingsItem icon={<Search size={19} color={tone()} />} title="Search">
+          <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>Name or code</Text>
           <TextInput
             accessibilityLabel="Search currencies"
             value={query}
@@ -130,7 +157,8 @@ export default function CurrencySettingsScreen() {
             }
             tone={currency === selected ? 'primary' : undefined}
             title={currencyLabel(currency)}
-            value={currency === selected ? `${currency} · Default` : currency}
+            value={currency}
+            badge={currency === selected ? 'Default' : undefined}
             onPress={pending || currency === selected ? undefined : () => void choose(currency)}
           />
         ))}

@@ -4,7 +4,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { Trash2 } from 'lucide-react-native';
 import {
-  SettingsChips,
+  SettingsChoice,
   SettingsGroup,
   SettingsLink,
   SettingsScreen,
@@ -32,11 +32,15 @@ export default function TrashSettingsScreen() {
   const [value, setValue] = React.useState<string | null>(null);
   const current = value ?? (data ? String(data.retentionDays) : '30');
   return (
-    <SettingsScreen title="Trash" subtitle="When deleted items are cleared for good" onBack={back}>
+    <SettingsScreen
+      title="Trash"
+      subtitle="Deleted transactions, accounts, categories, goals and recurring items"
+      onBack={back}
+    >
       <SettingsGroup title="Automatic cleanup">
-        <SettingsChips
+        <SettingsChoice
           title="Delete items for good after"
-          description="Checked daily. “Never” keeps everything until you empty Trash."
+          description="Checked every day. “Never” keeps everything until you empty Trash."
           value={current as (typeof OPTIONS)[number]['value']}
           disabled={!live || !data}
           options={OPTIONS}
@@ -56,7 +60,7 @@ export default function TrashSettingsScreen() {
           icon={<Trash2 size={19} color={tone('danger')} />}
           tone="danger"
           title="Open Trash"
-          value={data ? String(data.items.length) : undefined}
+          description={data ? `${data.items.length} items` : undefined}
           onPress={() => router.push('/trash' as never)}
         />
       </SettingsGroup>

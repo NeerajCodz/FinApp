@@ -101,14 +101,14 @@ export default function FinaiSettingsScreen() {
           icon={<Bot size={19} color={tone('violet')} />}
           tone="violet"
           title="FinAI"
-          description="The assistant, the floating button and @finai in chats"
+          description="Turn the assistant on or off everywhere: the assistant, the floating button and @finai in chats."
           checked={settings.enabled}
           disabled={disabled}
           onChange={(enabled) => void save({ enabled })}
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Personality">
+      <SettingsGroup title="Personality" description="How FinAI talks to you">
         <SettingsChoice
           title="Tone"
           value={settings.tone}
@@ -153,10 +153,10 @@ export default function FinaiSettingsScreen() {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Personalise">
+      <SettingsGroup title="Personalise" description="Context FinAI keeps in mind for every answer">
         <SettingsTextArea
           title="About you"
-          description="e.g. “Student, paid on the 1st, saving for a laptop.”"
+          description="e.g. “Student in Chennai, paid on the 1st, saving for a laptop.”"
           value={settings.aboutMe}
           maxLength={FINAI_LIMITS.aboutMe}
           disabled={off}
@@ -165,7 +165,7 @@ export default function FinaiSettingsScreen() {
         />
         <SettingsTextArea
           title="Custom instructions"
-          description="e.g. “Always compare with last month.”"
+          description="How FinAI should answer, e.g. “Always compare with last month.”"
           value={settings.customInstructions}
           maxLength={FINAI_LIMITS.customInstructions}
           disabled={off}
@@ -174,12 +174,12 @@ export default function FinaiSettingsScreen() {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="What FinAI can read">
+      <SettingsGroup title="What FinAI can read" description="Turning one off removes those tools">
         <SettingsSwitch
           icon={<Wallet size={19} color={tone('primary')} />}
           tone="primary"
           title="Money"
-          description="Accounts, transactions and spending"
+          description="Accounts, transactions, categories and spending"
           checked={settings.dataScopes.money}
           disabled={off}
           onChange={(money) => void save({ dataScopes: { money } })}
@@ -188,6 +188,7 @@ export default function FinaiSettingsScreen() {
           icon={<CalendarCheck2 size={19} color={tone('positive')} />}
           tone="positive"
           title="Category limits and goals"
+          description="Limits, progress and savings goals"
           checked={settings.dataScopes.planning}
           disabled={off}
           onChange={(planning) => void save({ dataScopes: { planning } })}
@@ -196,6 +197,7 @@ export default function FinaiSettingsScreen() {
           icon={<UsersRound size={19} color={tone('info')} />}
           tone="info"
           title="Groups"
+          description="Group balances and shared expenses"
           checked={settings.dataScopes.groups}
           disabled={off}
           onChange={(groups) => void save({ dataScopes: { groups } })}
@@ -204,6 +206,7 @@ export default function FinaiSettingsScreen() {
           icon={<UsersRound size={19} color={tone('violet')} />}
           tone="violet"
           title="People"
+          description="Your friends list"
           checked={settings.dataScopes.people}
           disabled={off}
           onChange={(people) => void save({ dataScopes: { people } })}
@@ -215,7 +218,7 @@ export default function FinaiSettingsScreen() {
           icon={<MousePointerClick size={19} color={tone('warning')} />}
           tone="warning"
           title="Prepare changes"
-          description="Drafts wait for your Confirm"
+          description="Let FinAI draft transactions, splits, settlements and contributions. Nothing is saved until you press Confirm."
           checked={settings.allowActions}
           disabled={off}
           onChange={(allowActions) => void save({ allowActions })}
@@ -224,6 +227,7 @@ export default function FinaiSettingsScreen() {
           icon={<MessagesSquare size={19} color={tone('info')} />}
           tone="info"
           title="@finai in chats"
+          description="Answer when you mention @finai in group chats and DMs"
           checked={settings.allowChatMentions}
           disabled={off}
           onChange={(allowChatMentions) => void save({ allowChatMentions })}
@@ -232,25 +236,29 @@ export default function FinaiSettingsScreen() {
           icon={<ReceiptText size={19} color={tone('positive')} />}
           tone="positive"
           title="Auto-categorise receipts"
+          description="Pick a category when you scan a receipt"
           checked={settings.autoCategorizeReceipts}
           disabled={off}
           onChange={(autoCategorizeReceipts) => void save({ autoCategorizeReceipts })}
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Attachments">
+      <SettingsGroup
+        title="Attachments"
+        description="Images, PDFs, spreadsheets (.xlsx, .csv) and text files up to 10 MB"
+      >
         <SettingsSwitch
           icon={<Paperclip size={19} color={tone('info')} />}
           tone="info"
           title="Attach files"
-          description="Images, PDFs, Excel and CSV up to 10 MB"
+          description="Let FinAI read receipts, statements and sheets you attach, and import their rows"
           checked={settings.allowAttachments}
           disabled={off}
           onChange={(allowAttachments) => void save({ allowAttachments })}
         />
         <SettingsChips
           title="Delete attachments after"
-          description="Files leave storage after this; chats keep their names"
+          description="Files are removed from storage after this; chats keep their names. Applies to new attachments."
           value={settings.attachmentRetention}
           disabled={off || !settings.allowAttachments}
           options={[
@@ -269,6 +277,7 @@ export default function FinaiSettingsScreen() {
           icon={<Sparkles size={19} color={tone('violet')} />}
           tone="violet"
           title="Floating FinAI button"
+          description="Show the FinAI button on every screen"
           checked={settings.showLauncher}
           disabled={off}
           onChange={(showLauncher) => void save({ showLauncher })}
@@ -276,7 +285,7 @@ export default function FinaiSettingsScreen() {
         <SettingsSwitch
           icon={<ListTree size={19} color={tone()} />}
           title="Show steps"
-          description="Tools FinAI used, under each reply"
+          description="Show the tools FinAI used under each reply"
           checked={settings.showSteps}
           disabled={off}
           onChange={(showSteps) => void save({ showSteps })}

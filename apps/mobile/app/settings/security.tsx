@@ -19,7 +19,7 @@ import {
 } from 'lucide-react-native';
 import { Button, useTheme } from '@finapp/ui/native';
 import {
-  SettingsChips,
+  SettingsSelect,
   SettingsGroup,
   SettingsHero,
   SettingsItem,
@@ -126,7 +126,7 @@ export default function SecuritySettingsScreen() {
           icon={<MailCheck size={19} color={tone('positive')} />}
           tone="positive"
           title="Email codes"
-          description="Ask for an email code after your password"
+          description="Ask for a six-digit email code after your password"
           checked={emailCodes}
           disabled={!isConnected || preferences == null || busy === '2fa'}
           onChange={(enabled) =>
@@ -149,14 +149,17 @@ export default function SecuritySettingsScreen() {
           icon={<BellRing size={19} color={tone('warning')} />}
           tone="warning"
           title="New sign-in alerts"
-          description="Notify me when a new device signs in"
+          description="Notify me when a new device signs in to my account"
           checked={privacy?.signInAlerts ?? true}
           disabled={!isConnected || !privacy || busy === 'alerts'}
           onChange={(signInAlerts) => void run('alerts', () => updatePrivacy({ signInAlerts }))}
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Devices">
+      <SettingsGroup
+        title="Devices"
+        description="Everywhere you’re signed in. Sign out anything you don’t recognise."
+      >
         {!isConnected ? (
           <SettingsItem
             icon={<Smartphone size={19} color={tone()} />}
@@ -184,7 +187,7 @@ export default function SecuritySettingsScreen() {
             }
             tone={session.current ? 'positive' : undefined}
             title={session.label}
-            description={session.current ? 'This device' : ago(session.lastSeenAt)}
+            description={`${session.current ? 'This device' : ago(session.lastSeenAt)} · Signed in ${new Date(session.signedInAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`}
             trailing={
               session.current ? null : (
                 <Button
@@ -232,7 +235,10 @@ export default function SecuritySettingsScreen() {
         ) : null}
       </SettingsGroup>
 
-      <SettingsGroup title="App lock">
+      <SettingsGroup
+        title="App lock"
+        description="Ask for your fingerprint, face or a passcode before showing Finapp on this phone."
+      >
         <SettingsSwitch
           icon={<Fingerprint size={19} color={tone('violet')} />}
           tone="violet"
@@ -319,9 +325,9 @@ export default function SecuritySettingsScreen() {
             </View>
           ) : null}
         </SettingsItem>
-        <SettingsChips
+        <SettingsSelect
           title="Lock after"
-          description="Time in the background before Finapp asks again"
+          description="How long Finapp can be in the background or closed before asking again"
           value={String(timeoutMinutes)}
           disabled={!lock}
           options={LOCK_TIMEOUT_OPTIONS.map((option) => ({

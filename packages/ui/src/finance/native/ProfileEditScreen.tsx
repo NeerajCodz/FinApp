@@ -604,7 +604,7 @@ export function ProfileEditScreen({
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button
           variant="secondary"
-          label="Choose photo"
+          label="Upload photo"
           icon={<Camera size={15} color={tokens.primary} />}
           disabled={offline}
           onPress={() => void pick()}
@@ -632,7 +632,7 @@ export function ProfileEditScreen({
         {photoError ||
           (offline
             ? 'Reconnect to upload a photo, or pick an avatar.'
-            : 'Upload a photo or pick an avatar.')}
+            : 'JPEG, PNG, WebP or GIF up to 5 MB, or pick an avatar.')}
       </Text>
       <View
         accessibilityRole="radiogroup"
@@ -964,14 +964,15 @@ export function ProfileEditScreen({
               style={{
                 color: tokens.foreground,
                 fontSize: 28,
+                lineHeight: 34,
                 fontFamily: 'SpaceGrotesk_600SemiBold',
                 letterSpacing: -0.8,
               }}
             >
               Edit profile
             </Text>
-            <Text numberOfLines={1} style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
-              How you appear to friends and groups.
+            <Text numberOfLines={2} style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
+              How you appear to friends and groups on Finapp.
             </Text>
           </View>
         </View>
