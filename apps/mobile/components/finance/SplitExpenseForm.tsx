@@ -53,6 +53,16 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
             ? ''
             : 'Choose an account in the group currency.',
   });
+  // A split starts with everyone in the group; tap members to leave them out.
+  const memberKey = data.members.map((member) => member.userId).join(',');
+  const filledForGroup = useRef('');
+  const { setAllParticipants } = composer;
+  useEffect(() => {
+    const id = group ? String(group._id ?? group.id ?? '') : '';
+    if (!id || !memberKey || filledForGroup.current === id) return;
+    filledForGroup.current = id;
+    setAllParticipants(memberKey.split(','));
+  }, [group, memberKey, setAllParticipants]);
   // Preselect the account when only one matches the group currency.
   const onlyAccountId = compatibleAccounts.length === 1 ? recordId(compatibleAccounts[0]!) : '';
   const { accountId: chosenAccountId, set: setComposerValue } = composer;

@@ -211,36 +211,6 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         header={<QuickFormHeader title={heading} onClose={p.onBack} />}
         footer={
           <>
-            <ExtraTiles>
-              {p.onAttach ? (
-                <AttachButton
-                  icon={Paperclip}
-                  active={attachments.length > 0}
-                  disabled={p.saving}
-                  onAttach={p.onAttach}
-                />
-              ) : null}
-              <ExtraTile
-                label="Notes"
-                icon={NotebookPen}
-                active={showNote}
-                onPress={() => setExtras((x) => ({ ...x, note: !x.note }))}
-              />
-              <ExtraTile
-                label="Merchant"
-                icon={Store}
-                active={showMerchant}
-                tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
-                onPress={() => setExtras((x) => ({ ...x, merchant: !x.merchant }))}
-              />
-              <ExtraTile
-                label="Items"
-                icon={ListPlus}
-                active={c.itemize}
-                disabled={p.saving}
-                onPress={() => c.setItemize(!c.itemize)}
-              />
-            </ExtraTiles>
             {p.offline ? <p className={s.warning}>Offline · syncs later</p> : null}
             {p.error ? <InlineError text={p.error} /> : null}
             {tried && groupReady && c.validation && !p.error ? (
@@ -380,6 +350,36 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             onPress={() => setSheet('date')}
           />
         </ChipRow>
+        <ExtraTiles>
+          {p.onAttach ? (
+            <AttachButton
+              icon={Paperclip}
+              active={attachments.length > 0}
+              disabled={p.saving}
+              onAttach={p.onAttach}
+            />
+          ) : null}
+          <ExtraTile
+            label="Notes"
+            icon={NotebookPen}
+            active={showNote}
+            onPress={() => setExtras((x) => ({ ...x, note: !x.note }))}
+          />
+          <ExtraTile
+            label="Merchant"
+            icon={Store}
+            active={showMerchant}
+            tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
+            onPress={() => setExtras((x) => ({ ...x, merchant: !x.merchant }))}
+          />
+          <ExtraTile
+            label="Items"
+            icon={ListPlus}
+            active={c.itemize}
+            disabled={p.saving}
+            onPress={() => c.setItemize(!c.itemize)}
+          />
+        </ExtraTiles>
         {groupReady && !p.accountLocked && !p.accounts.length ? (
           <InlineError text={`No ${p.currency} account.`} />
         ) : null}

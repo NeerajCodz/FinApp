@@ -105,7 +105,9 @@ export function LineItemsEditor({
     >
       {rows.map((row, index) => {
         const sharers = people ? itemSharers(row, participantIds) : [];
-        const error = errors[index] ?? '';
+        // An untouched row isn't an error yet; flag it once the user starts filling it in.
+        const untouched = !row.title.trim() && !row.amount.trim();
+        const error = untouched ? '' : (errors[index] ?? '');
         const nobody = Boolean(people && !sharers.length);
         const review = Boolean(reviewIds?.includes(row.id));
         const warn = Boolean(error) || nobody || review;

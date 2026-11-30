@@ -267,10 +267,13 @@ export function AmountRow({
   const { tokens } = useTheme();
   const big = {
     fontFamily: 'SpaceGrotesk_600SemiBold',
-    fontSize: 40,
-    lineHeight: 48,
+    fontSize: 36,
+    lineHeight: 42,
     letterSpacing: -1.2,
     fontVariant: ['tabular-nums' as const],
+    // Android pads text for accents by default, which pushed the digits below centre.
+    includeFontPadding: false,
+    textAlignVertical: 'center' as const,
   };
   return (
     <View style={{ gap: 4 }}>
@@ -281,7 +284,7 @@ export function AmountRow({
           justifyContent: 'center',
           gap: 10,
           paddingHorizontal: 12,
-          height: 104,
+          height: 76,
           borderRadius: 14,
           borderWidth: 1,
           borderColor: error ? tokens.destructive : flagged ? tokens.warning : tokens.borderSubtle,

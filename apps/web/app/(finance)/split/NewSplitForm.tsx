@@ -48,6 +48,16 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
             ? ''
             : 'Choose an account in the group currency.',
   });
+  // A split starts with everyone in the group; tap members to leave them out.
+  const memberKey = data.members.map((member) => member.userId).join(',');
+  const filledForGroup = React.useRef('');
+  const { setAllParticipants } = composer;
+  React.useEffect(() => {
+    const id = group ? String(group._id ?? group.id ?? '') : '';
+    if (!id || !memberKey || filledForGroup.current === id) return;
+    filledForGroup.current = id;
+    setAllParticipants(memberKey.split(','));
+  }, [group, memberKey, setAllParticipants]);
   const onlyAccountId = accountOptions.length === 1 ? idOf(accountOptions[0]!) : '';
   const { accountId: chosenAccountId, set: setComposerValue } = composer;
   React.useEffect(() => {

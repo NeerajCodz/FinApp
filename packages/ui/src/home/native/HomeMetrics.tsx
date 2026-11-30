@@ -41,9 +41,19 @@ export function HomeMetrics({
 }) {
   const { tokens } = useTheme();
   const tiles = [
-    { label: 'Spent', amount: data.spentMinor, icon: ArrowDownRight, tint: tokens.expense },
-    { label: 'Income', amount: data.incomeMinor, icon: ArrowUpRight, tint: tokens.primary },
-    { label: 'Net', amount: data.netMinor, icon: ArrowUpRight, tint: tokens.primary },
+    {
+      label: copy.spent.short,
+      amount: data.spentMinor,
+      icon: ArrowDownRight,
+      tint: tokens.expense,
+    },
+    {
+      label: copy.income.short,
+      amount: data.incomeMinor,
+      icon: ArrowUpRight,
+      tint: tokens.primary,
+    },
+    { label: copy.net.short, amount: data.netMinor, icon: ArrowUpRight, tint: tokens.primary },
     {
       label: 'Bills',
       amount: data.upcomingBillsMinor,
