@@ -253,6 +253,8 @@ export function SettingsChoice<T extends string>({
 }
 
 export function SettingsSelect<T extends string>({
+  icon,
+  tone,
   title,
   description,
   value,
@@ -260,6 +262,9 @@ export function SettingsSelect<T extends string>({
   disabled,
   onChange,
 }: {
+  icon?: React.ReactNode;
+  /** Icon tint, as on `SettingsLink`. */
+  tone?: string;
   title: string;
   description?: string;
   value: T;
@@ -270,6 +275,7 @@ export function SettingsSelect<T extends string>({
   const id = React.useId();
   return (
     <div className={styles.row} data-static>
+      <RowIcon icon={icon} tone={tone} />
       <label className={styles.rowText} htmlFor={id}>
         <strong>{title}</strong>
         {description ? <small>{description}</small> : null}

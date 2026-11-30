@@ -65,7 +65,6 @@ export default function NewTransactionScreen() {
   const [review, setReview] = useState<ReceiptReview | null>(null);
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
-  const [savingDefault, setSavingDefault] = useState(false);
   const [error, setError] = useState('');
   const { userId } = useLocalSync();
   const profileState = useLocalRecords<ProfileRecord>(userId, 'profile');
@@ -79,10 +78,10 @@ export default function NewTransactionScreen() {
   );
   const account =
     accounts.find((item) => [item.id, item._id, item.cloudId].includes(accountId)) ??
-    preferredCurrencyAccount ??
     accounts.find((item) =>
       [item.id, item._id, item.cloudId].includes(String(profile?.defaultAccountId)),
     ) ??
+    preferredCurrencyAccount ??
     accounts[0];
   const defaultCategoryId =
     type === 'expense' ? profile?.defaultExpenseCategoryId : profile?.defaultIncomeCategoryId;
@@ -95,16 +94,7 @@ export default function NewTransactionScreen() {
   const destination = accounts.find((item) =>
     [item.id, item._id, item.cloudId].includes(destinationId),
   );
-  const accountDefault = Boolean(
-    account &&
-    profile?.defaultAccountId &&
-    [account.id, account._id, account.cloudId].includes(profile.defaultAccountId),
-  );
-  const categoryDefault = Boolean(
-    category &&
-    defaultCategoryId &&
-    [category.id, category._id, category.cloudId].includes(defaultCategoryId),
-  );
+
   useEffect(() => {
     if (type !== 'transfer' && !categoryId && category) setCategoryId(recordId(category));
   }, [category, categoryId, type]);
@@ -211,40 +201,6 @@ export default function NewTransactionScreen() {
       setSaving(false);
     }
   }
-  async function toggleDefault(selection: 'account' | 'category') {
-    if (!userId) return;
-    const currentProfile = profile ?? { id: userId };
-    setSavingDefault(true);
-    try {
-      if (selection === 'account' && account) {
-        const id = accountDefault ? null : recordId(account);
-        await commitLocalWrite(
-          userId,
-          'profile',
-          'user.defaultAccount',
-          { ...currentProfile, defaultAccountId: id },
-          { accountId: id },
-          { dependencies: id && !account.cloudId && !account._id ? [`account:${id}`] : [] },
-        );
-      } else if (selection === 'category' && category && type !== 'transfer') {
-        const id = categoryDefault ? null : recordId(category);
-        const field = type === 'expense' ? 'defaultExpenseCategoryId' : 'defaultIncomeCategoryId';
-        await commitLocalWrite(
-          userId,
-          'profile',
-          'user.defaultCategory',
-          { ...currentProfile, [field]: id },
-          { transactionType: type, categoryId: id },
-          { dependencies: id && !category.cloudId && !category._id ? [`category:${id}`] : [] },
-        );
-      }
-      setSavingDefault(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this default.');
-    } finally {
-      setSavingDefault(false);
-    }
-  }
 
   return (
     <TransactionFormScreen
@@ -260,9 +216,6 @@ export default function NewTransactionScreen() {
       currency={account?.currency ?? profile?.defaultCurrency ?? 'INR'}
       saving={saving}
       error={error}
-      savingDefault={savingDefault}
-      isDefaultAccount={accountDefault}
-      isDefaultCategory={categoryDefault}
       accounts={accounts.map((item) => ({
         id: recordId(item),
         name: displayAccountName(item.name),
@@ -326,7 +279,6 @@ export default function NewTransactionScreen() {
       }}
       onSubmit={() => void save()}
       onBack={() => router.back()}
-      onToggleDefault={toggleDefault}
       onAddAccount={() => router.push('/accounts/new' as never)}
       onManageCategories={() =>
         router.push((categories.length ? '/categories' : '/categories/new') as never)

@@ -19,6 +19,7 @@ import {
   Trash2,
   LayoutDashboard,
   Terminal,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import {
   SettingsGroup,
@@ -148,6 +149,13 @@ export default function SettingsHubScreen() {
           description="Default currency for new records"
           value={currency}
           onPress={go('/settings/currency')}
+        />
+        <SettingsLink
+          icon={<SlidersHorizontal size={19} color={tone('primary')} />}
+          tone="primary"
+          title="Transaction defaults"
+          description="Account and categories new transactions start with"
+          onPress={go('/settings/defaults')}
         />
         <SettingsLink
           icon={<Bell size={19} color={tone('info')} />}

@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   Trash2,
   Wallet,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import { unregisterPush } from '@/lib/push';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
@@ -399,6 +400,13 @@ export default function ProfileScreen() {
             title="Default currency"
             value={defaultCurrency}
             onPress={() => setCurrencyOpen(true)}
+          />
+          <SettingsLink
+            icon={<SlidersHorizontal size={19} color={tone('primary')} />}
+            tone="primary"
+            title="Transaction defaults"
+            description="Account and categories new transactions start with"
+            onPress={() => router.push('/settings/defaults' as never)}
           />
           <SettingsLink
             icon={<Palette size={19} color={tone('violet')} />}

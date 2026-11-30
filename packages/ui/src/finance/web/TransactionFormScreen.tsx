@@ -40,7 +40,6 @@ import {
   QuickFormLayout,
   type AttachSource,
   type QuickAttachment,
-  ToggleChip,
   TypeSegment,
   quickFormStyles as s,
   type QuickType,
@@ -67,9 +66,6 @@ export type TransactionFormScreenProps = {
   saving?: boolean;
   error?: string | null;
   dataError?: string | null;
-  isDefaultAccount?: boolean;
-  isDefaultCategory?: boolean;
-  savingDefault?: boolean;
   onTypeChange: (type: TransactionFormType) => void;
   onTitleChange: (value: string) => void;
   onAmountChange: (value: string) => void;
@@ -82,7 +78,6 @@ export type TransactionFormScreenProps = {
   onHasTimeChange: (enabled: boolean) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   onBack: () => void;
-  onToggleDefault?: (selection: 'account' | 'category') => void;
   onAddAccount?: () => void;
   onManageCategories?: () => void;
   /** Shows a "Split" segment (create mode) that opens the group expense flow. */
@@ -194,7 +189,7 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
     }
   };
   const attachments = p.attachments ?? [];
-  const hasMore = (p.mode === 'create' && Boolean(p.onToggleDefault)) || p.mode === 'edit';
+  const hasMore = p.mode === 'edit';
 
   return (
     <>
@@ -203,51 +198,6 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
         header={<QuickFormHeader title={heading} onClose={p.onBack} />}
         footer={
           <>
-            <ExtraTiles>
-              {p.onAttach ? (
-                <AttachButton
-                  icon={Paperclip}
-                  active={attachments.length > 0}
-                  disabled={saving}
-                  onAttach={p.onAttach}
-                />
-              ) : null}
-              <ExtraTile
-                label="Notes"
-                icon={NotebookPen}
-                active={showNote}
-                onPress={() => toggle('note')}
-              />
-              {p.type !== 'transfer' ? (
-                <ExtraTile
-                  label="Merchant"
-                  icon={Store}
-                  active={showMerchant}
-                  tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
-                  onPress={() => toggle('merchant')}
-                />
-              ) : null}
-              {canItemize ? (
-                <ExtraTile
-                  label="Items"
-                  icon={ListPlus}
-                  active={Boolean(p.items)}
-                  disabled={saving}
-                  onPress={toggleItems}
-                />
-              ) : null}
-              {hasMore ? (
-                <ExtraTile
-                  label="More"
-                  icon={Ellipsis}
-                  active={
-                    open.more ||
-                    (p.mode === 'create' && Boolean(p.isDefaultAccount || p.isDefaultCategory))
-                  }
-                  onPress={() => toggle('more')}
-                />
-              ) : null}
-            </ExtraTiles>
             {p.dataError ? <InlineError text={p.dataError} /> : null}
             {p.error ? <InlineError text={p.error} /> : null}
             <PrimaryAction
@@ -335,6 +285,48 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
             onPress={() => setPicker('date')}
           />
         </ChipRow>
+        <ExtraTiles>
+          {p.onAttach ? (
+            <AttachButton
+              icon={Paperclip}
+              active={attachments.length > 0}
+              disabled={saving}
+              onAttach={p.onAttach}
+            />
+          ) : null}
+          <ExtraTile
+            label="Notes"
+            icon={NotebookPen}
+            active={showNote}
+            onPress={() => toggle('note')}
+          />
+          {p.type !== 'transfer' ? (
+            <ExtraTile
+              label="Merchant"
+              icon={Store}
+              active={showMerchant}
+              tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
+              onPress={() => toggle('merchant')}
+            />
+          ) : null}
+          {canItemize ? (
+            <ExtraTile
+              label="Items"
+              icon={ListPlus}
+              active={Boolean(p.items)}
+              disabled={saving}
+              onPress={toggleItems}
+            />
+          ) : null}
+          {hasMore ? (
+            <ExtraTile
+              label="More"
+              icon={Ellipsis}
+              active={open.more}
+              onPress={() => toggle('more')}
+            />
+          ) : null}
+        </ExtraTiles>
         {p.type === 'transfer' && account && destinations.length === 0 ? (
           <LinkLine
             text={`No other ${account.currency ?? ''} account.`}
@@ -386,27 +378,7 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
             onChange={(event) => p.onNoteChange(event.currentTarget.value)}
           />
         ) : null}
-        {p.mode === 'create' && p.onToggleDefault && open.more ? (
-          <ChipRow>
-            <ToggleChip
-              label="Default account"
-              value={Boolean(p.isDefaultAccount)}
-              disabled={p.savingDefault || !account}
-              onPress={() => p.onToggleDefault!('account')}
-              icon={<Wallet size={15} aria-hidden />}
-            />
-            {p.type !== 'transfer' ? (
-              <ToggleChip
-                label="Default category"
-                value={Boolean(p.isDefaultCategory)}
-                disabled={p.savingDefault || !category}
-                onPress={() => p.onToggleDefault!('category')}
-                icon={<Tag size={15} aria-hidden />}
-              />
-            ) : null}
-          </ChipRow>
-        ) : null}
-        {p.mode === 'edit' && open.more ? (
+        {hasMore && open.more ? (
           <p className={s.muted}>
             {p.status ?? 'Saved'}
             {p.referenceId ? ` · ${p.referenceId}` : ''}

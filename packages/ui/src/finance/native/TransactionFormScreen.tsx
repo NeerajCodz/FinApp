@@ -31,7 +31,6 @@ import {
   AttachmentStrip,
   ExtraTile,
   ExtraTiles,
-  ToggleChip,
   type AttachSource,
   type QuickAttachment,
   TypeSegment,
@@ -66,9 +65,6 @@ export type TransactionFormScreenProps = {
   saving?: boolean;
   error?: string | null;
   dataError?: string | null;
-  isDefaultAccount?: boolean;
-  isDefaultCategory?: boolean;
-  savingDefault?: boolean;
   onTypeChange: (type: TransactionFormType) => void;
   onTitleChange: (value: string) => void;
   onAmountChange: (value: string) => void;
@@ -81,7 +77,6 @@ export type TransactionFormScreenProps = {
   onHasTimeChange: (enabled: boolean) => void;
   onSubmit: () => void;
   onBack: () => void;
-  onToggleDefault?: (selection: 'account' | 'category') => void;
   onAddAccount?: () => void;
   onManageCategories?: () => void;
   signedIn?: boolean;
@@ -155,9 +150,6 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
     saving = false,
     error,
     dataError,
-    isDefaultAccount = false,
-    isDefaultCategory = false,
-    savingDefault = false,
     onTypeChange,
     onTitleChange,
     onAmountChange,
@@ -170,7 +162,6 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
     onHasTimeChange,
     onSubmit,
     onBack,
-    onToggleDefault,
     onAddAccount,
     onManageCategories,
     onSplitExpense,
@@ -235,51 +226,9 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
     }
   };
   const attachments = props.attachments ?? [];
-  const hasMore = (mode === 'create' && Boolean(onToggleDefault)) || mode === 'edit';
+  const hasMore = mode === 'edit';
   const footer = (
     <View style={{ gap: 8 }}>
-      <ExtraTiles>
-        {props.onAttach ? (
-          <AttachButton
-            icon={Paperclip}
-            active={attachments.length > 0}
-            disabled={saving}
-            onAttach={props.onAttach}
-          />
-        ) : null}
-        <ExtraTile
-          label="Notes"
-          icon={NotebookPen}
-          active={showNote}
-          onPress={() => toggle('note')}
-        />
-        {type !== 'transfer' ? (
-          <ExtraTile
-            label="Merchant"
-            icon={Store}
-            active={showMerchant}
-            tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
-            onPress={() => toggle('merchant')}
-          />
-        ) : null}
-        {canItemize ? (
-          <ExtraTile
-            label="Items"
-            icon={ListPlus}
-            active={Boolean(props.items)}
-            disabled={saving}
-            onPress={toggleItems}
-          />
-        ) : null}
-        {hasMore ? (
-          <ExtraTile
-            label="More"
-            icon={Ellipsis}
-            active={open.more || (mode === 'create' && (isDefaultAccount || isDefaultCategory))}
-            onPress={() => toggle('more')}
-          />
-        ) : null}
-      </ExtraTiles>
       {dataError ? <InlineError text={dataError} /> : null}
       {error ? <InlineError text={error} /> : null}
       <PrimaryAction
@@ -395,6 +344,48 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
         {type !== 'transfer' && !categories.length ? (
           <LinkLine text="No categories." action="Create" onPress={onManageCategories} />
         ) : null}
+        <ExtraTiles>
+          {props.onAttach ? (
+            <AttachButton
+              icon={Paperclip}
+              active={attachments.length > 0}
+              disabled={saving}
+              onAttach={props.onAttach}
+            />
+          ) : null}
+          <ExtraTile
+            label="Notes"
+            icon={NotebookPen}
+            active={showNote}
+            onPress={() => toggle('note')}
+          />
+          {type !== 'transfer' ? (
+            <ExtraTile
+              label="Merchant"
+              icon={Store}
+              active={showMerchant}
+              tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
+              onPress={() => toggle('merchant')}
+            />
+          ) : null}
+          {canItemize ? (
+            <ExtraTile
+              label="Items"
+              icon={ListPlus}
+              active={Boolean(props.items)}
+              disabled={saving}
+              onPress={toggleItems}
+            />
+          ) : null}
+          {hasMore ? (
+            <ExtraTile
+              label="More"
+              icon={Ellipsis}
+              active={open.more}
+              onPress={() => toggle('more')}
+            />
+          ) : null}
+        </ExtraTiles>
         <AttachmentStrip
           items={attachments}
           onRemove={props.onRemoveAttachment}
@@ -431,26 +422,6 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
             editable={!saving}
             style={{ borderRadius: 12, minHeight: 72 }}
           />
-        ) : null}
-        {mode === 'create' && onToggleDefault && open.more ? (
-          <ChipRow>
-            <ToggleChip
-              label="Default account"
-              value={isDefaultAccount}
-              disabled={savingDefault || !account}
-              onPress={() => onToggleDefault('account')}
-              icon={icon(Wallet, isDefaultAccount)}
-            />
-            {type !== 'transfer' ? (
-              <ToggleChip
-                label="Default category"
-                value={isDefaultCategory}
-                disabled={savingDefault || !category}
-                onPress={() => onToggleDefault('category')}
-                icon={icon(Tag, isDefaultCategory)}
-              />
-            ) : null}
-          </ChipRow>
         ) : null}
         {mode === 'edit' && open.more ? (
           <Text selectable style={{ color: tokens.foregroundMuted, fontSize: 13 }}>

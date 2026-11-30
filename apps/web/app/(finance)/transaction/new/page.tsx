@@ -48,7 +48,6 @@ export default function NewPersonalTransactionPage() {
   const [hasTime, setHasTime] = React.useState(false);
   const [items, setItems] = React.useState<LineItemDraft[] | null>(null);
   const [review, setReview] = React.useState<ReceiptReview | null>(null);
-  const [savingDefault, setSavingDefault] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const createLock = React.useRef(false);
@@ -61,17 +60,16 @@ export default function NewPersonalTransactionPage() {
     (item) => userId && belongsToUser(item, userId) && item.archivedAt === undefined,
   );
   const profile = profileState.records.find((item) => userId && belongsToUser(item, userId));
+  // Explicit choice / URL param > default account (Settings) > first account in the default
+  // currency > first account. `accounts` already excludes archived ones.
   const source =
     accounts.find((item) => matchesId(item, accountId)) ??
     (!queryOverrides.current.account
-      ? profile?.defaultAccountId &&
-        accounts.some(
-          (item) =>
-            matchesId(item, profile.defaultAccountId!) &&
-            (!profile.defaultCurrency || item.currency === profile.defaultCurrency),
-        )
-        ? accounts.find((item) => matchesId(item, profile.defaultAccountId!))
-        : (accounts.find((item) => item.currency === profile?.defaultCurrency) ?? accounts[0])
+      ? ((profile?.defaultAccountId
+          ? accounts.find((item) => matchesId(item, profile.defaultAccountId!))
+          : undefined) ??
+        accounts.find((item) => item.currency === profile?.defaultCurrency) ??
+        accounts[0])
       : undefined);
   const destination = accounts.find((item) => matchesId(item, destinationId));
   const itemsState = personalItemsState(
@@ -80,17 +78,6 @@ export default function NewPersonalTransactionPage() {
     amount,
   );
   const category = categories.find((item) => matchesId(item, categoryId));
-  const defaultCategoryField =
-    type === 'income' ? 'defaultIncomeCategoryId' : 'defaultExpenseCategoryId';
-  const isDefaultAccount = Boolean(
-    source && profile?.defaultAccountId && aliasesOf(source).includes(profile.defaultAccountId),
-  );
-  const isDefaultCategory = Boolean(
-    type !== 'transfer' &&
-    category &&
-    profile?.[defaultCategoryField] &&
-    aliasesOf(category).includes(profile[defaultCategoryField]!),
-  );
 
   React.useEffect(() => {
     if (appliedQuery.current || typeof window === 'undefined') return;
@@ -132,51 +119,6 @@ export default function NewPersonalTransactionPage() {
     profile?.defaultIncomeCategoryId,
     type,
   ]);
-
-  async function toggleDefault(selection: 'account' | 'category') {
-    if (!userId || !profile || savingDefault) return;
-    const selected = selection === 'account' ? source : category;
-    if (!selected || (selection === 'category' && type === 'transfer')) return;
-    const isDefault = selection === 'account' ? isDefaultAccount : isDefaultCategory;
-    const id = isDefault ? null : idOf(selected);
-    const dependency = localDependency(selection, selected);
-    setSavingDefault(true);
-    setError(null);
-    try {
-      if (selection === 'account')
-        await commitLocalWrite(
-          userId,
-          'profile',
-          'user.defaultAccount',
-          { ...profile, defaultAccountId: id },
-          { accountId: id },
-          {
-            recordId: idOf(profile),
-            dependencies: id && dependency ? [dependency] : [],
-            baseUpdatedAt: typeof profile.updatedAt === 'number' ? profile.updatedAt : undefined,
-          },
-        );
-      else {
-        const transactionType = type as 'expense' | 'income';
-        await commitLocalWrite(
-          userId,
-          'profile',
-          'user.defaultCategory',
-          { ...profile, [defaultCategoryField]: id },
-          { transactionType, categoryId: id },
-          {
-            recordId: idOf(profile),
-            dependencies: id && dependency ? [dependency] : [],
-            baseUpdatedAt: typeof profile.updatedAt === 'number' ? profile.updatedAt : undefined,
-          },
-        );
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this default.');
-    } finally {
-      setSavingDefault(false);
-    }
-  }
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -351,12 +293,11 @@ export default function NewPersonalTransactionPage() {
       }
       saving={saving}
       error={error}
-      savingDefault={savingDefault}
-      isDefaultAccount={isDefaultAccount}
-      isDefaultCategory={isDefaultCategory}
       onTypeChange={(value) => {
         setType(value);
         setCategoryId('');
+        // A URL category only applies to the initial type; a new type gets its own default.
+        queryOverrides.current.category = false;
       }}
       onTitleChange={setTitle}
       onAmountChange={setAmount}
@@ -380,7 +321,6 @@ export default function NewPersonalTransactionPage() {
       }}
       onSubmit={create}
       onBack={() => router.push('/transactions')}
-      onToggleDefault={toggleDefault}
       onAddAccount={() => router.push('/accounts/new')}
       onManageCategories={() => router.push(categories.length ? '/categories' : '/categories/new')}
       onSplitExpense={() => router.push('/split/new')}
