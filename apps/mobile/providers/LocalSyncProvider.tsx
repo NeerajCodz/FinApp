@@ -46,6 +46,7 @@ import {
 } from '@/local/notification-events';
 import { normalizeNotificationPreferences } from '@convex/notifications/domain';
 import { syncOutbox } from '@/local/sync/engine';
+import { pullStart, revisionCursor } from '@/local/sync/pull';
 import { nextPushReadRetryDelay, retryPushRead } from '@/local/push-read-retry';
 import {
   deleteGroupExpense,
@@ -620,11 +621,15 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
 
   const pullChanges = React.useCallback(
     async (targetUserId: string) => {
-      let cursor = await getSyncCursor(targetUserId);
+      const start = pullStart(await getSyncCursor(targetUserId));
+      // flush() re-reads the snapshot before pulling when an older version left a cursor behind.
+      if (start.kind === 'legacy') throw new Error('SYNC_SNAPSHOT_REQUIRED');
+      let afterRevision = start.afterRevision;
       let transactionsChanged = false;
       while (true) {
         const page: ChangesPage = await convex.query(api.sync.queries.changes, {
-          paginationOpts: { numItems: 100, cursor },
+          afterRevision,
+          paginationOpts: { numItems: 100, cursor: null },
         });
         transactionsChanged ||= page.page.some((change) => change.entityType === 'transactions');
         const changes = page.page.map((change) => {
@@ -640,11 +645,11 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
             document: change.document as LocalRecord | undefined,
           };
         });
-        await applyCloudChanges(targetUserId, changes, page.continueCursor);
+        const pulledThrough = page.page[page.page.length - 1]?.revision ?? afterRevision;
+        await applyCloudChanges(targetUserId, changes, revisionCursor(pulledThrough));
         if (page.isDone) break;
-        if (!page.continueCursor || page.continueCursor === cursor)
-          throw new Error('INVALID_SYNC_CURSOR');
-        cursor = page.continueCursor;
+        if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
+        afterRevision = pulledThrough;
       }
       if (transactionsChanged) accountSnapshotsStale.current = true;
       if (!accountSnapshotsStale.current) return;
@@ -745,49 +750,53 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     [convex],
   );
 
+  const bootstrapSnapshot = React.useCallback(
+    async (targetUserId: string) => {
+      const identity = await convex.query(api.sync.queries.bootstrapIdentity, {});
+      await upsertCloudPage(targetUserId, 'profile', [identity.profile as LocalRecord]);
+      if (identity.settings)
+        await upsertCloudPage(targetUserId, 'settings', [identity.settings as LocalRecord]);
+      for (const section of bootstrapSections) {
+        let cursor: string | null = null;
+        while (true) {
+          const page: SectionBootstrapPage = await convex.query(api.sync.queries.bootstrapSection, {
+            section,
+            paginationOpts: { numItems: 100, cursor },
+          });
+          const primaryType = sectionEntity[section];
+          if (primaryType)
+            await upsertCloudPage(targetUserId, primaryType, page.page as LocalRecord[]);
+          if (page.section === 'accounts') {
+            await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
+          } else if (page.section === 'groupMemberships') {
+            const related = page.related as {
+              groups: LocalRecord[];
+              members: LocalRecord[];
+              invites: LocalRecord[];
+              expenses: LocalRecord[];
+              settlements: LocalRecord[];
+            };
+            await upsert(targetUserId, 'group', related.groups);
+            await upsert(targetUserId, 'groupMember', related.members);
+            await upsert(targetUserId, 'groupInvite', related.invites);
+            await upsert(targetUserId, 'transaction', related.expenses);
+            await upsert(targetUserId, 'settlement', related.settlements);
+          }
+          if (page.isDone) break;
+          if (!page.continueCursor || page.continueCursor === cursor)
+            throw new Error('INVALID_SYNC_CURSOR');
+          cursor = page.continueCursor;
+        }
+      }
+    },
+    [convex],
+  );
+
   const bootstrap = React.useCallback(
     async (targetUserId: string, days: LocalSyncWindow) => {
       const complete = await hasCompletedBootstrap(targetUserId);
       if (!complete) {
-        const identity = await convex.query(api.sync.queries.bootstrapIdentity, {});
-        await upsertCloudPage(targetUserId, 'profile', [identity.profile as LocalRecord]);
-        if (identity.settings)
-          await upsertCloudPage(targetUserId, 'settings', [identity.settings as LocalRecord]);
-        for (const section of bootstrapSections) {
-          let cursor: string | null = null;
-          while (true) {
-            const page: SectionBootstrapPage = await convex.query(
-              api.sync.queries.bootstrapSection,
-              {
-                section,
-                paginationOpts: { numItems: 100, cursor },
-              },
-            );
-            const primaryType = sectionEntity[section];
-            if (primaryType)
-              await upsertCloudPage(targetUserId, primaryType, page.page as LocalRecord[]);
-            if (page.section === 'accounts') {
-              await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
-            } else if (page.section === 'groupMemberships') {
-              const related = page.related as {
-                groups: LocalRecord[];
-                members: LocalRecord[];
-                invites: LocalRecord[];
-                expenses: LocalRecord[];
-                settlements: LocalRecord[];
-              };
-              await upsert(targetUserId, 'group', related.groups);
-              await upsert(targetUserId, 'groupMember', related.members);
-              await upsert(targetUserId, 'groupInvite', related.invites);
-              await upsert(targetUserId, 'transaction', related.expenses);
-              await upsert(targetUserId, 'settlement', related.settlements);
-            }
-            if (page.isDone) break;
-            if (!page.continueCursor || page.continueCursor === cursor)
-              throw new Error('INVALID_SYNC_CURSOR');
-            cursor = page.continueCursor;
-          }
-        }
+        await bootstrapSnapshot(targetUserId);
         await bootstrapRange(targetUserId, days);
         await pullChanges(targetUserId);
         await markBootstrapCompleted(targetUserId);
@@ -795,7 +804,25 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       }
       await bootstrapRange(targetUserId, days);
     },
-    [bootstrapRange, convex, pullChanges],
+    [bootstrapRange, bootstrapSnapshot, pullChanges],
+  );
+
+  /**
+   * An older version stored a Convex cursor that stopped seeing new changes, so records changed
+   * elsewhere since then (an account archived on the web, say) are stale here. Re-read the
+   * snapshot once, then pull by revision from the point read before it.
+   */
+  const resnapshotLegacyCursor = React.useCallback(
+    async (targetUserId: string) => {
+      if (pullStart(await getSyncCursor(targetUserId)).kind !== 'legacy') return;
+      const head: ChangesPage = await convex.query(api.sync.queries.changes, {
+        paginationOpts: { numItems: 1, cursor: null },
+      });
+      await bootstrapSnapshot(targetUserId);
+      await bootstrapRange(targetUserId, await getSyncWindow(targetUserId));
+      await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
+    },
+    [bootstrapRange, bootstrapSnapshot, convex],
   );
 
   const runOutboxEntry = React.useCallback(
@@ -844,6 +871,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       await recoverInterruptedSync(userId);
       if (!(await hasCompletedBootstrap(userId)))
         await bootstrap(userId, await getSyncWindow(userId));
+      else await resnapshotLegacyCursor(userId);
       await pullChanges(userId);
       await syncOutbox(userId, await listOutbox(userId), (entry) => runOutboxEntry(userId, entry));
       await pullChanges(userId);
@@ -853,7 +881,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       running.current = false;
       setIsSyncing(false);
     }
-  }, [bootstrap, pullChanges, runOutboxEntry, userId, validatedOnline]);
+  }, [bootstrap, pullChanges, resnapshotLegacyCursor, runOutboxEntry, userId, validatedOnline]);
 
   const retryNow = React.useCallback(async () => {
     if (!userId) return;

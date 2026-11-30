@@ -190,6 +190,47 @@ describe('authenticated local-first sync contract', () => {
     expect(page.latestRevision).toBe(1n);
   });
 
+  it('resumes changes by revision so later edits are pulled after a finished page', async () => {
+    const { authenticated } = await makeAuthenticatedUser();
+    const accountId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Test',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 0n,
+      isIncludedInTotal: true,
+    });
+    const caughtUp = await authenticated.query(api.sync.queries.changes, {
+      paginationOpts: { numItems: 100, cursor: null },
+    });
+    expect(caughtUp.isDone).toBe(true);
+    const pulledThrough = caughtUp.page.at(-1)!.revision;
+
+    // Archived somewhere else (web, MCP) after this device caught up.
+    await authenticated.mutation(api.accounts.mutations.archive, { accountId });
+
+    // The finished page's cursor points past the end, so it can never see that archive...
+    const stale = await authenticated.query(api.sync.queries.changes, {
+      paginationOpts: { numItems: 100, cursor: caughtUp.continueCursor },
+    });
+    expect(stale.page).toEqual([]);
+    // ...while resuming from the last applied revision does.
+    const resumed = await authenticated.query(api.sync.queries.changes, {
+      afterRevision: pulledThrough,
+      paginationOpts: { numItems: 100, cursor: null },
+    });
+    expect(resumed.page.every((change) => change.revision > pulledThrough)).toBe(true);
+    expect(resumed.page).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entityType: 'accounts',
+          documentId: accountId,
+          document: expect.objectContaining({ archivedAt: expect.any(Number) }),
+        }),
+      ]),
+    );
+    expect(resumed.latestRevision).toBe(resumed.page.at(-1)!.revision);
+  });
+
   it('persists, validates, and clears account colors', async () => {
     const { authenticated } = await makeAuthenticatedUser();
     const accountId = await authenticated.mutation(api.accounts.mutations.create, {

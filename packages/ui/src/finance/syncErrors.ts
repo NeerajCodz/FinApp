@@ -17,6 +17,7 @@ const messages = {
   GROUP_UNAVAILABLE: 'This group is no longer available.',
   CURRENCY_MISMATCH: 'The account currency does not match the group currency.',
   INVALID_CATEGORY: 'That category is no longer available.',
+  INVALID_ACCOUNT: 'That account is no longer available.',
   AUTH_REQUIRED: 'Sign in again to sync this change.',
 } as const;
 
