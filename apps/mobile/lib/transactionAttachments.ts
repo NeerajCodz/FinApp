@@ -55,7 +55,7 @@ const newKey = () => `att-${Date.now().toString(36)}-${Math.random().toString(36
 
 /** Opens the camera, photo library or file picker. Throws `CAMERA_PERMISSION` / a size error. */
 export async function pickAttachments(source: AttachSource): Promise<PickedAttachment[]> {
-  let picked: PickedAttachment[] = [];
+  let picked: PickedAttachment[];
   if (source === 'files') {
     const result = await DocumentPicker.getDocumentAsync({
       multiple: true,

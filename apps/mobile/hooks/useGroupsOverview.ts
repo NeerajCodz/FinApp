@@ -148,7 +148,7 @@ export function useGroupsOverview() {
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- targetKey stands for activeGroups
+    // targetKey stands for activeGroups.
   }, [targetKey, fetchGroupRange, isConnected, rangeEndAt, userId]);
 
   const recordsLoading =

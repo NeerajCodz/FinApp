@@ -498,8 +498,6 @@ function AnalyticsContent() {
     groupState.error ||
     settlementState.error;
   const hasRangeData = rangeState.covered || Boolean(rangeState.data?.length);
-  const ready =
-    !!profile && !!categoryState.data && !!accountState.data && !!rangeState.data && hasRangeData;
   const retry = () => {
     profileState.retry();
     categoryState.retry();
