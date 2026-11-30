@@ -58,3 +58,31 @@ export function outboxErrorText(error: unknown): string {
   const raw = error instanceof Error ? error.message : 'SYNC_FAILED';
   return raw.replace(/[\r\n]+/g, ' ').slice(0, 240);
 }
+
+/** The profile fields a queued `user.defaultAccount` / `user.defaultCategory` write sets. */
+export type ProfileDefaultField =
+  'defaultAccountId' | 'defaultExpenseCategoryId' | 'defaultIncomeCategoryId';
+
+/**
+ * A default account or category the server refuses because that record is archived or gone.
+ * Retrying can never succeed, so sync engines drop the entry and forget the local default.
+ * Returns the profile field and the rejected id, or null when the failure is anything else.
+ */
+export function rejectedDefault(
+  entry: { operation: string; payload: Record<string, unknown> },
+  error: unknown,
+): { field: ProfileDefaultField; id: string } | null {
+  const code = syncErrorCode(error);
+  const { operation, payload } = entry;
+  if (operation === 'user.defaultAccount') {
+    if (code !== 'INVALID_ACCOUNT' || typeof payload.accountId !== 'string') return null;
+    return { field: 'defaultAccountId', id: payload.accountId };
+  }
+  if (operation !== 'user.defaultCategory') return null;
+  if (code !== 'INVALID_CATEGORY' || typeof payload.categoryId !== 'string') return null;
+  if (payload.transactionType === 'expense')
+    return { field: 'defaultExpenseCategoryId', id: payload.categoryId };
+  if (payload.transactionType === 'income')
+    return { field: 'defaultIncomeCategoryId', id: payload.categoryId };
+  return null;
+}

@@ -1,3 +1,4 @@
+import type { ProfileDefaultField } from '@finapp/ui/finance/sync-errors';
 import { openWebDatabase, requestResultFor, transactionComplete } from './database';
 
 export type LocalEntity =
@@ -677,6 +678,81 @@ export async function markOperationSynced(
       cursor: state?.cursor ?? null,
       bootstrapComplete: state?.bootstrapComplete ?? false,
     });
+  };
+  await done;
+  notify(userId);
+}
+
+/**
+ * Settles a queued default the server will never accept (its account or category is archived
+ * or gone): the entry is dropped instead of waiting for a manual retry, and the local profile
+ * forgets that default unless a newer choice already replaced it. The rejected id may be the
+ * cloud id of a record the profile still names by its local id, so both are matched.
+ */
+export async function dropRejectedDefault(
+  userId: string,
+  localId: string,
+  field: ProfileDefaultField,
+  rejectedId: string,
+): Promise<void> {
+  requireUser(userId);
+  const target: LocalEntity = field === 'defaultAccountId' ? 'account' : 'category';
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['records', 'outbox', 'idMappings'], 'readwrite');
+  const done = transactionComplete(transaction);
+  const records = transaction.objectStore('records');
+  const outbox = transaction.objectStore('outbox');
+  const mappings = transaction.objectStore('idMappings');
+  const entryRequest = outbox.get(localId);
+  entryRequest.onsuccess = () => {
+    const entry = entryRequest.result as OutboxEntry | undefined;
+    if (entry?.userId !== userId) return;
+    outbox.put({ ...entry, status: 'synced', lastError: undefined, nextRetryAt: undefined });
+    if (!entry.entityType || !entry.recordId) return;
+    const { entityType, recordId } = entry;
+    // Requests in one transaction complete in order, so these results are ready for the row.
+    const byCloud = mappings.index('by-user-entity-cloud').get([userId, target, rejectedId]);
+    const byLocal = mappings.get(mappingKey(userId, target, rejectedId));
+    const queued = outbox
+      .index('by-user-created')
+      .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '￿']));
+    const rowRequest = records.get(recordKey(userId, entityType, recordId));
+    rowRequest.onsuccess = () => {
+      const row = rowRequest.result as RecordRow | undefined;
+      if (!row) return;
+      const rejected = new Set([
+        rejectedId,
+        ...[byCloud.result as MappingRow | undefined, byLocal.result as MappingRow | undefined]
+          .filter((mapping) => mapping !== undefined)
+          .flatMap((mapping) => [mapping.localId, mapping.cloudId]),
+      ]);
+      const record: LocalRecord = { ...row.record };
+      let changed = false;
+      if (typeof record[field] === 'string' && rejected.has(record[field])) {
+        delete record[field];
+        changed = true;
+      }
+      const stillQueued = (queued.result as OutboxEntry[]).some(
+        (other) =>
+          other.entityType === entityType &&
+          other.recordId === recordId &&
+          (other.status === 'pending' ||
+            other.status === 'failed' ||
+            other.status === 'syncing' ||
+            other.status === 'conflict'),
+      );
+      // With nothing else queued for the profile, cloud changes apply to it again directly.
+      if (!stillQueued && row.clientUpdatedAt !== undefined) {
+        delete record.clientUpdatedAt;
+        changed = true;
+      }
+      if (changed)
+        records.put({
+          ...row,
+          clientUpdatedAt: stillQueued ? row.clientUpdatedAt : undefined,
+          record,
+        } satisfies RecordRow);
+    };
   };
   await done;
   notify(userId);

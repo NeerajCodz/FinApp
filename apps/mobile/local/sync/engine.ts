@@ -11,7 +11,11 @@ import {
   type SyncReceipt,
 } from '../repository';
 import { updateOutboxStatus } from '../outbox/storage';
-import { outboxErrorText, syncErrorCode } from '@finapp/ui/finance/sync-errors';
+import {
+  outboxErrorText,
+  rejectedDefault as rejectedDefaultFor,
+  syncErrorCode,
+} from '@finapp/ui/finance/sync-errors';
 import { deserializeLocalValue } from '../serialization';
 
 /**
@@ -28,7 +32,6 @@ export function rejectedDefault(
   entry: Pick<OutboxEntry, 'operation' | 'payload'>,
   error: unknown,
 ): { field: ProfileDefaultField; id: string } | null {
-  const code = syncErrorCode(error);
   if (entry.operation !== 'user.defaultAccount' && entry.operation !== 'user.defaultCategory')
     return null;
   let payload: Record<string, unknown>;
@@ -37,16 +40,7 @@ export function rejectedDefault(
   } catch {
     return null;
   }
-  if (entry.operation === 'user.defaultAccount') {
-    if (code !== 'INVALID_ACCOUNT' || typeof payload.accountId !== 'string') return null;
-    return { field: 'defaultAccountId', id: payload.accountId };
-  }
-  if (code !== 'INVALID_CATEGORY' || typeof payload.categoryId !== 'string') return null;
-  if (payload.transactionType === 'expense')
-    return { field: 'defaultExpenseCategoryId', id: payload.categoryId };
-  if (payload.transactionType === 'income')
-    return { field: 'defaultIncomeCategoryId', id: payload.categoryId };
-  return null;
+  return rejectedDefaultFor({ operation: entry.operation, payload }, error);
 }
 
 function isTransientSyncFailure(error: unknown): boolean {
