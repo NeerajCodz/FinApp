@@ -272,9 +272,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           <FieldChip
             label="Group"
             icon={
-              <span style={{ display: 'inline-grid', width: 22, height: 22, overflow: 'hidden' }}>
-                <Tile icon={p.groupIcon ?? 'phosphor:UsersThree'} color={p.groupColor} />
-              </span>
+              <Tile icon={p.groupIcon ?? 'phosphor:UsersThree'} color={p.groupColor} size={22} />
             }
             value={groupReady ? (p.groupName ?? selectedGroup?.name) : undefined}
             placeholder="Choose group"
