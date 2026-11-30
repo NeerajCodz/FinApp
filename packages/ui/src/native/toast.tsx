@@ -30,6 +30,8 @@ export function hasToastViewport(): boolean {
 }
 
 export function showToast(input: ToastInput): number {
+  // Never show an empty toast (e.g. an error without a message).
+  if (!input.title?.trim()) return -1;
   const id = nextId++;
   items = [...items.slice(-2), { ...input, id }];
   emit();

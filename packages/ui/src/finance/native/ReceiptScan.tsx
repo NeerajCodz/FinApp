@@ -6,8 +6,11 @@
 import React from 'react';
 import { View } from 'react-native';
 import { ReceiptText } from '@finapp/ui/icons/native';
+import { Camera, ImageUp, Sparkles } from 'lucide-react-native';
+import { QuickActionButton } from './QuickForm';
 import {
   Button,
+  Sheet,
   IconTile,
   StatusPill,
   ThinkingOrb,
@@ -17,6 +20,7 @@ import {
 } from '@finapp/ui/native';
 import { Illustration } from '@finapp/ui/illustrations';
 import { withAlpha } from '../../tokens';
+import { Pressable } from '../../native/Pressable';
 import type { ReceiptField, ReceiptScanPhase } from '../../ai/receiptScan';
 
 export type ReceiptScanCardProps = {
@@ -28,9 +32,94 @@ export type ReceiptScanCardProps = {
   onTakePhoto: () => void;
   onChoosePhoto: () => void;
   onDismissError: () => void;
+  /** A compact "AI scan" button instead of the full card; camera / photos open in a sheet. */
+  compact?: boolean;
 };
 
 export function ReceiptScanCard(p: ReceiptScanCardProps) {
+  if (p.compact) return <CompactReceiptScan {...p} />;
+  return <ReceiptScanPanel {...p} />;
+}
+
+function CompactReceiptScan(p: ReceiptScanCardProps) {
+  const { tokens } = useTheme();
+  const [open, setOpen] = React.useState(false);
+  const busy = p.phase === 'uploading' || p.phase === 'reading' || p.phase === 'finding';
+  const failed = p.phase === 'error';
+  React.useEffect(() => {
+    if (failed) setOpen(true);
+  }, [failed]);
+  const row = (
+    label: string,
+    Icon: React.ComponentType<{ size?: number; color?: string }>,
+    onPress: () => void,
+  ) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={p.disabled}
+      onPress={() => {
+        setOpen(false);
+        onPress();
+      }}
+      style={({ pressed }) => ({
+        flex: 1,
+        minHeight: 72,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: tokens.borderSubtle,
+        backgroundColor: pressed ? tokens.surfaceRaised : tokens.surfaceSubtle,
+        opacity: p.disabled ? 0.5 : 1,
+      })}
+    >
+      <Icon size={22} color={tokens.foreground} />
+      <Typography variant="label">{label}</Typography>
+    </Pressable>
+  );
+  return (
+    <>
+      <QuickActionButton
+        label={busy ? 'Scanning…' : 'AI scan'}
+        hint={busy ? p.caption : failed ? p.error : 'Fills the form from a receipt photo'}
+        tone={failed ? 'destructive' : undefined}
+        disabled={busy || (p.disabled && !failed)}
+        onPress={() => setOpen(true)}
+        icon={
+          busy ? (
+            <ThinkingOrb state={p.orbState} size={20} label={p.caption} />
+          ) : (
+            <Sparkles size={18} color={failed ? tokens.destructive : tokens.primary} />
+          )
+        }
+      />
+      <Sheet
+        visible={open && !busy}
+        title="AI scan"
+        onClose={() => {
+          setOpen(false);
+          if (failed) p.onDismissError();
+        }}
+      >
+        <View style={{ gap: 12 }}>
+          {failed ? (
+            <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
+              {p.error}
+            </Typography>
+          ) : null}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {row('Camera', Camera, p.onTakePhoto)}
+            {row('Photos', ImageUp, p.onChoosePhoto)}
+          </View>
+        </View>
+      </Sheet>
+    </>
+  );
+}
+
+function ReceiptScanPanel(p: ReceiptScanCardProps) {
   const { tokens } = useTheme();
   const frame = {
     gap: 12,

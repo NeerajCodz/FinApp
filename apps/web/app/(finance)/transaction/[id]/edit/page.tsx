@@ -17,6 +17,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { GroupExpenseEditor } from './GroupExpenseEditor';
+import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
 import {
   aliasesOf,
   belongsToUser,
@@ -60,6 +61,7 @@ export default function EditTransactionPage() {
     (record) =>
       userId && matchesId(record, routeId) && (record.groupId || belongsToUser(record, userId)),
   );
+  const files = useTransactionAttachments(userId, transaction ? aliasesOf(transaction) : []);
   const accounts = accountState.records.filter(
     (record) => userId && belongsToUser(record, userId) && record.archivedAt === undefined,
   );
@@ -207,6 +209,13 @@ export default function EditTransactionPage() {
             typeof transaction.updatedAt === 'number' ? transaction.updatedAt : undefined,
         },
       );
+      const cloudId = [transaction.cloudId, transaction._id].find(
+        (value): value is string => typeof value === 'string' && value.length > 0,
+      );
+      await files.commit({
+        ...(cloudId ? { cloudId } : {}),
+        ...(typeof transaction.id === 'string' ? { localId: transaction.id } : {}),
+      });
       router.push(`/transaction/${encodeURIComponent(idOf(transaction))}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save this transaction.');
@@ -318,6 +327,10 @@ export default function EditTransactionPage() {
       onBack={() => router.push(`/transaction/${encodeURIComponent(routeId)}`)}
       items={items}
       onItemsChange={setItems}
+      attachments={files.attachments}
+      onAttach={files.onAttach}
+      onRemoveAttachment={files.onRemove}
+      onOpenAttachment={files.onOpen}
     />
   );
 }

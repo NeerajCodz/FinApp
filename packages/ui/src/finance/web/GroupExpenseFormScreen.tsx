@@ -1,21 +1,51 @@
 'use client';
 import React from 'react';
-import { Button, HeroCard, IconTile, StatusPill, Switch, useTheme } from '@finapp/ui/web';
-import { Illustration } from '@finapp/ui/illustrations';
+import {
+  CalendarDays,
+  ChartColumn,
+  Check,
+  Equal,
+  HandCoins,
+  ListPlus,
+  Lock,
+  NotebookPen,
+  Paperclip,
+  Percent,
+  ReceiptText,
+  SlidersHorizontal,
+  Store,
+  Tag,
+  UsersRound,
+  Wallet,
+} from 'lucide-react';
+import { Button, Sheet, StatusPill, Switch } from '@finapp/ui/web';
 import { formatMinor } from '@convex/shared/money';
 import type { AllocationTone, GroupExpenseMethod } from '../groupExpenseDraft';
-import {
-  composerStepLabels,
-  composerSteps,
-  type ComposerStep,
-  type ExpenseComposer,
-} from '../useExpenseComposer';
+import type { ExpenseComposer } from '../useExpenseComposer';
 import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
-import { Crumb, GroupPage, PersonAvatar, Tile } from './GroupUI';
-import f from './SplitFlow.module.css';
+import { PersonAvatar, Tile } from './GroupUI';
 import { LineItemsEditor } from './LineItems';
-import { ReceiptReviewNotice, ReviewMark, type ReceiptReview } from './ReceiptScan';
+import { ReceiptReviewNotice, type ReceiptReview } from './ReceiptScan';
+import {
+  AmountRow,
+  ChipRow,
+  FieldChip,
+  InlineError,
+  PickerSheet,
+  PrimaryAction,
+  AttachButton,
+  AttachmentStrip,
+  ExtraTile,
+  ExtraTiles,
+  QuickFormHeader,
+  QuickFormLayout,
+  type AttachSource,
+  type QuickAttachment,
+  TypeSegment,
+  quickFormStyles as s,
+} from './QuickForm';
+import { formDateLabel } from './TransactionFormScreen';
 
 export type { GroupExpenseMethod } from '../groupExpenseDraft';
 export type GroupExpenseGroupOption = { id: string; name: string; currency?: string };
@@ -67,48 +97,31 @@ export type GroupExpenseFormScreenProps = {
   onBack: () => void;
   onCreateGroup?: () => void;
   onSignIn?: () => void;
-  /** "Scan receipt" entry shown on the amount step. */
+  /** Leaves the split for a personal expense / income / transfer (create mode). */
+  onSwitchType?: (type: 'expense' | 'income' | 'transfer') => void;
+  /** Opens a picker for a photo or file attachment; the Attach tile shows only with it. */
+  onAttach?: (source: AttachSource) => void;
+  /** Picked (pending) and attached files. */
+  attachments?: readonly QuickAttachment[];
+  onRemoveAttachment?: (key: string) => void;
+  onOpenAttachment?: (item: QuickAttachment) => void;
+  /** The "AI scan" button (receipt scan prefill). */
   receiptScan?: React.ReactNode;
   /** What a receipt scan was unsure about; highlights those fields. */
   review?: ReceiptReview | null;
   onDismissReview?: () => void;
 };
 
-function ScanSlot({ p }: { p: GroupExpenseFormScreenProps }) {
-  return (
-    <>
-      {p.receiptScan ?? null}
-      {p.review ? <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} /> : null}
-    </>
-  );
-}
-
-const methods: readonly {
+export const splitMethods: readonly {
   value: GroupExpenseMethod;
-  title: string;
-  description: string;
-  icon: string;
+  label: string;
+  Icon: typeof Equal;
 }[] = [
-  {
-    value: 'equal',
-    title: 'Equally',
-    description: 'Everyone pays the same',
-    icon: 'phosphor:UsersThree',
-  },
-  {
-    value: 'exact',
-    title: 'Exact',
-    description: 'Type each amount',
-    icon: 'phosphor:SlidersHorizontal',
-  },
-  {
-    value: 'percentage',
-    title: 'Percent',
-    description: 'Shares of 100%',
-    icon: 'phosphor:Percent',
-  },
-  { value: 'shares', title: 'Shares', description: 'Units, e.g. 2 : 1', icon: 'phosphor:ChartBar' },
-  { value: 'itemized', title: 'By item', description: 'Who had what', icon: 'phosphor:Receipt' },
+  { value: 'equal', label: 'Equal', Icon: Equal },
+  { value: 'exact', label: 'Exact', Icon: SlidersHorizontal },
+  { value: 'percentage', label: 'Percent', Icon: Percent },
+  { value: 'shares', label: 'Shares', Icon: ChartColumn },
+  { value: 'itemized', label: 'By item', Icon: ReceiptText },
 ];
 
 export function allocationTone(tone: AllocationTone) {
@@ -124,447 +137,429 @@ function money(value: bigint | null | undefined, currency: string): string {
   }
 }
 
+type SheetKind = 'group' | 'paid' | 'split' | 'category' | 'account' | 'date' | null;
+
 export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
   const c = p.composer;
-  const [stepIndex, setStepIndex] = React.useState(0);
-  const step: ComposerStep = composerSteps[stepIndex]!;
-  const stepError = c.stepErrors[step];
-  const isLast = stepIndex === composerSteps.length - 1;
-  const groupReady = Boolean(p.selectedGroupId);
-  const title = p.mode === 'edit' ? 'Edit expense' : 'New expense';
-  if (!p.signedIn || p.loading || p.dataError || p.unavailableMessage)
-    return (
-      <GroupPage>
-        <Crumb onBack={p.onBack} name={p.groupName} current={title} />
-        <section className={`${f.panel} ${f.center}`}>
-          <Illustration
-            scene={!p.signedIn ? 'welcome' : p.loading ? 'splitBill' : 'error'}
-            size={180}
-          />
-          {!p.signedIn ? (
-            <>
-              <h1>Sign in to split an expense</h1>
-              <Button onPress={p.onSignIn}>Sign in</Button>
-            </>
-          ) : p.loading ? (
-            <p role="status">Loading expense…</p>
-          ) : (
-            <>
-              <p role="alert">{p.dataError || p.unavailableMessage}</p>
-              {p.dataError && p.onRetry && (
-                <Button variant="outline" onPress={p.onRetry}>
-                  Retry
-                </Button>
-              )}
-            </>
-          )}
-        </section>
-      </GroupPage>
-    );
+  const [sheet, setSheet] = React.useState<SheetKind>(null);
+  const [tried, setTried] = React.useState(false);
+  const [extras, setExtras] = React.useState({ note: false, merchant: false });
+  const heading = p.mode === 'edit' ? 'Edit' : 'New expense';
   const memberById = (id: string) => p.members.find((member) => member.userId === id);
-  return (
-    <GroupPage>
-      <Crumb onBack={p.onBack} name={p.groupName} current={title} />
-      <form
-        className={f.layout}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!isLast) {
-            if (!stepError) setStepIndex(stepIndex + 1);
-          } else if (!c.validation) p.onSubmit();
-        }}
+  const nameOf = (id: string) =>
+    id === p.currentUserId ? 'You' : (memberById(id)?.name ?? 'Member');
+
+  if (!p.signedIn || p.loading || p.dataError || p.unavailableMessage) {
+    const text = !p.signedIn
+      ? 'Sign in to split an expense.'
+      : p.loading
+        ? 'Loading…'
+        : (p.dataError ?? p.unavailableMessage ?? '');
+    return (
+      <QuickFormLayout
+        header={<QuickFormHeader title={heading} onClose={p.onBack} />}
+        footer={
+          !p.signedIn && p.onSignIn ? (
+            <PrimaryAction label="Sign in" onPress={p.onSignIn} />
+          ) : p.dataError && p.onRetry ? (
+            <PrimaryAction label="Retry" onPress={p.onRetry} />
+          ) : (
+            <PrimaryAction label="Close" onPress={p.onBack} />
+          )
+        }
       >
-        <div className={f.stack}>
-          <HeroCard tone="split">
-            <div className={f.hero}>
-              <div className={f.heroCopy}>
-                <span className={f.overline}>{p.groupName ?? 'Shared expense'}</span>
-                <p className={f.total} aria-live="polite">
-                  {c.draft.totalMinor === null
-                    ? money(0n, p.currency || 'INR')
-                    : money(c.draft.totalMinor, p.currency)}
-                </p>
-                <p className={f.muted}>
-                  {c.title.trim() || 'What was it for?'} · {c.participantIds.length}{' '}
-                  {c.participantIds.length === 1 ? 'person' : 'people'}
-                </p>
-              </div>
-              <Illustration scene="splitBill" size={150} backdrop={false} />
-            </div>
-            <ol className={f.steps} aria-label="Steps">
-              {composerSteps.map((key, index) => {
-                const reachable =
-                  index <= stepIndex ||
-                  composerSteps.slice(0, index).every((prior) => !c.stepErrors[prior]);
-                return (
-                  <li key={key}>
-                    <button
-                      type="button"
-                      className={f.step}
-                      aria-current={index === stepIndex ? 'step' : undefined}
-                      data-done={(!c.stepErrors[key] && index !== stepIndex) || undefined}
-                      disabled={!reachable}
-                      onClick={() => setStepIndex(index)}
-                    >
-                      {index + 1}. {composerStepLabels[key]}
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          </HeroCard>
-
-          {!p.fixedGroupId && (
-            <section className={f.panel}>
-              <StepTitle
-                icon="phosphor:UsersThree"
-                title="Which group?"
-                hint="Expenses live in a group"
-              />
-              <div className={f.choices} role="radiogroup" aria-label="Group">
-                {p.groups.map((group) => (
-                  <button
-                    key={group.id}
-                    type="button"
-                    role="radio"
-                    className={f.choice}
-                    aria-checked={group.id === p.selectedGroupId}
-                    onClick={() => p.onGroupChange?.(group.id)}
-                  >
-                    <strong>{group.name}</strong>
-                    <small>{group.currency ?? '—'}</small>
-                  </button>
-                ))}
-              </div>
-              {!p.groups.length && (
-                <div className={f.center}>
-                  <Illustration scene="group" size={150} />
-                  <p className={f.muted}>No saved groups yet.</p>
-                </div>
-              )}
-              {p.onCreateGroup && (
-                <Button variant="outline" size="sm" onPress={p.onCreateGroup}>
-                  Create a group
-                </Button>
-              )}
-            </section>
-          )}
-
-          {groupReady && (
-            <section className={f.panel} key={step}>
-              {step === 'amount' && <AmountStep p={p} />}
-              {step === 'details' && <DetailsStep p={p} />}
-              {step === 'paid' && <PaidStep p={p} memberById={memberById} />}
-              {step === 'split' && <SplitStep p={p} memberById={memberById} />}
-            </section>
-          )}
-
-          {stepError && groupReady && (
-            <p className={f.notice} data-tone="warning" role="status">
-              <EntityIcon value="phosphor:Info" size={18} />
-              {stepError}
-            </p>
-          )}
-          {p.error && (
-            <p className={f.notice} data-tone="destructive" role="alert">
-              <EntityIcon value="phosphor:WarningCircle" size={18} />
-              {p.error}
-            </p>
-          )}
-          {p.offline && (
-            <StatusPill label="Offline · saves on this device and syncs later" tone="warning" />
-          )}
-          <div className={f.actions}>
-            <Button
-              variant="outline"
-              disabled={p.saving}
-              onPress={() => (stepIndex ? setStepIndex(stepIndex - 1) : p.onBack())}
-            >
-              {stepIndex ? 'Back' : 'Cancel'}
-            </Button>
-            <Button
-              type="submit"
-              disabled={
-                p.saving || !groupReady || (isLast ? Boolean(c.validation) : Boolean(stepError))
-              }
-            >
-              {isLast
-                ? p.saving
-                  ? 'Saving…'
-                  : p.mode === 'edit'
-                    ? 'Review changes'
-                    : 'Add expense'
-                : `Next: ${composerStepLabels[composerSteps[stepIndex + 1]!]}`}
-            </Button>
-          </div>
-        </div>
-
-        <aside className={f.stack} aria-label="Split preview">
-          <section className={f.panel}>
-            <StepTitle
-              icon="phosphor:ChartPieSlice"
-              title="Live preview"
-              hint="This expense only"
-            />
-            <StatusPill
-              label={c.draft.allocation.label}
-              tone={allocationTone(c.draft.allocation.tone)}
-            />
-            <div className={f.rows}>
-              {c.participantIds.map((id) => {
-                const member = memberById(id);
-                return (
-                  <div className={f.row} key={id}>
-                    <PersonAvatar
-                      name={member?.name ?? 'Member'}
-                      url={member?.avatarUrl}
-                      avatarId={member?.avatarId}
-                      size={32}
-                    />
-                    <span className={f.rowCopy}>
-                      <strong>{member?.name ?? 'Member'}</strong>
-                    </span>
-                    <span className={f.amount}>
-                      {money(
-                        c.draft.preview.find((row) => row.userId === id)?.amountMinor,
-                        p.currency,
-                      )}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-            {!c.participantIds.length && (
-              <div className={f.center}>
-                <Illustration scene="memberJoined" size={140} />
-                <p className={f.muted}>Pick who shared this expense.</p>
-              </div>
-            )}
-            <p className={f.muted}>
-              Paid by{' '}
-              {c.payerIds.map((id) => memberById(id)?.name ?? 'Member').join(', ') || 'nobody yet'}
-            </p>
-          </section>
-        </aside>
-      </form>
-    </GroupPage>
-  );
-}
-
-function StepTitle({ icon, title, hint }: { icon: string; title: string; hint: string }) {
-  const { tokens } = useTheme();
-  return (
-    <div className={f.stepTitle}>
-      <IconTile tone="split" size={40}>
-        <EntityIcon value={icon} size={22} color={tokens.split} />
-      </IconTile>
-      <div>
-        <h2>{title}</h2>
-        <p className={f.muted}>{hint}</p>
-      </div>
-    </div>
-  );
-}
-
-function AmountStep({ p }: { p: GroupExpenseFormScreenProps }) {
-  const c = p.composer;
-  if (c.itemize)
-    return (
-      <>
-        <StepTitle
-          icon="phosphor:Receipt"
-          title="What was on the bill?"
-          hint={`The total is the sum of the items, in ${p.currency}`}
-        />
-        <ScanSlot p={p} />
-        <Switch label="Itemize the bill" value onValueChange={c.setItemize} disabled={p.saving} />
-        <LineItemsEditor
-          rows={c.items}
-          currency={p.currency}
-          rowErrors={c.itemErrors}
-          reviewIds={p.review?.itemIds}
-          disabled={p.saving}
-          onChange={c.setItems}
-        />
-      </>
-    );
-  return (
-    <>
-      <StepTitle icon="phosphor:Coins" title="How much was it?" hint={`In ${p.currency}`} />
-      <ScanSlot p={p} />
-      <Switch
-        label="Itemize the bill"
-        value={false}
-        onValueChange={c.setItemize}
-        disabled={p.saving}
-      />
-      <label className={f.amountWell}>
-        <input
-          className={f.bigInput}
-          aria-label={`Amount in ${p.currency}`}
-          inputMode="decimal"
-          placeholder="0.00"
-          autoFocus
-          value={c.amount}
-          disabled={p.saving}
-          onChange={(event) => c.set('amount', event.currentTarget.value)}
-        />
-        <span className={f.muted}>{p.currency}</span>
-      </label>
-    </>
-  );
-}
-
-function DetailsStep({ p }: { p: GroupExpenseFormScreenProps }) {
-  const { tokens } = useTheme();
-  const c = p.composer;
-  return (
-    <>
-      <StepTitle icon="phosphor:Receipt" title="What was it for?" hint="Title, category and date" />
-      <label className={f.field}>
-        <span>
-          Title * <ReviewMark show={Boolean(p.review?.fields.includes('merchant'))} />
-        </span>
-        <input
-          className={f.input}
-          value={c.title}
-          maxLength={120}
-          placeholder="Dinner, travel, groceries"
-          disabled={p.saving}
-          onChange={(event) => c.set('title', event.currentTarget.value)}
-        />
-      </label>
-      {!!p.categories?.length && (
-        <div className={f.field}>
-          Category
-          <div className={f.choices} role="radiogroup" aria-label="Category">
-            {[
-              { id: '', name: 'None', icon: 'phosphor:Tag', color: undefined },
-              ...p.categories,
-            ].map((category) => (
-              <button
-                key={category.id || 'none'}
-                type="button"
-                role="radio"
-                className={f.choice}
-                aria-checked={c.categoryId === category.id}
-                onClick={() => c.set('categoryId', category.id)}
-              >
-                <Tile icon={category.icon ?? 'phosphor:Tag'} color={category.color} />
-                {category.name}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      <div className={f.grid2}>
-        <div className={f.field}>
-          <span>
-            Date <ReviewMark show={Boolean(p.review?.fields.includes('occurredAt'))} />
-          </span>
-          <DateTimePicker value={c.occurredAt} onChange={(value) => c.set('occurredAt', value)} />
-        </div>
-        {p.accountLocked ? (
-          <p className={f.notice} data-tone="warning">
-            <EntityIcon value="phosphor:Lock" size={18} color={tokens.foregroundMuted} />
-            Stays on the account of the person who added it.
-          </p>
-        ) : (
-          <div className={f.field}>
-            Booked to account *
-            <div className={f.choices} role="radiogroup" aria-label="Account">
-              {p.accounts.map((account) => (
-                <button
-                  key={account.id}
-                  type="button"
-                  role="radio"
-                  className={f.choice}
-                  aria-checked={c.accountId === account.id}
-                  onClick={() => c.set('accountId', account.id)}
-                >
-                  <EntityIcon value="phosphor:Wallet" size={18} color={tokens.income} />
-                  {account.name}
-                </button>
-              ))}
-            </div>
-            {!p.accounts.length && (
-              <p className={f.muted}>
-                No account uses {p.currency}. Add one before saving a split.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-      <div className={f.grid2}>
-        <label className={f.field}>
-          <span>
-            Merchant (optional) <ReviewMark show={Boolean(p.review?.fields.includes('merchant'))} />
-          </span>
-          <input
-            className={f.input}
-            value={c.merchant}
-            placeholder="Where was it?"
-            onChange={(event) => c.set('merchant', event.currentTarget.value)}
-          />
-        </label>
-        <label className={f.field}>
-          Note (optional)
-          <input
-            className={f.input}
-            value={c.note}
-            placeholder="Anything the group should know"
-            onChange={(event) => c.set('note', event.currentTarget.value)}
-          />
-        </label>
-      </div>
-    </>
-  );
-}
-
-function PaidStep({
-  p,
-  memberById,
-}: {
-  p: GroupExpenseFormScreenProps;
-  memberById: (id: string) => GroupExpenseMemberOption | undefined;
-}) {
-  const { tokens } = useTheme();
-  const c = p.composer;
-  const multiple = c.payerIds.length > 1;
-  if (!p.payerEditable) {
-    const me = p.currentUserId ? memberById(p.currentUserId) : undefined;
-    return (
-      <>
-        <StepTitle icon="phosphor:HandCoins" title="Who paid?" hint="You covered the bill" />
-        <div className={f.center}>
-          <Illustration scene="owedToYou" size={170} />
-          <PersonAvatar
-            name={me?.name ?? 'You'}
-            url={me?.avatarUrl}
-            avatarId={me?.avatarId}
-            size={52}
-          />
-          <strong>
-            {me?.name ?? 'You'} paid {money(c.draft.totalMinor, p.currency)}
-          </strong>
-          <StatusPill label="Paid in full" tone="income" />
-        </div>
-        <p className={f.muted}>
-          New expenses are recorded with you as the payer. If someone else paid, save it and then
-          choose Edit on the expense to change who paid or add several payers.
+        <p role={p.loading ? 'status' : 'alert'} className={s.muted}>
+          {text}
         </p>
-      </>
+      </QuickFormLayout>
     );
   }
+
+  const groupReady = Boolean(p.selectedGroupId);
+  const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
+  const category = p.categories?.find((item) => item.id === c.categoryId);
+  const account = p.accounts.find((item) => item.id === c.accountId);
+  const method = splitMethods.find((item) => item.value === c.method) ?? splitMethods[0]!;
+  const flagged = (field: ReceiptReview['fields'][number]) =>
+    Boolean(p.review?.fields.includes(field));
+  const showNote = extras.note || Boolean(c.note);
+  const showMerchant = extras.merchant || Boolean(c.merchant);
+  const err = (key: keyof ExpenseComposer['stepErrors']) =>
+    tried && groupReady ? c.stepErrors[key] : '';
+  const people = c.participantIds.map((id) => ({
+    userId: id,
+    name: memberById(id)?.name ?? 'Member',
+    avatarId: memberById(id)?.avatarId,
+    avatarUrl: memberById(id)?.avatarUrl,
+  }));
+  const shareOf = (id: string) => c.draft.preview.find((row) => row.userId === id)?.amountMinor;
+  const payerLabel =
+    c.payerIds.length > 1 ? `${c.payerIds.length} payers` : nameOf(c.payerIds[0] ?? '');
+  const firstPayer = memberById(c.payerIds[0] ?? '');
+  const MethodIcon = method.Icon;
+  const attachments = p.attachments ?? [];
+
   return (
     <>
-      <StepTitle
-        icon="phosphor:HandCoins"
-        title="Who paid?"
-        hint={multiple ? 'Enter what each person paid' : 'Pick the person who paid'}
+      <QuickFormLayout
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (p.saving || !groupReady) return;
+          if (c.validation) setTried(true);
+          else p.onSubmit();
+        }}
+        header={<QuickFormHeader title={heading} onClose={p.onBack} />}
+        footer={
+          <>
+            <ExtraTiles>
+              {p.onAttach ? (
+                <AttachButton
+                  icon={Paperclip}
+                  active={attachments.length > 0}
+                  disabled={p.saving}
+                  onAttach={p.onAttach}
+                />
+              ) : null}
+              <ExtraTile
+                label="Notes"
+                icon={NotebookPen}
+                active={showNote}
+                onPress={() => setExtras((x) => ({ ...x, note: !x.note }))}
+              />
+              <ExtraTile
+                label="Merchant"
+                icon={Store}
+                active={showMerchant}
+                tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
+                onPress={() => setExtras((x) => ({ ...x, merchant: !x.merchant }))}
+              />
+              <ExtraTile
+                label="Items"
+                icon={ListPlus}
+                active={c.itemize}
+                disabled={p.saving}
+                onPress={() => c.setItemize(!c.itemize)}
+              />
+            </ExtraTiles>
+            {p.offline ? <p className={s.warning}>Offline · syncs later</p> : null}
+            {p.error ? <InlineError text={p.error} /> : null}
+            {tried && groupReady && c.validation && !p.error ? (
+              <InlineError text={c.validation} />
+            ) : null}
+            <PrimaryAction
+              submit
+              label={p.saving ? 'Saving…' : p.mode === 'edit' ? 'Review' : 'Add expense'}
+              disabled={p.saving || !groupReady}
+            />
+          </>
+        }
+      >
+        {p.onSwitchType && p.mode !== 'edit' ? (
+          <TypeSegment
+            value="split"
+            types={['expense', 'income', 'transfer', 'split']}
+            disabled={p.saving}
+            onChange={(next) => {
+              if (next !== 'split') p.onSwitchType?.(next);
+            }}
+          />
+        ) : null}
+        {p.receiptScan ? <div className={s.actions}>{p.receiptScan}</div> : null}
+        {p.review ? <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} /> : null}
+        {!p.fixedGroupId && !p.groups.length ? (
+          <p className={s.muted}>
+            No groups yet.{' '}
+            {p.onCreateGroup ? (
+              <button type="button" className={s.link} onClick={p.onCreateGroup}>
+                Create a group
+              </button>
+            ) : null}
+          </p>
+        ) : null}
+        <AmountRow
+          currency={p.currency}
+          value={c.amount}
+          onChangeText={(value) => c.set('amount', value)}
+          autoFocus={p.mode !== 'edit' && !c.amount}
+          disabled={p.saving}
+          flagged={flagged('amount') || flagged('currency')}
+          error={err('amount')}
+          total={c.itemize ? money(c.draft.totalMinor ?? 0n, p.currency || 'INR') : undefined}
+        />
+        <input
+          className={s.input}
+          aria-label="Title"
+          placeholder="Title"
+          value={c.title}
+          maxLength={120}
+          disabled={p.saving}
+          data-flagged={flagged('merchant') || undefined}
+          data-invalid={err('details') ? '' : undefined}
+          onChange={(event) => c.set('title', event.currentTarget.value)}
+        />
+        {err('details') ? <InlineError text={err('details')} /> : null}
+        <ChipRow>
+          <FieldChip
+            label="Group"
+            icon={
+              <span style={{ display: 'inline-grid', width: 22, height: 22, overflow: 'hidden' }}>
+                <Tile icon={p.groupIcon ?? 'phosphor:UsersThree'} color={p.groupColor} />
+              </span>
+            }
+            value={groupReady ? (p.groupName ?? selectedGroup?.name) : undefined}
+            placeholder="Choose group"
+            invalid={!groupReady && p.groups.length > 0}
+            disabled={p.saving}
+            onPress={p.fixedGroupId ? undefined : () => setSheet('group')}
+          />
+          <FieldChip
+            label="Paid by"
+            icon={
+              firstPayer ? (
+                <PersonAvatar
+                  name={firstPayer.name}
+                  url={firstPayer.avatarUrl}
+                  avatarId={firstPayer.avatarId}
+                  size={22}
+                />
+              ) : (
+                <HandCoins size={18} />
+              )
+            }
+            value={payerLabel}
+            placeholder="Paid by"
+            invalid={Boolean(err('paid'))}
+            disabled={!groupReady}
+            onPress={() => setSheet('paid')}
+          />
+          <FieldChip
+            label="Split"
+            icon={<MethodIcon size={18} />}
+            value={`${method.label} · ${c.participantIds.length}`}
+            placeholder="Split"
+            invalid={Boolean(err('split'))}
+            disabled={!groupReady}
+            onPress={() => setSheet('split')}
+          />
+          {p.categories?.length ? (
+            <FieldChip
+              label="Category"
+              icon={
+                category?.icon ? <EntityIcon value={category.icon} size={18} /> : <Tag size={18} />
+              }
+              value={category?.name}
+              placeholder="Category"
+              onPress={() => setSheet('category')}
+            />
+          ) : null}
+          {p.accountLocked ? (
+            <FieldChip
+              label="Account"
+              icon={<Lock size={18} />}
+              value="Creator's account"
+              placeholder="Account"
+              disabled
+            />
+          ) : (
+            <FieldChip
+              label="Account"
+              icon={<Wallet size={18} />}
+              value={account?.name}
+              placeholder="Account"
+              invalid={groupReady && (!p.accounts.length || (tried && !account))}
+              disabled={!groupReady}
+              onPress={() => setSheet('account')}
+            />
+          )}
+          <FieldChip
+            label="Date"
+            icon={<CalendarDays size={18} />}
+            value={formDateLabel(c.occurredAt, false)}
+            placeholder="Date"
+            flagged={flagged('occurredAt')}
+            onPress={() => setSheet('date')}
+          />
+        </ChipRow>
+        {groupReady && !p.accountLocked && !p.accounts.length ? (
+          <InlineError text={`No ${p.currency} account.`} />
+        ) : null}
+        {groupReady ? (
+          <div className={s.stack} style={{ gap: 6 }}>
+            <div className={s.members} role="group" aria-label="Shared with">
+              {p.members.map((member) => {
+                const included = c.participantIds.includes(member.userId);
+                const share = shareOf(member.userId);
+                return (
+                  <button
+                    key={member.userId}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={included}
+                    aria-label={`${member.name}${included ? `, ${money(share, p.currency)}` : ''}`}
+                    className={s.member}
+                    disabled={p.saving}
+                    onClick={() => c.toggleParticipant(member.userId, !included)}
+                  >
+                    <span className={s.memberRing}>
+                      <PersonAvatar
+                        name={member.name}
+                        url={member.avatarUrl}
+                        avatarId={member.avatarId}
+                        size={36}
+                      />
+                    </span>
+                    <span>
+                      {member.userId === p.currentUserId ? 'You' : member.name.split(' ')[0]}
+                    </span>
+                    <small>{included ? money(share, p.currency) : '—'}</small>
+                  </button>
+                );
+              })}
+            </div>
+            {c.draft.allocation.tone !== 'positive' && c.draft.totalMinor !== null ? (
+              <span>
+                <StatusPill
+                  label={c.draft.allocation.label}
+                  tone={allocationTone(c.draft.allocation.tone)}
+                />
+              </span>
+            ) : null}
+            {err('split') || err('paid') ? (
+              <InlineError text={err('split') || err('paid')} />
+            ) : null}
+          </div>
+        ) : null}
+        <AttachmentStrip
+          items={attachments}
+          onRemove={p.onRemoveAttachment}
+          onOpen={p.onOpenAttachment}
+        />
+        {c.itemize ? (
+          <LineItemsEditor
+            rows={c.items}
+            currency={p.currency}
+            rowErrors={c.itemErrors}
+            reviewIds={p.review?.itemIds}
+            disabled={p.saving}
+            onChange={c.setItems}
+            people={c.method === 'itemized' ? people : undefined}
+          />
+        ) : null}
+        {showMerchant ? (
+          <input
+            className={s.input}
+            aria-label="Merchant"
+            placeholder="Merchant"
+            value={c.merchant}
+            disabled={p.saving}
+            data-flagged={flagged('merchant') || undefined}
+            onChange={(event) => c.set('merchant', event.currentTarget.value)}
+          />
+        ) : null}
+        {showNote ? (
+          <textarea
+            className={s.input}
+            aria-label="Note"
+            placeholder="Note"
+            value={c.note}
+            rows={2}
+            disabled={p.saving}
+            onChange={(event) => c.set('note', event.currentTarget.value)}
+          />
+        ) : null}
+      </QuickFormLayout>
+
+      <PickerSheet
+        visible={sheet === 'group'}
+        title="Group"
+        selectedId={p.selectedGroupId}
+        options={p.groups.map((group) => ({
+          id: group.id,
+          label: group.name,
+          hint: group.currency,
+          icon: <UsersRound size={20} aria-hidden />,
+        }))}
+        onSelect={(id) => p.onGroupChange?.(id)}
+        onClose={() => setSheet(null)}
+        empty="No groups yet."
+        footer={
+          p.onCreateGroup ? (
+            <Button
+              variant="outline"
+              onPress={() => {
+                setSheet(null);
+                p.onCreateGroup!();
+              }}
+            >
+              New group
+            </Button>
+          ) : null
+        }
       />
+      <PickerSheet
+        visible={sheet === 'category'}
+        title="Category"
+        selectedId={c.categoryId}
+        options={[{ id: '', name: 'None', icon: 'lucide:Tag' }, ...(p.categories ?? [])].map(
+          (item) => ({
+            id: item.id,
+            label: item.name,
+            icon: <EntityIcon value={item.icon ?? 'lucide:Tag'} size={20} />,
+          }),
+        )}
+        onSelect={(id) => c.set('categoryId', id)}
+        onClose={() => setSheet(null)}
+      />
+      <PickerSheet
+        visible={sheet === 'account'}
+        title="Account"
+        selectedId={c.accountId}
+        options={p.accounts.map((item) => ({
+          id: item.id,
+          label: item.name,
+          hint: p.currency,
+          icon: <Wallet size={20} aria-hidden />,
+        }))}
+        onSelect={(id) => c.set('accountId', id)}
+        onClose={() => setSheet(null)}
+        empty={`No account uses ${p.currency}.`}
+      />
+      <Sheet visible={sheet === 'date'} title="Date" onClose={() => setSheet(null)}>
+        <DateTimePicker value={c.occurredAt} onChange={(value) => c.set('occurredAt', value)} />
+        <div className={s.sheetActions}>
+          <Button onPress={() => setSheet(null)}>Done</Button>
+        </div>
+      </Sheet>
+      <Sheet visible={sheet === 'paid'} title="Paid by" onClose={() => setSheet(null)}>
+        <PaidEditor p={p} />
+        <div className={s.sheetActions}>
+          <Button onPress={() => setSheet(null)}>Done</Button>
+        </div>
+      </Sheet>
+      <Sheet visible={sheet === 'split'} title="Split" onClose={() => setSheet(null)}>
+        <SplitEditor p={p} />
+        <div className={s.sheetActions}>
+          <Button onPress={() => setSheet(null)}>Done</Button>
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
+function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
+  const c = p.composer;
+  const multiple = c.payerIds.length > 1;
+  if (!p.payerEditable)
+    return (
+      <div className={s.stack}>
+        <strong>You paid {money(c.draft.totalMinor, p.currency)}</strong>
+        <p className={s.muted}>Change the payer after saving, with Edit.</p>
+      </div>
+    );
+  return (
+    <div className={s.stack}>
       <Switch
-        label="Several people paid"
+        label="Several people"
         value={multiple}
         onValueChange={(next) =>
           c.set(
@@ -577,16 +572,17 @@ function PaidStep({
           )
         }
       />
-      <div className={f.rows} role={multiple ? 'group' : 'radiogroup'} aria-label="Who paid">
+      <div className={s.list} role={multiple ? 'group' : 'radiogroup'} aria-label="Who paid">
         {p.members.map((member) => {
           const selected = c.payerIds.includes(member.userId);
           return (
-            <div className={f.row} key={member.userId}>
+            <div className={s.row} key={member.userId}>
               <button
                 type="button"
                 role={multiple ? 'checkbox' : 'radio'}
                 aria-checked={selected}
-                className={f.choice}
+                className={s.option}
+                style={{ flex: 1, borderBottom: 0 }}
                 onClick={() =>
                   multiple ? c.togglePayer(member.userId) : c.set('payerIds', [member.userId])
                 }
@@ -597,166 +593,125 @@ function PaidStep({
                   avatarId={member.avatarId}
                   size={30}
                 />
-                {member.name}
-                {selected && (
-                  <EntityIcon value="phosphor:CheckCircle" size={18} color={tokens.primary} />
-                )}
+                <span>{member.name}</span>
+                {selected && !multiple ? <Check size={18} aria-hidden /> : null}
               </button>
-              <span className={f.rowCopy} />
-              {multiple && selected && (
+              {multiple && selected ? (
                 <input
-                  className={f.basisInput}
+                  className={s.basis}
                   aria-label={`Amount ${member.name} paid`}
                   inputMode="decimal"
                   placeholder="0.00"
                   value={c.payerAmounts[member.userId] ?? ''}
                   onChange={(event) => c.setPayerAmount(member.userId, event.currentTarget.value)}
                 />
-              )}
+              ) : null}
             </div>
           );
         })}
       </div>
-      <StatusPill
-        label={c.payerDraft.allocation.label}
-        tone={allocationTone(c.payerDraft.allocation.tone)}
-      />
-    </>
+      <span>
+        <StatusPill
+          label={c.payerDraft.allocation.label}
+          tone={allocationTone(c.payerDraft.allocation.tone)}
+        />
+      </span>
+    </div>
   );
 }
 
-function SplitStep({
-  p,
-  memberById,
-}: {
-  p: GroupExpenseFormScreenProps;
-  memberById: (id: string) => GroupExpenseMemberOption | undefined;
-}) {
-  const { tokens } = useTheme();
+function SplitEditor({ p }: { p: GroupExpenseFormScreenProps }) {
   const c = p.composer;
   const allSelected =
     p.members.length > 0 && p.members.every((m) => c.participantIds.includes(m.userId));
+  const shareOf = (id: string) => c.draft.preview.find((row) => row.userId === id)?.amountMinor;
   return (
-    <>
-      <StepTitle
-        icon="phosphor:ChartPieSlice"
-        title="How is it split?"
-        hint="Live preview per person"
-      />
-      <div className={f.methods} role="radiogroup" aria-label="Split method">
-        {methods.map((method) => {
-          const selected = c.method === method.value;
-          return (
-            <button
-              key={method.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              className={f.method}
-              onClick={() => c.setMethod(method.value)}
-            >
-              <IconTile tone="split" solid={selected} size={34}>
-                <EntityIcon
-                  value={method.icon}
-                  size={18}
-                  color={selected ? tokens.primaryForeground : tokens.split}
-                />
-              </IconTile>
-              <strong>{method.title}</strong>
-              <small>{method.description}</small>
-            </button>
-          );
-        })}
+    <div className={s.stack}>
+      <div className={s.methods} role="radiogroup" aria-label="Split method">
+        {splitMethods.map(({ value, label, Icon }) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={c.method === value}
+            className={s.method}
+            disabled={p.saving}
+            onClick={() => c.setMethod(value)}
+          >
+            <Icon size={18} aria-hidden />
+            {label}
+          </button>
+        ))}
       </div>
-      <div className={f.stepTitle}>
-        <strong style={{ flex: 1 }}>
-          {c.participantIds.length} of {p.members.length} sharing
+      <div className={s.row}>
+        <strong className={s.rowName}>
+          {c.participantIds.length}/{p.members.length}
         </strong>
         <Button
           size="sm"
           variant="ghost"
+          disabled={p.saving || !p.members.length}
           onPress={() => c.setAllParticipants(allSelected ? [] : p.members.map((m) => m.userId))}
         >
-          {allSelected ? 'Clear all' : 'Everyone'}
+          {allSelected ? 'Clear' : 'Everyone'}
         </Button>
       </div>
-      <div className={f.people}>
+      {c.method === 'itemized' ? (
+        <p className={s.muted}>Pick who had each item in the item list.</p>
+      ) : null}
+      <div className={s.list} style={{ maxHeight: 360 }}>
         {p.members.map((member) => {
           const included = c.participantIds.includes(member.userId);
+          const name = member.name;
           return (
-            <button
-              key={member.userId}
-              type="button"
-              role="checkbox"
-              aria-checked={included}
-              aria-label={`Include ${member.name}`}
-              className={f.person}
-              onClick={() => c.toggleParticipant(member.userId, !included)}
-            >
-              <PersonAvatar
-                name={member.name}
-                url={member.avatarUrl}
-                avatarId={member.avatarId}
-                size={44}
-              />
-              <span>{member.name.split(' ')[0]}</span>
-            </button>
+            <div className={s.row} key={member.userId}>
+              <label className={s.row} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  aria-label={`Include ${name}`}
+                  checked={included}
+                  disabled={p.saving}
+                  onChange={(event) =>
+                    c.toggleParticipant(member.userId, event.currentTarget.checked)
+                  }
+                />
+                <PersonAvatar
+                  name={name}
+                  url={member.avatarUrl}
+                  avatarId={member.avatarId}
+                  size={28}
+                />
+                <span className={s.rowName}>{name}</span>
+              </label>
+              {included && c.method !== 'equal' && c.method !== 'itemized' ? (
+                <>
+                  <input
+                    className={s.basis}
+                    aria-label={`${c.method === 'exact' ? 'Amount' : c.method === 'percentage' ? 'Percent' : 'Shares'} for ${name}`}
+                    inputMode={c.method === 'shares' ? 'numeric' : 'decimal'}
+                    placeholder={
+                      c.method === 'percentage' ? '33.33' : c.method === 'shares' ? '1' : '0.00'
+                    }
+                    value={c.basis[member.userId] ?? ''}
+                    disabled={p.saving}
+                    onChange={(event) => c.setBasis(member.userId, event.currentTarget.value)}
+                  />
+                  {c.method === 'percentage' ? <span>%</span> : null}
+                </>
+              ) : null}
+              <span className={s.rowAmount}>
+                {included ? money(shareOf(member.userId), p.currency) : '—'}
+              </span>
+            </div>
           );
         })}
       </div>
-      {c.method === 'itemized' && (
-        <div className={f.field}>
-          Who had each item?
-          <LineItemsEditor
-            rows={c.items}
-            currency={p.currency}
-            rowErrors={c.itemErrors}
-            reviewIds={p.review?.itemIds}
-            disabled={p.saving}
-            onChange={c.setItems}
-            people={c.participantIds.map((id) => ({
-              userId: id,
-              name: memberById(id)?.name ?? 'Member',
-              avatarId: memberById(id)?.avatarId,
-              avatarUrl: memberById(id)?.avatarUrl,
-            }))}
-          />
-        </div>
-      )}
-      <StatusPill label={c.draft.allocation.label} tone={allocationTone(c.draft.allocation.tone)} />
-      {c.method !== 'equal' && c.method !== 'itemized' && (
-        <div className={f.rows}>
-          {c.participantIds.map((id) => {
-            const member = memberById(id);
-            const name = member?.name ?? 'Member';
-            const label = `${c.method === 'exact' ? 'Amount' : c.method === 'percentage' ? 'Percent' : 'Shares'} for ${name}`;
-            return (
-              <label className={f.row} key={id}>
-                <PersonAvatar
-                  name={name}
-                  url={member?.avatarUrl}
-                  avatarId={member?.avatarId}
-                  size={32}
-                />
-                <span className={f.rowCopy}>
-                  <strong>{name}</strong>
-                </span>
-                <input
-                  className={f.basisInput}
-                  aria-label={label}
-                  inputMode={c.method === 'shares' ? 'numeric' : 'decimal'}
-                  placeholder={
-                    c.method === 'percentage' ? '33.33' : c.method === 'shares' ? '1' : '0.00'
-                  }
-                  value={c.basis[id] ?? ''}
-                  onChange={(event) => c.setBasis(id, event.currentTarget.value)}
-                />
-                {c.method === 'percentage' && <span>%</span>}
-              </label>
-            );
-          })}
-        </div>
-      )}
-    </>
+      <span>
+        <StatusPill
+          label={c.draft.allocation.label}
+          tone={allocationTone(c.draft.allocation.tone)}
+        />
+      </span>
+    </div>
   );
 }

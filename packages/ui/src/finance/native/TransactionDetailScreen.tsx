@@ -11,6 +11,7 @@ import { CategoryIcon } from './CategoryIcon';
 import { TransactionCards, type TransactionTableItem } from './TransactionsScreen';
 import type { SemanticType, TransactionType } from '../types';
 import { LineItemsReceipt } from './LineItems';
+import { AttachmentStrip, type QuickAttachment } from './QuickForm';
 import type { LineItemView } from '../lineItems';
 
 export type TransactionDetailScreenProps = {
@@ -47,6 +48,9 @@ export type TransactionDetailScreenProps = {
   tags?: readonly string[];
   /** Line items, shown as a receipt-style breakdown. */
   items?: readonly LineItemView[];
+  /** Files attached to the transaction; thumbnails open the file. */
+  attachments?: readonly QuickAttachment[];
+  onOpenAttachment?: (item: QuickAttachment) => void;
 };
 
 export function TransactionDetailScreen(props: TransactionDetailScreenProps) {
@@ -324,6 +328,9 @@ export function TransactionDetailScreen(props: TransactionDetailScreenProps) {
         </View>
       </View>
       {!!props.items?.length && <LineItemsReceipt items={props.items} currency={currency} />}
+      {props.attachments?.length ? (
+        <AttachmentStrip items={props.attachments} onOpen={props.onOpenAttachment} />
+      ) : null}
       <View style={panel}>
         <View
           style={{

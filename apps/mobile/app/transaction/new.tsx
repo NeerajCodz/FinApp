@@ -13,6 +13,7 @@ import { personalItemsState, type LineItemDraft } from '@finapp/ui/finance/line-
 import type { ReceiptReview } from '@finapp/ui/finance';
 import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from '@/components/finance/useReceiptScanner';
+import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
 
 type ProfileRecord = LocalRecord & {
   defaultCurrency?: string;
@@ -108,6 +109,7 @@ export default function NewTransactionScreen() {
     if (type !== 'transfer' && !categoryId && category) setCategoryId(recordId(category));
   }, [category, categoryId, type]);
   const itemCurrency = account?.currency ?? profile?.defaultCurrency ?? 'INR';
+  const files = useTransactionAttachments(userId);
   const receiptScanner = useReceiptScanner({
     currency: itemCurrency,
     disabled: saving || !userId,
@@ -190,9 +192,15 @@ export default function NewTransactionScreen() {
           ? `account:${destinationRecordId}`
           : null,
       ].filter((item): item is string => item !== null);
-      await commitLocalWrite(userId, 'transaction', 'transaction.create', record, payload, {
-        dependencies,
-      });
+      const localId = await commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.create',
+        record,
+        payload,
+        { dependencies },
+      );
+      await files.commit({ localId });
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       toast.success(`${type[0]!.toUpperCase()}${type.slice(1)} added`);
       router.back();
@@ -327,6 +335,10 @@ export default function NewTransactionScreen() {
       items={items}
       onItemsChange={setItems}
       receiptScan={receiptScanner.card}
+      attachments={files.attachments}
+      onAttach={files.onAttach}
+      onRemoveAttachment={files.onRemove}
+      onOpenAttachment={files.onOpen}
       review={review}
       onDismissReview={() => setReview(null)}
     />

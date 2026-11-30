@@ -10,6 +10,7 @@ import { toast } from '@/lib/toast';
 import type { ReceiptReview } from '@finapp/ui/finance';
 import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from './useReceiptScanner';
+import { useTransactionAttachments } from './useTransactionAttachments';
 
 /**
  * New group expense: a stepped composer (amount → details → who paid → split). The server
@@ -22,6 +23,14 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
     if (fixedGroupId) setGroupId(fixedGroupId);
   }, [fixedGroupId]);
   const data = useExpenseLedger(userId, groupId || undefined);
+  const activeGroupIds = data.groups
+    .filter((item) => item.archivedAt === undefined)
+    .map((item) => recordId(item));
+  const onlyGroupId = activeGroupIds.length === 1 ? activeGroupIds[0]! : '';
+  // With exactly one group there is nothing to choose: preselect it.
+  useEffect(() => {
+    if (!groupId && onlyGroupId) setGroupId(onlyGroupId);
+  }, [groupId, onlyGroupId]);
   const group = data.group;
   const selectedGroupId = group ? recordId(group) : '';
   const currency = typeof group?.currency === 'string' ? group.currency : '';
@@ -56,9 +65,10 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
   const saveLock = useRef(false);
   const [error, setError] = useState('');
   const [review, setReview] = useState<ReceiptReview | null>(null);
+  const files = useTransactionAttachments(userId);
   const receiptScanner = useReceiptScanner({
     currency,
-    disabled: saving || !group || !isConnected,
+    disabled: saving || !isConnected,
     onReview: setReview,
     onFields: (fields, scanReview) => {
       // Scanned bills open as an itemized expense split "By item".
@@ -177,6 +187,7 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
           ],
         },
       );
+      await files.commit({ localId: transactionId });
       toast.success('Expense added', {
         description: isConnected ? `${title} was split.` : 'Saved on this device. It syncs later.',
       });
@@ -234,9 +245,23 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
         if (backGroup) router.push(`/group/${backGroup}` as never);
         else router.back();
       }}
+      onSwitchType={(type) =>
+        router.replace({
+          pathname: '/transaction/new',
+          params: {
+            type,
+            ...(composer.amount && !composer.itemize ? { amount: composer.amount } : {}),
+            ...(composer.title.trim() ? { title: composer.title.trim() } : {}),
+          },
+        } as never)
+      }
       onCreateGroup={() => router.push('/groups/new' as never)}
       onSignIn={() => router.push('/(auth)/sign-in' as never)}
-      receiptScan={group ? receiptScanner.card : undefined}
+      receiptScan={receiptScanner.card}
+      attachments={files.attachments}
+      onAttach={files.onAttach}
+      onRemoveAttachment={files.onRemove}
+      onOpenAttachment={files.onOpen}
       review={review}
       onDismissReview={() => setReview(null)}
     />

@@ -13,6 +13,10 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { GroupExpenseView } from './GroupExpenseView';
+import {
+  openAttachment,
+  useTransactionFiles,
+} from '@/components/finance/useTransactionAttachments';
 import { readLineItems } from '@finapp/ui/finance/line-items';
 import {
   aliasesOf,
@@ -60,6 +64,12 @@ export default function PersonalTransactionDetailPage() {
       userId && matchesId(record, routeId) && (record.groupId || belongsToUser(record, userId)),
   );
   const accounts = accountState.records.filter((record) => userId && belongsToUser(record, userId));
+  const files = useTransactionFiles(
+    userId,
+    [transaction?.cloudId, transaction?._id, transaction?.id, routeId].filter(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    ),
+  );
   const categories = categoryState.records.filter(
     (record) => userId && belongsToUser(record, userId),
   );
@@ -173,6 +183,8 @@ export default function PersonalTransactionDetailPage() {
     return <GroupExpenseView transaction={transaction} timeZone={profile?.timezone} />;
   return (
     <TransactionDetailScreen
+      attachments={files.items}
+      onOpenAttachment={openAttachment}
       referenceId={routeId}
       relatedTransactions={transactionViews(
         transactionState.records

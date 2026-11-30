@@ -347,3 +347,4 @@ export {
   type LockTimeoutMinutes,
 } from '../lockTimeout';
 export { AboutScreen, type AboutScreenProps } from './AboutScreen';
+export { AttachmentStrip, type AttachSource, type QuickAttachment } from './QuickForm';

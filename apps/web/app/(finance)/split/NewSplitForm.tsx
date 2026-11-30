@@ -9,6 +9,7 @@ import { aliases, idOf, useGroupLedger } from '@/lib/groupLedger';
 import type { ReceiptReview } from '@finapp/ui/finance';
 import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from '@/components/finance/useReceiptScanner';
+import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
 
 const unsynced = (record: LocalRecord) => !record.cloudId && !record._id;
 
@@ -57,9 +58,10 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
   const [error, setError] = React.useState('');
   const [saving, setSaving] = React.useState(false);
   const [review, setReview] = React.useState<ReceiptReview | null>(null);
+  const files = useTransactionAttachments(userId);
   const receiptScanner = useReceiptScanner({
     currency,
-    disabled: saving || !group || !isConnected,
+    disabled: saving || !isConnected,
     onReview: setReview,
     onFields: (fields, scanReview) => {
       // Scanned bills open as an itemized expense split "By item".
@@ -175,6 +177,7 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
           ],
         },
       );
+      await files.commit({ localId: transactionId });
       router.replace(`/group/${encodeURIComponent(groupRecordId)}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save this split.');
@@ -235,9 +238,19 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
               : '/groups',
         )
       }
+      onSwitchType={(type) => {
+        const query = new URLSearchParams({ type });
+        if (composer.amount && !composer.itemize) query.set('amount', composer.amount);
+        if (composer.title.trim()) query.set('title', composer.title.trim());
+        router.replace(`/transaction/new?${query.toString()}`);
+      }}
       onCreateGroup={() => router.push('/groups/new')}
       onSignIn={() => router.push('/sign-in')}
-      receiptScan={group ? receiptScanner.card : undefined}
+      receiptScan={receiptScanner.card}
+      attachments={files.attachments}
+      onAttach={files.onAttach}
+      onRemoveAttachment={files.onRemove}
+      onOpenAttachment={files.onOpen}
       review={review}
       onDismissReview={() => setReview(null)}
     />

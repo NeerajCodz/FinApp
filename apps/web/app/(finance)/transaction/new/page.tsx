@@ -8,6 +8,7 @@ import { personalItemsState, type LineItemDraft } from '@finapp/ui/finance/line-
 import type { ReceiptReview } from '@finapp/ui/finance';
 import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from '@/components/finance/useReceiptScanner';
+import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
@@ -265,6 +266,7 @@ export default function NewPersonalTransactionPage() {
         payload,
         { dependencies },
       );
+      await files.commit({ localId: id });
       router.push(`/transaction/${encodeURIComponent(id)}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create this transaction.');
@@ -274,6 +276,7 @@ export default function NewPersonalTransactionPage() {
     }
   }
 
+  const files = useTransactionAttachments(userId);
   const receiptScanner = useReceiptScanner({
     currency: source?.currency ?? profile?.defaultCurrency ?? 'INR',
     disabled: saving || !userId,
@@ -384,6 +387,10 @@ export default function NewPersonalTransactionPage() {
       items={items}
       onItemsChange={setItems}
       receiptScan={receiptScanner.card}
+      attachments={files.attachments}
+      onAttach={files.onAttach}
+      onRemoveAttachment={files.onRemove}
+      onOpenAttachment={files.onOpen}
       review={review}
       onDismissReview={() => setReview(null)}
     />

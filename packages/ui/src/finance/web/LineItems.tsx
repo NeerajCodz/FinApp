@@ -1,15 +1,17 @@
 'use client';
 import React from 'react';
-import { AvatarStack, Button, IconTile, StatusPill } from '@finapp/ui/web';
+import { Minus, Plus, X } from 'lucide-react';
+import { AvatarStack, IconTile, StatusPill } from '@finapp/ui/web';
 import {
   addLineItem,
   computeLineItems,
   formatLineAmount,
   itemSharers,
+  lineItemsSummary,
   MAX_LINE_ITEM_TITLE,
   MAX_LINE_ITEMS,
-  moveLineItem,
   removeLineItem,
+  stepLineItemQuantity,
   toggleItemParticipant,
   updateLineItem,
   type LineItemDraft,
@@ -32,14 +34,14 @@ export type LineItemsEditorProps = {
   onChange: (rows: LineItemDraft[]) => void;
   /** Per-row problems from `computeLineItems`; computed here when omitted. */
   rowErrors?: readonly string[];
-  /** People sharing the expense: shows a "who had this" picker on every item. */
+  /** People sharing the expense: small avatar toggles on every item ("who had this"). */
   people?: readonly LineItemPerson[];
   disabled?: boolean;
   /** Rows to highlight for review (e.g. lines a receipt scan was unsure about). */
   reviewIds?: readonly string[];
 };
 
-/** Add, edit, reorder and remove line items, with a live total. */
+/** Compact bill: one row per item (name, qty, amount, remove), add rows and a summary. */
 export function LineItemsEditor({
   rows,
   currency,
@@ -51,24 +53,24 @@ export function LineItemsEditor({
 }: LineItemsEditorProps) {
   const parsed = computeLineItems(rows, currency);
   const errors = rowErrors ?? parsed.rowErrors;
+  const summary = lineItemsSummary(rows, currency);
   const participantIds = people?.map((person) => person.userId) ?? [];
+  const full = rows.length >= MAX_LINE_ITEMS;
   return (
-    <div className={s.editor}>
+    <div className={s.bill}>
       {rows.map((row, index) => {
         const sharers = people ? itemSharers(row, participantIds) : [];
+        const error = errors[index] ?? '';
         const nobody = Boolean(people && !sharers.length);
-        const problem = nobody ? 'Choose the people who had this item.' : (errors[index] ?? '');
-        const review = Boolean(reviewIds?.includes(row.id));
+        const warn = Boolean(error) || nobody || Boolean(reviewIds?.includes(row.id));
+        const qty = Number(row.quantity) || 1;
         return (
-          <div key={row.id} className={s.item} data-invalid={problem || review ? '' : undefined}>
-            <div className={s.itemTop}>
-              <span className={s.index} aria-hidden>
-                {index + 1}
-              </span>
+          <div className={s.billRow} key={row.id} data-warn={warn || undefined}>
+            <div className={s.billLine}>
               <input
-                className={s.input}
+                className={s.billName}
                 aria-label={`Item ${index + 1} name`}
-                placeholder="Item, e.g. Starters"
+                placeholder="Item"
                 value={row.title}
                 maxLength={MAX_LINE_ITEM_TITLE}
                 disabled={disabled}
@@ -76,146 +78,121 @@ export function LineItemsEditor({
                   onChange(updateLineItem(rows, row.id, { title: event.currentTarget.value }))
                 }
               />
-            </div>
-            <div className={s.itemFields}>
+              <span className={s.stepper}>
+                <button
+                  type="button"
+                  aria-label={`Less of item ${index + 1}`}
+                  disabled={disabled || qty <= 1}
+                  onClick={() => onChange(stepLineItemQuantity(rows, row.id, -1, currency))}
+                >
+                  <Minus size={13} aria-hidden />
+                </button>
+                <span aria-label={`Quantity ${qty}`}>{qty}</span>
+                <button
+                  type="button"
+                  aria-label={`More of item ${index + 1}`}
+                  disabled={disabled}
+                  onClick={() => onChange(stepLineItemQuantity(rows, row.id, 1, currency))}
+                >
+                  <Plus size={13} aria-hidden />
+                </button>
+              </span>
               <input
-                className={`${s.input} ${s.amountInput}`}
+                className={s.billAmount}
                 aria-label={`Item ${index + 1} amount in ${currency}`}
                 inputMode="decimal"
-                placeholder={`0.00 ${currency}`}
+                placeholder="0.00"
                 value={row.amount}
                 disabled={disabled}
                 onChange={(event) =>
                   onChange(updateLineItem(rows, row.id, { amount: event.currentTarget.value }))
                 }
               />
-              <input
-                className={`${s.input} ${s.qtyInput}`}
-                aria-label={`Item ${index + 1} quantity (optional)`}
-                inputMode="numeric"
-                placeholder="Qty"
-                value={row.quantity}
+              <button
+                type="button"
+                className={s.billRemove}
+                aria-label={`Remove item ${index + 1}`}
                 disabled={disabled}
-                onChange={(event) =>
-                  onChange(updateLineItem(rows, row.id, { quantity: event.currentTarget.value }))
-                }
-              />
-              <div className={s.tools}>
-                <button
-                  type="button"
-                  className={s.iconButton}
-                  aria-label={`Move item ${index + 1} up`}
-                  disabled={disabled || index === 0}
-                  onClick={() => onChange(moveLineItem(rows, row.id, -1))}
-                >
-                  <EntityIcon value="phosphor:CaretUp" size={16} color="currentColor" />
-                </button>
-                <button
-                  type="button"
-                  className={s.iconButton}
-                  aria-label={`Move item ${index + 1} down`}
-                  disabled={disabled || index === rows.length - 1}
-                  onClick={() => onChange(moveLineItem(rows, row.id, 1))}
-                >
-                  <EntityIcon value="phosphor:CaretDown" size={16} color="currentColor" />
-                </button>
-                <button
-                  type="button"
-                  className={s.iconButton}
-                  data-tone="destructive"
-                  aria-label={`Remove item ${index + 1}`}
-                  disabled={disabled}
-                  onClick={() => onChange(removeLineItem(rows, row.id))}
-                >
-                  <EntityIcon value="phosphor:Trash" size={16} color="currentColor" />
-                </button>
-              </div>
+                onClick={() => onChange(removeLineItem(rows, row.id))}
+              >
+                <X size={15} aria-hidden />
+              </button>
             </div>
-            {people && (
-              <div className={s.chips} role="group" aria-label={`Who had item ${index + 1}`}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  className={s.chip}
-                  data-everyone=""
-                  aria-checked={row.participantIds === null}
-                  disabled={disabled}
-                  onClick={() =>
-                    onChange(
-                      updateLineItem(rows, row.id, {
-                        participantIds: row.participantIds === null ? [] : null,
-                      }),
-                    )
-                  }
-                >
-                  <EntityIcon value="phosphor:UsersThree" size={14} color="currentColor" />
-                  Everyone
-                </button>
-                {people.map((person) => (
-                  <button
-                    key={person.userId}
-                    type="button"
-                    role="checkbox"
-                    className={s.chip}
-                    aria-label={`${person.name} had this`}
-                    aria-checked={row.participantIds !== null && sharers.includes(person.userId)}
-                    disabled={disabled}
-                    onClick={() =>
-                      onChange(
-                        rows.map((item) =>
-                          item.id === row.id
-                            ? toggleItemParticipant(item, person.userId, participantIds)
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    <PersonAvatar
-                      name={person.name}
-                      url={person.avatarUrl}
-                      avatarId={person.avatarId}
-                      size={22}
-                    />
-                    {person.name.split(' ')[0] || person.name}
-                  </button>
-                ))}
+            {people?.length ? (
+              <div className={s.billPeople} role="group" aria-label={`Who had item ${index + 1}`}>
+                {people.map((person) => {
+                  const on = sharers.includes(person.userId);
+                  return (
+                    <button
+                      key={person.userId}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      aria-label={`${person.name} had item ${index + 1}`}
+                      title={person.name}
+                      className={s.billPerson}
+                      disabled={disabled}
+                      onClick={() =>
+                        onChange(
+                          rows.map((item) =>
+                            item.id === row.id
+                              ? toggleItemParticipant(item, person.userId, participantIds)
+                              : item,
+                          ),
+                        )
+                      }
+                    >
+                      <PersonAvatar
+                        name={person.name}
+                        url={person.avatarUrl}
+                        avatarId={person.avatarId}
+                        size={22}
+                      />
+                    </button>
+                  );
+                })}
               </div>
-            )}
-            {problem && (
-              <p className={s.problem} role="alert">
-                {problem}
+            ) : null}
+            {error && error !== 'Add at least one item.' ? (
+              <p className={s.billProblem} role="alert">
+                {error}
               </p>
-            )}
-            {review && !problem && <p className={s.problem}>Check this line against the bill.</p>}
+            ) : nobody ? (
+              <p className={s.billProblem} role="alert">
+                Pick who had it.
+              </p>
+            ) : null}
           </div>
         );
       })}
-      <div className={s.actions}>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || rows.length >= MAX_LINE_ITEMS}
-          onPress={() => onChange(addLineItem(rows))}
+      <div className={s.billAdd}>
+        <button
+          type="button"
+          disabled={disabled || full}
+          onClick={() => onChange(addLineItem(rows))}
         >
-          Add item
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled || rows.length >= MAX_LINE_ITEMS}
-          onPress={() => onChange(addLineItem(rows, 'Tax / tip'))}
+          <Plus size={15} aria-hidden /> Add item
+        </button>
+        <button
+          type="button"
+          disabled={disabled || full}
+          onClick={() => onChange(addLineItem(rows, 'Tax / tip'))}
         >
-          Add tax / tip
-        </Button>
+          <Plus size={15} aria-hidden /> Tax / tip
+        </button>
       </div>
-      <div className={s.total}>
-        <strong>
-          Total · {rows.length} {rows.length === 1 ? 'item' : 'items'}
-        </strong>
-        <strong aria-label={`Items total ${formatLineAmount(parsed.totalMinor, currency)}`}>
-          {formatLineAmount(parsed.totalMinor, currency)}
-        </strong>
-      </div>
+      <dl className={s.billSummary}>
+        {summary.extrasMinor > 0n ? (
+          <>
+            <dt>Subtotal</dt>
+            <dd>{formatLineAmount(summary.subtotalMinor, currency)}</dd>
+            <dt>Tax &amp; tip</dt>
+            <dd>{formatLineAmount(summary.extrasMinor, currency)}</dd>
+          </>
+        ) : null}
+        <dt className={s.billTotal}>Total</dt>
+        <dd className={s.billTotal}>{formatLineAmount(parsed.totalMinor, currency)}</dd>
+      </dl>
     </div>
   );
 }

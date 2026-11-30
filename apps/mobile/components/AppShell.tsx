@@ -131,6 +131,10 @@ function hidesChrome(segments: string[], pathname: string): boolean {
   if (/^\/group\/[^/]+\/chat/.test(pathname)) return true;
   if (pathname === '/finai' || pathname.startsWith('/finai/')) return true;
   if (/^\/support\/[^/]+$/.test(pathname) && pathname !== '/support/new') return true;
+  // Focused add / edit forms take the whole screen (own header and sticky save button).
+  if (/^\/transaction\/(new|[^/]+\/edit)$/.test(pathname)) return true;
+  if (pathname === '/split/new' || pathname.startsWith('/settle/')) return true;
+  if (/^\/group\/[^/]+\/(new|expense\/[^/]+\/edit)$/.test(pathname)) return true;
   return false;
 }
 

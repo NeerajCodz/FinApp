@@ -12,6 +12,10 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import type { LocalRecord } from '@/local/repository';
 import { Alert } from 'react-native';
+import {
+  openAttachment,
+  useTransactionFiles,
+} from '@/components/finance/useTransactionAttachments';
 import { commitLocalWrite } from '@/local/commands';
 import { displayAccountName, ledgerTransaction, recordIds, recordIndex } from '@/lib/ledger';
 import { GroupExpenseDetail } from '@/components/finance/GroupExpenseDetail';
@@ -128,10 +132,18 @@ export default function TransactionDetailRoute() {
       },
     ]);
   }
+  const files = useTransactionFiles(
+    userId,
+    [record?.cloudId, record?._id, record?.id, id].filter(
+      (value): value is string => typeof value === 'string' && value.length > 0,
+    ),
+  );
   // Shared expenses get their own view: payers, shares, edit/delete and history.
   if (record?.groupId && record.type === 'expense') return <GroupExpenseDetail record={record} />;
   return (
     <TransactionDetailScreen
+      attachments={files.items}
+      onOpenAttachment={openAttachment}
       referenceId={id}
       relatedTransactions={transactionViews(
         (transactionState.data ?? [])

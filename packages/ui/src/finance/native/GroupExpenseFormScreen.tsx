@@ -1,37 +1,62 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
-import { Pressable } from '../../native/Pressable';
+import { ScrollView, View } from 'react-native';
+import {
+  CalendarDays,
+  ChartColumn,
+  Check,
+  Equal,
+  HandCoins,
+  ListPlus,
+  Lock,
+  NotebookPen,
+  Paperclip,
+  Percent,
+  ReceiptText,
+  SlidersHorizontal,
+  Store,
+  Tag,
+  UsersRound,
+  Wallet,
+} from 'lucide-react-native';
 import {
   Button,
-  FadeIn,
-  HeroCard,
-  IconTile,
   Input,
-  Label,
-  PressableScale,
+  Sheet,
   StatusPill,
   Switch,
+  Text,
   Typography,
   useTheme,
 } from '@finapp/ui/native';
-import { Illustration } from '@finapp/ui/illustrations';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatMinor } from '@convex/shared/money';
+import { Pressable } from '../../native/Pressable';
 import { withAlpha } from '../../tokens';
 import type { GroupExpenseMethod } from '../groupExpenseDraft';
-import {
-  composerStepLabels,
-  composerSteps,
-  type ComposerStep,
-  type ExpenseComposer,
-} from '../useExpenseComposer';
-import { AmountKeypad } from './AmountKeypad';
+import type { ExpenseComposer } from '../useExpenseComposer';
 import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
-import { GroupAvatar, GroupHeading, GroupPanel, GroupTile } from './GroupPrimitives';
-import { MemberShareRow, StepProgress, allocationVisualTone } from './SplitVisuals';
+import { GroupAvatar, GroupTile } from './GroupPrimitives';
+import { allocationVisualTone } from './SplitVisuals';
 import { LineItemsEditor } from './LineItems';
-import { ReceiptReviewNotice, ReviewMark, type ReceiptReview } from './ReceiptScan';
+import { ReceiptReviewNotice, type ReceiptReview } from './ReceiptScan';
+import {
+  AmountRow,
+  ChipRow,
+  FieldChip,
+  InlineError,
+  PickerSheet,
+  PrimaryAction,
+  QuickFormHeader,
+  QuickFormLayout,
+  AttachButton,
+  AttachmentStrip,
+  ExtraTile,
+  ExtraTiles,
+  type AttachSource,
+  type QuickAttachment,
+  TypeSegment,
+} from './QuickForm';
+import { formDateLabel } from './TransactionFormScreen';
 
 export type { GroupExpenseMethod } from '../groupExpenseDraft';
 export type GroupExpenseGroupOption = { id: string; name: string; currency?: string };
@@ -84,54 +109,31 @@ export type GroupExpenseFormScreenProps = {
   onBack: () => void;
   onCreateGroup?: () => void;
   onSignIn?: () => void;
-  /** "Scan receipt" entry shown on the amount step. */
+  /** Leaves the split for a personal expense / income / transfer (create mode). */
+  onSwitchType?: (type: 'expense' | 'income' | 'transfer') => void;
+  /** Opens a picker for a photo or file attachment; the Attach tile shows only with it. */
+  onAttach?: (source: AttachSource) => void;
+  /** Picked (pending) and attached files. */
+  attachments?: readonly QuickAttachment[];
+  onRemoveAttachment?: (key: string) => void;
+  onOpenAttachment?: (item: QuickAttachment) => void;
+  /** The "AI scan" button (receipt scan prefill). */
   receiptScan?: React.ReactNode;
   /** What a receipt scan was unsure about; highlights those fields. */
   review?: ReceiptReview | null;
   onDismissReview?: () => void;
 };
 
-function ScanSlot({ p }: { p: GroupExpenseFormScreenProps }) {
-  return (
-    <>
-      {p.receiptScan ?? null}
-      {p.review ? <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} /> : null}
-    </>
-  );
-}
+type IconType = React.ComponentType<{ size?: number; color?: string }>;
 
-const methods: readonly {
-  value: GroupExpenseMethod;
-  title: string;
-  description: string;
-  icon: string;
-}[] = [
-  {
-    value: 'equal',
-    title: 'Equally',
-    description: 'Everyone pays the same',
-    icon: 'phosphor:UsersThree',
-  },
-  {
-    value: 'exact',
-    title: 'Exact',
-    description: 'Type each amount',
-    icon: 'phosphor:SlidersHorizontal',
-  },
-  {
-    value: 'percentage',
-    title: 'Percent',
-    description: 'Shares of 100%',
-    icon: 'phosphor:Percent',
-  },
-  { value: 'shares', title: 'Shares', description: 'Units, e.g. 2 : 1', icon: 'phosphor:ChartBar' },
-  {
-    value: 'itemized',
-    title: 'By item',
-    description: 'Who had what',
-    icon: 'phosphor:Receipt',
-  },
-];
+export const splitMethods: readonly { value: GroupExpenseMethod; label: string; Icon: IconType }[] =
+  [
+    { value: 'equal', label: 'Equal', Icon: Equal },
+    { value: 'exact', label: 'Exact', Icon: SlidersHorizontal },
+    { value: 'percentage', label: 'Percent', Icon: Percent },
+    { value: 'shares', label: 'Shares', Icon: ChartColumn },
+    { value: 'itemized', label: 'By item', Icon: ReceiptText },
+  ];
 
 function money(value: bigint | null | undefined, currency: string): string {
   if (value === null || value === undefined) return '—';
@@ -142,664 +144,270 @@ function money(value: bigint | null | undefined, currency: string): string {
   }
 }
 
+type SheetKind = 'group' | 'paid' | 'split' | 'category' | 'account' | 'date' | null;
+
 export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
   const { tokens } = useTheme();
-  const insets = useSafeAreaInsets();
   const c = p.composer;
-  const [stepIndex, setStepIndex] = React.useState(0);
-  const step: ComposerStep = composerSteps[stepIndex]!;
-  const completed = composerSteps.map((key) => !c.stepErrors[key]);
+  const [sheet, setSheet] = React.useState<SheetKind>(null);
+  const [tried, setTried] = React.useState(false);
+  const [extras, setExtras] = React.useState({ note: false, merchant: false });
+  const heading = p.mode === 'edit' ? 'Edit' : 'New expense';
   const memberById = (id: string) => p.members.find((member) => member.userId === id);
-  const isLast = stepIndex === composerSteps.length - 1;
-  const groupReady = Boolean(p.selectedGroupId);
-  const stepError = c.stepErrors[step];
-  const title = p.mode === 'edit' ? 'Edit expense' : 'New expense';
+  const nameOf = (id: string) =>
+    id === p.currentUserId ? 'You' : (memberById(id)?.name ?? 'Member');
 
-  const body = !p.signedIn ? (
-    <GroupPanel>
-      <Illustration scene="welcome" size={150} />
-      <Typography variant="heading">Sign in to split an expense</Typography>
-      <Typography variant="small">Shared expenses live in your saved groups.</Typography>
-      {!!p.onSignIn && <Button onPress={p.onSignIn}>Sign in</Button>}
-    </GroupPanel>
-  ) : p.loading ? (
-    <GroupPanel>
-      <Illustration scene="splitBill" size={150} />
-      <Typography variant="small">Loading expense…</Typography>
-    </GroupPanel>
-  ) : p.dataError || p.unavailableMessage ? (
-    <GroupPanel>
-      <Illustration scene="error" size={150} />
-      <Typography accessibilityRole="alert">{p.dataError || p.unavailableMessage}</Typography>
-      {!!p.dataError && !!p.onRetry && (
-        <Button variant="outline" onPress={p.onRetry}>
-          Retry
-        </Button>
-      )}
-    </GroupPanel>
-  ) : (
-    <>
-      <HeroCard tone="split">
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Typography variant="overline" style={{ color: tokens.split }}>
-              {p.groupName ?? 'Shared expense'}
-            </Typography>
-            <Typography
-              variant="display"
-              accessibilityLabel={`Total ${money(c.draft.totalMinor, p.currency)}`}
-              style={{ fontVariant: ['tabular-nums'] }}
-            >
-              {c.draft.totalMinor === null
-                ? money(0n, p.currency || 'INR')
-                : money(c.draft.totalMinor, p.currency)}
-            </Typography>
-            <Typography variant="caption" numberOfLines={1}>
-              {c.title.trim() || 'What was it for?'} · {c.participantIds.length}{' '}
-              {c.participantIds.length === 1 ? 'person' : 'people'}
-            </Typography>
-          </View>
-          <Illustration scene="splitBill" size={120} backdrop={false} />
-        </View>
-        <StepProgress
-          steps={composerSteps.map((key) => ({ key, label: composerStepLabels[key] }))}
-          current={stepIndex}
-          completed={completed}
-          onSelect={setStepIndex}
-        />
-      </HeroCard>
-
-      {!p.fixedGroupId && (
-        <GroupPanel>
-          <Typography variant="heading">Which group?</Typography>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              {p.groups.map((group) => {
-                const selected = group.id === p.selectedGroupId;
-                return (
-                  <PressableScale
-                    key={group.id}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${group.name}, ${group.currency ?? 'no currency'}`}
-                    accessibilityState={{ selected }}
-                    disabled={p.saving}
-                    onPress={() => p.onGroupChange?.(group.id)}
-                    style={{
-                      padding: 12,
-                      minWidth: 120,
-                      gap: 4,
-                      borderRadius: 14,
-                      borderWidth: 1.5,
-                      borderColor: selected ? tokens.primary : tokens.borderSubtle,
-                      backgroundColor: selected ? withAlpha(tokens.primary, 0.08) : tokens.card,
-                    }}
-                  >
-                    <Typography variant="label">{group.name}</Typography>
-                    <Typography variant="caption">{group.currency ?? '—'}</Typography>
-                  </PressableScale>
-                );
-              })}
-            </View>
-          </ScrollView>
-          {!p.groups.length && (
-            <View style={{ alignItems: 'center', gap: 8 }}>
-              <Illustration scene="group" size={130} />
-              <Typography variant="small">No saved groups yet.</Typography>
-            </View>
-          )}
-          {!!p.onCreateGroup && (
-            <Button variant="outline" size="sm" onPress={p.onCreateGroup}>
-              Create a group
-            </Button>
-          )}
-        </GroupPanel>
-      )}
-
-      {groupReady && (
-        <FadeIn key={step}>
-          <GroupPanel>
-            {step === 'amount' && <AmountStep p={p} />}
-            {step === 'details' && <DetailsStep p={p} />}
-            {step === 'paid' && <PaidStep p={p} memberById={memberById} />}
-            {step === 'split' && <SplitStep p={p} memberById={memberById} />}
-          </GroupPanel>
-        </FadeIn>
-      )}
-
-      {!!stepError && groupReady && (
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <EntityIcon value="phosphor:Info" size={16} color={tokens.warning} />
-          <Typography variant="small" accessibilityRole="alert" style={{ flex: 1 }}>
-            {stepError}
-          </Typography>
-        </View>
-      )}
-      {!!p.error && (
-        <View
-          style={{
-            flexDirection: 'row',
-            gap: 10,
-            padding: 12,
-            borderRadius: 12,
-            backgroundColor: withAlpha(tokens.destructive, 0.1),
-          }}
-        >
-          <EntityIcon value="phosphor:WarningCircle" size={18} color={tokens.destructive} />
-          <Typography accessibilityRole="alert" style={{ flex: 1, color: tokens.destructive }}>
-            {p.error}
-          </Typography>
-        </View>
-      )}
-      {p.offline && (
-        <StatusPill label="Offline · saves on this device and syncs later" tone="warning" />
-      )}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Button
-          variant="outline"
-          style={{ flex: 1 }}
-          disabled={p.saving}
-          onPress={() => (stepIndex ? setStepIndex(stepIndex - 1) : p.onBack())}
-        >
-          {stepIndex ? 'Back' : 'Cancel'}
-        </Button>
-        <Button
-          style={{ flex: 2 }}
-          disabled={
-            p.saving || !groupReady || (isLast ? Boolean(c.validation) : Boolean(stepError))
-          }
-          onPress={() => (isLast ? p.onSubmit() : setStepIndex(stepIndex + 1))}
-        >
-          {isLast
-            ? p.saving
-              ? 'Saving…'
-              : p.mode === 'edit'
-                ? 'Review changes'
-                : 'Add expense'
-            : `Next: ${composerStepLabels[composerSteps[stepIndex + 1]!]}`}
-        </Button>
-      </View>
-    </>
-  );
-
-  return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1, backgroundColor: tokens.background }}
-    >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: insets.top + 12,
-          paddingBottom: insets.bottom + 28,
-          gap: 16,
-        }}
-      >
-        <GroupHeading
-          title={title}
-          subtitle={
-            p.mode === 'edit'
-              ? 'Change the amount, who paid or how it is split.'
-              : 'Four quick steps: amount, details, who paid and the split.'
-          }
-          onBack={p.onBack}
-        />
-        {body}
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
-}
-
-function StepTitle({ icon, title, hint }: { icon: string; title: string; hint: string }) {
-  const { tokens } = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-      <IconTile tone="split" size={40}>
-        <EntityIcon value={icon} size={22} color={tokens.split} />
-      </IconTile>
-      <View style={{ flex: 1 }}>
-        <Typography variant="heading">{title}</Typography>
-        <Typography variant="caption">{hint}</Typography>
-      </View>
-    </View>
-  );
-}
-
-function AmountStep({ p }: { p: GroupExpenseFormScreenProps }) {
-  const { tokens } = useTheme();
-  const c = p.composer;
-  const type = (digit: string) => {
-    const next = `${c.amount}${digit}`;
-    if (digit === '.' && c.amount.includes('.')) return;
-    if (/^\d{0,12}(\.\d{0,3})?$/.test(next)) c.set('amount', next === '.' ? '0.' : next);
-  };
-  if (c.itemize)
+  if (!p.signedIn || p.loading || p.dataError || p.unavailableMessage) {
+    const text = !p.signedIn
+      ? 'Sign in to split an expense.'
+      : p.loading
+        ? 'Loading…'
+        : (p.dataError ?? p.unavailableMessage ?? '');
     return (
-      <View style={{ gap: 14 }}>
-        <StepTitle
-          icon="phosphor:Receipt"
-          title="What was on the bill?"
-          hint={`The total is the sum of the items, in ${p.currency}`}
-        />
-        <ScanSlot p={p} />
-        <Switch label="Itemize the bill" value onValueChange={c.setItemize} />
-        <LineItemsEditor
-          rows={c.items}
-          currency={p.currency}
-          rowErrors={c.itemErrors}
-          reviewIds={p.review?.itemIds}
-          disabled={p.saving}
-          onChange={c.setItems}
-        />
-      </View>
-    );
-  return (
-    <View style={{ gap: 14 }}>
-      <StepTitle icon="phosphor:Coins" title="How much was it?" hint={`In ${p.currency}`} />
-      <ScanSlot p={p} />
-      <Switch label="Itemize the bill" value={false} onValueChange={c.setItemize} />
-      <View
-        style={{
-          alignItems: 'center',
-          paddingVertical: 18,
-          borderRadius: 18,
-          backgroundColor: withAlpha(tokens.split, 0.08),
-        }}
-      >
-        <Input
-          accessibilityLabel={`Amount in ${p.currency}`}
-          keyboardType="decimal-pad"
-          placeholder="0.00"
-          value={c.amount}
-          onChangeText={(value) => c.set('amount', value)}
-          editable={!p.saving}
-          style={{
-            fontSize: 40,
-            lineHeight: 48,
-            textAlign: 'center',
-            borderWidth: 0,
-            backgroundColor: 'transparent',
-            minWidth: 200,
-            fontVariant: ['tabular-nums'],
-          }}
-        />
-        <Typography variant="caption">{p.currency}</Typography>
-      </View>
-      <AmountKeypad onDigit={type} />
-      <Button
-        variant="ghost"
-        accessibilityLabel="Delete last digit"
-        disabled={!c.amount}
-        onPress={() => c.set('amount', c.amount.slice(0, -1))}
-      >
-        ⌫ Delete
-      </Button>
-    </View>
-  );
-}
-
-function DetailsStep({ p }: { p: GroupExpenseFormScreenProps }) {
-  const { tokens } = useTheme();
-  const c = p.composer;
-  return (
-    <View style={{ gap: 12 }}>
-      <StepTitle icon="phosphor:Receipt" title="What was it for?" hint="Title, category and date" />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Label>Title *</Label>
-        <ReviewMark show={Boolean(p.review?.fields.includes('merchant'))} />
-      </View>
-      <Input
-        accessibilityLabel="Expense title"
-        placeholder="Dinner, travel, groceries"
-        value={c.title}
-        onChangeText={(value) => c.set('title', value)}
-        maxLength={120}
-        editable={!p.saving}
-      />
-      {!!p.categories?.length && (
-        <View style={{ gap: 8 }}>
-          <Label>Category</Label>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              {[
-                { id: '', name: 'None', icon: 'phosphor:Tag', color: undefined },
-                ...p.categories,
-              ].map((category) => {
-                const selected = c.categoryId === category.id;
-                return (
-                  <PressableScale
-                    key={category.id || 'none'}
-                    accessibilityRole="radio"
-                    accessibilityLabel={category.name}
-                    accessibilityState={{ selected }}
-                    disabled={p.saving}
-                    onPress={() => c.set('categoryId', category.id)}
-                    style={{
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: 10,
-                      width: 84,
-                      borderRadius: 14,
-                      borderWidth: 1.5,
-                      borderColor: selected ? tokens.primary : tokens.borderSubtle,
-                      backgroundColor: selected ? withAlpha(tokens.primary, 0.08) : tokens.card,
-                    }}
-                  >
-                    <GroupTile
-                      icon={category.icon ?? 'phosphor:Tag'}
-                      color={category.color ?? tokens.surfaceRaised}
-                      size={34}
-                    />
-                    <Typography variant="caption" numberOfLines={1}>
-                      {category.name}
-                    </Typography>
-                  </PressableScale>
-                );
-              })}
-            </View>
-          </ScrollView>
-        </View>
-      )}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Label>Date</Label>
-        <ReviewMark show={Boolean(p.review?.fields.includes('occurredAt'))} />
-      </View>
-      <DateTimePicker value={c.occurredAt} onChange={(value) => c.set('occurredAt', value)} />
-      {p.accountLocked ? (
-        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-          <IconTile tone="neutral" size={36}>
-            <EntityIcon value="phosphor:Lock" size={18} color={tokens.foregroundMuted} />
-          </IconTile>
-          <Typography variant="small" style={{ flex: 1 }}>
-            Stays on the account of the person who added it.
-          </Typography>
-        </View>
-      ) : (
-        <View style={{ gap: 8 }}>
-          <Label>Booked to account *</Label>
-          {p.accounts.map((account) => {
-            const selected = account.id === c.accountId;
-            return (
-              <PressableScale
-                key={account.id}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                accessibilityLabel={account.name}
-                disabled={p.saving}
-                onPress={() => c.set('accountId', account.id)}
-                style={{
-                  minHeight: 48,
-                  padding: 12,
-                  borderWidth: 1.5,
-                  borderColor: selected ? tokens.primary : tokens.borderSubtle,
-                  borderRadius: 14,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  backgroundColor: selected ? withAlpha(tokens.primary, 0.08) : tokens.card,
-                }}
-              >
-                <IconTile tone="income" size={32}>
-                  <EntityIcon value="phosphor:Wallet" size={18} color={tokens.income} />
-                </IconTile>
-                <Typography variant="small" style={{ flex: 1, color: tokens.foreground }}>
-                  {account.name}
-                </Typography>
-                {selected && (
-                  <EntityIcon value="phosphor:CheckCircle" size={20} color={tokens.primary} />
-                )}
-              </PressableScale>
-            );
-          })}
-          {!p.accounts.length && (
-            <Typography variant="small">
-              No account uses {p.currency}. Add one before saving a split.
-            </Typography>
-          )}
-        </View>
-      )}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Label>Merchant (optional)</Label>
-        <ReviewMark show={Boolean(p.review?.fields.includes('merchant'))} />
-      </View>
-      <Input
-        accessibilityLabel="Merchant"
-        placeholder="Where was it?"
-        value={c.merchant}
-        onChangeText={(value) => c.set('merchant', value)}
-        editable={!p.saving}
-      />
-      <Label>Note (optional)</Label>
-      <Input
-        accessibilityLabel="Note"
-        placeholder="Anything the group should know"
-        value={c.note}
-        onChangeText={(value) => c.set('note', value)}
-        multiline
-        editable={!p.saving}
-      />
-    </View>
-  );
-}
-
-function PaidStep({
-  p,
-  memberById,
-}: {
-  p: GroupExpenseFormScreenProps;
-  memberById: (id: string) => GroupExpenseMemberOption | undefined;
-}) {
-  const { tokens } = useTheme();
-  const c = p.composer;
-  const multiple = c.payerIds.length > 1;
-  if (!p.payerEditable) {
-    const me = p.currentUserId ? memberById(p.currentUserId) : undefined;
-    return (
-      <View style={{ gap: 12 }}>
-        <StepTitle icon="phosphor:HandCoins" title="Who paid?" hint="You covered the bill" />
-        <View style={{ alignItems: 'center', gap: 8 }}>
-          <Illustration scene="owedToYou" size={150} />
-          <GroupAvatar
-            name={me?.name ?? 'You'}
-            avatarId={me?.avatarId}
-            avatarUrl={me?.avatarUrl}
-            size={52}
-          />
-          <Typography variant="label">
-            {me?.name ?? 'You'} paid {money(c.draft.totalMinor, p.currency)}
-          </Typography>
-          <StatusPill label="Paid in full" tone="income" />
-        </View>
-        <Typography variant="caption">
-          New expenses are recorded with you as the payer. If someone else paid, save it and then
-          choose Edit on the expense to change who paid or add several payers.
-        </Typography>
-      </View>
-    );
-  }
-  return (
-    <View style={{ gap: 12 }}>
-      <StepTitle
-        icon="phosphor:HandCoins"
-        title="Who paid?"
-        hint={multiple ? 'Enter what each person paid' : 'Tap the person who paid'}
-      />
-      <Switch
-        label="Several people paid"
-        value={multiple}
-        onValueChange={(next) =>
-          c.set(
-            'payerIds',
-            next
-              ? c.payerIds
-                  .concat(p.members.map((m) => m.userId).filter((id) => !c.payerIds.includes(id)))
-                  .slice(0, 2)
-              : c.payerIds.slice(0, 1),
+      <QuickFormLayout
+        header={<QuickFormHeader title={heading} onClose={p.onBack} />}
+        footer={
+          !p.signedIn && p.onSignIn ? (
+            <PrimaryAction label="Sign in" onPress={p.onSignIn} />
+          ) : p.dataError && p.onRetry ? (
+            <PrimaryAction label="Retry" onPress={p.onRetry} />
+          ) : (
+            <PrimaryAction label="Close" onPress={p.onBack} />
           )
         }
-      />
-      {p.members.map((member) => {
-        const selected = c.payerIds.includes(member.userId);
-        return (
-          <PressableScale
-            key={member.userId}
-            accessibilityRole={multiple ? 'checkbox' : 'radio'}
-            accessibilityState={multiple ? { checked: selected } : { selected }}
-            accessibilityLabel={`${member.name} paid`}
+      >
+        <Text accessibilityRole={p.loading ? undefined : 'alert'}>{text}</Text>
+      </QuickFormLayout>
+    );
+  }
+
+  const groupReady = Boolean(p.selectedGroupId);
+  const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
+  const category = p.categories?.find((item) => item.id === c.categoryId);
+  const account = p.accounts.find((item) => item.id === c.accountId);
+  const method = splitMethods.find((item) => item.value === c.method) ?? splitMethods[0]!;
+  const flagged = (field: ReceiptReview['fields'][number]) =>
+    Boolean(p.review?.fields.includes(field));
+  const showNote = extras.note || Boolean(c.note);
+  const showMerchant = extras.merchant || Boolean(c.merchant);
+  const err = (key: keyof ExpenseComposer['stepErrors']) =>
+    tried && groupReady ? c.stepErrors[key] : '';
+  const icon = (Icon: IconType, active = false) => (
+    <Icon size={18} color={active ? tokens.primary : tokens.foregroundMuted} />
+  );
+  const people = c.participantIds.map((id) => ({
+    userId: id,
+    name: memberById(id)?.name ?? 'Member',
+    avatarId: memberById(id)?.avatarId,
+    avatarUrl: memberById(id)?.avatarUrl,
+  }));
+  const shareOf = (id: string) => c.draft.preview.find((row) => row.userId === id)?.amountMinor;
+  const payerLabel =
+    c.payerIds.length > 1 ? `${c.payerIds.length} payers` : nameOf(c.payerIds[0] ?? '');
+  const firstPayer = memberById(c.payerIds[0] ?? '');
+
+  const attachments = p.attachments ?? [];
+  const footer = (
+    <View style={{ gap: 8 }}>
+      <ExtraTiles>
+        {p.onAttach ? (
+          <AttachButton
+            icon={Paperclip}
+            active={attachments.length > 0}
             disabled={p.saving}
-            onPress={() =>
-              multiple ? c.togglePayer(member.userId) : c.set('payerIds', [member.userId])
-            }
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              padding: 10,
-              borderRadius: 14,
-              borderWidth: 1.5,
-              borderColor: selected ? tokens.primary : tokens.borderSubtle,
-              backgroundColor: selected ? withAlpha(tokens.primary, 0.08) : tokens.card,
-            }}
-          >
-            <GroupAvatar
-              name={member.name}
-              avatarId={member.avatarId}
-              avatarUrl={member.avatarUrl}
-              size={36}
-            />
-            <Typography variant="label" style={{ flex: 1 }}>
-              {member.name}
-            </Typography>
-            {multiple && selected ? (
-              <Input
-                accessibilityLabel={`Amount ${member.name} paid`}
-                keyboardType="decimal-pad"
-                placeholder="0.00"
-                value={c.payerAmounts[member.userId] ?? ''}
-                onChangeText={(value) => c.setPayerAmount(member.userId, value)}
-                style={{ width: 110, textAlign: 'right' }}
-              />
-            ) : selected ? (
-              <EntityIcon value="phosphor:CheckCircle" size={22} color={tokens.primary} />
-            ) : null}
-          </PressableScale>
-        );
-      })}
-      <StatusPill
-        label={c.payerDraft.allocation.label}
-        tone={allocationVisualTone(c.payerDraft.allocation.tone)}
+            onAttach={p.onAttach}
+          />
+        ) : null}
+        <ExtraTile
+          label="Notes"
+          icon={NotebookPen}
+          active={showNote}
+          onPress={() => setExtras((x) => ({ ...x, note: !x.note }))}
+        />
+        <ExtraTile
+          label="Merchant"
+          icon={Store}
+          active={showMerchant}
+          tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
+          onPress={() => setExtras((x) => ({ ...x, merchant: !x.merchant }))}
+        />
+        <ExtraTile
+          label="Items"
+          icon={ListPlus}
+          active={c.itemize}
+          disabled={p.saving}
+          onPress={() => c.setItemize(!c.itemize)}
+        />
+      </ExtraTiles>
+      {p.offline ? (
+        <Text style={{ color: tokens.warning, fontSize: 12, lineHeight: 16 }}>
+          Offline · syncs later
+        </Text>
+      ) : null}
+      {p.error ? <InlineError text={p.error} /> : null}
+      {tried && groupReady && c.validation && !p.error ? <InlineError text={c.validation} /> : null}
+      <PrimaryAction
+        label={p.saving ? 'Saving…' : p.mode === 'edit' ? 'Review' : 'Add expense'}
+        disabled={p.saving || !groupReady}
+        onPress={() => {
+          if (c.validation) setTried(true);
+          else p.onSubmit();
+        }}
       />
     </View>
   );
-}
 
-function SplitStep({
-  p,
-  memberById,
-}: {
-  p: GroupExpenseFormScreenProps;
-  memberById: (id: string) => GroupExpenseMemberOption | undefined;
-}) {
-  const { tokens } = useTheme();
-  const c = p.composer;
-  const allSelected =
-    p.members.length > 0 && p.members.every((m) => c.participantIds.includes(m.userId));
-  const previewFor = (id: string) => c.draft.preview.find((row) => row.userId === id)?.amountMinor;
   return (
-    <View style={{ gap: 12 }}>
-      <StepTitle
-        icon="phosphor:ChartPieSlice"
-        title="How is it split?"
-        hint="Live preview per person"
-      />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {methods.map((method) => {
-          const selected = c.method === method.value;
-          return (
-            <PressableScale
-              key={method.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              accessibilityLabel={`${method.title}, ${method.description}`}
-              disabled={p.saving}
-              onPress={() => c.setMethod(method.value)}
-              style={{
-                flexBasis: '47%',
-                flexGrow: 1,
-                padding: 12,
-                gap: 6,
-                borderRadius: 14,
-                borderWidth: 1.5,
-                borderColor: selected ? tokens.split : tokens.borderSubtle,
-                backgroundColor: selected ? withAlpha(tokens.split, 0.1) : tokens.card,
-              }}
-            >
-              <IconTile tone="split" solid={selected} size={34}>
-                <EntityIcon
-                  value={method.icon}
-                  size={18}
-                  color={selected ? tokens.background : tokens.split}
-                />
-              </IconTile>
-              <Typography variant="label">{method.title}</Typography>
-              <Typography variant="caption">{method.description}</Typography>
-            </PressableScale>
-          );
-        })}
-      </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography variant="label">
-          {c.participantIds.length} of {p.members.length} sharing
-        </Typography>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={p.saving || !p.members.length}
-          onPress={() => c.setAllParticipants(allSelected ? [] : p.members.map((m) => m.userId))}
-        >
-          {allSelected ? 'Clear all' : 'Everyone'}
-        </Button>
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          {p.members.map((member) => {
-            const included = c.participantIds.includes(member.userId);
-            return (
-              <Pressable
-                key={member.userId}
-                accessibilityRole="checkbox"
-                accessibilityLabel={`Include ${member.name}`}
-                accessibilityState={{ checked: included }}
-                disabled={p.saving}
-                onPress={() => c.toggleParticipant(member.userId, !included)}
-                style={{ alignItems: 'center', gap: 4, width: 64, opacity: included ? 1 : 0.5 }}
-              >
-                <View
-                  style={{
-                    borderRadius: 30,
-                    borderWidth: 2,
-                    borderColor: included ? tokens.split : 'transparent',
-                    padding: 2,
-                  }}
-                >
-                  <GroupAvatar
-                    name={member.name}
-                    avatarId={member.avatarId}
-                    avatarUrl={member.avatarUrl}
-                    size={44}
-                  />
-                </View>
-                <Typography variant="caption" numberOfLines={1}>
-                  {member.name.split(' ')[0]}
-                </Typography>
-              </Pressable>
-            );
-          })}
+    <>
+      <QuickFormLayout
+        header={<QuickFormHeader title={heading} onClose={p.onBack} />}
+        footer={footer}
+      >
+        {p.onSwitchType && p.mode !== 'edit' ? (
+          <TypeSegment
+            value="split"
+            types={['expense', 'income', 'transfer', 'split']}
+            disabled={p.saving}
+            onChange={(next) => {
+              if (next !== 'split') p.onSwitchType?.(next);
+            }}
+          />
+        ) : null}
+        {p.receiptScan ? <View style={{ flexDirection: 'row' }}>{p.receiptScan}</View> : null}
+        {p.review ? <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} /> : null}
+        {!p.fixedGroupId && !p.groups.length ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text style={{ flex: 1, color: tokens.foregroundMuted }}>No groups yet.</Text>
+            {p.onCreateGroup ? (
+              <Button size="sm" variant="outline" onPress={p.onCreateGroup}>
+                Create a group
+              </Button>
+            ) : null}
+          </View>
+        ) : null}
+        <AmountRow
+          currency={p.currency}
+          value={c.amount}
+          onChangeText={(value) => c.set('amount', value)}
+          autoFocus={p.mode !== 'edit' && !c.amount}
+          disabled={p.saving}
+          flagged={flagged('amount') || flagged('currency')}
+          error={err('amount')}
+          total={c.itemize ? money(c.draft.totalMinor ?? 0n, p.currency || 'INR') : undefined}
+        />
+        <View style={{ gap: 4 }}>
+          <Input
+            accessibilityLabel="Title"
+            placeholder="Title"
+            value={c.title}
+            onChangeText={(value) => c.set('title', value)}
+            maxLength={120}
+            editable={!p.saving}
+            error={flagged('merchant') || Boolean(err('details'))}
+            style={{ minHeight: 48, borderRadius: 12 }}
+          />
+          {err('details') ? <InlineError text={err('details')} /> : null}
         </View>
-      </ScrollView>
-      {c.method === 'itemized' && (
-        <View style={{ gap: 8 }}>
-          <Typography variant="label">Who had each item?</Typography>
+        <ChipRow>
+          <FieldChip
+            label="Group"
+            icon={
+              <GroupTile
+                icon={p.groupIcon ?? 'phosphor:UsersThree'}
+                color={p.groupColor ?? tokens.surfaceRaised}
+                size={22}
+              />
+            }
+            value={groupReady ? (p.groupName ?? selectedGroup?.name) : undefined}
+            placeholder="Choose group"
+            invalid={!groupReady && p.groups.length > 0}
+            disabled={p.saving}
+            onPress={p.fixedGroupId ? undefined : () => setSheet('group')}
+          />
+          <FieldChip
+            label="Paid by"
+            icon={
+              firstPayer ? (
+                <GroupAvatar
+                  name={firstPayer.name}
+                  avatarId={firstPayer.avatarId}
+                  avatarUrl={firstPayer.avatarUrl}
+                  size={22}
+                />
+              ) : (
+                icon(HandCoins)
+              )
+            }
+            value={payerLabel}
+            placeholder="Paid by"
+            invalid={Boolean(err('paid'))}
+            disabled={!groupReady}
+            onPress={() => setSheet('paid')}
+          />
+          <FieldChip
+            label="Split"
+            icon={icon(method.Icon)}
+            value={`${method.label} · ${c.participantIds.length}`}
+            placeholder="Split"
+            invalid={Boolean(err('split'))}
+            disabled={!groupReady}
+            onPress={() => setSheet('split')}
+          />
+          {p.categories?.length ? (
+            <FieldChip
+              label="Category"
+              icon={
+                category?.icon ? (
+                  <EntityIcon value={category.icon} size={18} color={tokens.foreground} />
+                ) : (
+                  icon(Tag)
+                )
+              }
+              value={category?.name}
+              placeholder="Category"
+              onPress={() => setSheet('category')}
+            />
+          ) : null}
+          {p.accountLocked ? (
+            <FieldChip
+              label="Account"
+              icon={icon(Lock)}
+              value="Creator's account"
+              placeholder="Account"
+              disabled
+            />
+          ) : (
+            <FieldChip
+              label="Account"
+              icon={icon(Wallet)}
+              value={account?.name}
+              placeholder="Account"
+              invalid={groupReady && (!p.accounts.length || (tried && !account))}
+              disabled={!groupReady}
+              onPress={() => setSheet('account')}
+            />
+          )}
+          <FieldChip
+            label="Date"
+            icon={icon(CalendarDays)}
+            value={formDateLabel(c.occurredAt, false)}
+            placeholder="Date"
+            flagged={flagged('occurredAt')}
+            onPress={() => setSheet('date')}
+          />
+        </ChipRow>
+        {groupReady && !p.accountLocked && !p.accounts.length ? (
+          <InlineError text={`No ${p.currency} account.`} />
+        ) : null}
+        {groupReady ? (
+          <MemberRow p={p} shareOf={shareOf} error={err('split') || err('paid')} />
+        ) : null}
+        <AttachmentStrip
+          items={attachments}
+          onRemove={p.onRemoveAttachment}
+          onOpen={p.onOpenAttachment}
+        />
+        {c.itemize ? (
           <LineItemsEditor
             rows={c.items}
             currency={p.currency}
@@ -807,32 +415,374 @@ function SplitStep({
             reviewIds={p.review?.itemIds}
             disabled={p.saving}
             onChange={c.setItems}
-            people={c.participantIds.map((id) => ({
-              userId: id,
-              name: memberById(id)?.name ?? 'Member',
-              avatarId: memberById(id)?.avatarId,
-              avatarUrl: memberById(id)?.avatarUrl,
-            }))}
+            people={c.method === 'itemized' ? people : undefined}
+          />
+        ) : null}
+        {showMerchant ? (
+          <Input
+            accessibilityLabel="Merchant"
+            placeholder="Merchant"
+            value={c.merchant}
+            onChangeText={(value) => c.set('merchant', value)}
+            editable={!p.saving}
+            error={flagged('merchant')}
+            style={{ minHeight: 44, borderRadius: 12 }}
+          />
+        ) : null}
+        {showNote ? (
+          <Input
+            accessibilityLabel="Note"
+            placeholder="Note"
+            value={c.note}
+            onChangeText={(value) => c.set('note', value)}
+            multiline
+            editable={!p.saving}
+            style={{ minHeight: 64, borderRadius: 12 }}
+          />
+        ) : null}
+      </QuickFormLayout>
+
+      <PickerSheet
+        visible={sheet === 'group'}
+        title="Group"
+        selectedId={p.selectedGroupId}
+        options={p.groups.map((group) => ({
+          id: group.id,
+          label: group.name,
+          hint: group.currency,
+          icon: <UsersRound size={20} color={tokens.foregroundMuted} />,
+        }))}
+        onSelect={(id) => p.onGroupChange?.(id)}
+        onClose={() => setSheet(null)}
+        empty="No groups yet."
+        footer={
+          p.onCreateGroup ? (
+            <Button
+              variant="outline"
+              onPress={() => {
+                setSheet(null);
+                p.onCreateGroup!();
+              }}
+            >
+              New group
+            </Button>
+          ) : null
+        }
+      />
+      <PickerSheet
+        visible={sheet === 'category'}
+        title="Category"
+        selectedId={c.categoryId}
+        options={[{ id: '', name: 'None', icon: 'lucide:Tag' }, ...(p.categories ?? [])].map(
+          (item) => ({
+            id: item.id,
+            label: item.name,
+            icon: (
+              <View style={{ width: 28, alignItems: 'center' }}>
+                <EntityIcon value={item.icon ?? 'lucide:Tag'} size={20} color={tokens.foreground} />
+              </View>
+            ),
+          }),
+        )}
+        onSelect={(id) => c.set('categoryId', id)}
+        onClose={() => setSheet(null)}
+      />
+      <PickerSheet
+        visible={sheet === 'account'}
+        title="Account"
+        selectedId={c.accountId}
+        options={p.accounts.map((item) => ({
+          id: item.id,
+          label: item.name,
+          hint: p.currency,
+          icon: <Wallet size={20} color={tokens.foregroundMuted} />,
+        }))}
+        onSelect={(id) => c.set('accountId', id)}
+        onClose={() => setSheet(null)}
+        empty={`No account uses ${p.currency}.`}
+      />
+      <Sheet visible={sheet === 'date'} title="Date" onClose={() => setSheet(null)}>
+        <DateTimePicker value={c.occurredAt} onChange={(value) => c.set('occurredAt', value)} />
+        <Button style={{ marginTop: 8 }} onPress={() => setSheet(null)}>
+          Done
+        </Button>
+      </Sheet>
+      <Sheet visible={sheet === 'paid'} title="Paid by" onClose={() => setSheet(null)}>
+        <PaidEditor p={p} />
+        <Button style={{ marginTop: 12 }} onPress={() => setSheet(null)}>
+          Done
+        </Button>
+      </Sheet>
+      <Sheet visible={sheet === 'split'} title="Split" onClose={() => setSheet(null)}>
+        <SplitEditor p={p} />
+        <Button style={{ marginTop: 12 }} onPress={() => setSheet(null)}>
+          Done
+        </Button>
+      </Sheet>
+    </>
+  );
+}
+
+/** Avatars of every member with their share; tap to include or leave out. */
+function MemberRow({
+  p,
+  shareOf,
+  error,
+}: {
+  p: GroupExpenseFormScreenProps;
+  shareOf: (id: string) => bigint | null | undefined;
+  error?: string;
+}) {
+  const { tokens } = useTheme();
+  const c = p.composer;
+  return (
+    <View style={{ gap: 6 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {p.members.map((member) => {
+            const included = c.participantIds.includes(member.userId);
+            const share = shareOf(member.userId);
+            return (
+              <Pressable
+                key={member.userId}
+                accessibilityRole="checkbox"
+                accessibilityLabel={`${member.name}${included ? `, ${money(share, p.currency)}` : ''}`}
+                accessibilityState={{ checked: included, disabled: p.saving }}
+                disabled={p.saving}
+                onPress={() => c.toggleParticipant(member.userId, !included)}
+                style={{ width: 60, alignItems: 'center', gap: 3, opacity: included ? 1 : 0.45 }}
+              >
+                <View
+                  style={{
+                    padding: 2,
+                    borderRadius: 24,
+                    borderWidth: 2,
+                    borderColor: included ? tokens.split : 'transparent',
+                  }}
+                >
+                  <GroupAvatar
+                    name={member.name}
+                    avatarId={member.avatarId}
+                    avatarUrl={member.avatarUrl}
+                    size={36}
+                  />
+                </View>
+                <Text numberOfLines={1} style={{ fontSize: 11, lineHeight: 14 }}>
+                  {member.userId === p.currentUserId ? 'You' : member.name.split(' ')[0]}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 14,
+                    color: tokens.foregroundMuted,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {included ? money(share, p.currency) : '—'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
+      {c.draft.allocation.tone !== 'positive' && c.draft.totalMinor !== null ? (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <StatusPill
+            label={c.draft.allocation.label}
+            tone={allocationVisualTone(c.draft.allocation.tone)}
           />
         </View>
-      )}
-      <StatusPill
-        label={c.draft.allocation.label}
-        tone={allocationVisualTone(c.draft.allocation.tone)}
-      />
-      <View>
-        {c.participantIds.map((id) => {
-          const member = memberById(id);
-          const name = member?.name ?? 'Member';
+      ) : null}
+      {error ? <InlineError text={error} /> : null}
+    </View>
+  );
+}
+
+function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
+  const { tokens } = useTheme();
+  const c = p.composer;
+  const multiple = c.payerIds.length > 1;
+  if (!p.payerEditable)
+    return (
+      <View style={{ gap: 8 }}>
+        <Typography variant="label">You paid {money(c.draft.totalMinor, p.currency)}</Typography>
+        <Typography variant="caption">Change the payer after saving, with Edit.</Typography>
+      </View>
+    );
+  return (
+    <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
+      <View style={{ gap: 8 }}>
+        <Switch
+          label="Several people"
+          value={multiple}
+          onValueChange={(next) =>
+            c.set(
+              'payerIds',
+              next
+                ? c.payerIds
+                    .concat(p.members.map((m) => m.userId).filter((id) => !c.payerIds.includes(id)))
+                    .slice(0, 2)
+                : c.payerIds.slice(0, 1),
+            )
+          }
+        />
+        {p.members.map((member) => {
+          const selected = c.payerIds.includes(member.userId);
           return (
-            <MemberShareRow
-              key={id}
-              name={name}
-              avatarId={member?.avatarId}
-              avatarUrl={member?.avatarUrl}
-              amount={money(previewFor(id), p.currency)}
+            <Pressable
+              key={member.userId}
+              accessibilityRole={multiple ? 'checkbox' : 'radio'}
+              accessibilityState={multiple ? { checked: selected } : { selected }}
+              accessibilityLabel={`${member.name} paid`}
+              disabled={p.saving}
+              onPress={() =>
+                multiple ? c.togglePayer(member.userId) : c.set('payerIds', [member.userId])
+              }
+              style={{
+                minHeight: 52,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                paddingHorizontal: 10,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: selected ? tokens.primary : tokens.borderSubtle,
+                backgroundColor: selected ? withAlpha(tokens.primary, 0.08) : 'transparent',
+              }}
             >
-              {c.method !== 'equal' && c.method !== 'itemized' && (
+              <GroupAvatar
+                name={member.name}
+                avatarId={member.avatarId}
+                avatarUrl={member.avatarUrl}
+                size={30}
+              />
+              <Text numberOfLines={1} style={{ flex: 1 }}>
+                {member.name}
+              </Text>
+              {multiple && selected ? (
+                <Input
+                  accessibilityLabel={`Amount ${member.name} paid`}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  value={c.payerAmounts[member.userId] ?? ''}
+                  onChangeText={(value) => c.setPayerAmount(member.userId, value)}
+                  style={{ width: 100, textAlign: 'right' }}
+                />
+              ) : selected ? (
+                <Check size={18} color={tokens.primary} />
+              ) : null}
+            </Pressable>
+          );
+        })}
+        <View style={{ alignSelf: 'flex-start' }}>
+          <StatusPill
+            label={c.payerDraft.allocation.label}
+            tone={allocationVisualTone(c.payerDraft.allocation.tone)}
+          />
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+function SplitEditor({ p }: { p: GroupExpenseFormScreenProps }) {
+  const { tokens } = useTheme();
+  const c = p.composer;
+  const allSelected =
+    p.members.length > 0 && p.members.every((m) => c.participantIds.includes(m.userId));
+  const shareOf = (id: string) => c.draft.preview.find((row) => row.userId === id)?.amountMinor;
+  return (
+    <ScrollView style={{ maxHeight: 460 }} keyboardShouldPersistTaps="handled">
+      <View style={{ gap: 10 }}>
+        <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 6 }}>
+          {splitMethods.map(({ value, label, Icon }) => {
+            const selected = c.method === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="radio"
+                accessibilityLabel={label}
+                accessibilityState={{ selected }}
+                disabled={p.saving}
+                onPress={() => c.setMethod(value)}
+                style={{
+                  flex: 1,
+                  minHeight: 54,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 3,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: selected ? tokens.split : tokens.borderSubtle,
+                  backgroundColor: selected ? withAlpha(tokens.split, 0.12) : 'transparent',
+                }}
+              >
+                <Icon size={18} color={selected ? tokens.split : tokens.foregroundMuted} />
+                <Text numberOfLines={1} style={{ fontSize: 11, lineHeight: 14 }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Typography variant="label" style={{ flex: 1 }}>
+            {c.participantIds.length}/{p.members.length}
+          </Typography>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={p.saving || !p.members.length}
+            onPress={() => c.setAllParticipants(allSelected ? [] : p.members.map((m) => m.userId))}
+          >
+            {allSelected ? 'Clear' : 'Everyone'}
+          </Button>
+        </View>
+        {c.method === 'itemized' ? (
+          <Typography variant="caption">Pick who had each item in the item list.</Typography>
+        ) : null}
+        {p.members.map((member) => {
+          const included = c.participantIds.includes(member.userId);
+          const name = member.name;
+          return (
+            <View
+              key={member.userId}
+              style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            >
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityLabel={`Include ${name}`}
+                accessibilityState={{ checked: included }}
+                disabled={p.saving}
+                onPress={() => c.toggleParticipant(member.userId, !included)}
+                style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+              >
+                <View
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 6,
+                    borderWidth: 1,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderColor: included ? tokens.split : tokens.border,
+                    backgroundColor: included ? tokens.split : 'transparent',
+                  }}
+                >
+                  {included ? <Check size={14} color={tokens.background} /> : null}
+                </View>
+                <GroupAvatar
+                  name={name}
+                  avatarId={member.avatarId}
+                  avatarUrl={member.avatarUrl}
+                  size={28}
+                />
+                <Text numberOfLines={1} style={{ flex: 1 }}>
+                  {name}
+                </Text>
+              </Pressable>
+              {included && c.method !== 'equal' && c.method !== 'itemized' ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                   <Input
                     accessibilityLabel={`${c.method === 'exact' ? 'Amount' : c.method === 'percentage' ? 'Percent' : 'Shares'} for ${name}`}
@@ -840,24 +790,34 @@ function SplitStep({
                     placeholder={
                       c.method === 'percentage' ? '33.33' : c.method === 'shares' ? '1' : '0.00'
                     }
-                    value={c.basis[id] ?? ''}
-                    onChangeText={(value) => c.setBasis(id, value)}
+                    value={c.basis[member.userId] ?? ''}
+                    onChangeText={(value) => c.setBasis(member.userId, value)}
                     editable={!p.saving}
-                    style={{ width: 84, textAlign: 'right' }}
+                    style={{ width: 76, textAlign: 'right' }}
                   />
-                  {c.method === 'percentage' && <Typography variant="label">%</Typography>}
+                  {c.method === 'percentage' ? <Text>%</Text> : null}
                 </View>
-              )}
-            </MemberShareRow>
+              ) : null}
+              <Text
+                style={{
+                  minWidth: 64,
+                  textAlign: 'right',
+                  color: included ? tokens.foreground : tokens.foregroundMuted,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {included ? money(shareOf(member.userId), p.currency) : '—'}
+              </Text>
+            </View>
           );
         })}
-      </View>
-      {!c.participantIds.length && (
-        <View style={{ alignItems: 'center', gap: 6 }}>
-          <Illustration scene="memberJoined" size={130} />
-          <Typography variant="small">Tap people above to share this expense.</Typography>
+        <View style={{ alignSelf: 'flex-start' }}>
+          <StatusPill
+            label={c.draft.allocation.label}
+            tone={allocationVisualTone(c.draft.allocation.tone)}
+          />
         </View>
-      )}
-    </View>
+      </View>
+    </ScrollView>
   );
 }
