@@ -6,6 +6,28 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.12.1
+
+Web 1.12.1 · Mobile 1.12.1 · UI 1.12.1 · Backend 1.12.1 · API 1 · Schema 10
+
+A shorter way to add transactions, attachments, and a mobile app that looks like the web.
+
+- **Add a transaction in one screen**: type, AI scan, amount, title, then category, account and
+  date chips. Time is picked in the date picker, and Attach, Notes, Merchant and Items are tiles
+  right under the chips. No on-screen number pad.
+- **Split in one screen**: the four-step split wizard is gone. Group, payer and split method are
+  chips, everyone in the group is included to start, and a single group is picked for you.
+- **Attachments**: add photos and PDFs to a transaction from the camera, photos or files. Offline
+  attachments upload once the transaction syncs.
+- **Transaction defaults**: choose your default account and expense and income categories in
+  Settings; new transactions start with them.
+- **Mobile matches web**: Home, Activity, transactions, People, Groups, Profile, settings, money
+  screens and analytics follow the web layout. Home has a compact summary with shortcuts to
+  categories, goals, recurring and groups.
+- **FinAI**: a new start screen with a centred logo and quick prompts.
+- **Sync fix**: web and mobile kept missing changes made on other devices once they had caught up.
+  They now pull every change, and catch up once after updating.
+
 ## 1.12.0
 
 Web 1.12.0 · Mobile 1.12.0 · UI 1.12.0 · Backend 1.12.0 · API 1 · Schema 10

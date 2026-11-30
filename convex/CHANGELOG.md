@@ -2,6 +2,13 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.1
+
+- `transactions/attachments`: upload URL, attach, list and remove photos and PDFs on a
+  transaction, stored in the existing `receipts` table (no schema change).
+- `sync.changes` takes an optional `afterRevision`, so clients page by revision instead of a
+  finished cursor. Older clients are unaffected.
+
 ## 1.12.0
 
 - Schema 10. Public API: `/api/v1` HTTP routes, `personalAccessTokens`, `developerApps` and

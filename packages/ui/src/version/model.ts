@@ -120,6 +120,32 @@ export type ReleaseNotes = {
  */
 export const RELEASE_NOTES: readonly ReleaseNotes[] = [
   {
+    version: '1.12.1',
+    summary: 'A one-screen add form, attachments, and a mobile app that looks like web.',
+    highlights: [
+      {
+        title: 'Add in one screen',
+        detail: 'Amount, category, account and date on one screen, with tiles for the extras.',
+      },
+      {
+        title: 'Simpler splits',
+        detail: 'No more steps: pick the group and who paid, and everyone is included.',
+      },
+      {
+        title: 'Attachments',
+        detail: 'Add photos and PDFs to any transaction, even offline.',
+      },
+      {
+        title: 'Transaction defaults',
+        detail: 'Set your default account and categories in Settings.',
+      },
+      {
+        title: 'Reliable sync',
+        detail: 'Changes made on your other devices now always show up.',
+      },
+    ],
+  },
+  {
     version: '1.12.0',
     summary: 'A developer platform, support from your profile, and a mobile app that matches web.',
     highlights: [
