@@ -16,9 +16,9 @@ export const homeCopy = {
   metrics: {
     label: 'Financial overview',
     balance: { label: 'Total balance', note: 'Across selected accounts' },
-    spent: { label: 'Spent this period', note: 'Posted expenses' },
-    income: { label: 'Income this period', note: 'Posted income' },
-    net: { label: 'Net cash flow', note: 'Income minus spending' },
+    spent: { short: 'Spent', label: 'Spent this period', note: 'Posted expenses' },
+    income: { short: 'Income', label: 'Income this period', note: 'Posted income' },
+    net: { short: 'Net', label: 'Net cash flow', note: 'Income minus spending' },
     bills: {
       label: 'Upcoming bills',
       note: (count: number) => `${count} due in the next 30 days`,

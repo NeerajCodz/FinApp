@@ -23,7 +23,8 @@ import * as Crypto from 'expo-crypto';
 import * as repo from '../../apps/mobile/local/repository';
 import { commitLocalWrite } from '../../apps/mobile/local/commands';
 import { createOutboxEntry } from '../../apps/mobile/local/outbox/queue';
-import { syncOutbox } from '../../apps/mobile/local/sync/engine';
+import { rejectedDefault, syncOutbox } from '../../apps/mobile/local/sync/engine';
+import { pullStart, revisionCursor } from '../../apps/mobile/local/sync/pull';
 import { deserializeLocalValue } from '../../apps/mobile/local/serialization';
 import { projectGroupBalances } from '../../convex/splits/domain';
 import {
@@ -863,5 +864,85 @@ describe('local financial repository', () => {
     });
     expect(untouched?.readAt).toBeUndefined();
     expect(await repo.readConflicts(userId)).toEqual([]);
+  });
+
+  it('resumes pulls by revision and flags cursors saved by older versions', () => {
+    expect(pullStart(null)).toEqual({ kind: 'revision', afterRevision: 0n });
+    expect(pullStart(revisionCursor(42n))).toEqual({ kind: 'revision', afterRevision: 42n });
+    expect(pullStart(revisionCursor('7'))).toEqual({ kind: 'revision', afterRevision: 7n });
+    // Convex cursors (including the past-the-end one a finished page returns) need a resnapshot.
+    expect(pullStart('_end_cursor')).toEqual({ kind: 'legacy' });
+    expect(pullStart('revision:abc')).toEqual({ kind: 'legacy' });
+  });
+
+  it('drops a default the server rejects for an archived record and forgets it locally', async () => {
+    const userId = 'user-rejected-default';
+    await repo.upsertCloudPage(userId, 'profile', [{ _id: userId, displayName: 'Owner' }]);
+    const [profile] = await repo.readLocal(userId, 'profile');
+    await commitLocalWrite(
+      userId,
+      'profile',
+      'user.defaultAccount',
+      { ...profile, defaultAccountId: 'archived-account' },
+      { accountId: 'archived-account' },
+      { recordId: userId },
+    );
+    await commitLocalWrite(
+      userId,
+      'profile',
+      'user.defaultCategory',
+      { ...(await repo.readLocal(userId, 'profile'))[0], defaultIncomeCategoryId: 'gone' },
+      { transactionType: 'income', categoryId: 'gone' },
+      { recordId: userId },
+    );
+    const results = await syncOutbox(userId, await repo.listOutbox(userId), async (entry) => {
+      const code =
+        entry.operation === 'user.defaultAccount' ? 'INVALID_ACCOUNT' : 'INVALID_CATEGORY';
+      throw new Error(`[CONVEX M(users/mutations)] Server Error Uncaught Error: ${code}`);
+    });
+    expect(results.map((result) => result.status)).toEqual(['dropped', 'dropped']);
+    expect((await repo.listOutbox(userId)).every((entry) => entry.status === 'synced')).toBe(true);
+    expect((await repo.getLocalSyncStatus(userId)).failed).toBe(0);
+    const [cleared] = await repo.readLocal(userId, 'profile');
+    expect(cleared?.defaultAccountId).toBeUndefined();
+    expect(cleared?.defaultIncomeCategoryId).toBeUndefined();
+    expect(cleared?.displayName).toBe('Owner');
+  });
+
+  it('keeps a newer default and other failures when a queued default is rejected', async () => {
+    const userId = 'user-rejected-default-newer';
+    await repo.upsertCloudPage(userId, 'profile', [{ _id: userId, defaultAccountId: 'newer' }]);
+    const entry = createOutboxEntry(
+      'user.defaultAccount',
+      { accountId: 'archived-account' },
+      'default-account-rejected',
+      { entityType: 'profile', recordId: userId },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'profile',
+      { id: userId, _id: userId, defaultAccountId: 'newer' },
+      entry,
+    );
+    await syncOutbox(userId, [entry], async () => {
+      throw new Error('Uncaught Error: INVALID_ACCOUNT');
+    });
+    expect((await repo.readLocal(userId, 'profile'))[0]?.defaultAccountId).toBe('newer');
+    expect((await repo.listOutbox(userId))[0]?.status).toBe('synced');
+
+    // Only the matching code for a default operation is permanent.
+    const other = { operation: 'user.defaultAccount', payload: '{"accountId":"a"}' };
+    expect(rejectedDefault(other, new Error('Network request failed'))).toBeNull();
+    expect(rejectedDefault(other, new Error('INVALID_CATEGORY'))).toBeNull();
+    expect(
+      rejectedDefault(
+        { operation: 'transaction.create', payload: '{"accountId":"a"}' },
+        new Error('INVALID_ACCOUNT'),
+      ),
+    ).toBeNull();
+    expect(rejectedDefault(other, new Error('INVALID_ACCOUNT'))).toEqual({
+      field: 'defaultAccountId',
+      id: 'a',
+    });
   });
 });

@@ -62,6 +62,24 @@ showToast({ title: 'Expense deleted', tone: 'info', action: { label: 'Undo', onP
     usage: '<ToastViewport bottomInset={insets.bottom} />',
   },
   {
+    name: 'QuickFiltersPopover',
+    source: 'packages/ui/src/native/QuickFiltersPopover.tsx',
+    description:
+      'Filter button that opens a sheet of chip groups (type, account, category…); each group is single-select.',
+    props: [
+      {
+        name: 'groups',
+        type: 'QuickFilterGroup[]',
+        description: '{ id, label, options, value, onChange } per group.',
+        required: true,
+      },
+    ],
+    usage: `<QuickFiltersPopover groups={[
+  { id: 'type', label: 'Type', value: type, onChange: setType,
+    options: [{ label: 'All', value: 'all' }, { label: 'Expense', value: 'expense' }] },
+]} />`,
+  },
+  {
     name: 'CountUp',
     source: 'packages/ui/src/native/visual.tsx',
     description: 'Animated number that counts to its value.',
@@ -98,6 +116,30 @@ showToast({ title: 'Expense deleted', tone: 'info', action: { label: 'Undo', onP
     usage: '<PressableScale onPress={open}><AccountCard … /></PressableScale>',
   },
   {
+    name: 'Pressable',
+    source: 'packages/ui/src/native/Pressable.tsx',
+    description:
+      "React Native's Pressable with function styles resolved, so NativeWind keeps the row layout. Import it instead of the react-native one.",
+    props: [
+      {
+        name: 'style',
+        type: 'StyleProp<ViewStyle> | ((state) => StyleProp<ViewStyle>)',
+        description: 'Plain style, or a function of { pressed, hovered }.',
+      },
+      {
+        name: 'children',
+        type: 'ReactNode | ((state) => ReactNode)',
+        description: 'Content, or a function of { pressed, hovered }.',
+      },
+      { name: '...PressableProps', type: 'PressableProps', description: 'Any Pressable prop.' },
+    ],
+    usage: `import { Pressable } from '@finapp/ui/native';
+
+<Pressable onPress={open} style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
+  …
+</Pressable>`,
+  },
+  {
     name: 'FadeIn',
     source: 'packages/ui/src/native/motion.tsx',
     description: 'Staggered fade and rise for list items.',
@@ -127,17 +169,27 @@ showToast({ title: 'Expense deleted', tone: 'info', action: { label: 'Undo', onP
 export const NATIVE_MODULES: readonly { path: string; description: string }[] = [
   {
     path: '@finapp/ui/finance',
-    description: 'Accounts, transactions, groups, splits, goals, people and settings screens.',
+    description:
+      'Accounts, transactions, groups, splits, goals, people and settings screens, plus the short add-transaction form parts (AttachmentStrip, PickerSheet).',
   },
   { path: '@finapp/ui/home', description: 'Home dashboard sections.' },
-  { path: '@finapp/ui/activity', description: 'Activity filters and the date range popover.' },
+  {
+    path: '@finapp/ui/activity',
+    description:
+      'Activity header, summary, top categories, transaction list, filters and the date range popover.',
+  },
   {
     path: '@finapp/ui/analytics',
-    description: 'Spending, cash flow, breakdown and insight charts.',
+    description:
+      'Spending, cash flow, breakdown and insight charts, plus the analytics header, filters, summary and chart panel.',
   },
   { path: '@finapp/ui/charts', description: 'The chart family drawn with react-native-svg.' },
   { path: '@finapp/ui/chat', description: 'Chat thread and voice messages.' },
-  { path: '@finapp/ui/ai', description: 'FinAI assistant screen, steps, markdown and surfaces.' },
+  {
+    path: '@finapp/ui/ai',
+    description:
+      'FinAI assistant screen, steps, markdown and surfaces. The empty chat shows the FINAI_STARTERS tiles from @finapp/ui/ai/finai.',
+  },
   { path: '@finapp/ui/illustrations', description: 'The same scenes drawn with react-native-svg.' },
   { path: '@finapp/ui/icons/native', description: 'The FinApp icon set with a weight prop.' },
 ];

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Alert, Linking, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Linking, ScrollView, TextInput, View } from 'react-native';
+import { Pressable } from '@finapp/ui/native';
 import { router } from 'expo-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
@@ -118,13 +119,13 @@ export default function ApiKeysScreen() {
   return (
     <SettingsScreen
       title="API keys"
-      subtitle="Run FinAI on your own provider account"
+      subtitle="Run FinAI on your own model provider account"
       onBack={back}
     >
       <SettingsHero
         icon={<Sparkles size={22} color={tokens.primary} />}
         title={activeKey ? `Using ${activeKey.label}` : 'Using Finapp’s built-in model'}
-        description="Keys are encrypted on the server and never shown again. Your provider bills usage."
+        description="Keys are encrypted on the server and never shown again. Usage is billed by your provider. Tools, cards and confirmations work the same on every model."
         action={
           activeKey ? (
             <Pressable
@@ -198,7 +199,10 @@ export default function ApiKeysScreen() {
             />
           ))
         ) : (
-          <SettingsLink title="No keys yet" description="Add one below." />
+          <SettingsLink
+            title="No keys yet"
+            description="Add one below to run FinAI on your own account."
+          />
         )}
       </SettingsGroup>
 

@@ -1,15 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { Tag } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowDownRight,
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  ChartLineUp as BarChart3,
+  ChartBar,
   MagnifyingGlass as Search,
-  ReceiptText as Tag,
+  TriangleAlert,
   Wallet,
 } from '@finapp/ui/icons/native';
-import { Input, Typography, useTheme } from '@finapp/ui/native';
+import { IconButton, Input, NativeSelect, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
@@ -56,6 +59,8 @@ export type CategoryAnalyticsScreenProps = {
   loading?: boolean;
   error?: string;
   onOpenCategory: (id: string) => void;
+  /** Native only: pushed screens show a back arrow. */
+  onBack?: () => void;
 };
 type Period = 'week' | 'month' | 'year';
 type Scope = 'all' | 'expense' | 'income' | 'with-limit';
@@ -81,8 +86,10 @@ export function CategoryAnalyticsScreen({
   loading = false,
   error,
   onOpenCategory,
+  onBack,
 }: CategoryAnalyticsScreenProps) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<Period>('month');
   const [scope, setScope] = useState<Scope>('all');
   const [accountId, setAccountId] = useState('all');
@@ -294,19 +301,31 @@ export function CategoryAnalyticsScreen({
     accent: tokens.primary,
     violet: tokens.chart.violet,
     warning: tokens.warning,
+    blue: tokens.chart.blue,
   };
+  const periodRange = `${compactDate(startAt)} – ${compactDate(Math.max(startAt, endAt - 1))}`;
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={styles.page}
+      contentContainerStyle={[
+        styles.page,
+        { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 40 },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={styles.heading}>
-        <Typography variant="title">Category analytics</Typography>
-        <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-          See where money goes across your categories.
-        </Typography>
+      <View style={styles.headingRow}>
+        {onBack ? (
+          <IconButton label="Back" variant="ghost" onPress={onBack}>
+            <ArrowLeft size={20} color={tokens.foreground} />
+          </IconButton>
+        ) : null}
+        <View style={styles.heading}>
+          <Typography variant="title">Category analytics</Typography>
+          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            See how spending and income move across your categories.
+          </Typography>
+        </View>
       </View>
       <View
         style={[
@@ -323,53 +342,85 @@ export function CategoryAnalyticsScreen({
           style={styles.searchInput}
         />
       </View>
-      <FilterRail
-        label="Period"
-        values={[
-          { value: 'week', label: 'Week' },
-          { value: 'month', label: 'Month' },
-          { value: 'year', label: 'Year' },
-        ]}
-        value={period}
-        onChange={(value) => setPeriod(value as Period)}
-      />
-      <FilterRail
-        label="Type"
-        values={[
-          { value: 'all', label: 'All' },
-          { value: 'expense', label: 'Expense' },
-          { value: 'income', label: 'Income' },
-          { value: 'with-limit', label: 'With limit' },
-        ]}
-        value={scope}
-        onChange={(value) => setScope(value as Scope)}
-      />
-      <FilterRail
-        label="Account"
-        values={[
-          { value: 'all', label: 'All accounts' },
-          ...accounts.map((item) => ({ value: item.id, label: item.name })),
-        ]}
-        value={accountId}
-        onChange={setAccountId}
-      />
-      <FilterRail
-        label="Category"
-        values={[
-          { value: 'all', label: 'All categories' },
-          ...categories.map((item) => ({ value: item.id, label: item.name })),
-        ]}
-        value={categoryId}
-        onChange={setCategoryId}
-      />
-      {currencyOptions.length > 1 && (
-        <FilterRail
+      <View style={styles.selectGrid}>
+        <NativeSelect
+          label="Period"
+          style={styles.selectCell}
+          value={period}
+          onChange={(value) => setPeriod(value as Period)}
+          options={[
+            { value: 'week', label: 'This week' },
+            { value: 'month', label: 'This month' },
+            { value: 'year', label: 'This year' },
+          ]}
+        />
+        <NativeSelect
+          label="Account"
+          style={styles.selectCell}
+          value={accountId}
+          onChange={setAccountId}
+          options={[
+            { value: 'all', label: 'All accounts' },
+            ...accounts.map((item) => ({ value: item.id, label: item.name })),
+          ]}
+        />
+        <NativeSelect
+          label="Category"
+          style={styles.selectCell}
+          value={categoryId}
+          onChange={setCategoryId}
+          options={[
+            { value: 'all', label: 'All categories' },
+            ...categories.map((item) => ({ value: item.id, label: item.name })),
+          ]}
+        />
+        <NativeSelect
           label="Currency"
-          values={currencyOptions.map((value) => ({ value, label: value }))}
+          style={styles.selectCell}
           value={currency}
           onChange={setCurrency}
+          options={currencyOptions.map((value) => ({ value, label: value }))}
         />
-      )}
+      </View>
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="Category type filter"
+        style={[
+          styles.toolbar,
+          { borderColor: tokens.borderSubtle, backgroundColor: tokens.surfaceSubtle },
+        ]}
+      >
+        {(
+          [
+            { value: 'all', label: 'All' },
+            { value: 'expense', label: 'Expense' },
+            { value: 'income', label: 'Income' },
+            { value: 'with-limit', label: 'With limit' },
+          ] as const
+        ).map((item) => {
+          const active = scope === item.value;
+          return (
+            <TouchableOpacity
+              key={item.value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => setScope(item.value)}
+              style={[styles.toolbarItem, active && { backgroundColor: tokens.foreground }]}
+            >
+              <Typography
+                variant="caption"
+                numberOfLines={1}
+                style={{
+                  fontSize: 12,
+                  color: active ? tokens.background : tokens.foregroundMuted,
+                }}
+              >
+                {item.label}
+              </Typography>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
       {error ? (
         <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
           {error}
@@ -381,33 +432,41 @@ export function CategoryAnalyticsScreen({
           accessibilityLiveRegion="polite"
           style={{ color: tokens.foregroundMuted, paddingVertical: 28 }}
         >
-          Loading category analytics…
+          Loading category activity…
         </Typography>
       ) : (
         <>
           <View style={styles.metrics}>
             <Metric
-              label="Spent"
+              icon={<Tag size={16} color={tone.expense} />}
+              label={`Total spent ${periodLabel}`}
               value={formatMinor(current.spent, currency)}
-              note={periodLabel}
+              note={
+                growing
+                  ? `${growing.change! > 0 ? '↑' : '↓'} ${Math.abs(growing.change!)}% from previous period`
+                  : 'Across selected categories'
+              }
               tone={tone.expense}
             />
             <Metric
-              label="Received"
+              icon={<ArrowUpRight size={17} color={tone.income} />}
+              label={`Total received ${periodLabel}`}
               value={formatMinor(current.received, currency)}
-              note={`${incomeRows.length} income categories`}
+              note={`${incomeRows.length} income ${incomeRows.length === 1 ? 'category' : 'categories'}`}
               tone={tone.income}
             />
             <Metric
+              icon={<ChartBar size={17} color={tone.violet} />}
               label="Average category spend"
               value={formatMinor(average, currency)}
-              note={`${expenseCount} expense categories`}
+              note={`Across ${expenseCount} expense ${expenseCount === 1 ? 'category' : 'categories'}`}
               tone={tone.violet}
             />
             <Metric
+              icon={<TriangleAlert size={16} color={tone.warning} />}
               label="Limits at risk"
               value={String(limitsAtRisk)}
-              note="At or past their alert level"
+              note="Categories at or past their alert level"
               tone={tone.warning}
             />
           </View>
@@ -417,13 +476,13 @@ export function CategoryAnalyticsScreen({
               { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
             ]}
           >
-            <Section title="Expense distribution" note={periodLabel} />
+            <Section title="Expense distribution" note={`By category · ${periodLabel}`} />
             {expenseRows.length ? (
               <DonutChart
                 caption={`Expense distribution totaling ${formatMinor(donutTotal, currency)}`}
                 centerValue={formatMinor(donutTotal, currency)}
-                centerLabel="Total spend"
-                size={160}
+                centerLabel="Total expenses"
+                size={180}
                 items={[
                   ...expenseRows.slice(0, 8).map((item, index) => ({
                     id: item.id,
@@ -449,8 +508,8 @@ export function CategoryAnalyticsScreen({
             ) : (
               <FinanceEmptyState
                 kind="analytics"
-                title="No spending in this period."
-                description="Posted expenses will appear here when you have activity in the selected range."
+                title="No posted expenses in this range"
+                description="Expense distribution will appear when matching activity is recorded."
                 compact
               />
             )}
@@ -476,8 +535,8 @@ export function CategoryAnalyticsScreen({
             {expenseRows.length === 0 && (
               <FinanceEmptyState
                 kind="analytics"
-                title="No posted expenses in this range."
-                description="Choose another period to review category spending."
+                title="No posted expenses in this range"
+                description="Category spending will appear when matching activity is recorded."
                 compact
               />
             )}
@@ -488,11 +547,11 @@ export function CategoryAnalyticsScreen({
               { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
             ]}
           >
-            <Section title="Monthly category spending" note="Last six months" />
+            <Section title="Monthly category spending" note="Last six calendar months" />
             <ColumnChart
               caption={`Posted monthly expenses by category for the last six months in ${currency}`}
               mode="stacked"
-              height={200}
+              height={220}
               labels={monthly.map((bucket) => bucket.label)}
               titles={monthly.map((bucket) => bucket.label)}
               series={[
@@ -533,7 +592,10 @@ export function CategoryAnalyticsScreen({
               { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
             ]}
           >
-            <Section title="Category limit utilization" note="Current active category limits" />
+            <Section
+              title="Category limit utilization"
+              note="Spending against active monthly limits"
+            />
             {usageRows.length ? (
               usageRows.map((item) => {
                 const used =
@@ -549,28 +611,31 @@ export function CategoryAnalyticsScreen({
                   >
                     <CategoryIcon label={item.name} icon={item.icon} />
                     <View style={{ flex: 1, gap: 4 }}>
-                      <View style={styles.usageLabel}>
-                        <Typography variant="caption" numberOfLines={1} style={{ flex: 1 }}>
-                          {item.name}
-                        </Typography>
-                        <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                          {used}% of {formatMinor(item.limitMinor!, item.currency)}
-                        </Typography>
-                      </View>
+                      <Typography variant="bodyLarge" numberOfLines={1} style={{ fontSize: 14 }}>
+                        {item.name}
+                      </Typography>
                       <Meter
                         value={Number(item.monthSpent)}
                         max={Number(item.limitMinor ?? 0n)}
                         warnAt={(item.limitAlertPercent ?? 80) / 100}
-                        thin
+                        label={`${used}% of ${formatMinor(item.limitMinor!, item.currency)}`}
+                        detail={
+                          item.monthSpent > item.limitMinor!
+                            ? `${formatMinor(item.monthSpent - item.limitMinor!, item.currency)} over`
+                            : `${formatMinor(item.limitMinor! - item.monthSpent, item.currency)} left`
+                        }
                       />
                     </View>
                   </TouchableOpacity>
                 );
               })
             ) : (
-              <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                No active category limits are set.
-              </Typography>
+              <FinanceEmptyState
+                kind="category"
+                title="No category limits set"
+                description="Set a monthly limit to track category spending against a target."
+                compact
+              />
             )}
           </View>
           <View
@@ -579,20 +644,22 @@ export function CategoryAnalyticsScreen({
               { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
             ]}
           >
-            <Section title="Key insights" note="From selected filters and period" />
+            <Section title="Key insights" note="Based on your selected filters and period" />
             <Insight
-              icon={<ArrowDownRight size={18} color={tokens.expense} />}
-              label="Fastest growing"
+              icon={<ArrowDownRight size={18} color={tone.expense} />}
+              tone={tone.expense}
+              label="Fastest growing category"
               value={growing?.name ?? 'No increase to report'}
               note={
                 growing
-                  ? `${growing.change}% above the prior period`
+                  ? `${growing.change}% more than the previous period`
                   : 'Not enough comparable activity'
               }
             />
             <Insight
-              icon={<ArrowUpRight size={18} color={tokens.income} />}
-              label="Highest income"
+              icon={<ArrowUpRight size={18} color={tone.income} />}
+              tone={tone.income}
+              label="Highest income category"
               value={highestIncome?.name ?? 'No income this period'}
               note={
                 highestIncome
@@ -601,23 +668,25 @@ export function CategoryAnalyticsScreen({
               }
             />
             <Insight
-              icon={<Wallet size={18} color={tokens.primary} />}
-              label="Most active"
+              icon={<Wallet size={18} color={tone.blue} />}
+              tone={tone.blue}
+              label="Most active category"
               value={mostActive?.name ?? 'No activity yet'}
               note={
                 mostActive
                   ? `${mostActive.count} posted transactions`
-                  : 'No category activity in this range'
+                  : 'No category transactions in this range'
               }
             />
             <Insight
-              icon={<Tag size={18} color={tokens.foregroundMuted} />}
+              icon={
+                <Typography style={{ color: tokens.foregroundMuted, fontSize: 16 }}>—</Typography>
+              }
+              tone={tokens.foregroundMuted}
               label="No activity"
               value={inactive?.name ?? 'All active'}
               note={
-                inactive
-                  ? `No posted transactions ${periodLabel}`
-                  : 'Every active category has activity'
+                inactive ? `No posted transactions ${periodLabel}` : 'Every category has activity'
               }
             />
           </View>
@@ -627,7 +696,7 @@ export function CategoryAnalyticsScreen({
               { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
             ]}
           >
-            <Section title="Category performance" note={periodLabel} />
+            <Section title="Category performance" note={periodRange} />
             {performanceRows.length ? (
               performanceRows.map((item) => {
                 const limitUse =
@@ -638,6 +707,7 @@ export function CategoryAnalyticsScreen({
                   <TouchableOpacity
                     key={item.id}
                     accessibilityRole="button"
+                    accessibilityLabel={`Open ${item.name}`}
                     onPress={() => onOpenCategory(item.id)}
                     style={[styles.performanceRow, { borderTopColor: tokens.borderSubtle }]}
                   >
@@ -647,38 +717,49 @@ export function CategoryAnalyticsScreen({
                         <Typography
                           variant="bodyLarge"
                           numberOfLines={1}
-                          style={{ flex: 1, fontSize: 13 }}
+                          style={{ flex: 1, fontSize: 14 }}
                         >
                           {item.name}
                         </Typography>
                         <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                          {item.count} tx
+                          {item.count} {item.count === 1 ? 'transaction' : 'transactions'}
                         </Typography>
                       </View>
                       <View style={styles.performanceAmounts}>
-                        <Typography variant="caption" style={{ color: tokens.expense }}>
-                          {item.spent ? formatMinor(item.spent, currency) : '—'}
-                        </Typography>
-                        <Typography variant="caption" style={{ color: tokens.income }}>
-                          {item.received ? formatMinor(item.received, currency) : '—'}
-                        </Typography>
-                        <Typography
-                          variant="caption"
-                          style={{
-                            color: item.change && item.change > 0 ? tokens.expense : tokens.income,
-                          }}
-                        >
-                          {item.change === null
-                            ? '—'
-                            : `${item.change > 0 ? '↑' : item.change < 0 ? '↓' : '–'} ${Math.abs(item.change)}%`}
-                        </Typography>
+                        <PerfCell label="Spent">
+                          <Typography variant="caption" style={{ color: tokens.expense }}>
+                            {item.spent ? formatMinor(item.spent, currency) : '—'}
+                          </Typography>
+                        </PerfCell>
+                        <PerfCell label="Received">
+                          <Typography variant="caption" style={{ color: tokens.income }}>
+                            {item.received ? formatMinor(item.received, currency) : '—'}
+                          </Typography>
+                        </PerfCell>
+                        <PerfCell label="Vs previous">
+                          <Typography
+                            variant="caption"
+                            style={{
+                              color:
+                                item.change === null
+                                  ? tokens.foregroundMuted
+                                  : item.change > 0
+                                    ? tokens.expense
+                                    : tokens.income,
+                            }}
+                          >
+                            {item.change === null
+                              ? '—'
+                              : `${item.change > 0 ? '↑' : item.change < 0 ? '↓' : '–'} ${Math.abs(item.change)}%`}
+                          </Typography>
+                        </PerfCell>
                       </View>
                       {limitUse !== null && (
                         <Meter
                           value={Number(item.monthSpent)}
                           max={Number(item.limitMinor ?? 0n)}
                           warnAt={(item.limitAlertPercent ?? 80) / 100}
-                          detail={`${limitUse}% of ${formatMinor(item.limitMinor!, item.currency)}`}
+                          label={`${limitUse}% of ${formatMinor(item.limitMinor!, item.currency)}`}
                           thin
                         />
                       )}
@@ -690,8 +771,8 @@ export function CategoryAnalyticsScreen({
             ) : (
               <FinanceEmptyState
                 kind="search"
-                title="No matching categories."
-                description="Change the filters to see category performance."
+                title="No matching categories"
+                description="Try changing the account, currency, category, or search filters."
                 compact
               />
             )}
@@ -702,74 +783,39 @@ export function CategoryAnalyticsScreen({
   );
 }
 
-function FilterRail({
-  label,
-  values,
-  value,
-  onChange,
-}: {
-  label: string;
-  values: { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
+function compactDate(value: number) {
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(value);
+}
+function PerfCell({ label, children }: { label: string; children: React.ReactNode }) {
   const { tokens } = useTheme();
   return (
-    <View style={styles.filterLine}>
-      <Typography variant="caption" style={[styles.filterLabel, { color: tokens.foregroundMuted }]}>
+    <View style={{ gap: 1 }}>
+      <Typography variant="caption" style={{ color: tokens.foregroundSubtle, fontSize: 10 }}>
         {label}
       </Typography>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterRail}
-      >
-        {values.map((item) => (
-          <TouchableOpacity
-            key={item.value}
-            accessibilityRole="button"
-            accessibilityState={{ selected: value === item.value }}
-            onPress={() => onChange(item.value)}
-            style={[
-              styles.filterChip,
-              {
-                borderColor: value === item.value ? tokens.primary : tokens.borderSubtle,
-                backgroundColor: value === item.value ? tokens.primary : tokens.surfaceRaised,
-              },
-            ]}
-          >
-            <Typography
-              variant="caption"
-              numberOfLines={1}
-              style={{ color: value === item.value ? tokens.primaryForeground : tokens.foreground }}
-            >
-              {item.label}
-            </Typography>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      {children}
     </View>
   );
 }
 function Section({ title, note }: { title: string; note: string }) {
   const { tokens } = useTheme();
   return (
-    <View style={{ gap: 3, marginBottom: 10 }}>
-      <Typography variant="heading" style={{ fontSize: 15 }}>
-        {title}
-      </Typography>
-      <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
+    <View style={{ gap: 4, marginBottom: 10 }}>
+      <Typography variant="heading">{title}</Typography>
+      <Typography variant="caption" style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
         {note}
       </Typography>
     </View>
   );
 }
 function Metric({
+  icon,
   label,
   value,
   note,
   tone,
 }: {
+  icon: React.ReactNode;
   label: string;
   value: string;
   note: string;
@@ -778,41 +824,36 @@ function Metric({
   const { tokens } = useTheme();
   return (
     <View
-      style={[
-        styles.metric,
-        { borderColor: tokens.borderSubtle, backgroundColor: tokens.surfaceRaised },
-      ]}
+      style={[styles.metric, { borderColor: tokens.borderSubtle, backgroundColor: tokens.card }]}
     >
-      <View style={[styles.metricIcon, { backgroundColor: `${tone}18` }]}>
-        <BarChart3 size={15} color={tone} />
+      <View style={[styles.metricIcon, { backgroundColor: `${tone}1f` }]}>{icon}</View>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Typography variant="caption" numberOfLines={2} style={{ color: tokens.foregroundMuted }}>
+          {label}
+        </Typography>
+        <Typography
+          variant="heading"
+          numberOfLines={1}
+          style={{ fontSize: 17, lineHeight: 22, fontVariant: ['tabular-nums'] }}
+        >
+          {value}
+        </Typography>
+        <Typography variant="caption" style={{ color: tokens.foregroundMuted, fontSize: 10 }}>
+          {note}
+        </Typography>
       </View>
-      <Typography variant="caption" numberOfLines={1} style={{ color: tokens.foregroundMuted }}>
-        {label}
-      </Typography>
-      <Typography
-        variant="bodyLarge"
-        numberOfLines={1}
-        style={{ fontSize: 16, fontVariant: ['tabular-nums'] }}
-      >
-        {value}
-      </Typography>
-      <Typography
-        variant="caption"
-        numberOfLines={1}
-        style={{ color: tokens.foregroundSubtle, fontSize: 10 }}
-      >
-        {note}
-      </Typography>
     </View>
   );
 }
 function Insight({
   icon,
+  tone,
   label,
   value,
   note,
 }: {
   icon: React.ReactNode;
+  tone: string;
   label: string;
   value: string;
   note: string;
@@ -822,18 +863,22 @@ function Insight({
     <View
       style={[
         styles.insight,
-        { borderColor: tokens.borderSubtle, backgroundColor: tokens.surfaceRaised },
+        { borderColor: tokens.borderSubtle, backgroundColor: tokens.surfaceSubtle },
       ]}
     >
-      <View style={[styles.insightIcon, { backgroundColor: tokens.surfaceSubtle }]}>{icon}</View>
+      <View style={[styles.insightIcon, { backgroundColor: `${tone}1f` }]}>{icon}</View>
       <View style={{ flex: 1, gap: 2 }}>
         <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
           {label}
         </Typography>
-        <Typography variant="bodyLarge" numberOfLines={1} style={{ fontSize: 13 }}>
+        <Typography
+          variant="bodyLarge"
+          numberOfLines={1}
+          style={{ fontSize: 14, fontFamily: 'Manrope_700Bold' }}
+        >
           {value}
         </Typography>
-        <Typography variant="caption" style={{ color: tokens.foregroundSubtle }}>
+        <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
           {note}
         </Typography>
       </View>
@@ -842,8 +887,9 @@ function Insight({
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 40, gap: 10 },
-  heading: { gap: 2, marginBottom: 2 },
+  page: { paddingHorizontal: 18, gap: 10 },
+  headingRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginBottom: 4 },
+  heading: { flex: 1, minWidth: 0, gap: 4 },
   search: {
     minHeight: 45,
     flexDirection: 'row',
@@ -860,63 +906,71 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     backgroundColor: 'transparent',
   },
-  filterLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  filterLabel: { width: 62 },
-  filterRail: { flexDirection: 'row', gap: 6 },
-  filterChip: {
-    minHeight: 31,
-    justifyContent: 'center',
-    paddingHorizontal: 10,
+  selectGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  selectCell: { flexGrow: 1, flexBasis: '46%', minWidth: 0 },
+  toolbar: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 4,
     borderWidth: 1,
+    borderRadius: 12,
+  },
+  toolbarItem: {
+    flex: 1,
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
     borderRadius: 9,
   },
-  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   metric: {
-    flex: 1,
-    minWidth: '46%',
-    minHeight: 91,
+    flexGrow: 1,
+    flexBasis: '46%',
+    minWidth: 0,
+    minHeight: 92,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     padding: 10,
     borderWidth: 1,
     borderRadius: 13,
-    gap: 4,
-  },
-  metricIcon: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    marginBottom: 2,
-  },
-  card: {
-    padding: 13,
-    borderWidth: 1,
-    borderRadius: 14,
     gap: 8,
   },
-  usageRow: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 4 },
-  usageLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  insight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    padding: 10,
-    borderWidth: 1,
-    borderRadius: 11,
-    marginBottom: 3,
-  },
-  insightIcon: {
-    width: 32,
-    height: 32,
+  metricIcon: {
+    width: 30,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 9,
+  },
+  card: {
+    padding: 15,
+    borderWidth: 1,
+    borderRadius: 16,
+    gap: 8,
+  },
+  usageRow: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 4 },
+  insight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  insightIcon: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
   },
   performanceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   performanceTitle: { flexDirection: 'row', alignItems: 'center', gap: 5 },

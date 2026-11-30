@@ -1051,6 +1051,70 @@ export async function markOperationSynced(
   notify(userId);
 }
 
+export type ProfileDefaultField =
+  'defaultAccountId' | 'defaultExpenseCategoryId' | 'defaultIncomeCategoryId';
+
+/**
+ * Settles a queued default the server will never accept (its account or category is archived
+ * or gone): the entry is dropped instead of waiting for a manual retry, and the local profile
+ * forgets that default unless a newer choice already replaced it.
+ */
+export async function dropRejectedDefault(
+  userId: string,
+  localId: string,
+  field: ProfileDefaultField,
+  rejectedId: string,
+): Promise<void> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  db.withTransactionSync(() => {
+    const entry = db.getFirstSync<{ entityType: string | null; recordId: string | null }>(
+      'SELECT entityType, recordId FROM outbox WHERE userId = ? AND localId = ?',
+      userId,
+      localId,
+    );
+    const profile = db.getFirstSync<{ payload: string }>(
+      'SELECT payload FROM appProfile WHERE userId = ?',
+      userId,
+    );
+    if (profile) {
+      const record = decode<LocalRecord>(profile.payload);
+      if (record[field] === rejectedId) {
+        const { [field]: _rejected, ...rest } = record;
+        void _rejected;
+        db.runSync('UPDATE appProfile SET payload = ? WHERE userId = ?', encode(rest), userId);
+      }
+    }
+    db.runSync(
+      "UPDATE outbox SET status = 'synced', lastError = NULL, nextRetryAt = NULL WHERE userId = ? AND localId = ?",
+      userId,
+      localId,
+    );
+    if (entry?.entityType && entry.recordId) {
+      const stillQueued = db.getFirstSync<{ localId: string }>(
+        `SELECT localId FROM outbox
+         WHERE userId = ? AND entityType = ? AND recordId = ?
+           AND status IN ('pending', 'failed', 'syncing', 'conflict')
+         LIMIT 1`,
+        userId,
+        entry.entityType,
+        entry.recordId,
+      );
+      // With nothing else queued for the profile, cloud changes apply to it again directly.
+      if (!stillQueued)
+        db.runSync(
+          'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
+          userId,
+          entry.entityType,
+          entry.recordId,
+        );
+    }
+  });
+  await persistLocalDatabase();
+  notify(userId);
+}
+
 export async function retryFailed(userId: string): Promise<void> {
   requireUser(userId);
   await initializeLocalDatabase();

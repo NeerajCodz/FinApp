@@ -9,25 +9,21 @@ import {
   type AnalyticsBreakdownItem,
   type AnalyticsPeriod,
 } from '@convex/analytics/domain';
-import { ArrowLeft, ArrowRight } from '@finapp/ui/icons/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { BarChart, BreakdownDonut, CashFlowChart, SpendingLineChart } from '@finapp/ui/analytics';
-import { DateRangePopover } from '@finapp/ui/activity';
-import { Meter } from '@finapp/ui/charts';
-import { InfoDescription, Metric, MetricPair, TransactionRow } from '@finapp/ui/finance';
-import { FinanceEmptyState } from '@finapp/ui/finance';
 import {
-  Button,
-  Empty,
-  FilterSheet,
-  IconButton,
-  QuickFiltersPopover,
-  SectionHeader,
-  Text,
-  Typography,
-  useTheme,
-} from '@finapp/ui/native';
+  AnalyticsChartPanel,
+  AnalyticsFilters,
+  AnalyticsHeader,
+  AnalyticsSummary,
+  BarChart,
+  BreakdownDonut,
+  CashFlowChart,
+  SpendingLineChart,
+} from '@finapp/ui/analytics';
+import { Meter } from '@finapp/ui/charts';
+import { FinanceEmptyState, TransactionRow } from '@finapp/ui/finance';
+import { Button, Empty, Text, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
 import { exportCsv } from '@/lib/export/csv';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
@@ -73,88 +69,59 @@ class AnalyticsErrorBoundary extends Component<AnalyticsProps, AnalyticsState> {
   }
 }
 
-function Panel({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
+const categoryChartTypes = [
+  { value: 'donut', label: 'Donut' },
+  { value: 'bars', label: 'Bars' },
+] as const;
+const dailyChartTypes = [
+  { value: 'bars', label: 'Bars' },
+  { value: 'line', label: 'Line' },
+] as const;
+
+/** Web's `finance-inline-link`: a small lime text link. */
+function InlineLink({ label, onPress }: { label: string; onPress: () => void }) {
   const { tokens } = useTheme();
   return (
-    <View
-      style={{
-        gap: 14,
-        padding: 16,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: tokens.borderSubtle,
-        backgroundColor: tokens.surfaceSubtle,
-      }}
+    <TouchableOpacity
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      onPress={onPress}
+      activeOpacity={0.65}
+      hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+      style={{ alignSelf: 'flex-start' }}
     >
-      <SectionHeader title={title} action={action} />
-      {children}
-    </View>
+      <Typography variant="small" style={{ color: tokens.primary }}>
+        {label}
+      </Typography>
+    </TouchableOpacity>
   );
 }
 
-function RankedBreakdown({
-  items,
-  totalMinor,
-  currency,
-  onSelect,
-}: {
-  items: readonly AnalyticsBreakdownItem[];
-  totalMinor: bigint;
-  currency: string;
-  onSelect: (item: AnalyticsBreakdownItem) => void;
-}) {
-  const { tokens } = useTheme();
-  if (!items.length)
-    return (
-      <FinanceEmptyState
-        kind="analytics"
-        title="No posted expenses match this period."
-        description="Choose another period or filter to see spending rankings."
-        compact
-      />
-    );
-  return (
-    <View style={{ gap: 4 }}>
-      {items.map((item, index) => {
-        const share = totalMinor > 0n ? Number((item.amountMinor * 1000n) / totalMinor) / 10 : 0;
-        return (
-          <TouchableOpacity
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${item.label}, ${formatMinor(item.amountMinor, currency)}, ${share}% of spending`}
-            onPress={() => onSelect(item)}
-            activeOpacity={0.65}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}
-          >
-            <Typography variant="caption" style={{ color: tokens.primary, width: 20 }}>
-              {String(index + 1).padStart(2, '0')}
-            </Typography>
-            <Typography
-              variant="small"
-              numberOfLines={2}
-              style={{ flex: 1, color: tokens.foreground }}
-            >
-              {item.label}
-            </Typography>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Typography variant="small" style={{ color: tokens.foreground }}>
-                {formatMinor(item.amountMinor, currency)}
-              </Typography>
-              <Typography variant="caption">{share}%</Typography>
-            </View>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
+function rangeTitle(startAt: number, endAt: number, period: AnalyticsPeriod, timeZone: string) {
+  const date = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    ...(period === 'week'
+      ? { month: 'short', day: 'numeric' }
+      : period === 'month'
+        ? { month: 'long', year: 'numeric' }
+        : { year: 'numeric' }),
+  });
+  if (period === 'year') return date.format(startAt);
+  const first = date.format(startAt);
+  const last = date.format(Math.max(startAt, endAt - 1));
+  return first === last ? first : `${first} – ${last}`;
+}
+
+function customRangeTitle(startAt: number, endAt: number, timeZone: string) {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const first = formatter.format(startAt);
+  const last = formatter.format(Math.max(startAt, endAt - 1));
+  return first === last ? first : `${first} – ${last}`;
 }
 
 function localRecord(value: unknown): Record<string, unknown> | undefined {
@@ -267,14 +234,6 @@ function AnalyticsContent() {
     ],
     [categoryState.data],
   );
-  const typeOptions: FilterOption[] = [
-    { id: 'all', label: 'All types' },
-    { id: 'expense', label: 'Expenses' },
-    { id: 'income', label: 'Income' },
-    { id: 'transfer', label: 'Transfers' },
-    { id: 'refund', label: 'Refunds' },
-    { id: 'adjustment', label: 'Adjustments' },
-  ];
   const filteredRecords = useMemo(() => {
     if (!rangeState.data) return [];
     return rangeState.data.filter((record) => {
@@ -408,43 +367,6 @@ function AnalyticsContent() {
       ),
     [groupState.data, currency, defaultCurrency],
   );
-  const flowTotals = useMemo(() => {
-    const totals = { spend: 0n, income: 0n, transfer: 0n, split: 0n, other: 0n };
-    for (const record of postedCurrentRecords) {
-      const transaction = ledgerTransaction(record);
-      if (!transaction) continue;
-      if (transaction.type === 'expense') {
-        if (typeof record.groupId === 'string' && currencyGroupIds.has(record.groupId))
-          totals.split += transaction.amountMinor;
-        else totals.spend += transaction.amountMinor;
-      } else if (transaction.type === 'income') totals.income += transaction.amountMinor;
-      else if (transaction.type === 'transfer') totals.transfer += transaction.amountMinor;
-      else totals.other += transaction.amountMinor;
-    }
-    return totals;
-  }, [postedCurrentRecords, currencyGroupIds]);
-  const flowRows = [
-    {
-      key: 'spend',
-      label: 'Personal expenses',
-      amountMinor: flowTotals.spend,
-      color: tokens.expense,
-    },
-    { key: 'income', label: 'Income', amountMinor: flowTotals.income, color: tokens.income },
-    {
-      key: 'transfer',
-      label: 'Transfers',
-      amountMinor: flowTotals.transfer,
-      color: tokens.transfer,
-    },
-    { key: 'split', label: 'Shared expenses', amountMinor: flowTotals.split, color: tokens.split },
-    {
-      key: 'other',
-      label: 'Refunds and adjustments',
-      amountMinor: flowTotals.other,
-      color: tokens.settlement,
-    },
-  ];
   const groupExpenses = useMemo(
     () =>
       postedCurrentRecords.filter((record) => {
@@ -491,7 +413,6 @@ function AnalyticsContent() {
   const groups = (groupState.data ?? []).filter(
     (group) => group.archivedAt === undefined && (group.currency ?? defaultCurrency) === currency,
   );
-  const groupIndex = useMemo(() => recordIndex(groups), [groups]);
   // Category limits are monthly: usage is this calendar month's (UTC, like the server).
   const limitProgress = useMemo(() => {
     const at = new Date(referenceAt);
@@ -577,8 +498,6 @@ function AnalyticsContent() {
     groupState.error ||
     settlementState.error;
   const hasRangeData = rangeState.covered || Boolean(rangeState.data?.length);
-  const ready =
-    !!profile && !!categoryState.data && !!accountState.data && !!rangeState.data && hasRangeData;
   const retry = () => {
     profileState.retry();
     categoryState.retry();
@@ -622,50 +541,6 @@ function AnalyticsContent() {
       ? '—'
       : `${Number(((analytics.incomeMinor - analytics.spentMinor) * 1000n) / analytics.incomeMinor) / 10}%`
     : '—';
-  const dateFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-    [timeZone],
-  );
-  const rangeLabel = `${dateFormatter.format(range.startAt)} – ${dateFormatter.format(range.endAt - 1)}`;
-  const quickFilterGroups = [
-    {
-      id: 'type',
-      label: 'Type',
-      options: typeOptions.map(({ id, label }) => ({ value: id, label })),
-      value: typeFilter,
-      onChange: (value: string) => setTypeFilter(value as AnalyticsType),
-    },
-    {
-      id: 'account',
-      label: 'Account',
-      options: accountOptions.map(({ id, label }) => ({ value: id, label })),
-      value: accountFilter,
-      onChange: setAccountFilter,
-    },
-    {
-      id: 'category',
-      label: 'Category',
-      options: categoryOptions.map(({ id, label }) => ({ value: id, label })),
-      value: categoryFilter,
-      onChange: setCategoryFilter,
-    },
-    {
-      id: 'currency',
-      label: 'Currency',
-      options: currencyOptions.map(({ id, label }) => ({ value: id, label })),
-      value: currency,
-      onChange: (value: string) => {
-        setCurrencyFilter(value);
-        setAccountFilter('all');
-      },
-    },
-  ];
   const trendBuckets = analytics?.buckets ?? [];
   const trendAxisFormatter = useMemo(
     () =>
@@ -732,138 +607,131 @@ function AnalyticsContent() {
     const transaction = ledgerTransaction(record);
     return sum + (transaction?.amountMinor ?? 0n);
   }, 0n);
-  const settlementDate = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    month: 'short',
-    day: 'numeric',
-  });
+  const recurringItems = recurringRules
+    .filter((rule) => {
+      const template = localRecord(rule.template);
+      const templateCurrency =
+        typeof template?.currency === 'string'
+          ? template.currency
+          : accounts.get(String(template?.accountId ?? ''))?.currency;
+      return (
+        (typeof templateCurrency === 'string' ? templateCurrency : defaultCurrency) === currency
+      );
+    })
+    .slice(0, 4);
+  const monthDay = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' });
+  const activeAccounts = (accountState.data ?? []).filter(
+    (account) =>
+      account.archivedAt === undefined &&
+      account.includeInAnalytics !== false &&
+      (account.currency ?? defaultCurrency) === currency,
+  );
+  const statusText = rangeState.refreshing
+    ? 'Refreshing transactions…'
+    : !isConnected
+      ? 'Offline: results include only records saved on this device.'
+      : error
+        ? 'Showing saved data; this range may be incomplete.'
+        : rangeState.covered
+          ? 'Selected server date range loaded.'
+          : 'Showing records saved on this device for this period.';
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        paddingHorizontal: 20,
-        paddingTop: insets.top + 12,
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 8,
         paddingBottom: insets.bottom + 48,
-        gap: 20,
+        gap: 14,
       }}
       showsVerticalScrollIndicator={false}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <IconButton
-          label="Go back"
-          variant="ghost"
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))}
-        >
-          <ArrowLeft size={21} color={tokens.foreground} />
-        </IconButton>
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Typography variant="title">Analytics</Typography>
-            <InfoDescription title="Analytics" description="A closer look at your local ledger" />
-          </View>
-        </View>
-        <Button size="sm" variant="outline" onPress={exportAnalytics}>
-          Export
-        </Button>
-      </View>
-      <View style={{ gap: 12 }}>
-        <View
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-        >
-          <IconButton
-            label="Previous period"
-            variant="ghost"
-            onPress={() => {
-              if (customRange) {
-                const duration = customRange.endAt - customRange.startAt;
-                setCustomRange({
-                  startAt: customRange.startAt - duration,
-                  endAt: customRange.startAt,
-                });
-              } else {
-                setReferenceAt(range.previousStartAt + 1);
-              }
-            }}
-          >
-            <ArrowLeft size={18} color={tokens.foreground} />
-          </IconButton>
-          <View style={{ flex: 1, alignItems: 'center', gap: 2 }}>
-            <DateRangePopover
-              label={rangeLabel}
-              startDate={getAnalyticsCalendarDate(customRange?.startAt ?? range.startAt, timeZone)}
-              endDate={getAnalyticsCalendarDate(
-                customRange
-                  ? Math.max(customRange.startAt, customRange.endAt - 1)
-                  : range.endAt - 1,
-                timeZone,
-              )}
-              presets={periodOptions}
-              onPresetSelect={(value) => {
-                setPeriod(value as AnalyticsPeriod);
-                setCustomRange(null);
-                setReferenceAt(Date.now());
-              }}
-              onRangeApply={(startDate, endDate) => {
-                setPeriod('month');
-                setCustomRange(getAnalyticsCustomRange(startDate, endDate, timeZone));
-              }}
-            />
-            <Typography variant="caption">{currency}</Typography>
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                setCustomRange(null);
-                setReferenceAt(Date.now());
-              }}
-            >
-              Today
-            </Button>
-          </View>
-          <IconButton
-            label="Next period"
-            variant="ghost"
-            onPress={() => {
-              if (customRange) {
-                const duration = customRange.endAt - customRange.startAt;
-                setCustomRange({
-                  startAt: customRange.endAt,
-                  endAt: customRange.endAt + duration,
-                });
-              } else {
-                setReferenceAt(range.endAt);
-              }
-            }}
-          >
-            <ArrowRight size={18} color={tokens.foreground} />
-          </IconButton>
-        </View>
-        <QuickFiltersPopover groups={quickFilterGroups} />
-      </View>
-      {!isConnected && ready && (
-        <Typography variant="caption">Offline · showing records saved on this device.</Typography>
-      )}
-      {!!ready && (
-        <Typography variant="caption">
-          {isConnected && rangeState.covered
-            ? 'Selected server date range loaded.'
-            : 'Showing records saved on this device for this period.'}
+      <AnalyticsHeader
+        onExport={exportAnalytics}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))}
+      />
+      <AnalyticsFilters
+        periods={periodOptions}
+        period={customRange ? undefined : period}
+        onPeriodChange={(value) => {
+          setPeriod(value as AnalyticsPeriod);
+          setCustomRange(null);
+          setReferenceAt(Date.now());
+        }}
+        rangeLabel={
+          customRange
+            ? customRangeTitle(customRange.startAt, customRange.endAt, timeZone)
+            : rangeTitle(range.startAt, range.endAt, period, timeZone)
+        }
+        rangeStartDate={getAnalyticsCalendarDate(customRange?.startAt ?? range.startAt, timeZone)}
+        rangeEndDate={getAnalyticsCalendarDate(
+          customRange
+            ? Math.max(customRange.startAt, customRange.endAt - 1)
+            : Math.max(range.startAt, range.endAt - 1),
+          timeZone,
+        )}
+        onRangeApply={(startDate, endDate) =>
+          setCustomRange(getAnalyticsCustomRange(startDate, endDate, timeZone))
+        }
+        onPrevious={() => {
+          if (customRange) {
+            const duration = customRange.endAt - customRange.startAt;
+            setCustomRange({ startAt: customRange.startAt - duration, endAt: customRange.startAt });
+          } else {
+            setReferenceAt(range.previousStartAt + 1);
+          }
+        }}
+        onNext={() => {
+          if (customRange) {
+            const duration = customRange.endAt - customRange.startAt;
+            setCustomRange({ startAt: customRange.endAt, endAt: customRange.endAt + duration });
+          } else {
+            setReferenceAt(range.endAt);
+          }
+        }}
+        onToday={() => {
+          setCustomRange(null);
+          setReferenceAt(Date.now());
+        }}
+        canNavigate
+        currency={currency}
+        currencies={currencyOptions.map((item) => item.id)}
+        onCurrencyChange={(value) => {
+          setCurrencyFilter(value);
+          setAccountFilter('all');
+        }}
+        account={accountFilter}
+        accounts={accountOptions
+          .filter((item) => item.id !== 'all')
+          .map((item) => ({ value: item.id, label: item.label }))}
+        onAccountChange={setAccountFilter}
+        category={categoryFilter}
+        categories={categoryOptions
+          .filter((item) => item.id !== 'all')
+          .map((item) => ({ value: item.id, label: item.label }))}
+        onCategoryChange={setCategoryFilter}
+        type={typeFilter}
+        onTypeChange={(value) => setTypeFilter(value as AnalyticsType)}
+      />
+      <View
+        accessibilityRole={error ? 'alert' : 'text'}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+      >
+        <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
+          {statusText}
         </Typography>
-      )}
-      {!!error && (
-        <View style={{ gap: 10 }} accessibilityRole="alert">
-          <Typography variant="small">
-            {analytics && hasRangeData
-              ? 'Showing saved data. Refresh failed; some summaries may be incomplete.'
-              : 'Analytics data is unavailable.'}
+        {!!error && (
+          <Button size="sm" variant="outline" onPress={retry}>
+            Retry
+          </Button>
+        )}
+        {!!error && !(analytics && hasRangeData) && (
+          <Typography variant="caption" style={{ color: tokens.destructive }}>
+            Local finance data could not be loaded.
           </Typography>
-          <Button onPress={retry}>Retry</Button>
-        </View>
-      )}
-      {!!rangeState.refreshing && (
-        <Typography variant="caption">Refreshing transactions…</Typography>
-      )}
+        )}
+      </View>
       {!userId || (profileState.data && !profile) ? (
         <Empty
           title="Analytics unavailable"
@@ -877,137 +745,100 @@ function AnalyticsContent() {
         analytics &&
         hasRangeData && (
           <>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {[
+            <AnalyticsSummary
+              metrics={[
                 {
-                  label: 'Total spent',
+                  label: 'Total Spent',
+                  icon: 'spent',
                   value: formatMinor(analytics.spentMinor, currency),
                   color: tokens.expense,
+                  detail: comparison,
                 },
                 {
-                  label: 'Total income',
+                  label: 'Total Income',
+                  icon: 'income',
                   value: formatMinor(analytics.incomeMinor, currency),
                   color: tokens.income,
                 },
                 {
-                  label: 'Net cash flow',
+                  label: 'Net Cash Flow',
+                  icon: 'net',
                   value: formatMinor(analytics.incomeMinor - analytics.spentMinor, currency),
                   color:
                     analytics.incomeMinor >= analytics.spentMinor ? tokens.income : tokens.expense,
                 },
-                { label: 'Savings rate', value: savingsRate, color: tokens.primary },
+                {
+                  label: 'Savings Rate',
+                  icon: 'savings',
+                  value: savingsRate,
+                  color: tokens.primary,
+                },
                 {
                   label: 'Transactions',
+                  icon: 'transactions',
                   value: String(transactionCount),
                   color: tokens.foreground,
                 },
-              ].map((item) => (
-                <View
-                  key={item.label}
-                  style={{
-                    flexGrow: 1,
-                    flexBasis: '46%',
-                    minWidth: 142,
-                    gap: 8,
-                    padding: 14,
-                    borderRadius: 16,
-                    borderWidth: 1,
-                    borderColor: tokens.borderSubtle,
-                    backgroundColor: tokens.surfaceSubtle,
-                  }}
-                >
-                  <Metric label={item.label} value={item.value} />
-                  <View
-                    style={{ height: 2, width: 30, borderRadius: 2, backgroundColor: item.color }}
-                  />
-                </View>
-              ))}
-            </View>
+              ]}
+            />
             {transactionCount === 0 && (
-              <FinanceEmptyState
-                kind="activity"
-                title="No activity in this period."
-                description="Record a transaction to start seeing trends from your local finance data."
-                action={
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onPress={() => router.push('/transaction/new' as never)}
-                  >
-                    Add transaction
-                  </Button>
-                }
-              />
+              <View
+                style={{
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: tokens.borderSubtle,
+                  backgroundColor: tokens.card,
+                }}
+              >
+                <FinanceEmptyState
+                  kind="analytics"
+                  title="No activity in this period"
+                  description="Record a transaction to start seeing trends from your local finance data."
+                  action={
+                    <InlineLink
+                      label="Add transaction"
+                      onPress={() => router.push('/transaction/new' as never)}
+                    />
+                  }
+                />
+              </View>
             )}
-            <Panel title="Cash flow">
-              <CashFlowChart
-                buckets={analytics.buckets}
-                currency={currency}
-                timeZone={timeZone}
-                onSelectBucket={(bucket) =>
-                  router.push({
-                    pathname: '/(tabs)/activity',
-                    params: {
-                      period,
-                      startAt: String(bucket.startAt),
-                      endAt: String(bucket.endAt),
-                    },
-                  } as never)
-                }
-              />
-            </Panel>
-            <Panel title={period === 'year' ? 'Monthly spending trend' : 'Daily spending trend'}>
-              <FilterSheet
-                label="Chart"
-                title="Spending trend chart type"
-                options={[
-                  { label: 'Bars', value: 'bars' },
-                  { label: 'Line', value: 'line' },
-                ]}
-                value={dailyChartType}
-                onChange={(value) => setDailyChartType(value as 'bars' | 'line')}
-              />
-              {analytics.buckets.some((bucket) => bucket.amountMinor > 0n) ? (
-                dailyChartType === 'bars' ? (
-                  <BarChart
-                    values={chartValues(analytics.buckets.map((bucket) => bucket.amountMinor))}
-                    labels={trendLabels}
-                    details={trendDetails}
-                    amounts={trendAmounts}
-                    highlightIndex={currentBucket >= 0 ? currentBucket : undefined}
-                  />
-                ) : (
-                  <SpendingLineChart
-                    values={chartValues(analytics.buckets.map((bucket) => bucket.amountMinor))}
-                    labels={[
-                      trendBuckets[0]?.label ?? 'Start',
-                      trendBuckets.at(-1)?.label ?? 'End',
-                    ]}
-                    xLabels={trendLabels}
-                    details={trendDetails}
-                    amounts={trendAmounts}
-                  />
-                )
+            <AnalyticsChartPanel
+              title="Cash flow"
+              description="Select a period to inspect its activity"
+            >
+              {analytics.buckets.length ? (
+                <CashFlowChart
+                  buckets={analytics.buckets}
+                  currency={currency}
+                  timeZone={timeZone}
+                  onSelectBucket={(bucket) =>
+                    router.push({
+                      pathname: '/(tabs)/activity',
+                      params: {
+                        period,
+                        startAt: String(bucket.startAt),
+                        endAt: String(bucket.endAt),
+                      },
+                    } as never)
+                  }
+                />
               ) : (
                 <FinanceEmptyState
                   kind="analytics"
-                  title="No posted expenses to chart."
-                  description="Choose another period or record an expense to see spending trends."
                   compact
+                  title="No cash flow in this period"
+                  description="Cash flow will appear when you record income or expenses in this period."
                 />
               )}
-            </Panel>
-            <Panel title="Spending by category">
-              <FilterSheet
-                label="Chart"
-                title="Category chart type"
-                options={[
-                  { label: 'Donut', value: 'donut' },
-                  { label: 'Bars', value: 'bars' },
-                ]}
-                value={categoryChartType}
-                onChange={(value) => setCategoryChartType(value as 'donut' | 'bars')}
-              />
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
+              title="Spending by category"
+              description={`Posted expenses · ${currency}`}
+              chartType={categoryChartType}
+              chartTypes={categoryChartTypes}
+              onChartTypeChange={(value) => setCategoryChartType(value as 'donut' | 'bars')}
+            >
               {categoryChartType === 'donut' ? (
                 <BreakdownDonut
                   items={analytics.categoryBreakdown}
@@ -1034,144 +865,132 @@ function AnalyticsContent() {
               ) : (
                 <FinanceEmptyState
                   kind="analytics"
-                  title="No posted expenses in this period."
-                  description="Category spending will appear when expenses are recorded."
                   compact
+                  title="No posted expenses"
+                  description="Posted expenses in this period will appear here."
                 />
               )}
-            </Panel>
-            <Panel
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
+              title="Daily spending"
+              description={`${period === 'year' ? 'Monthly totals' : 'Posted expense totals'} · ${currency}`}
+              chartType={dailyChartType}
+              chartTypes={dailyChartTypes}
+              onChartTypeChange={(value) => setDailyChartType(value as 'bars' | 'line')}
+            >
+              {analytics.buckets.some((bucket) => bucket.amountMinor > 0n) ? (
+                dailyChartType === 'bars' ? (
+                  <BarChart
+                    values={chartValues(analytics.buckets.map((bucket) => bucket.amountMinor))}
+                    labels={trendLabels}
+                    details={trendDetails}
+                    amounts={trendAmounts}
+                    highlightIndex={currentBucket >= 0 ? currentBucket : undefined}
+                  />
+                ) : (
+                  <SpendingLineChart
+                    values={chartValues(analytics.buckets.map((bucket) => bucket.amountMinor))}
+                    labels={[
+                      trendBuckets[0]?.label ?? 'Start',
+                      trendBuckets.at(-1)?.label ?? 'End',
+                    ]}
+                    xLabels={trendLabels}
+                    details={trendDetails}
+                    amounts={trendAmounts}
+                  />
+                )
+              ) : (
+                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
+                  No daily spending in this period.
+                </Typography>
+              )}
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
               title="Accounts & balances"
-              action={
-                <Button size="sm" variant="ghost" onPress={() => router.push('/accounts' as never)}>
-                  All accounts
-                </Button>
-              }
+              description={`Current balances and expense share · ${currency}`}
             >
               {accountState.loading || transactionState.loading ? (
                 <Typography variant="small">Loading account balances…</Typography>
-              ) : accountState.data?.filter(
-                  (account) =>
-                    account.archivedAt === undefined &&
-                    (account.currency ?? defaultCurrency) === currency,
-                ).length ? (
-                <View style={{ gap: 2 }}>
-                  {accountState.data
-                    .filter(
-                      (account) =>
-                        account.archivedAt === undefined &&
-                        (account.currency ?? defaultCurrency) === currency,
-                    )
-                    .map((account) => {
-                      const id = recordId(account);
-                      if (!id) return null;
-                      const aliases = recordIds(account);
-                      const balance = accountBalances.get(id);
-                      const breakdown = analytics.accountBreakdown.find((item) =>
-                        aliases.includes(item.id),
-                      );
-                      const spentMinor = breakdown?.amountMinor ?? 0n;
-                      return (
-                        <TouchableOpacity
-                          key={id}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open ${String(account.name ?? 'Account')} account`}
-                          onPress={() => {
-                            if (balance === undefined && breakdown) {
-                              navigate('account', breakdown);
-                              return;
-                            }
-                            router.push({ pathname: '/account/[id]', params: { id } } as never);
-                          }}
-                          activeOpacity={0.7}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 10,
-                            paddingVertical: 8,
-                            borderBottomWidth: 1,
-                            borderColor: tokens.borderSubtle,
-                          }}
-                        >
-                          <View style={{ flex: 1, gap: 3 }}>
-                            <Typography variant="small" numberOfLines={1}>
-                              {typeof account.name === 'string'
-                                ? displayAccountName(account.name)
-                                : 'Account'}
-                            </Typography>
-                            <Typography variant="caption">
-                              {balance === undefined ? 'Posted expenses' : 'Current balance'}
-                            </Typography>
-                          </View>
-                          <View style={{ alignItems: 'flex-end', gap: 2 }}>
-                            <Typography variant="small">
-                              {formatMinor(balance ?? spentMinor, currency)}
-                            </Typography>
-                            <Typography variant="caption">
-                              {formatMinor(spentMinor, currency)} spent
-                            </Typography>
-                          </View>
-                        </TouchableOpacity>
-                      );
-                    })}
+              ) : activeAccounts.length ? (
+                <View>
+                  {activeAccounts.map((account) => {
+                    const id = recordId(account);
+                    if (!id) return null;
+                    const aliases = recordIds(account);
+                    const balance = accountBalances.get(id);
+                    const breakdown = analytics.accountBreakdown.find((item) =>
+                      aliases.includes(item.id),
+                    );
+                    const spentMinor = breakdown?.amountMinor ?? 0n;
+                    return (
+                      <TouchableOpacity
+                        key={id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${String(account.name ?? 'Account')} account`}
+                        onPress={() => {
+                          if (balance === undefined && breakdown) {
+                            navigate('account', breakdown);
+                            return;
+                          }
+                          router.push({ pathname: '/account/[id]', params: { id } } as never);
+                        }}
+                        activeOpacity={0.7}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          paddingVertical: 7,
+                          borderBottomWidth: 1,
+                          borderColor: tokens.borderSubtle,
+                        }}
+                      >
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Typography
+                            variant="small"
+                            numberOfLines={1}
+                            style={{ color: tokens.foreground }}
+                          >
+                            {typeof account.name === 'string'
+                              ? displayAccountName(account.name)
+                              : 'Account'}
+                          </Typography>
+                          <Typography variant="caption">
+                            {balance === undefined ? 'Posted expenses' : 'Balance'}
+                          </Typography>
+                        </View>
+                        <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                          <Typography variant="small" style={{ color: tokens.foreground }}>
+                            {formatMinor(balance ?? spentMinor, currency)}
+                          </Typography>
+                          <Typography variant="caption">
+                            {formatMinor(spentMinor, currency)} spent
+                          </Typography>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               ) : (
                 <FinanceEmptyState
                   kind="account"
-                  title="No account activity."
-                  description="Accounts in this currency will appear here."
                   compact
+                  title="No account activity"
+                  description="Accounts in this currency will appear here."
                 />
               )}
-            </Panel>
-            <Panel title="Transaction mix">
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {flowRows.map((item) => (
-                  <View
-                    key={item.key}
-                    style={{
-                      minWidth: '46%',
-                      flexGrow: 1,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 8,
-                      paddingVertical: 4,
-                    }}
-                  >
-                    <View
-                      style={{ width: 8, height: 8, borderRadius: 5, backgroundColor: item.color }}
-                    />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Typography variant="caption">{item.label}</Typography>
-                      <Typography variant="small" style={{ color: tokens.foreground }}>
-                        {formatMinor(item.amountMinor, currency)}
-                      </Typography>
-                    </View>
-                  </View>
-                ))}
-              </View>
-              <Typography variant="caption">
-                Shared expenses are also included in total spent.
-              </Typography>
-            </Panel>
-            <Panel title="Compared with last period">
-              <Typography variant="heading">{comparison}</Typography>
-              <Text style={{ color: tokens.foregroundMuted }}>
-                Previously spent {formatMinor(analytics.previousSpentMinor, currency)}
-              </Text>
-            </Panel>
-            <Panel
+              <InlineLink label="All accounts" onPress={() => router.push('/accounts' as never)} />
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
               title="Category limits"
+              description="Spent this month against each limit"
               action={
-                <Button size="sm" variant="ghost" onPress={() => router.push('/categories')}>
-                  View all
-                </Button>
+                <InlineLink label="View all" onPress={() => router.push('/categories' as never)} />
               }
             >
               {categoryState.loading ? (
                 <Typography variant="small">Loading categories…</Typography>
               ) : limitProgress.length ? (
-                <View style={{ gap: 18 }}>
+                <View style={{ gap: 14 }}>
                   {limitProgress.slice(0, 4).map((item) => {
                     const id = recordId(item.category);
                     return (
@@ -1198,232 +1017,170 @@ function AnalyticsContent() {
               ) : (
                 <FinanceEmptyState
                   kind="budget"
-                  title="No category limits yet."
-                  description="Set a monthly limit on a category to see its usage here."
                   compact
+                  title="No category limits yet"
+                  description="Set a monthly limit on a category to keep an eye on your plan."
                   action={
-                    <Button size="sm" variant="outline" onPress={() => router.push('/categories')}>
-                      Set a category limit
-                    </Button>
+                    <InlineLink
+                      label="Set a category limit"
+                      onPress={() => router.push('/categories' as never)}
+                    />
                   }
                 />
               )}
-            </Panel>
-            <Panel
-              title="Recurring"
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
+              title="Recurring & subscriptions"
+              description="Saved recurring payments"
               action={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => router.push('/recurring' as never)}
-                >
-                  View all
-                </Button>
+                <InlineLink label="View all" onPress={() => router.push('/recurring' as never)} />
               }
             >
               {recurringState.loading ? (
-                <Typography variant="small">Loading saved reminders…</Typography>
-              ) : recurringState.data ? (
-                recurringRules.length ? (
-                  <View style={{ gap: 10 }}>
-                    <Typography variant="caption">
-                      {recurringRules.length} active reminders
-                    </Typography>
-                    {recurringRules.slice(0, 4).map((rule) => {
-                      const template = localRecord(rule.template);
-                      const amount = template?.amountMinor;
-                      const templateCurrency = template?.currency;
-                      const next =
-                        typeof rule.nextOccurrence === 'number' ? rule.nextOccurrence : undefined;
-                      const dueLabel = next
-                        ? new Intl.DateTimeFormat('en-US', {
-                            timeZone,
-                            month: 'short',
-                            day: 'numeric',
-                          }).format(next)
-                        : 'Date not set';
-                      return (
-                        <View
-                          key={recordId(rule) || String(rule.name)}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 12,
-                            paddingVertical: 8,
-                            borderBottomWidth: 1,
-                            borderColor: tokens.borderSubtle,
-                          }}
-                        >
-                          <View style={{ flex: 1, gap: 3 }}>
-                            <Typography variant="bodyLarge" numberOfLines={1}>
-                              {typeof rule.name === 'string' ? rule.name : 'Recurring reminder'}
-                            </Typography>
-                            <Typography variant="caption">
-                              {typeof rule.frequency === 'string' ? rule.frequency : 'Scheduled'} ·
-                              next {dueLabel}
-                            </Typography>
-                          </View>
-                          {typeof amount === 'bigint' && typeof templateCurrency === 'string' && (
-                            <Typography variant="small" style={{ color: tokens.foreground }}>
-                              {formatMinor(amount, templateCurrency)}
-                            </Typography>
-                          )}
-                        </View>
-                      );
-                    })}
-                  </View>
-                ) : (
-                  <FinanceEmptyState
-                    kind="recurring"
-                    title="No active reminders."
-                    description="Upcoming recurring rules will appear here."
-                    compact
-                    action={
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onPress={() => router.push('/recurring' as never)}
+                <Typography variant="small">Loading recurring payments…</Typography>
+              ) : recurringState.error ? (
+                <Typography variant="small" accessibilityRole="alert">
+                  Recurring records could not be loaded.
+                </Typography>
+              ) : recurringItems.length ? (
+                <View style={{ gap: 10 }}>
+                  {recurringItems.map((rule) => {
+                    const template = localRecord(rule.template);
+                    const amount = template?.amountMinor;
+                    const accountCurrency = accounts.get(
+                      String(template?.accountId ?? ''),
+                    )?.currency;
+                    const ruleCurrency =
+                      typeof template?.currency === 'string'
+                        ? template.currency
+                        : typeof accountCurrency === 'string'
+                          ? accountCurrency
+                          : defaultCurrency;
+                    const next =
+                      typeof rule.nextOccurrence === 'number' ? rule.nextOccurrence : undefined;
+                    return (
+                      <View
+                        key={recordId(rule) || String(rule.name)}
+                        style={{ flexDirection: 'row', gap: 10 }}
                       >
-                        Open recurring
-                      </Button>
-                    }
-                  />
-                )
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Typography
+                            variant="small"
+                            numberOfLines={1}
+                            style={{ color: tokens.foreground }}
+                          >
+                            {typeof rule.name === 'string' ? rule.name : 'Recurring payment'}
+                          </Typography>
+                          <Typography variant="caption">
+                            {typeof rule.frequency === 'string' ? rule.frequency : 'Scheduled'}
+                          </Typography>
+                        </View>
+                        <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                          <Typography variant="small" style={{ color: tokens.foreground }}>
+                            {typeof amount === 'bigint' ? formatMinor(amount, ruleCurrency) : '—'}
+                          </Typography>
+                          <Typography variant="caption">
+                            {next ? monthDay.format(next) : 'Date unavailable'}
+                          </Typography>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
               ) : (
-                <Typography variant="small">Saved recurring data is unavailable.</Typography>
+                <FinanceEmptyState
+                  kind="recurring"
+                  compact
+                  title="No recurring payments"
+                  description="Enabled recurring records will be listed here."
+                />
               )}
-            </Panel>
-            <Panel
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
               title="Groups, splits & settlements"
+              description="Shared records in this range"
               action={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => router.push('/(tabs)/people' as never)}
-                >
-                  View groups
-                </Button>
+                <InlineLink label="View groups" onPress={() => router.push('/groups' as never)} />
               }
             >
-              <MetricPair
-                left={{ label: 'Active groups', value: String(groups.length) }}
-                right={{
-                  label: 'Shared expenses',
-                  value: formatMinor(sharedExpenseMinor, currency),
-                }}
-              />
-              <View style={{ height: 1, backgroundColor: tokens.borderSubtle }} />
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
-                <Typography variant="caption">Settlements in this period</Typography>
-                <Typography variant="small" style={{ color: tokens.foreground }}>
-                  {formatMinor(settlementsMinor, currency)} · {settlements.length}
+              {groupState.loading ? (
+                <Typography variant="small">Loading groups…</Typography>
+              ) : groupState.error ? (
+                <Typography variant="small" accessibilityRole="alert">
+                  Groups could not be loaded.
                 </Typography>
-              </View>
-              {groupExpenses.length === 0 && settlements.length === 0 ? (
-                <FinanceEmptyState
-                  kind="group"
-                  title="No shared activity in this period."
-                  description="Group expenses and settlements will appear here when recorded."
-                  compact
-                />
-              ) : (
-                <View style={{ gap: 2 }}>
-                  {groupExpenses
-                    .slice()
-                    .sort((left, right) => Number(right.occurredAt) - Number(left.occurredAt))
-                    .slice(0, 3)
-                    .map((record) => {
-                      const transaction = ledgerTransaction(record);
-                      const groupId = typeof record.groupId === 'string' ? record.groupId : '';
-                      const group = groupIndex.get(groupId);
-                      const groupName =
-                        typeof group?.name === 'string' ? group.name : 'Shared expense';
-                      return (
-                        <TouchableOpacity
-                          key={recordId(record)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open ${groupName}`}
-                          onPress={() =>
-                            groupId &&
-                            router.push({
-                              pathname: '/group/[id]',
-                              params: { id: groupId },
-                            } as never)
-                          }
-                          activeOpacity={0.75}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 10,
-                            minHeight: 48,
-                          }}
-                        >
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Typography
-                              variant="small"
-                              style={{ color: tokens.foreground }}
-                              numberOfLines={1}
-                            >
-                              {transaction?.title || transaction?.merchant || groupName}
-                            </Typography>
-                            <Typography variant="caption">{groupName}</Typography>
-                          </View>
-                          <Typography variant="small" style={{ color: tokens.foreground }}>
-                            {transaction
-                              ? formatMinor(transaction.amountMinor, transaction.currency)
-                              : ''}
-                          </Typography>
-                        </TouchableOpacity>
+              ) : groups.length ? (
+                <View style={{ gap: 10 }}>
+                  {groups.map((group) => {
+                    const id = recordId(group);
+                    const aliases = recordIds(group);
+                    const amount = groupExpenses
+                      .filter((record) => aliases.includes(String(record.groupId ?? '')))
+                      .reduce(
+                        (sum, record) => sum + (ledgerTransaction(record)?.amountMinor ?? 0n),
+                        0n,
                       );
-                    })}
-                  {settlements.slice(0, 3).map((record) => {
-                    const at =
-                      typeof record.occurredAt === 'number'
-                        ? record.occurredAt
-                        : Number(record.createdAt);
-                    const groupId = typeof record.groupId === 'string' ? record.groupId : '';
-                    const group = groupIndex.get(groupId);
-                    const groupName = typeof group?.name === 'string' ? group.name : 'Settlement';
+                    const settled = settlements
+                      .filter((record) => aliases.includes(String(record.groupId ?? '')))
+                      .reduce(
+                        (sum, record) =>
+                          sum + (typeof record.amountMinor === 'bigint' ? record.amountMinor : 0n),
+                        0n,
+                      );
                     return (
                       <TouchableOpacity
-                        key={recordId(record)}
+                        key={id}
                         accessibilityRole="button"
-                        accessibilityLabel={`Open ${groupName} settlement`}
+                        accessibilityLabel={`Open ${String(group.name ?? 'Shared group')}`}
                         onPress={() =>
-                          groupId &&
-                          router.push({ pathname: '/group/[id]', params: { id: groupId } } as never)
+                          id && router.push({ pathname: '/group/[id]', params: { id } } as never)
                         }
                         activeOpacity={0.75}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 10,
-                          minHeight: 44,
-                        }}
+                        style={{ flexDirection: 'row', gap: 10 }}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <Typography variant="small" style={{ color: tokens.foreground }}>
-                            {groupName} settlement
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Typography
+                            variant="small"
+                            numberOfLines={1}
+                            style={{ color: tokens.foreground }}
+                          >
+                            {typeof group.name === 'string' ? group.name : 'Shared group'}
                           </Typography>
-                          <Typography variant="caption">{settlementDate.format(at)}</Typography>
+                          <Typography variant="caption">Shared expenses</Typography>
                         </View>
-                        <Typography variant="small" style={{ color: tokens.primary }}>
-                          {typeof record.amountMinor === 'bigint'
-                            ? formatMinor(record.amountMinor, currency)
-                            : ''}
-                        </Typography>
+                        <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                          <Typography variant="small" style={{ color: tokens.foreground }}>
+                            {formatMinor(amount, currency)}
+                          </Typography>
+                          <Typography variant="caption">
+                            Settled {formatMinor(settled, currency)}
+                          </Typography>
+                        </View>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
+              ) : (
+                <FinanceEmptyState
+                  kind="group"
+                  compact
+                  title="No shared groups"
+                  description="Group activity will appear after you join or create a group."
+                />
               )}
-              {groupState.error || settlementState.error ? (
-                <Typography variant="caption">
-                  Some saved group or settlement records are unavailable.
-                </Typography>
-              ) : null}
-            </Panel>
-            <Panel title={typeFilter === 'income' ? 'Top income' : 'Top transactions'}>
+              <Typography variant="caption">
+                Total shared expenses {formatMinor(sharedExpenseMinor, currency)} · settlements{' '}
+                {formatMinor(settlementsMinor, currency)}
+              </Typography>
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
+              title={typeFilter === 'income' ? 'Top income' : 'Top transactions'}
+              description={
+                typeFilter === 'income'
+                  ? 'Highest posted income in this period'
+                  : 'Highest posted expenses in this period'
+              }
+            >
               {topTransactions.length ? (
                 topTransactions.map((record) => {
                   const row = transactionRow(record, accounts, categories, timeZone);
@@ -1439,44 +1196,63 @@ function AnalyticsContent() {
               ) : (
                 <FinanceEmptyState
                   kind="transaction"
-                  title={typeFilter === 'income' ? 'No income yet.' : 'No transactions to rank.'}
-                  description="Posted transactions matching this period and filter will appear here."
                   compact
+                  title={typeFilter === 'income' ? 'No income yet' : 'No expenses yet'}
+                  description={`Posted ${typeFilter === 'income' ? 'income' : 'expenses'} in this period will appear here.`}
                 />
               )}
-            </Panel>
-            <Panel title="Top merchants">
-              <RankedBreakdown
-                items={analytics.merchantBreakdown}
-                totalMinor={analytics.spentMinor}
-                currency={currency}
-                onSelect={(item) => navigate('merchant', item)}
-              />
-            </Panel>
-            <Panel title="Category breakdown">
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
+              title="Top merchants"
+              description={`Posted expenses · ${currency}`}
+            >
+              {analytics.merchantBreakdown.length ? (
+                <View style={{ gap: 4 }}>
+                  {analytics.merchantBreakdown.slice(0, 7).map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.label}, ${formatMinor(item.amountMinor, currency)}`}
+                      onPress={() => navigate('merchant', item)}
+                      activeOpacity={0.65}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        minHeight: 36,
+                      }}
+                    >
+                      <Typography
+                        variant="small"
+                        numberOfLines={1}
+                        style={{ flex: 1, color: tokens.foreground }}
+                      >
+                        {item.label}
+                      </Typography>
+                      <Typography variant="small" style={{ color: tokens.foreground }}>
+                        {formatMinor(item.amountMinor, currency)}
+                      </Typography>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : (
+                <FinanceEmptyState
+                  kind="transaction"
+                  compact
+                  title="No merchant totals"
+                  description="Merchant totals will appear when expenses are recorded in this range."
+                />
+              )}
+            </AnalyticsChartPanel>
+            <AnalyticsChartPanel
+              title="Category breakdown"
+              description="Counts and share of selected-range spend"
+            >
               {analytics.categoryBreakdown.length ? (
-                <View style={{ gap: 0 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      gap: 8,
-                      paddingBottom: 8,
-                      borderBottomWidth: 1,
-                      borderColor: tokens.borderSubtle,
-                    }}
-                  >
-                    <View style={{ width: 24 }} />
-                    <Typography variant="caption" style={{ flex: 1 }}>
-                      Category
-                    </Typography>
-                    <Typography variant="caption" style={{ width: 46, textAlign: 'right' }}>
-                      Count
-                    </Typography>
-                    <Typography variant="caption" style={{ width: 88, textAlign: 'right' }}>
-                      Amount
-                    </Typography>
-                  </View>
+                <View>
                   {analytics.categoryBreakdown.map((item, index) => {
+                    const count = categoryCounts.get(item.id) ?? 0;
                     const share =
                       analytics.spentMinor > 0n
                         ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10
@@ -1492,7 +1268,7 @@ function AnalyticsContent() {
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 8,
-                          minHeight: 48,
+                          paddingVertical: 6,
                           borderBottomWidth: 1,
                           borderColor: tokens.borderSubtle,
                         }}
@@ -1500,34 +1276,34 @@ function AnalyticsContent() {
                         <Typography variant="caption" style={{ width: 24, color: tokens.primary }}>
                           {String(index + 1).padStart(2, '0')}
                         </Typography>
-                        <Typography
-                          variant="small"
-                          numberOfLines={1}
-                          style={{ flex: 1, color: tokens.foreground }}
-                        >
-                          {item.label}
-                        </Typography>
-                        <Typography variant="caption" style={{ width: 46, textAlign: 'right' }}>
-                          {categoryCounts.get(item.id) ?? 0}
-                        </Typography>
-                        <View style={{ width: 88, alignItems: 'flex-end' }}>
+                        <View style={{ flex: 1, gap: 2 }}>
                           <Typography
                             variant="small"
-                            style={{ color: tokens.foreground }}
                             numberOfLines={1}
+                            style={{ color: tokens.foreground }}
                           >
-                            {formatMinor(item.amountMinor, currency)}
+                            {item.label}
                           </Typography>
-                          <Typography variant="caption">{share}%</Typography>
+                          <Typography variant="caption">
+                            {count} transactions · {share}%
+                          </Typography>
                         </View>
+                        <Typography variant="small" style={{ color: tokens.foreground }}>
+                          {formatMinor(item.amountMinor, currency)}
+                        </Typography>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
               ) : (
-                <Typography variant="small">No posted expenses to break down.</Typography>
+                <FinanceEmptyState
+                  kind="category"
+                  compact
+                  title="No category totals"
+                  description="Category totals will appear when categorized expenses are recorded."
+                />
               )}
-            </Panel>
+            </AnalyticsChartPanel>
           </>
         )
       )}

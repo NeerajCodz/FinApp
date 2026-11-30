@@ -1,5 +1,6 @@
 import React from 'react';
-import { Platform, Pressable, Switch as NativeSwitch, TouchableOpacity, View } from 'react-native';
+import { Platform, Switch as NativeSwitch, TouchableOpacity, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { Check } from 'lucide-react-native';
 import { getTouchTargetStyle } from './touch-target';
 import { useTheme } from './ThemeProvider';

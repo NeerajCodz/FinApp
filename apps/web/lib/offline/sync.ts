@@ -1,5 +1,6 @@
 import {
   areDependenciesMapped,
+  dropRejectedDefault,
   listOutbox,
   markOperationSynced,
   markSynced,
@@ -9,7 +10,7 @@ import {
   type OutboxEntry,
   type SyncReceipt,
 } from './repository';
-import { outboxErrorText, syncErrorCode } from '@finapp/ui/finance/sync-errors';
+import { outboxErrorText, rejectedDefault, syncErrorCode } from '@finapp/ui/finance/sync-errors';
 
 /**
  * Bulk writes (one call for many records) settle as operations: their receipt's entity is not
@@ -19,7 +20,7 @@ const BULK_OPERATIONS = new Set(['notification.markAllRead']);
 
 export type SyncResult = {
   localId: string;
-  status: 'synced' | 'failed' | 'conflict';
+  status: 'synced' | 'dropped' | 'failed' | 'conflict';
   retryAfter?: number;
 };
 
@@ -88,6 +89,14 @@ export async function syncOutbox(
         else await markOperationSynced(userId, current.localId, receipt);
         results.push({ localId: current.localId, status: 'synced' });
       } catch (error) {
+        // A default naming an archived or deleted record can never sync: drop it, not retry.
+        const rejected = rejectedDefault(current, error);
+        if (rejected) {
+          await dropRejectedDefault(userId, current.localId, rejected.field, rejected.id);
+          results.push({ localId: current.localId, status: 'dropped' });
+          if (results.length >= 25) break;
+          continue;
+        }
         // Convex wraps server errors, so match the code inside the message, not the whole text.
         const isConflict = syncErrorCode(error) === 'TRANSACTION_CHANGED';
         const retryCount = current.retryCount + 1;

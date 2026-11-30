@@ -1,5 +1,6 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Switch, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from '@finapp/ui/icons/native';
 import { Button, Input, Label, Text, Typography, useTheme } from '@finapp/ui/native';

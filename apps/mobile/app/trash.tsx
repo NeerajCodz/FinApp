@@ -1,5 +1,6 @@
 import React from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
+import { Pressable } from '@finapp/ui/native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
@@ -85,8 +86,8 @@ export default function TrashScreen() {
       subtitle={
         data
           ? data.retentionDays > 0
-            ? `Deleted for good after ${data.retentionDays} ${data.retentionDays === 1 ? 'day' : 'days'}`
-            : 'Kept until you delete them'
+            ? `Items are deleted for good after ${data.retentionDays} ${data.retentionDays === 1 ? 'day' : 'days'}`
+            : 'Items stay until you delete them'
           : 'Deleted items you can restore'
       }
       onBack={back}
@@ -106,35 +107,39 @@ export default function TrashScreen() {
             ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in Trash`
             : 'Trash is empty'
         }
-        description="Restore brings an item back as it was. Chat messages aren’t kept in Trash."
+        description="Restore brings an item back exactly as it was. Chat messages aren’t kept in Trash."
         action={
           items.length ? (
             <Pressable
               accessibilityRole="button"
               onPress={() =>
-                Alert.alert('Empty Trash?', 'Everything here is deleted for good.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Empty',
-                    style: 'destructive',
-                    onPress: () =>
-                      void run(async () => {
-                        let complete = false;
-                        for (let round = 0; round < 50; round += 1) {
-                          const result = await empty({});
-                          if (result.inProgress) {
-                            await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
-                            continue;
+                Alert.alert(
+                  'Empty Trash?',
+                  'Delete everything in Trash for good? This can’t be undone.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Empty Trash',
+                      style: 'destructive',
+                      onPress: () =>
+                        void run(async () => {
+                          let complete = false;
+                          for (let round = 0; round < 50; round += 1) {
+                            const result = await empty({});
+                            if (result.inProgress) {
+                              await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
+                              continue;
+                            }
+                            if (!result.more) {
+                              complete = true;
+                              break;
+                            }
                           }
-                          if (!result.more) {
-                            complete = true;
-                            break;
-                          }
-                        }
-                        if (!complete) throw new Error('TRASH_EMPTY_IN_PROGRESS');
-                      }, 'Trash emptied'),
-                  },
-                ])
+                          if (!complete) throw new Error('TRASH_EMPTY_IN_PROGRESS');
+                        }, 'Trash emptied'),
+                    },
+                  ],
+                )
               }
               style={{
                 height: 36,
@@ -145,7 +150,9 @@ export default function TrashScreen() {
                 justifyContent: 'center',
               }}
             >
-              <Text style={{ color: tokens.expense, fontWeight: '600', fontSize: 13 }}>Empty</Text>
+              <Text style={{ color: tokens.expense, fontWeight: '600', fontSize: 13 }}>
+                Empty Trash
+              </Text>
             </Pressable>
           ) : undefined
         }
@@ -167,9 +174,9 @@ export default function TrashScreen() {
                 accessibilityState={{ selected: active }}
                 onPress={() => setFilter(kind)}
                 style={{
-                  height: 34,
+                  height: 36,
                   paddingHorizontal: 12,
-                  borderRadius: 17,
+                  borderRadius: 18,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 6,
@@ -187,7 +194,26 @@ export default function TrashScreen() {
                 >
                   {kind === 'all' ? 'All' : LABEL[kind]}
                 </Text>
-                <Text style={{ color: tokens.foregroundMuted, fontSize: 11 }}>{count}</Text>
+                <View
+                  style={{
+                    minWidth: 20,
+                    paddingHorizontal: 6,
+                    paddingVertical: 1,
+                    borderRadius: 999,
+                    backgroundColor: tokens.surfaceSubtle,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: tokens.foreground,
+                      fontSize: 11,
+                      fontWeight: '600',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {count}
+                  </Text>
+                </View>
               </Pressable>
             );
           },
@@ -236,16 +262,21 @@ export default function TrashScreen() {
                     )
                   }
                   style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 11,
+                    height: 36,
+                    paddingHorizontal: 12,
+                    flexDirection: 'row',
+                    gap: 6,
+                    borderRadius: 10,
                     borderWidth: 1,
                     borderColor: tokens.borderSubtle,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <RotateCcw size={16} color={tokens.foreground} />
+                  <RotateCcw size={15} color={tokens.foreground} />
+                  <Text style={{ color: tokens.foreground, fontWeight: '600', fontSize: 13 }}>
+                    Restore
+                  </Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -273,16 +304,16 @@ export default function TrashScreen() {
                     )
                   }
                   style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 11,
+                    width: 36,
+                    height: 36,
+                    borderRadius: 10,
                     borderWidth: 1,
                     borderColor: tokens.borderSubtle,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <Trash2 size={16} color={tokens.expense} />
+                  <Trash2 size={15} color={tokens.expense} />
                 </Pressable>
               </View>
             );

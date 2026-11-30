@@ -280,6 +280,9 @@ export default function GroupHomeScreen() {
         onOpenActivity={(activityId) =>
           router.push({ pathname: '/transaction/[id]', params: { id: activityId } })
         }
+        onOpenPerson={(username) =>
+          router.push(`/@${encodeURIComponent(username.replace(/^@+/, ''))}` as never)
+        }
         onRetry={retry}
       />
       <IncludePastExpensesSheet {...lateJoiners.sheet} />

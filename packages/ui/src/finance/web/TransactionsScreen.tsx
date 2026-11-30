@@ -155,6 +155,8 @@ export type TransactionsScreenProps = {
   onTypeFilterChange: (value: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
+  /** Native only: the back arrow on the pushed Transactions screen. */
+  onBack?: () => void;
   selectableIds?: ReadonlySet<string>;
   selectedIds?: readonly string[];
   onToggleSelect?: (id: string) => void;

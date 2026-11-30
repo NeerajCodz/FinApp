@@ -96,21 +96,21 @@ const sections: { title: string; options: Option[] }[] = [
       {
         type: 'split',
         label: 'Shared expenses',
-        detail: 'Group expenses you’re in',
+        detail: 'Group expenses you’re in: added, edited or removed',
         Icon: Split,
         tone: 'violet',
       },
       {
         type: 'settlement',
         label: 'Settlements',
-        detail: 'Payments and settle-up reminders',
+        detail: 'Payments recorded or undone, and settle-up reminders',
         Icon: HandCoins,
         tone: 'positive',
       },
       {
         type: 'group',
         label: 'Groups',
-        detail: 'Invitations, joins and leaves',
+        detail: 'Invitations, and members joining or leaving',
         Icon: UsersRound,
         tone: 'info',
       },
@@ -129,7 +129,7 @@ const sections: { title: string; options: Option[] }[] = [
       {
         type: 'security',
         label: 'Security',
-        detail: 'New sign-ins, MCP apps and account changes',
+        detail: 'New sign-ins, apps connected over MCP, and account changes',
         Icon: ShieldCheck,
         tone: 'danger',
       },
@@ -238,31 +238,17 @@ export default function NotificationSettingsScreen() {
       <SettingsHero
         icon={<Bell size={22} color={tone('primary')} />}
         title={prefs ? `${enabled} of ${all.length} kinds on` : 'Notifications'}
-        description="They appear in your inbox and the bell badge, and on this phone when push is on."
+        description="Notifications appear in your inbox and the bell badge. Changes save right away and follow you to your other devices."
+        action={
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() => router.push('/notifications' as never)}
+          >
+            Open inbox
+          </Button>
+        }
       />
-      <SettingsGroup title="This phone">
-        <SettingsItem
-          icon={<BellRing size={19} color={tone('warning')} />}
-          tone="warning"
-          title="Push notifications"
-          description={pushDescription}
-          trailing={
-            permission === 'undetermined' ? (
-              <Button size="sm" onPress={() => void enableDeviceDelivery()}>
-                Allow
-              </Button>
-            ) : permission === 'denied' ? (
-              <Button size="sm" variant="outline" onPress={() => void Linking.openSettings()}>
-                Settings
-              </Button>
-            ) : permission === 'granted' && registration === 'failed' ? (
-              <Button size="sm" variant="outline" onPress={() => void register()}>
-                Retry
-              </Button>
-            ) : null
-          }
-        />
-      </SettingsGroup>
       {settings.error ? (
         <SettingsGroup>
           <SettingsLink
@@ -289,6 +275,29 @@ export default function NotificationSettingsScreen() {
           </SettingsGroup>
         ))
       )}
+      <SettingsGroup title="This phone" description="Alerts outside the app">
+        <SettingsItem
+          icon={<BellRing size={19} color={tone('warning')} />}
+          tone="warning"
+          title="Push notifications"
+          description={pushDescription}
+          trailing={
+            permission === 'undetermined' ? (
+              <Button size="sm" onPress={() => void enableDeviceDelivery()}>
+                Allow
+              </Button>
+            ) : permission === 'denied' ? (
+              <Button size="sm" variant="outline" onPress={() => void Linking.openSettings()}>
+                Settings
+              </Button>
+            ) : permission === 'granted' && registration === 'failed' ? (
+              <Button size="sm" variant="outline" onPress={() => void register()}>
+                Retry
+              </Button>
+            ) : null
+          }
+        />
+      </SettingsGroup>
       {error || !isConnected ? (
         <SettingsGroup>
           <SettingsItem

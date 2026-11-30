@@ -1,19 +1,34 @@
-import { ArrowRight } from '@finapp/ui/icons/native';
 import { currencies } from '@convex/shared/validators';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, TouchableOpacity, View, Linking } from 'react-native';
+import { Linking, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { useConvex, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import {
+  ArrowRight,
+  AtSign,
+  Bell,
   Bot,
+  ChartNoAxesCombined,
+  Coins,
   Flag,
+  Info,
   KeyRound,
-  LifeBuoy,
-  PlugZap,
-  Trash2 as Trash,
   LayoutDashboard,
+  LifeBuoy,
+  LogOut,
+  Mail,
+  Palette,
+  PencilLine,
+  PlugZap,
+  ReceiptText,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  Wallet,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import { unregisterPush } from '@/lib/push';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
@@ -21,7 +36,7 @@ import { commitLocalWrite } from '@/local/commands';
 import { type LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Avatar, Button, Sheet, Text, Typography } from '@finapp/ui/native';
+import { Avatar, Button, Pressable, Sheet, Text, useTheme } from '@finapp/ui/native';
 import {
   resolveDefaultCurrency,
   SettingsGroup,
@@ -29,21 +44,6 @@ import {
   SettingsLink,
   useSettingsToneColor,
 } from '@finapp/ui/finance';
-import {
-  Info,
-  Bell,
-  CaretRight,
-  ChartLineUp,
-  CurrencyDollar,
-  Gear,
-  NotePencil,
-  Palette,
-  ReceiptText,
-  ShieldCheck,
-  UsersThree,
-  Wallet,
-} from '@finapp/ui/icons/native';
-import { useTheme } from '@finapp/ui/native';
 import { layoutTokens } from '@finapp/ui/tokens';
 import { clearValidatedLocalUserId } from '@/local/identity';
 
@@ -57,41 +57,59 @@ type ProfileRecord = LocalRecord & {
   avatarId?: string;
   gender?: 'neutral' | 'male' | 'female';
   avatarUrl?: string | null;
+  bio?: string;
 };
 
-type ActionIcon = React.ComponentType<{ size?: number; color?: string }>;
+type TileIcon = React.ComponentType<{ size?: number; color?: string }>;
 
-function ProfileTile({
+/** Same four workspace tiles as the web profile, in the same order. */
+const workspaceLinks: { label: string; description: string; href: string; icon: TileIcon }[] = [
+  { label: 'Accounts', description: 'Balances and activity', href: '/accounts', icon: Wallet },
+  {
+    label: 'Categories',
+    description: 'Spending structure',
+    href: '/categories',
+    icon: ReceiptText,
+  },
+  { label: 'Trash', description: 'Deleted items you can restore', href: '/trash', icon: Trash2 },
+  {
+    label: 'Analytics',
+    description: 'Patterns over time',
+    href: '/analytics',
+    icon: ChartNoAxesCombined,
+  },
+];
+
+function WorkspaceTile({
   icon: Icon,
   label,
   description,
   onPress,
 }: {
-  icon: ActionIcon;
+  icon: TileIcon;
   label: string;
   description: string;
   onPress: () => void;
 }) {
   const { tokens } = useTheme();
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${description}`}
-      activeOpacity={0.74}
       onPress={onPress}
-      style={{
+      style={({ pressed }) => ({
         width: '48.5%',
-        minHeight: 58,
-        paddingHorizontal: 12,
+        minHeight: 60,
+        paddingHorizontal: 14,
         paddingVertical: 10,
         borderRadius: 16,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
-        backgroundColor: tokens.surfaceSubtle,
+        gap: 12,
+        backgroundColor: tokens.card,
         borderWidth: 1,
-        borderColor: tokens.borderSubtle,
-      }}
+        borderColor: pressed ? tokens.primary : tokens.borderSubtle,
+      })}
     >
       <View
         style={{
@@ -100,67 +118,41 @@ function ProfileTile({
           borderRadius: 11,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: `${tokens.primary}1F`,
+          backgroundColor: `${tokens.primary}24`,
         }}
       >
-        <Icon size={18} color={tokens.primary} />
+        <Icon size={19} color={tokens.primary} />
       </View>
-      <Typography variant="bodyLarge" numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>
+      <Text
+        numberOfLines={1}
+        style={{ flex: 1, color: tokens.foreground, fontSize: 15, fontWeight: '600' }}
+      >
         {label}
-      </Typography>
-    </TouchableOpacity>
+      </Text>
+    </Pressable>
   );
 }
 
-function ProfileActionRow({
-  icon: Icon,
-  label,
-  value,
-  onPress,
-  last = false,
-}: {
-  icon: ActionIcon;
-  label: string;
-  value?: string;
-  onPress: () => void;
-  last?: boolean;
-}) {
+/** The hero cover band: lime glow top-left, violet glow bottom-right, like the web `.me-cover`. */
+function HeroCover() {
   const { tokens } = useTheme();
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={value ? `${label}, ${value}` : label}
-      activeOpacity={0.72}
-      onPress={onPress}
-      style={{
-        minHeight: 68,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        borderBottomWidth: last ? 0 : 1,
-        borderBottomColor: tokens.borderSubtle,
-      }}
-    >
-      <View
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: 12,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: tokens.surfaceRaised,
-        }}
-      >
-        <Icon size={19} color={tokens.foreground} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Typography variant="bodyLarge" style={{ fontSize: 15 }}>
-          {label}
-        </Typography>
-        {!!value && <Typography variant="small">{value}</Typography>}
-      </View>
-      <CaretRight size={18} color={tokens.foregroundSubtle} />
-    </TouchableOpacity>
+    <View style={{ height: 96, backgroundColor: tokens.surfaceSubtle }}>
+      <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Defs>
+          <RadialGradient id="me-lime" cx="12%" cy="0%" rx="70%" ry="110%">
+            <Stop offset="0" stopColor={tokens.primary} stopOpacity={0.38} />
+            <Stop offset="1" stopColor={tokens.primary} stopOpacity={0} />
+          </RadialGradient>
+          <RadialGradient id="me-violet" cx="92%" cy="100%" rx="65%" ry="100%">
+            <Stop offset="0" stopColor={tokens.chart.violet} stopOpacity={0.3} />
+            <Stop offset="1" stopColor={tokens.chart.violet} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#me-lime)" />
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#me-violet)" />
+      </Svg>
+    </View>
   );
 }
 
@@ -178,12 +170,13 @@ export default function ProfileScreen() {
   const defaultCurrency =
     resolveDefaultCurrency(profileState.data ?? [], settingsState.data ?? []) ?? 'INR';
   const profile = profileState.data?.[0];
+  const name = profile?.displayName ?? 'Your profile';
   const { tokens, appearance } = useTheme();
   const insets = useSafeAreaInsets();
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const currencyOptions = useMemo(() => [...currencies], []);
+  const [message, setMessage] = useState('');
 
-  const [saveError, setSaveError] = useState('');
   async function saveProfile(update: Partial<ProfileRecord>) {
     if (!userId) throw new Error('AUTH_REQUIRED');
     const currentProfile = profile ?? { id: userId, displayName: 'Your profile' };
@@ -194,11 +187,16 @@ export default function ProfileScreen() {
   }
 
   async function leave() {
-    // Stop pushes to this device while the session can still authorise the call.
-    await unregisterPush(convex).catch(() => undefined);
-    await clearValidatedLocalUserId();
-    await signOut();
-    router.replace('/(auth)/sign-in');
+    setMessage('');
+    try {
+      // Stop pushes to this device while the session can still authorise the call.
+      await unregisterPush(convex).catch(() => undefined);
+      await clearValidatedLocalUserId();
+      await signOut();
+      router.replace('/(auth)/sign-in');
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Could not sign out.');
+    }
   }
 
   return (
@@ -206,128 +204,160 @@ export default function ProfileScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: tokens.background }}
         contentContainerStyle={{
-          paddingHorizontal: 20,
+          paddingHorizontal: 16,
           paddingTop: insets.top + 16,
           paddingBottom: layoutTokens.sectionGap,
-          gap: 28,
+          gap: 16,
         }}
         showsVerticalScrollIndicator={false}
       >
-        <View
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Typography variant="title">Profile</Typography>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={{
+                color: tokens.foreground,
+                fontSize: 28,
+                lineHeight: 34,
+                fontFamily: 'SpaceGrotesk_600SemiBold',
+                letterSpacing: -0.8,
+              }}
+            >
+              Profile
+            </Text>
+            <Text numberOfLines={2} style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
+              Your account, preferences and AI
+            </Text>
           </View>
           <SettingsIconButton label="Settings" onPress={() => router.push('/settings' as never)}>
-            <Gear size={20} color={tokens.foreground} />
+            <Settings size={20} color={tokens.foreground} />
           </SettingsIconButton>
         </View>
 
         <View
           style={{
-            padding: 20,
-            gap: 18,
-            borderRadius: 24,
-            backgroundColor: tokens.surfaceSubtle,
+            overflow: 'hidden',
+            borderRadius: 22,
             borderWidth: 1,
             borderColor: tokens.borderSubtle,
+            backgroundColor: tokens.card,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <Avatar
-              initials={(profile?.displayName ?? 'NS').slice(0, 2)}
-              label="Your profile"
-              size={68}
-              imageUrl={profile?.avatarUrl}
-              avatarId={profile?.avatarId}
-            />
-            <View style={{ flex: 1, gap: 3 }}>
-              <Typography variant="heading">{profile?.displayName ?? 'Your profile'}</Typography>
-              <Typography variant="small" numberOfLines={1}>
-                {profile?.email ?? 'Private ledger'}
-              </Typography>
-            </View>
-          </View>
-
-          <View
-            style={{
-              paddingTop: 16,
-              borderTopWidth: 1,
-              borderTopColor: tokens.borderSubtle,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-            }}
-          >
+          <HeroCover />
+          <View style={{ paddingHorizontal: 18, paddingBottom: 18, gap: 14 }}>
             <View
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 13,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: tokens.controlDisabledBackground,
+                alignSelf: 'flex-start',
+                marginTop: -46,
+                borderRadius: 999,
+                borderWidth: 4,
+                borderColor: tokens.background,
+                backgroundColor: tokens.background,
               }}
             >
-              <UsersThree size={20} color={tokens.primary} />
+              <Avatar
+                initials={name.slice(0, 2).toUpperCase()}
+                label="Your profile"
+                size={92}
+                imageUrl={profile?.avatarUrl}
+                avatarId={profile?.avatarId}
+              />
             </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Typography variant="caption">YOUR SHARE TAG</Typography>
-              <Typography
-                variant="bodyLarge"
-                style={{ color: profile?.username ? tokens.primary : tokens.foreground }}
+            <View style={{ gap: 6 }}>
+              <Text
+                numberOfLines={2}
+                style={{
+                  color: tokens.foreground,
+                  fontSize: 26,
+                  fontFamily: 'SpaceGrotesk_600SemiBold',
+                  letterSpacing: -1,
+                }}
               >
-                {profile?.username ? `@${profile.username}` : 'Set username'}
-              </Typography>
+                {name}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  {profile?.username ? <AtSign size={14} color={tokens.foregroundMuted} /> : null}
+                  <Text style={{ color: tokens.foregroundMuted, fontSize: 14 }}>
+                    {profile?.username ?? 'Username not set'}
+                  </Text>
+                </View>
+                {profile?.email ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Mail size={14} color={tokens.foregroundMuted} />
+                    <Text style={{ color: tokens.foregroundMuted, fontSize: 14 }}>
+                      {profile.email}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              {profile?.bio ? (
+                <Text style={{ color: tokens.foreground, fontSize: 14, lineHeight: 20 }}>
+                  {profile.bio}
+                </Text>
+              ) : null}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Button variant="outline" onPress={() => router.push('/profile/edit' as never)}>
+                <PencilLine size={16} color={tokens.foreground} />
+                <Text
+                  style={{
+                    marginLeft: 8,
+                    color: tokens.foreground,
+                    fontFamily: 'SpaceGrotesk_600SemiBold',
+                    fontSize: 15,
+                  }}
+                >
+                  Edit profile
+                </Text>
+              </Button>
+              {profile?.username ? (
+                <Button
+                  variant="ghost"
+                  onPress={() => router.push(`/@${encodeURIComponent(profile.username!)}` as never)}
+                >
+                  <Text
+                    style={{
+                      marginRight: 8,
+                      color: tokens.foreground,
+                      fontFamily: 'SpaceGrotesk_600SemiBold',
+                      fontSize: 15,
+                    }}
+                  >
+                    Public profile
+                  </Text>
+                  <ArrowRight size={16} color={tokens.foreground} />
+                </Button>
+              ) : null}
             </View>
           </View>
-          <Button size="lg" variant="outline" onPress={() => router.push('/profile/edit' as never)}>
-            <Text>Edit profile</Text>
-          </Button>
         </View>
 
-        <View style={{ gap: 12 }}>
-          <Typography variant="label">Money workspace</Typography>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              rowGap: 10,
-            }}
-          >
-            <ProfileTile
-              icon={Wallet}
-              label="Accounts"
-              description="Balances and activity"
-              onPress={() => router.push('/accounts' as never)}
+        {profileState.error ? (
+          <Text accessibilityRole="alert" style={{ color: tokens.expense }}>
+            Profile could not be loaded from this device.
+          </Text>
+        ) : null}
+
+        <View
+          accessibilityLabel="Money workspace"
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            rowGap: 12,
+          }}
+        >
+          {workspaceLinks.map((link) => (
+            <WorkspaceTile
+              key={link.label}
+              icon={link.icon}
+              label={link.label}
+              description={link.description}
+              onPress={() => router.push(link.href as never)}
             />
-            <ProfileTile
-              icon={ChartLineUp}
-              label="Goals"
-              description="Savings progress"
-              onPress={() => router.push('/goals' as never)}
-            />
-            <ProfileTile
-              icon={ReceiptText}
-              label="Categories"
-              description="Spending structure"
-              onPress={() => router.push('/categories' as never)}
-            />
-            <ProfileTile
-              icon={Trash}
-              label="Trash"
-              description="Deleted items you can restore"
-              onPress={() => router.push('/trash' as never)}
-            />
-            <ProfileTile
-              icon={ChartLineUp}
-              label="Analytics"
-              description="Patterns over time"
-              onPress={() => router.push('/analytics' as never)}
-            />
-          </View>
+          ))}
         </View>
 
         <SettingsGroup title="AI">
@@ -358,63 +388,61 @@ export default function ProfileScreen() {
             icon={<LayoutDashboard size={19} color={tone('primary')} />}
             tone="primary"
             title="MCP dashboard"
-            description="Tools, activity and OAuth setup (opens the web)"
+            description="Server URL, tools, widgets, activity and OAuth setup"
             onPress={() => void Linking.openURL('https://fin.neeraj.fyi/mcp/dashboard')}
           />
         </SettingsGroup>
 
-        <View>
-          <Typography variant="label" style={{ marginBottom: 4 }}>
-            Profile details
-          </Typography>
-          <ProfileActionRow
-            icon={CurrencyDollar}
-            label="Default currency"
+        <SettingsGroup title="Preferences">
+          <SettingsLink
+            icon={<Coins size={19} color={tone('warning')} />}
+            tone="warning"
+            title="Default currency"
             value={defaultCurrency}
             onPress={() => setCurrencyOpen(true)}
-            last
           />
-        </View>
-
-        <View>
-          <Typography variant="label" style={{ marginBottom: 4 }}>
-            Preferences
-          </Typography>
-          <ProfileActionRow
-            icon={Palette}
-            label="Appearance"
+          <SettingsLink
+            icon={<SlidersHorizontal size={19} color={tone('primary')} />}
+            tone="primary"
+            title="Transaction defaults"
+            description="Account and categories new transactions start with"
+            onPress={() => router.push('/settings/defaults' as never)}
+          />
+          <SettingsLink
+            icon={<Palette size={19} color={tone('violet')} />}
+            tone="violet"
+            title="Appearance"
             value={`${appearance.charAt(0).toUpperCase()}${appearance.slice(1)}`}
             onPress={() => router.push('/settings/appearance' as never)}
           />
-          <ProfileActionRow
-            icon={Bell}
-            label="Notifications"
+          <SettingsLink
+            icon={<Bell size={19} color={tone('info')} />}
+            tone="info"
+            title="Notifications"
             onPress={() => router.push('/settings/notifications' as never)}
           />
-          <ProfileActionRow
-            icon={ShieldCheck}
-            label="Security"
-            onPress={() => router.push('/settings/security' as never)}
-            last
-          />
-        </View>
+        </SettingsGroup>
 
-        <View>
-          <Typography variant="label" style={{ marginBottom: 4 }}>
-            Data and privacy
-          </Typography>
-          <ProfileActionRow
-            icon={NotePencil}
-            label="Export data"
+        <SettingsGroup title="Security and data">
+          <SettingsLink
+            icon={<ShieldCheck size={19} color={tone('positive')} />}
+            tone="positive"
+            title="Security"
+            description="Password, two-factor and app lock"
+            onPress={() => router.push('/settings/security' as never)}
+          />
+          <SettingsLink
+            icon={<ShieldCheck size={19} color={tone('primary')} />}
+            tone="primary"
+            title="Privacy and export"
             onPress={() => router.push('/settings/privacy' as never)}
           />
-          <ProfileActionRow
-            icon={ShieldCheck}
-            label="Privacy"
-            onPress={() => router.push('/settings/privacy' as never)}
-            last
+          <SettingsLink
+            icon={<Info size={19} color={tokens.foreground} />}
+            title="About"
+            onPress={() => router.push('/about' as never)}
           />
-        </View>
+        </SettingsGroup>
 
         <SettingsGroup title="Help">
           <SettingsLink
@@ -433,25 +461,20 @@ export default function ProfileScreen() {
           />
         </SettingsGroup>
 
-        <ProfileActionRow
-          icon={Info}
-          label="About"
-          onPress={() => router.push('/about' as never)}
-          last
-        />
-
-        <Button variant="destructive" size="lg" onPress={leave}>
-          <Text
-            style={{
-              color: tokens.destructive,
-              fontFamily: 'SpaceGrotesk_600SemiBold',
-              fontSize: 15,
-            }}
-          >
-            Sign out
+        <SettingsGroup>
+          <SettingsLink
+            icon={<LogOut size={19} color={tone('danger')} />}
+            danger
+            title="Sign out"
+            description="Sign out of Finapp on this device"
+            onPress={() => void leave()}
+          />
+        </SettingsGroup>
+        {!!message && (
+          <Text accessibilityRole="alert" style={{ color: tokens.expense }}>
+            {message}
           </Text>
-          <ArrowRight size={18} color={tokens.destructive} style={{ marginLeft: 8 }} />
-        </Button>
+        )}
       </ScrollView>
 
       <Sheet visible={currencyOpen} onClose={() => setCurrencyOpen(false)} title="Default currency">
@@ -465,12 +488,12 @@ export default function ProfileScreen() {
               size="sm"
               variant={defaultCurrency === option ? 'primary' : 'outline'}
               onPress={async () => {
-                setSaveError('');
+                setMessage('');
                 try {
                   await saveProfile({ defaultCurrency: option });
                   setCurrencyOpen(false);
                 } catch (cause) {
-                  setSaveError(cause instanceof Error ? cause.message : 'Could not save currency.');
+                  setMessage(cause instanceof Error ? cause.message : 'Could not save currency.');
                 }
               }}
               style={{ width: '31%' }}
@@ -479,7 +502,7 @@ export default function ProfileScreen() {
             </Button>
           ))}
         </ScrollView>
-        {!!saveError && <Text accessibilityRole="alert">{saveError}</Text>}
+        {!!message && <Text accessibilityRole="alert">{message}</Text>}
       </Sheet>
     </>
   );

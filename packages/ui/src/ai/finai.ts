@@ -387,12 +387,20 @@ export const actionStatusLabel: Record<FinaiActionStatus, string> = {
   expired: 'Expired',
 };
 
-export const FINAI_SUGGESTIONS = [
-  'How much did I spend this month?',
-  'Who owes me money?',
-  'Show my category limits',
-  'Add ₹250 lunch today',
-] as const;
+export type FinaiStarterIcon = 'spending' | 'limits' | 'balances' | 'bills' | 'goals' | 'add';
+
+/** Empty-chat starters: a short title for the tile and the prompt it sends. */
+export const FINAI_STARTERS: readonly { icon: FinaiStarterIcon; title: string; prompt: string }[] =
+  [
+    { icon: 'spending', title: 'Spending', prompt: 'Where did my money go this month?' },
+    { icon: 'limits', title: 'Limits', prompt: 'Am I on track with my category limits?' },
+    { icon: 'balances', title: 'Balances', prompt: 'Who owes me money, and how much?' },
+    { icon: 'bills', title: 'Bills', prompt: 'What bills are due in the next 7 days?' },
+    { icon: 'goals', title: 'Goals', prompt: 'How close am I to my savings goals?' },
+    { icon: 'add', title: 'Quick add', prompt: 'Add ₹250 lunch today' },
+  ];
+
+export const FINAI_SUGGESTIONS = FINAI_STARTERS.map((starter) => starter.prompt);
 
 // ---------- @finai mention autocomplete ----------
 

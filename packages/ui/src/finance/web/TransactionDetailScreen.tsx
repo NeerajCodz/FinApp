@@ -9,6 +9,7 @@ import { TransactionTable, type TransactionTableItem } from './TransactionsScree
 import styles from './Transactions.module.css';
 import type { SemanticType, TransactionType } from '../types';
 import { LineItemsReceipt } from './LineItems';
+import { AttachmentStrip, type QuickAttachment } from './QuickForm';
 import type { LineItemView } from '../lineItems';
 
 export type TransactionDetailScreenProps = {
@@ -45,6 +46,9 @@ export type TransactionDetailScreenProps = {
   tags?: readonly string[];
   /** Line items, shown as a receipt-style breakdown. */
   items?: readonly LineItemView[];
+  /** Files attached to the transaction; thumbnails open the file. */
+  attachments?: readonly QuickAttachment[];
+  onOpenAttachment?: (item: QuickAttachment) => void;
 };
 
 export function TransactionDetailScreen(p: TransactionDetailScreenProps) {
@@ -172,6 +176,9 @@ export function TransactionDetailScreen(p: TransactionDetailScreenProps) {
         </div>
       </section>
       {!!p.items?.length && <LineItemsReceipt items={p.items} currency={p.currency} />}
+      {p.attachments?.length ? (
+        <AttachmentStrip items={p.attachments} onOpen={p.onOpenAttachment} />
+      ) : null}
       <section className={styles.panel}>
         <div className={styles.sectionHeader}>
           <div>

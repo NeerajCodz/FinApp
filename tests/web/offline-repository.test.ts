@@ -784,4 +784,115 @@ describe('browser offline repository', () => {
       'settlement.remove',
     ]);
   });
+
+  it('drops a default the server rejects for an archived record and forgets it locally', async () => {
+    await repository.upsertCloudPage(userA, 'profile', [{ _id: userA, displayName: 'Owner' }]);
+    const [profile] = await repository.readLocal(userA, 'profile');
+    await repository.commitLocalWrite(
+      userA,
+      'profile',
+      'user.defaultAccount',
+      { ...profile, defaultAccountId: 'archived-account' },
+      { accountId: 'archived-account' },
+      { recordId: userA },
+    );
+    await repository.commitLocalWrite(
+      userA,
+      'profile',
+      'user.defaultCategory',
+      { ...(await repository.readLocal(userA, 'profile'))[0], defaultIncomeCategoryId: 'gone' },
+      { transactionType: 'income', categoryId: 'gone' },
+      { recordId: userA },
+    );
+    const results = await syncOutbox(userA, async (entry) => {
+      const code =
+        entry.operation === 'user.defaultAccount' ? 'INVALID_ACCOUNT' : 'INVALID_CATEGORY';
+      throw new Error(`[CONVEX M(users/mutations)] Server Error Uncaught Error: ${code}`);
+    });
+    expect(results.map((result) => result.status)).toEqual(['dropped', 'dropped']);
+    expect((await repository.listOutbox(userA)).every((entry) => entry.status === 'synced')).toBe(
+      true,
+    );
+    expect((await repository.getLocalSyncStatus(userA)).failed).toBe(0);
+    const [cleared] = await repository.readLocal(userA, 'profile');
+    expect(cleared?.defaultAccountId).toBeUndefined();
+    expect(cleared?.defaultIncomeCategoryId).toBeUndefined();
+    expect(cleared?.displayName).toBe('Owner');
+    // Nothing is queued for the profile any more, so a cloud edit applies without a conflict.
+    expect(cleared?.clientUpdatedAt).toBeUndefined();
+    await repository.applyCloudChanges(
+      userA,
+      [
+        {
+          entityType: 'profile',
+          documentId: userA,
+          revision: '9',
+          updatedAt: 1,
+          document: { _id: userA, displayName: 'Renamed' },
+        },
+      ],
+      'revision:9',
+    );
+    expect((await repository.readLocal(userA, 'profile'))[0]?.displayName).toBe('Renamed');
+    expect(await repository.readConflicts(userA)).toEqual([]);
+  });
+
+  it('matches a rejected cloud id against the local id the profile still names', async () => {
+    await repository.upsertCloudPage(userA, 'profile', [{ _id: userA }]);
+    await repository.upsertCloudPage(userA, 'account', [
+      { _id: 'cloud-account', clientId: 'local-account' },
+    ]);
+    await repository.commitLocalWrite(
+      userA,
+      'profile',
+      'user.defaultAccount',
+      { ...(await repository.readLocal(userA, 'profile'))[0], defaultAccountId: 'local-account' },
+      { accountId: 'cloud-account' },
+      { recordId: userA },
+    );
+    await syncOutbox(userA, async () => {
+      throw new Error('Uncaught Error: INVALID_ACCOUNT');
+    });
+    expect((await repository.readLocal(userA, 'profile'))[0]?.defaultAccountId).toBeUndefined();
+  });
+
+  it('keeps a newer default and other failures when a queued default is rejected', async () => {
+    // Distinct creation times keep the outbox order fixed.
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 1_000));
+    await repository.upsertCloudPage(userA, 'profile', [{ _id: userA }]);
+    await repository.commitLocalWrite(
+      userA,
+      'profile',
+      'user.defaultAccount',
+      { ...(await repository.readLocal(userA, 'profile'))[0], defaultAccountId: 'archived' },
+      { accountId: 'archived' },
+      { recordId: userA },
+    );
+    await repository.commitLocalWrite(
+      userA,
+      'profile',
+      'user.defaultAccount',
+      { ...(await repository.readLocal(userA, 'profile'))[0], defaultAccountId: 'newer' },
+      { accountId: 'newer' },
+      { recordId: userA },
+    );
+    await repository.commitLocalWrite(
+      userA,
+      'transaction',
+      'transaction.create',
+      { amount: '1.00' },
+      { amount: '1.00', accountId: 'archived' },
+    );
+    const results = await syncOutbox(userA, async (entry) => {
+      if (entry.payload.accountId === 'newer') throw new Error('Network request failed');
+      throw new Error('Uncaught Error: INVALID_ACCOUNT');
+    });
+    // Only the matching code for a default operation is permanent.
+    expect(results.map((result) => result.status)).toEqual(['dropped', 'failed', 'failed']);
+    const [profile] = await repository.readLocal(userA, 'profile');
+    expect(profile?.defaultAccountId).toBe('newer');
+    // The newer default is still queued, so the profile keeps its local edit time.
+    expect(profile?.clientUpdatedAt).toEqual(expect.any(Number));
+  });
 });

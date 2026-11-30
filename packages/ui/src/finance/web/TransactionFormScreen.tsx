@@ -2,17 +2,19 @@
 
 import React from 'react';
 import {
-  ArrowDownRight,
-  ArrowLeft,
-  ArrowUpRight,
-  ArrowLeftRight,
-  UsersRound,
-  Wallet,
+  ArrowRight,
+  CalendarDays,
+  Ellipsis,
+  ListPlus,
+  NotebookPen,
+  Paperclip,
+  Store,
   Tag,
+  Wallet,
 } from 'lucide-react';
-import { Button, CustomSelect, Switch } from '@finapp/ui/web';
+import { Button, Sheet } from '@finapp/ui/web';
 import { LineItemsEditor } from './LineItems';
-import { ReceiptReviewNotice, ReviewMark, type ReceiptReview } from './ReceiptScan';
+import { ReceiptReviewNotice, type ReceiptReview } from './ReceiptScan';
 import {
   computeLineItems,
   formatLineAmount,
@@ -20,10 +22,28 @@ import {
   startItemizing,
   type LineItemDraft,
 } from '../lineItems';
-import { CurrencyInput } from './CurrencyInput';
 import { DateTimePicker } from './DateTimePicker';
-import { TransactionTable, type TransactionTableItem } from './TransactionsScreen';
-import styles from './Transactions.module.css';
+import { EntityIcon } from './EntityIconPicker';
+import type { TransactionTableItem } from './TransactionsScreen';
+import {
+  AmountRow,
+  ChipRow,
+  FieldChip,
+  InlineError,
+  PickerSheet,
+  PrimaryAction,
+  AttachButton,
+  AttachmentStrip,
+  ExtraTile,
+  ExtraTiles,
+  QuickFormHeader,
+  QuickFormLayout,
+  type AttachSource,
+  type QuickAttachment,
+  TypeSegment,
+  quickFormStyles as s,
+  type QuickType,
+} from './QuickForm';
 
 export type TransactionFormType = 'expense' | 'income' | 'transfer';
 export type TransactionFormOption = { id: string; name: string; currency?: string; icon?: string };
@@ -46,9 +66,6 @@ export type TransactionFormScreenProps = {
   saving?: boolean;
   error?: string | null;
   dataError?: string | null;
-  isDefaultAccount?: boolean;
-  isDefaultCategory?: boolean;
-  savingDefault?: boolean;
   onTypeChange: (type: TransactionFormType) => void;
   onTitleChange: (value: string) => void;
   onAmountChange: (value: string) => void;
@@ -61,392 +78,408 @@ export type TransactionFormScreenProps = {
   onHasTimeChange: (enabled: boolean) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   onBack: () => void;
-  onToggleDefault?: (selection: 'account' | 'category') => void;
   onAddAccount?: () => void;
   onManageCategories?: () => void;
+  /** Shows a "Split" segment (create mode) that opens the group expense flow. */
   onSplitExpense?: () => void;
   signedIn?: boolean;
   unavailableMessage?: string;
   submitDisabled?: boolean;
   status?: string;
   referenceId?: string;
+  /** Kept for API compatibility; the compact form no longer shows a side panel. */
   similarTransactions?: readonly TransactionTableItem[];
   onOpenTransaction?: (id: string) => void;
   /** Line items (`null`: not itemized). The amount is their sum while itemized. */
   items?: readonly LineItemDraft[] | null;
-  /** Enables the "Itemize" section. */
+  /** Enables the "Itemize" extra. */
   onItemsChange?: (items: LineItemDraft[] | null) => void;
-  /** "Scan receipt" entry (create mode, not transfers). */
+  /** Opens a picker for a photo or file attachment; the Attach tile shows only with it. */
+  onAttach?: (source: AttachSource) => void;
+  /** Picked (pending) and attached files. */
+  attachments?: readonly QuickAttachment[];
+  onRemoveAttachment?: (key: string) => void;
+  onOpenAttachment?: (item: QuickAttachment) => void;
+  /** The "AI scan" button (receipt scan prefill; create mode, not transfers). */
   receiptScan?: React.ReactNode;
   /** What a receipt scan was unsure about; highlights those fields. */
   review?: ReceiptReview | null;
   onDismissReview?: () => void;
 };
 
+type Extra = 'note' | 'merchant' | 'more';
+
+export function formDateLabel(occurredAt: number, hasTime: boolean): string {
+  const date = new Date(occurredAt);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+  const day = same(date, today)
+    ? 'Today'
+    : same(date, yesterday)
+      ? 'Yesterday'
+      : date.toLocaleDateString(undefined, {
+          day: 'numeric',
+          month: 'short',
+          ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+        });
+  return hasTime
+    ? `${day}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
+    : day;
+}
+
 export function TransactionFormScreen(p: TransactionFormScreenProps) {
+  const [picker, setPicker] = React.useState<
+    'account' | 'category' | 'destination' | 'date' | null
+  >(null);
+  const [open, setOpen] = React.useState<Record<Extra, boolean>>({
+    note: false,
+    merchant: false,
+    more: false,
+  });
+  const toggle = (key: Extra) => setOpen((current) => ({ ...current, [key]: !current[key] }));
+  const heading =
+    p.mode === 'edit'
+      ? 'Edit'
+      : p.type === 'income'
+        ? 'New income'
+        : p.type === 'transfer'
+          ? 'New transfer'
+          : 'New expense';
+  const message = (text: string, alert = false) => (
+    <QuickFormLayout
+      header={<QuickFormHeader title={heading} onClose={p.onBack} />}
+      footer={<PrimaryAction label="Close" onPress={p.onBack} />}
+    >
+      <p role={alert ? 'alert' : 'status'} className={s.muted}>
+        {text}
+      </p>
+    </QuickFormLayout>
+  );
+  if (!p.signedIn && p.signedIn !== undefined)
+    return message('Sign in to manage your personal transactions.');
+  if (p.unavailableMessage) return message(p.unavailableMessage, true);
+  if (p.loading) return message('Loading…');
+
+  const saving = Boolean(p.saving);
   const account = p.accounts.find((item) => item.id === p.accountId);
-  const itemCurrency = account?.currency ?? p.currency;
   const category = p.categories.find((item) => item.id === p.categoryId);
+  const destination = p.accounts.find((item) => item.id === p.destinationId);
   const destinations = p.accounts.filter(
     (item) => item.id !== p.accountId && item.currency === account?.currency,
   );
-  if (!p.signedIn && p.signedIn !== undefined)
-    return <main className={styles.page}>Sign in to manage your personal transactions.</main>;
-  if (p.unavailableMessage)
-    return (
-      <main className={styles.page}>
-        <p role="alert" className={styles.error}>
-          {p.unavailableMessage}
-        </p>
-      </main>
-    );
-  if (p.loading)
-    return (
-      <main className={styles.page}>
-        <p role="status">Loading transaction options…</p>
-      </main>
-    );
-  const reviewLabels: Record<string, ReceiptReview['fields'][number][]> = {
-    Title: ['merchant'],
-    Amount: ['amount', 'currency'],
-    Date: ['occurredAt'],
-    'Merchant / Payee': ['merchant'],
+  const itemCurrency = account?.currency ?? p.currency;
+  const flagged = (field: ReceiptReview['fields'][number]) =>
+    Boolean(p.review?.fields.includes(field));
+  const canItemize = !!p.onItemsChange && p.type !== 'transfer';
+  const showNote = open.note || Boolean(p.note);
+  const showMerchant = p.type !== 'transfer' && (open.merchant || Boolean(p.merchant));
+  const types: QuickType[] =
+    p.mode === 'create' && p.onSplitExpense
+      ? ['expense', 'income', 'transfer', 'split']
+      : ['expense', 'income', 'transfer'];
+
+  const toggleItems = () => {
+    if (!p.items) p.onItemsChange!(startItemizing(p.amount, p.title));
+    else {
+      const total = computeLineItems(p.items, itemCurrency).totalMinor;
+      if (total > 0n) p.onAmountChange(lineItemsTotalInput(total, itemCurrency));
+      p.onItemsChange!(null);
+    }
   };
-  const flagged = (label: string) =>
-    Boolean(reviewLabels[label]?.some((name) => p.review?.fields.includes(name)));
-  const field = (label: string, control: React.ReactNode, wide = false) => (
-    <div className={`${styles.field} ${wide ? styles.wide : ''}`}>
-      <span>
-        {label}
-        <span className={styles.required}>
-          {[
-            'Title',
-            'Amount',
-            'Category',
-            'Account',
-            'Date',
-            'From account',
-            'To account',
-          ].includes(label)
-            ? ' *'
-            : ''}
-        </span>{' '}
-        <ReviewMark show={flagged(label)} />
-      </span>
-      {control}
-      {label === 'To account' && account && destinations.length === 0 ? (
-        <p className={styles.help}>
-          No other accounts use this currency yet.{' '}
-          {p.onAddAccount && (
-            <button type="button" onClick={p.onAddAccount}>
-              Add an account
-            </button>
-          )}
-        </p>
-      ) : null}
-    </div>
-  );
-  const select = (
-    label: string,
-    value: string,
-    options: readonly TransactionFormOption[],
-    change: (id: string) => void,
-  ) => (
-    <CustomSelect aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
-      <option value="">Choose {label.toLowerCase()}</option>
-      {options.map((item) => (
-        <option key={item.id} value={item.id}>
-          {item.name}
-          {item.currency ? ` · ${item.currency}` : ''}
-        </option>
-      ))}
-    </CustomSelect>
-  );
-  const types = (
-    <div className={styles.typeGroup}>
-      {(['expense', 'income', 'transfer'] as const).map((value) => {
-        const Icon =
-          value === 'expense' ? ArrowDownRight : value === 'income' ? ArrowUpRight : ArrowLeftRight;
-        return (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={p.type === value}
-            className={`${styles.typeButton} ${p.type === value ? styles.selected : ''}`}
-            onClick={() => p.onTypeChange(value)}
-          >
-            <Icon size={19} />
-            {value[0]!.toUpperCase() + value.slice(1)}
-          </button>
-        );
-      })}
-    </div>
-  );
+  const attachments = p.attachments ?? [];
+  const hasMore = p.mode === 'edit';
+
   return (
-    <main className={styles.page}>
-      <button type="button" className={styles.back} onClick={p.onBack}>
-        <ArrowLeft size={17} />
-        {p.mode === 'create' ? 'Back to transactions' : 'Transactions / Edit transaction'}
-      </button>
-      <header>
-        <h1 className={styles.heading}>
-          {p.mode === 'create' ? 'New transaction' : 'Edit transaction'}
-        </h1>
-        <p className={styles.subtitle}>
-          {p.mode === 'create'
-            ? 'Add a new income or expense to keep your finances up to date.'
-            : 'Update the details of this transaction.'}
-        </p>
-      </header>
-      <div className={p.mode === 'create' ? styles.create : styles.formLayout}>
-        <form onSubmit={p.onSubmit} className={`${styles.panel} ${styles.form}`}>
-          {p.mode === 'create' && p.type !== 'transfer' && p.receiptScan ? (
-            <div className={styles.wide}>{p.receiptScan}</div>
+    <>
+      <QuickFormLayout
+        onSubmit={p.onSubmit}
+        header={<QuickFormHeader title={heading} onClose={p.onBack} />}
+        footer={
+          <>
+            {p.dataError ? <InlineError text={p.dataError} /> : null}
+            {p.error ? <InlineError text={p.error} /> : null}
+            <PrimaryAction
+              submit
+              label={saving ? 'Saving…' : p.mode === 'create' ? 'Add' : 'Save'}
+              disabled={saving || p.submitDisabled}
+            />
+          </>
+        }
+      >
+        <TypeSegment
+          value={p.type}
+          types={types}
+          disabled={saving}
+          onChange={(next) =>
+            next === 'split' ? p.onSplitExpense?.() : p.onTypeChange(next as TransactionFormType)
+          }
+        />
+        {p.mode === 'create' && p.type !== 'transfer' && p.receiptScan ? (
+          <div className={s.actions}>{p.receiptScan}</div>
+        ) : null}
+        {p.review ? <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} /> : null}
+        <AmountRow
+          currency={itemCurrency}
+          value={p.amount}
+          onChangeText={p.onAmountChange}
+          autoFocus={p.mode === 'create' && !p.amount}
+          disabled={saving}
+          flagged={flagged('amount') || flagged('currency')}
+          total={
+            p.items
+              ? formatLineAmount(computeLineItems(p.items, itemCurrency).totalMinor, itemCurrency)
+              : undefined
+          }
+        />
+        {p.type !== 'transfer' ? (
+          <input
+            className={s.input}
+            aria-label="Title"
+            placeholder="Title"
+            value={p.title}
+            maxLength={120}
+            disabled={saving}
+            data-flagged={flagged('merchant') || undefined}
+            onChange={(event) => p.onTitleChange(event.currentTarget.value)}
+          />
+        ) : null}
+        <ChipRow>
+          {p.type !== 'transfer' ? (
+            <FieldChip
+              label="Category"
+              icon={
+                category?.icon ? <EntityIcon value={category.icon} size={18} /> : <Tag size={18} />
+              }
+              value={category?.name}
+              placeholder="Category"
+              invalid={!p.categories.length}
+              onPress={() => setPicker('category')}
+            />
           ) : null}
-          {p.review ? (
-            <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} />
+          <FieldChip
+            label={p.type === 'transfer' ? 'From account' : 'Account'}
+            icon={<Wallet size={18} />}
+            value={account?.name}
+            placeholder={p.type === 'transfer' ? 'From' : 'Account'}
+            invalid={!p.accounts.length}
+            onPress={() => setPicker('account')}
+          />
+          {p.type === 'transfer' ? (
+            <FieldChip
+              label="To account"
+              icon={<ArrowRight size={18} />}
+              value={destination?.name}
+              placeholder="To"
+              invalid={Boolean(account) && destinations.length === 0}
+              onPress={() => setPicker('destination')}
+            />
           ) : null}
-          <div className={styles.fields}>
-            {field('Transaction type', types, p.mode === 'edit')}
-            {p.type !== 'transfer' &&
-              field(
-                'Title',
-                <input
-                  className={styles.input}
-                  aria-label="Transaction title"
-                  placeholder="e.g. Grocery shopping, Salary, Rent…"
-                  value={p.title}
-                  onChange={(e) => p.onTitleChange(e.target.value)}
-                  maxLength={120}
-                />,
-              )}
-            {field(
-              'Amount',
-              p.items ? (
-                <output
-                  className={styles.input}
-                  aria-label="Amount, the sum of the items"
-                  style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}
-                >
-                  {formatLineAmount(
-                    computeLineItems(p.items, itemCurrency).totalMinor,
-                    itemCurrency,
-                  )}
-                </output>
-              ) : (
-                <CurrencyInput
-                  currency={itemCurrency}
-                  value={p.amount}
-                  onChangeText={p.onAmountChange}
-                />
-              ),
-            )}
-            {!!p.onItemsChange && p.type !== 'transfer' && (
-              <div className={styles.wide}>
-                <Switch
-                  label="Itemize (starters, drinks, tax…)"
-                  value={Boolean(p.items)}
-                  onValueChange={(on) => {
-                    if (on) p.onItemsChange!(startItemizing(p.amount, p.title));
-                    else {
-                      const total = computeLineItems(p.items ?? [], itemCurrency).totalMinor;
-                      if (total > 0n) p.onAmountChange(lineItemsTotalInput(total, itemCurrency));
-                      p.onItemsChange!(null);
-                    }
-                  }}
-                />
-              </div>
-            )}
-            {!!p.items && !!p.onItemsChange && p.type !== 'transfer' && (
-              <div className={styles.wide}>
-                <LineItemsEditor
-                  rows={p.items}
-                  currency={itemCurrency}
-                  disabled={p.saving}
-                  reviewIds={p.review?.itemIds}
-                  onChange={p.onItemsChange}
-                />
-              </div>
-            )}
-            {p.type !== 'transfer' &&
-              field('Category', select('Category', p.categoryId, p.categories, p.onCategoryChange))}
-            {field(
-              p.type === 'transfer' ? 'From account' : 'Account',
-              select('Account', p.accountId, p.accounts, p.onAccountChange),
-            )}
-            {p.type === 'transfer' &&
-              field(
-                'To account',
-                select('Destination account', p.destinationId, destinations, p.onDestinationChange),
-              )}
-            {field(
-              'Date',
-              <div>
-                <DateTimePicker
-                  value={p.occurredAt}
-                  showTime={p.hasTime}
-                  onChange={p.onDateChange}
-                />
-                <label className={styles.help}>
-                  <input
-                    type="checkbox"
-                    checked={p.hasTime}
-                    onChange={(e) => p.onHasTimeChange(e.target.checked)}
-                  />{' '}
-                  Include time
-                </label>
-              </div>,
-            )}
-            {field(
-              'Merchant / Payee',
-              <input
-                className={styles.input}
-                aria-label="Merchant or payee"
-                placeholder="e.g. Zomato, Amazon, Electricity Board…"
-                value={p.merchant}
-                onChange={(e) => p.onMerchantChange(e.target.value)}
-                maxLength={120}
-              />,
-            )}
-            {field(
-              'Notes',
-              <textarea
-                aria-label="Transaction note"
-                placeholder="Add a note (optional)…"
-                value={p.note}
-                onChange={(e) => p.onNoteChange(e.target.value)}
-                maxLength={500}
-                rows={3}
-              />,
-              true,
-            )}
-            {p.mode === 'edit' &&
-              field('Status', <div className={styles.input}>{p.status ?? 'Saved'}</div>)}
-            {p.mode === 'edit' &&
-              p.referenceId &&
-              field(
-                'Transaction ID / Reference',
-                <div className={styles.input}>{p.referenceId}</div>,
-              )}
-          </div>
-          {p.mode === 'create' && (
-            <div className={styles.options}>
-              {p.onToggleDefault && (
-                <button
-                  type="button"
-                  className={styles.option}
-                  disabled={p.savingDefault || !account}
-                  onClick={() => p.onToggleDefault?.('account')}
-                >
-                  <Wallet size={23} />
-                  <span>
-                    Default account<small>Use this account for new transactions</small>
-                  </span>
-                  <input type="checkbox" tabIndex={-1} readOnly checked={p.isDefaultAccount} />
-                </button>
-              )}
-              {p.onToggleDefault && p.type !== 'transfer' && (
-                <button
-                  type="button"
-                  className={styles.option}
-                  disabled={p.savingDefault || !category}
-                  onClick={() => p.onToggleDefault?.('category')}
-                >
-                  <Tag size={23} />
-                  <span>
-                    Default category<small>Use this category next time</small>
-                  </span>
-                  <input type="checkbox" tabIndex={-1} readOnly checked={p.isDefaultCategory} />
-                </button>
-              )}
-              {p.type === 'expense' && p.onSplitExpense && (
-                <button type="button" className={styles.option} onClick={p.onSplitExpense}>
-                  <UsersRound size={23} />
-                  <span>
-                    Split this transaction<small>Share this expense across multiple people</small>
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
-          {!p.accounts.length && (
-            <p className={styles.help}>
-              No available accounts.{' '}
-              <button type="button" onClick={p.onAddAccount}>
-                Add an account
-              </button>
-            </p>
-          )}
-          {p.type !== 'transfer' && !p.categories.length && (
-            <p className={styles.help}>
-              No available categories.{' '}
-              <button type="button" onClick={p.onManageCategories}>
-                Create a category
-              </button>
-            </p>
-          )}
-          {p.dataError && (
-            <p role="alert" className={styles.error}>
-              {p.dataError}
-            </p>
-          )}
-          {p.error && (
-            <p role="alert" className={styles.error}>
-              {p.error}
-            </p>
-          )}
-          <footer className={styles.footer}>
-            <Button type="button" variant="outline" onPress={p.onBack}>
-              Cancel
+          <FieldChip
+            label="Date"
+            icon={<CalendarDays size={18} />}
+            value={formDateLabel(p.occurredAt, p.hasTime)}
+            placeholder="Date"
+            flagged={flagged('occurredAt')}
+            onPress={() => setPicker('date')}
+          />
+        </ChipRow>
+        <ExtraTiles>
+          {p.onAttach ? (
+            <AttachButton
+              icon={Paperclip}
+              active={attachments.length > 0}
+              disabled={saving}
+              onAttach={p.onAttach}
+            />
+          ) : null}
+          <ExtraTile
+            label="Notes"
+            icon={NotebookPen}
+            active={showNote}
+            onPress={() => toggle('note')}
+          />
+          {p.type !== 'transfer' ? (
+            <ExtraTile
+              label="Merchant"
+              icon={Store}
+              active={showMerchant}
+              tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
+              onPress={() => toggle('merchant')}
+            />
+          ) : null}
+          {canItemize ? (
+            <ExtraTile
+              label="Items"
+              icon={ListPlus}
+              active={Boolean(p.items)}
+              disabled={saving}
+              onPress={toggleItems}
+            />
+          ) : null}
+          {hasMore ? (
+            <ExtraTile
+              label="More"
+              icon={Ellipsis}
+              active={open.more}
+              onPress={() => toggle('more')}
+            />
+          ) : null}
+        </ExtraTiles>
+        {p.type === 'transfer' && account && destinations.length === 0 ? (
+          <LinkLine
+            text={`No other ${account.currency ?? ''} account.`}
+            action="Add"
+            onPress={p.onAddAccount}
+          />
+        ) : null}
+        {!p.accounts.length ? (
+          <LinkLine text="No accounts." action="Add" onPress={p.onAddAccount} />
+        ) : null}
+        {p.type !== 'transfer' && !p.categories.length ? (
+          <LinkLine text="No categories." action="Create" onPress={p.onManageCategories} />
+        ) : null}
+        <AttachmentStrip
+          items={attachments}
+          onRemove={p.onRemoveAttachment}
+          onOpen={p.onOpenAttachment}
+        />
+        {p.items && canItemize ? (
+          <LineItemsEditor
+            rows={p.items}
+            currency={itemCurrency}
+            disabled={saving}
+            reviewIds={p.review?.itemIds}
+            onChange={p.onItemsChange!}
+          />
+        ) : null}
+        {showMerchant ? (
+          <input
+            className={s.input}
+            aria-label="Merchant"
+            placeholder="Merchant"
+            value={p.merchant}
+            maxLength={120}
+            disabled={saving}
+            data-flagged={flagged('merchant') || undefined}
+            onChange={(event) => p.onMerchantChange(event.currentTarget.value)}
+          />
+        ) : null}
+        {showNote ? (
+          <textarea
+            className={s.input}
+            aria-label="Note"
+            placeholder="Note"
+            value={p.note}
+            maxLength={500}
+            rows={2}
+            disabled={saving}
+            onChange={(event) => p.onNoteChange(event.currentTarget.value)}
+          />
+        ) : null}
+        {hasMore && open.more ? (
+          <p className={s.muted}>
+            {p.status ?? 'Saved'}
+            {p.referenceId ? ` · ${p.referenceId}` : ''}
+          </p>
+        ) : null}
+      </QuickFormLayout>
+      <PickerSheet
+        visible={picker === 'category'}
+        title="Category"
+        selectedId={p.categoryId}
+        options={p.categories.map((item) => ({
+          id: item.id,
+          label: item.name,
+          icon: <EntityIcon value={item.icon ?? 'lucide:Tag'} size={20} />,
+        }))}
+        onSelect={p.onCategoryChange}
+        onClose={() => setPicker(null)}
+        empty="No categories yet."
+        footer={
+          p.onManageCategories ? (
+            <Button
+              variant="outline"
+              onPress={() => {
+                setPicker(null);
+                p.onManageCategories!();
+              }}
+            >
+              {p.categories.length ? 'Manage' : 'Create a category'}
             </Button>
-            <Button type="submit" disabled={p.saving || p.submitDisabled}>
-              {p.saving ? 'Saving…' : p.mode === 'create' ? 'Add transaction' : 'Save changes'}
+          ) : null
+        }
+      />
+      <PickerSheet
+        visible={picker === 'account' || picker === 'destination'}
+        title={
+          picker === 'destination'
+            ? 'To account'
+            : p.type === 'transfer'
+              ? 'From account'
+              : 'Account'
+        }
+        selectedId={picker === 'destination' ? p.destinationId : p.accountId}
+        options={(picker === 'destination' ? destinations : p.accounts).map((item) => ({
+          id: item.id,
+          label: item.name,
+          hint: item.currency,
+          icon: <Wallet size={20} aria-hidden />,
+        }))}
+        onSelect={picker === 'destination' ? p.onDestinationChange : p.onAccountChange}
+        onClose={() => setPicker(null)}
+        empty={
+          picker === 'destination' ? 'No other account uses this currency.' : 'No accounts yet.'
+        }
+        footer={
+          p.onAddAccount ? (
+            <Button
+              variant="outline"
+              onPress={() => {
+                setPicker(null);
+                p.onAddAccount!();
+              }}
+            >
+              Add an account
             </Button>
-          </footer>
-        </form>
-        {p.mode === 'edit' && (
-          <aside className={styles.aside}>
-            <section className={styles.panel}>
-              <h2 className={styles.sectionTitle}>Transaction impact</h2>
-              <p className={styles.subtitle}>How this change affects your finances.</p>
-              <dl className={styles.details}>
-                {[
-                  ['Amount', `${p.amount || '0'} ${account?.currency ?? p.currency}`],
-                  [
-                    'Category',
-                    p.type === 'transfer' ? 'Transfer' : (category?.name ?? 'Uncategorized'),
-                  ],
-                  ['Account', account?.name ?? 'Unassigned'],
-                  ['Date', new Date(p.occurredAt).toLocaleDateString()],
-                  ['Status', p.status ?? 'Saved'],
-                ].map(([label, value]) => (
-                  <React.Fragment key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </React.Fragment>
-                ))}
-              </dl>
-              <p className={styles.help}>
-                Saving updates this transaction in your account
-                {p.type !== 'transfer' ? ' and category totals' : ''}.
-              </p>
-            </section>
-            <section className={styles.panel}>
-              <h2 className={styles.sectionTitle}>Recent similar transactions</h2>
-              <p className={styles.subtitle}>
-                Other transactions in this category or at this merchant.
-              </p>
-              <div style={{ overflowX: 'auto', marginTop: 14 }}>
-                <TransactionTable
-                  items={p.similarTransactions ?? []}
-                  onSelect={p.onOpenTransaction}
-                  compact
-                />
-              </div>
-            </section>
-          </aside>
-        )}
-      </div>
-    </main>
+          ) : null
+        }
+      />
+      <Sheet visible={picker === 'date'} title="Date" onClose={() => setPicker(null)}>
+        <DateTimePicker value={p.occurredAt} showTime={p.hasTime} onChange={p.onDateChange} />
+        <div className={s.sheetActions}>
+          <Button
+            variant="outline"
+            aria-label={p.hasTime ? 'No time' : 'Add time'}
+            onPress={() => p.onHasTimeChange(!p.hasTime)}
+          >
+            {p.hasTime ? 'No time' : '+ Time'}
+          </Button>
+          <Button onPress={() => setPicker(null)}>Done</Button>
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
+function LinkLine({
+  text,
+  action,
+  onPress,
+}: {
+  text: string;
+  action: string;
+  onPress?: () => void;
+}) {
+  return (
+    <p className={s.error}>
+      {text}{' '}
+      {onPress ? (
+        <button type="button" className={s.link} onClick={onPress}>
+          {action}
+        </button>
+      ) : null}
+    </p>
   );
 }

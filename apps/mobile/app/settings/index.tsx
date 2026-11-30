@@ -18,6 +18,8 @@ import {
   ShieldCheck,
   Trash2,
   LayoutDashboard,
+  Terminal,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import {
   SettingsGroup,
@@ -101,14 +103,14 @@ export default function SettingsHubScreen() {
           icon={<KeyRound size={19} color={tone('warning')} />}
           tone="warning"
           title="API keys"
-          description="Bring your own model key"
+          description="Bring your own OpenAI, Anthropic, Gemini or OpenRouter key"
           onPress={go('/settings/ai/keys')}
         />
         <SettingsLink
           icon={<PlugZap size={19} color={tone('info')} />}
           tone="info"
           title="MCP connections"
-          description="ChatGPT, Claude and other AI apps"
+          description="ChatGPT, Claude and other apps connected to your Finapp"
           value={grants ? `${active} active` : undefined}
           onPress={go('/settings/ai/mcp')}
         />
@@ -116,8 +118,18 @@ export default function SettingsHubScreen() {
           icon={<LayoutDashboard size={19} color={tone('primary')} />}
           tone="primary"
           title="MCP dashboard"
-          description="Tools, activity and OAuth setup (opens the web)"
+          description="Server URL, tools, widgets, activity and OAuth setup"
           onPress={() => void Linking.openURL('https://fin.neeraj.fyi/mcp/dashboard')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Developer">
+        <SettingsLink
+          icon={<Terminal size={19} color={tone('positive')} />}
+          tone="positive"
+          title="API & developer"
+          description="Access tokens, OAuth apps, connected apps, webhooks and API activity"
+          onPress={go('/settings/developer')}
         />
       </SettingsGroup>
 
@@ -126,6 +138,7 @@ export default function SettingsHubScreen() {
           icon={<Palette size={19} color={tone('violet')} />}
           tone="violet"
           title="Appearance"
+          description="Theme and accent colour"
           value={`${appearance.charAt(0).toUpperCase()}${appearance.slice(1)}`}
           onPress={go('/settings/appearance')}
         />
@@ -133,13 +146,22 @@ export default function SettingsHubScreen() {
           icon={<Coins size={19} color={tone('warning')} />}
           tone="warning"
           title="Currency"
+          description="Default currency for new records"
           value={currency}
           onPress={go('/settings/currency')}
+        />
+        <SettingsLink
+          icon={<SlidersHorizontal size={19} color={tone('primary')} />}
+          tone="primary"
+          title="Transaction defaults"
+          description="Account and categories new transactions start with"
+          onPress={go('/settings/defaults')}
         />
         <SettingsLink
           icon={<Bell size={19} color={tone('info')} />}
           tone="info"
           title="Notifications"
+          description="Reminders, group activity and alerts"
           onPress={go('/settings/notifications')}
         />
       </SettingsGroup>
@@ -149,6 +171,7 @@ export default function SettingsHubScreen() {
           icon={<RefreshCw size={19} color={tone('positive')} />}
           tone="positive"
           title="Sync"
+          description="How much history this device keeps offline"
           value={syncWindow === 'all' ? 'All history' : `${syncWindow} days`}
           onPress={go('/settings/sync')}
         />
@@ -156,25 +179,21 @@ export default function SettingsHubScreen() {
           icon={<Trash2 size={19} color={tone('danger')} />}
           tone="danger"
           title="Trash"
-          description="Restore deleted items; choose when they’re cleared"
+          description="Restore deleted items and choose when they’re cleared"
           onPress={go('/trash')}
         />
         <SettingsLink
           icon={<Eye size={19} color={tone('primary')} />}
           tone="primary"
           title="Privacy"
-          description="Who can find you, export and account"
+          description="Who can find you, activity status, export and account"
           onPress={go('/settings/privacy')}
         />
-      </SettingsGroup>
-
-      <SettingsGroup title="App">
         <SettingsLink
           icon={<CircleArrowUp size={19} color={tone(updateReady ? 'primary' : 'positive')} />}
           tone={updateReady ? 'primary' : 'positive'}
           title="Check for updates"
-          description={`Finapp v${update.currentVersion}`}
-          value={manualCheck ? 'Checking…' : updateStatusLabel(update.status)}
+          description={`Finapp v${update.currentVersion} · ${manualCheck ? 'Checking…' : updateStatusLabel(update.status)}`}
           onPress={manualCheck ? undefined : () => void checkForUpdates()}
         />
         <SettingsLink

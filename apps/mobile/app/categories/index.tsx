@@ -51,13 +51,21 @@ export default function CategoriesIndexScreen() {
   const { userId, fetchTransactionRange } = useLocalSync();
   const categoryState = useLocalRecords<CategoryRecord>(userId, 'category');
   const profileState = useLocalRecords<ProfileRecord>(userId, 'profile');
-  const nowAt = Date.now();
-  const now = new Date(nowAt);
-  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
-  const monthEnd = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-  const recentStart = nowAt - 30 * 86_400_000;
-  const recentEnd = nowAt + 1;
-  const rangeStart = Math.min(monthStart, recentStart);
+  // Freeze the window once per mount: a fresh Date.now() each render changed the range key,
+  // which restarted the range download forever and left the list stuck on "Loading".
+  const [{ monthStart, monthEnd, recentStart, recentEnd, rangeStart }] = React.useState(() => {
+    const nowAt = Date.now();
+    const now = new Date(nowAt);
+    const monthStartAt = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const recentStartAt = nowAt - 30 * 86_400_000;
+    return {
+      monthStart: monthStartAt,
+      monthEnd: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+      recentStart: recentStartAt,
+      recentEnd: nowAt + 1,
+      rangeStart: Math.min(monthStartAt, recentStartAt),
+    };
+  });
   const transactionState = useLocalTransactionRange<TransactionRecord>(
     userId,
     rangeStart,

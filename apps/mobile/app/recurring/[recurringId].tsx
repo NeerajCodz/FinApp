@@ -1,12 +1,13 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { RecurringDetailView, type RecurringRuleView } from '@finapp/ui/finance';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
-import { Button } from '@finapp/ui/native';
+import { Button, useTheme } from '@finapp/ui/native';
 
 type Rule = LocalRecord &
   RecurringRuleView & {
@@ -20,6 +21,8 @@ function idOf(record: LocalRecord) {
 export default function RecurringDetailScreen() {
   const { recurringId } = useLocalSearchParams<{ recurringId: string }>();
   const { userId } = useLocalSync();
+  const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const rulesState = useLocalRecords<Rule>(userId, 'recurringRule');
   const accountsState = useLocalRecords<Account>(userId, 'account');
   const [pending, setPending] = React.useState(false);
@@ -98,12 +101,7 @@ export default function RecurringDetailScreen() {
   }
 
   return (
-    <>
-      {rule && (
-        <Button variant="destructive" disabled={pending} onPress={remove}>
-          Move to Trash
-        </Button>
-      )}
+    <View style={{ flex: 1, backgroundColor: tokens.background }}>
       <RecurringDetailView
         rule={rule ? { ...rule, id: idOf(rule) } : null}
         accountName={account?.name}
@@ -119,6 +117,22 @@ export default function RecurringDetailScreen() {
         onBack={() => router.push('/recurring')}
         onToggle={() => void toggle()}
       />
-    </>
+      {rule && (
+        <View
+          style={{
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            paddingBottom: insets.bottom + 12,
+            borderTopWidth: 1,
+            borderColor: tokens.borderSubtle,
+            backgroundColor: tokens.background,
+          }}
+        >
+          <Button variant="destructive" disabled={pending} onPress={remove}>
+            Move to Trash
+          </Button>
+        </View>
+      )}
+    </View>
   );
 }

@@ -11,15 +11,18 @@ import {
   FlatList,
   Image,
   Linking,
-  Pressable,
   ScrollView,
   TextInput,
   View,
 } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   ArrowDown,
   ArrowUp,
+  CalendarDots,
+  ChartPieSlice,
   ChatsCircle,
+  Gauge,
   Camera,
   ClockCounterClockwise,
   File as FileIcon,
@@ -30,8 +33,11 @@ import {
   NotePencil,
   Paperclip,
   Plus,
+  PlusCircle,
   Table,
+  Target,
   Trash,
+  Users,
   WarningCircle,
   X,
 } from 'phosphor-react-native';
@@ -40,7 +46,8 @@ import { Sheet } from '../../native/overlays';
 import { ChatHeader, ChatScreenFrame } from '../../chat/native/ChatScreenFrame';
 import {
   FINAI_NAME,
-  FINAI_SUGGESTIONS,
+  FINAI_STARTERS,
+  type FinaiStarterIcon,
   finaiErrorMessage,
   formatFileSize,
   type FinaiAttachmentKind,
@@ -52,6 +59,16 @@ import {
 } from '../finai';
 import { FinaiSurface, type FinaiDecision } from './FinaiSurface';
 import { FinaiLogo } from './FinaiLogo';
+import { withAlpha } from '../../tokens';
+
+const starterIcons: Record<FinaiStarterIcon, typeof Target> = {
+  spending: ChartPieSlice,
+  limits: Gauge,
+  balances: Users,
+  bills: CalendarDots,
+  goals: Target,
+  add: PlusCircle,
+};
 import { FinaiMarkdown } from './FinaiMarkdown';
 import { FinaiSteps } from './FinaiSteps';
 
@@ -587,40 +604,103 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
         ) : empty ? (
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', padding: 18, gap: 8 }}
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: 'center',
+              paddingHorizontal: 16,
+              paddingVertical: 20,
+              gap: 18,
+            }}
           >
-            <FinaiLogo size={44} />
-            <Typography variant="title" style={{ marginTop: 8 }}>
-              What do you want to know?
-            </Typography>
-            <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-              Ask about spending, category limits, groups or friends, or tell me what to add.
-            </Typography>
-            {!p.available ? (
-              <Typography variant="caption" style={{ color: tokens.warning }}>
-                {finaiErrorMessage('AI_NOT_CONFIGURED')}
+            <View style={{ alignItems: 'center', gap: 10 }}>
+              <View
+                style={{
+                  width: 104,
+                  height: 104,
+                  borderRadius: 52,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: withAlpha(tokens.primary, 0.08),
+                  borderWidth: 1,
+                  borderColor: withAlpha(tokens.primary, 0.22),
+                }}
+              >
+                <FinaiLogo size={72} />
+              </View>
+              <Typography
+                variant="heading"
+                style={{ textAlign: 'center', fontFamily: 'SpaceGrotesk_600SemiBold' }}
+              >
+                Ask {FINAI_NAME}
               </Typography>
-            ) : null}
-            <View style={{ gap: 6, marginTop: 10 }}>
-              {FINAI_SUGGESTIONS.map((suggestion) => (
-                <Pressable
-                  key={suggestion}
-                  accessibilityRole="button"
-                  disabled={!p.available || busy}
-                  onPress={() => p.onSend(suggestion)}
-                  style={({ pressed }) => ({
-                    paddingHorizontal: 14,
-                    paddingVertical: 11,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: pressed ? tokens.primary : tokens.borderSubtle,
-                    backgroundColor: pressed ? tokens.surfaceSubtle : 'transparent',
-                    opacity: !p.available || busy ? 0.5 : 1,
-                  })}
+              <Typography
+                variant="body"
+                style={{ textAlign: 'center', fontSize: 13.5, color: tokens.foregroundMuted }}
+              >
+                Your money, in plain words.
+              </Typography>
+              {!p.available ? (
+                <Typography
+                  variant="caption"
+                  style={{ textAlign: 'center', color: tokens.warning }}
                 >
-                  <Typography variant="small">{suggestion}</Typography>
-                </Pressable>
-              ))}
+                  {finaiErrorMessage('AI_NOT_CONFIGURED')}
+                </Typography>
+              ) : null}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {FINAI_STARTERS.map((starter) => {
+                const Icon = starterIcons[starter.icon];
+                const disabled = !p.available || busy;
+                return (
+                  <Pressable
+                    key={starter.prompt}
+                    accessibilityRole="button"
+                    accessibilityLabel={starter.prompt}
+                    disabled={disabled}
+                    onPress={() => p.onSend(starter.prompt)}
+                    style={({ pressed }) => ({
+                      // Two per row; the gap is taken out of each half.
+                      width: '48.6%',
+                      gap: 8,
+                      padding: 12,
+                      borderRadius: 16,
+                      borderWidth: 1,
+                      borderColor: pressed ? tokens.primary : tokens.border,
+                      backgroundColor: pressed ? tokens.surfaceSubtle : tokens.card,
+                      opacity: disabled ? 0.5 : 1,
+                    })}
+                  >
+                    <View
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 10,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: withAlpha(tokens.primary, 0.12),
+                      }}
+                    >
+                      <Icon size={17} color={tokens.primary} weight="bold" />
+                    </View>
+                    <View style={{ gap: 2 }}>
+                      <Typography
+                        variant="body"
+                        style={{ fontSize: 13.5, fontFamily: 'SpaceGrotesk_600SemiBold' }}
+                      >
+                        {starter.title}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        numberOfLines={2}
+                        style={{ fontSize: 12, lineHeight: 16, color: tokens.foregroundMuted }}
+                      >
+                        {starter.prompt}
+                      </Typography>
+                    </View>
+                  </Pressable>
+                );
+              })}
             </View>
           </ScrollView>
         ) : (

@@ -2,20 +2,46 @@ import type { OutboxEntry, ConflictReview } from '../outbox/queue';
 import { markConflict, nextRetryDelay } from '../outbox/queue';
 import {
   areDependenciesMapped,
+  dropRejectedDefault,
   listOutbox,
   markOperationSynced,
   markSynced,
   type LocalEntity,
+  type ProfileDefaultField,
   type SyncReceipt,
 } from '../repository';
 import { updateOutboxStatus } from '../outbox/storage';
-import { outboxErrorText, syncErrorCode } from '@finapp/ui/finance/sync-errors';
+import {
+  outboxErrorText,
+  rejectedDefault as rejectedDefaultFor,
+  syncErrorCode,
+} from '@finapp/ui/finance/sync-errors';
+import { deserializeLocalValue } from '../serialization';
 
 /**
  * Bulk writes (one call for many records) settle as operations: their receipt's entity is not
  * the local record they were queued against, so it must never remap that record's id.
  */
 const BULK_OPERATIONS = new Set(['notification.markAllRead']);
+
+/**
+ * A default account or category the server refuses because that record is archived or gone.
+ * Retrying can never succeed, so the entry is dropped and the local default forgotten.
+ */
+export function rejectedDefault(
+  entry: Pick<OutboxEntry, 'operation' | 'payload'>,
+  error: unknown,
+): { field: ProfileDefaultField; id: string } | null {
+  if (entry.operation !== 'user.defaultAccount' && entry.operation !== 'user.defaultCategory')
+    return null;
+  let payload: Record<string, unknown>;
+  try {
+    payload = deserializeLocalValue<Record<string, unknown>>(entry.payload);
+  } catch {
+    return null;
+  }
+  return rejectedDefaultFor({ operation: entry.operation, payload }, error);
+}
 
 function isTransientSyncFailure(error: unknown): boolean {
   if (error && typeof error === 'object') {
@@ -32,7 +58,7 @@ function isTransientSyncFailure(error: unknown): boolean {
 
 export type SyncResult = {
   localId: string;
-  status: 'synced' | 'failed' | 'conflict';
+  status: 'synced' | 'dropped' | 'failed' | 'conflict';
   serverId?: string;
   retryAfter?: number;
   conflict?: ConflictReview;
@@ -89,6 +115,13 @@ export async function syncOutbox(
         }
         results.push({ localId: current.localId, status: 'synced', serverId: response.serverId });
       } catch (error) {
+        const rejected = rejectedDefault(current, error);
+        if (rejected) {
+          await dropRejectedDefault(userId, current.localId, rejected.field, rejected.id);
+          results.push({ localId: current.localId, status: 'dropped' });
+          if (results.length >= 25) break;
+          continue;
+        }
         // Convex wraps server errors, so match the code inside the message, not the whole text.
         const conflict =
           syncErrorCode(error) === 'TRANSACTION_CHANGED'

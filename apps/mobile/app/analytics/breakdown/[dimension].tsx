@@ -236,8 +236,8 @@ export default function AnalyticsBreakdownScreen() {
                 </Typography>
                 {result.rows.length === 0 ? (
                   <FinanceEmptyState
-                    kind="search"
-                    title="No matching transactions."
+                    kind="transaction"
+                    title="No matching transactions"
                     description={
                       rangeState.covered
                         ? 'No posted expenses match this breakdown.'

@@ -263,3 +263,172 @@
     justify-self: end;
   }
 }
+
+/* Compact bill editor. */
+.bill {
+  overflow: hidden;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 14px;
+  background: var(--finapp-card);
+}
+
+.billRow {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.billRow + .billRow {
+  border-top: 1px solid var(--finapp-border-subtle);
+}
+
+.billLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.billName,
+.billAmount {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--finapp-foreground);
+  background: var(--finapp-surface-subtle);
+  font: inherit;
+  font-size: 14px;
+}
+
+.billName {
+  flex: 1;
+  min-width: 0;
+}
+
+.billAmount {
+  width: 92px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.billName:focus,
+.billAmount:focus {
+  border-color: var(--finapp-primary);
+  outline: none;
+}
+
+.billRow[data-warn] .billName:placeholder-shown,
+.billRow[data-warn] .billAmount:placeholder-shown {
+  border-color: var(--finapp-warning);
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+}
+
+.stepper > span {
+  min-width: 18px;
+  text-align: center;
+}
+
+.stepper button,
+.billRemove {
+  display: grid;
+  width: 24px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  color: var(--finapp-foreground-muted);
+  background: none;
+  cursor: pointer;
+}
+
+.stepper button:disabled,
+.billRemove:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.billPeople {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.billPerson {
+  display: grid;
+  padding: 1px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+  opacity: 0.4;
+}
+
+.billPerson[aria-checked='true'] {
+  border-color: var(--finapp-split);
+  opacity: 1;
+}
+
+.billProblem {
+  margin: 0;
+  color: var(--finapp-warning);
+  font-size: 11px;
+}
+
+.billAdd {
+  display: flex;
+  gap: 16px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-top: 1px solid var(--finapp-border-subtle);
+}
+
+.billAdd button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  color: var(--finapp-primary);
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.billAdd button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.billSummary {
+  display: grid;
+  grid-template-columns: 1fr minmax(90px, auto);
+  gap: 4px 16px;
+  margin: 0;
+  padding: 8px 10px;
+  border-top: 1px solid var(--finapp-border-subtle);
+  color: var(--finapp-foreground-muted);
+  background: color-mix(in srgb, var(--finapp-foreground) 3%, transparent);
+  font-size: 13px;
+}
+
+.billSummary dt {
+  text-align: right;
+}
+
+.billSummary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.billSummary .billTotal {
+  color: var(--finapp-foreground);
+  font-size: 15px;
+  font-weight: 600;
+}

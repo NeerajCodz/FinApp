@@ -1,11 +1,51 @@
 import React from 'react';
-import { ScrollView, View, Pressable } from 'react-native';
+import { Modal, ScrollView, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  ArrowDownRight,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  CalendarDays,
+  CaretRight,
+  ChartBar,
+  MagnifyingGlass,
+  Plus,
+  Wallet,
+} from '@finapp/ui/icons/native';
+import { Pressable } from '../../native/Pressable';
 import { FinanceEmptyState } from './FinanceEmptyState';
-import { Button, Input, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, IconButton, Text, useTheme } from '@finapp/ui/native';
+import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
+import { formatMinor } from '@convex/shared/money';
 import type { TransactionsScreenProps, TransactionTableItem } from '../web/TransactionsScreen';
 import { compareTransactionAmounts } from '../transactionComparison';
 export type { TransactionsScreenProps, TransactionTableItem } from '../web/TransactionsScreen';
+
+const typeOptions = [
+  { value: 'all', label: 'Filters · All types' },
+  { value: 'expense', label: 'Expenses' },
+  { value: 'income', label: 'Income' },
+  { value: 'transfer', label: 'Transfers' },
+  { value: 'refund', label: 'Refunds' },
+  { value: 'adjustment', label: 'Adjustments' },
+];
+const monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 export function TransactionCards({
   items,
   onSelect,
@@ -21,78 +61,282 @@ export function TransactionCards({
 }) {
   const { tokens } = useTheme();
   return items.length ? (
-    <View style={{ gap: 0 }}>
-      {items.map((item, index) => (
-        <Pressable
-          key={item.id}
-          accessibilityRole={onSelect ? 'button' : undefined}
-          onPress={() => onSelect?.(item.id)}
-          style={({ pressed }) => ({
-            paddingVertical: 13,
-            borderBottomWidth: index === items.length - 1 ? 0 : 1,
-            borderColor: tokens.borderSubtle,
-            opacity: pressed ? 0.7 : 1,
-            gap: 7,
-          })}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <View>
+      {items.map((item, index) => {
+        const checked = selectedIds?.includes(item.id) ?? false;
+        const selectable = selectableIds?.has(item.id) ?? false;
+        return (
+          <Pressable
+            key={item.id}
+            accessibilityRole={onSelect ? 'button' : undefined}
+            accessibilityLabel={`${item.title}, ${item.category}, ${item.date}`}
+            onPress={() => onSelect?.(item.id)}
+            style={({ pressed }) => ({
+              minHeight: 60,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              paddingVertical: 10,
+              borderBottomWidth: index === items.length - 1 ? 0 : 1,
+              borderColor: tokens.borderSubtle,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
             {!!onToggleSelect && (
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityLabel={`Select ${item.title}`}
-                accessibilityState={{
-                  checked: selectedIds?.includes(item.id) ?? false,
-                  disabled: !selectableIds?.has(item.id),
-                }}
-                disabled={!selectableIds?.has(item.id)}
+                accessibilityState={{ checked, disabled: !selectable }}
+                disabled={!selectable}
+                hitSlop={8}
                 onPress={(event) => {
                   event.stopPropagation();
                   onToggleSelect(item.id);
                 }}
                 style={{
-                  width: 22,
-                  height: 22,
+                  width: 20,
+                  height: 20,
                   borderWidth: 1,
                   borderRadius: 5,
-                  borderColor: tokens.borderSubtle,
-                  backgroundColor: selectedIds?.includes(item.id) ? tokens.primary : 'transparent',
+                  borderColor: checked ? tokens.primary : tokens.borderSubtle,
+                  backgroundColor: checked ? tokens.primary : 'transparent',
+                  opacity: selectable ? 1 : 0.4,
                 }}
               />
             )}
-            <View style={{ flex: 1, gap: 3 }}>
-              <Text style={{ fontWeight: '600' }}>{item.title}</Text>
-              {(item.note || item.merchant) && (
-                <Typography variant="caption">{item.note || item.merchant}</Typography>
-              )}
+            <CategoryIcon label={item.category} icon={item.categoryIcon} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text numberOfLines={1} style={{ fontFamily: 'Manrope_600SemiBold', fontSize: 14 }}>
+                {item.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}
+              >
+                {[item.note || item.merchant || item.category, item.date]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
             </View>
             <Money amountMinor={item.amountMinor} currency={item.currency} type={item.type} />
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 42 }}>
-            <Typography variant="caption">{item.date}</Typography>
-            <Typography variant="caption">{item.account ?? 'Unassigned account'}</Typography>
-          </View>
-        </Pressable>
-      ))}
+            {!!onSelect && <CaretRight size={17} color={tokens.foregroundSubtle} />}
+          </Pressable>
+        );
+      })}
     </View>
   ) : (
     <FinanceEmptyState
       kind="transaction"
-      title="Your transaction history starts here."
-      description="Add a transaction to keep spending and income organized."
       compact
+      title="No transactions to show"
+      description="Transactions will appear here once recorded."
     />
   );
 }
+
+function PickerSheet({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 20 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={onClose}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: tokens.overlay,
+          }}
+        />
+        <View
+          accessibilityViewIsModal
+          style={{
+            gap: 12,
+            padding: 16,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: tokens.border,
+            backgroundColor: tokens.popover,
+          }}
+        >
+          <Text style={{ fontFamily: 'Manrope_600SemiBold', fontSize: 15 }}>{title}</Text>
+          {children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function monthLabel(month: string) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  return `${monthNames[(monthNumber ?? 1) - 1] ?? ''}, ${year ?? ''}`;
+}
+
+function MonthPicker({ month, onChange }: { month: string; onChange: (value: string) => void }) {
+  const { tokens } = useTheme();
+  const [open, setOpen] = React.useState(false);
+  const [year, monthNumber] = month.split('-').map(Number);
+  const [draftYear, setDraftYear] = React.useState(year ?? new Date().getFullYear());
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Transaction month: ${monthLabel(month)}`}
+        onPress={() => {
+          setDraftYear(year ?? new Date().getFullYear());
+          setOpen(true);
+        }}
+        style={({ pressed }) => ({
+          alignSelf: 'flex-start',
+          minHeight: 46,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 18,
+          paddingHorizontal: 14,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: pressed ? tokens.primary : tokens.borderSubtle,
+          backgroundColor: tokens.surfaceSubtle,
+        })}
+      >
+        <Text style={{ fontSize: 15 }}>{monthLabel(month)}</Text>
+        <CalendarDays size={17} color={tokens.foreground} />
+      </Pressable>
+      <PickerSheet open={open} title="Choose month" onClose={() => setOpen(false)}>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+        >
+          <IconButton
+            label="Previous year"
+            variant="ghost"
+            onPress={() => setDraftYear((y) => y - 1)}
+          >
+            <ArrowLeft size={18} color={tokens.foreground} />
+          </IconButton>
+          <Text style={{ fontFamily: 'SpaceGrotesk_600SemiBold', fontSize: 17 }}>{draftYear}</Text>
+          <IconButton label="Next year" variant="ghost" onPress={() => setDraftYear((y) => y + 1)}>
+            <ArrowRight size={18} color={tokens.foreground} />
+          </IconButton>
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {monthNames.map((name, index) => {
+            const selected = draftYear === year && index + 1 === monthNumber;
+            return (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${name} ${draftYear}`}
+                onPress={() => {
+                  onChange(`${draftYear}-${String(index + 1).padStart(2, '0')}`);
+                  setOpen(false);
+                }}
+                style={{
+                  flexBasis: '30%',
+                  flexGrow: 1,
+                  minHeight: 40,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: selected ? tokens.primary : tokens.borderSubtle,
+                  backgroundColor: selected ? tokens.primary : 'transparent',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    color: selected ? tokens.primaryForeground : tokens.foreground,
+                  }}
+                >
+                  {name.slice(0, 3)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </PickerSheet>
+    </>
+  );
+}
+
+function TypeSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { tokens } = useTheme();
+  const [open, setOpen] = React.useState(false);
+  const selected = typeOptions.find((option) => option.value === value) ?? typeOptions[0]!;
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Filter transactions by type: ${selected.label}`}
+        onPress={() => setOpen(true)}
+        style={({ pressed }) => ({
+          minHeight: 46,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          paddingHorizontal: 14,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: pressed ? tokens.primary : tokens.borderSubtle,
+          backgroundColor: tokens.surfaceSubtle,
+        })}
+      >
+        <Text numberOfLines={1} style={{ fontSize: 15 }}>
+          {selected.label}
+        </Text>
+        <Text style={{ color: tokens.foregroundMuted, fontSize: 10 }}>▼</Text>
+      </Pressable>
+      <PickerSheet open={open} title="Transaction type" onClose={() => setOpen(false)}>
+        <View accessibilityRole="radiogroup" style={{ gap: 2 }}>
+          {typeOptions.map((option) => {
+            const checked = option.value === value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="radio"
+                accessibilityState={{ checked }}
+                onPress={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+                style={({ pressed }) => ({
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  paddingHorizontal: 12,
+                  borderRadius: 8,
+                  backgroundColor: pressed || checked ? tokens.surfaceRaised : 'transparent',
+                })}
+              >
+                <Text style={{ color: checked ? tokens.primary : tokens.foreground }}>
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </PickerSheet>
+    </>
+  );
+}
+
 export function TransactionsScreen(p: TransactionsScreenProps) {
   const { tokens } = useTheme();
-  const [filters, setFilters] = React.useState(false);
-  const panel = {
-    borderWidth: 1,
-    borderColor: tokens.borderSubtle,
-    borderRadius: 12,
-    backgroundColor: tokens.surfaceRaised,
-    padding: 16,
-  };
+  const insets = useSafeAreaInsets();
   const average = p.expenseCount ? p.totalExpense / BigInt(p.expenseCount) : 0n;
   const previousAverage =
     p.previousExpenseCount && p.previousExpenseCount > 0
@@ -101,144 +345,266 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
   const metrics = [
     {
       label: 'Total spending',
-      value: <Money amountMinor={p.totalExpense} currency={p.currency} />,
-      comparison: compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
-      fallback: p.currency,
+      value: formatMinor(p.totalExpense, p.currency),
+      note: compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
+      fallback: `${p.currency} · selected month`,
+      Icon: ArrowDownRight,
     },
     {
       label: 'Total income',
-      value: <Money amountMinor={p.totalIncome} currency={p.currency} />,
-      comparison: compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
-      fallback: p.currency,
+      value: formatMinor(p.totalIncome, p.currency),
+      note: compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
+      fallback: `${p.currency} · selected month`,
+      Icon: ArrowUpRight,
     },
     {
       label: 'Transactions',
-      value: p.transactionCount,
-      comparison: null,
+      value: String(p.transactionCount),
+      note: null,
       fallback: `${p.expenseCount} expenses · ${p.incomeCount} income`,
+      Icon: Wallet,
     },
     {
       label: 'Average expense',
-      value: <Money amountMinor={average} currency={p.currency} />,
-      comparison: compareTransactionAmounts(average, previousAverage, true),
+      value: formatMinor(average, p.currency),
+      note: compareTransactionAmounts(average, previousAverage, true),
       fallback: `${p.currency} expenses`,
+      Icon: ChartBar,
     },
   ];
+  const panel = {
+    borderWidth: 1,
+    borderColor: tokens.borderSubtle,
+    borderRadius: 12,
+    backgroundColor: tokens.surfaceRaised,
+  };
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 36 }}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View>
-        <Typography variant="title">Transactions</Typography>
-        <Typography variant="caption">All your transactions in one place.</Typography>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-        <View style={{ flex: 1 }}>
-          <Input
-            accessibilityLabel="Search transactions"
-            placeholder="Search transactions…"
-            value={p.query}
-            onChangeText={p.onQueryChange}
-          />
-        </View>
-        <Button size="sm" variant="outline" onPress={() => setFilters(!filters)}>
-          Filters
-        </Button>
-      </View>
-      <Input
-        accessibilityLabel="Transaction month YYYY-MM"
-        placeholder="YYYY-MM"
-        value={p.month}
-        onChangeText={(value) => {
-          if (/^\d{4}-\d{2}$/.test(value)) p.onMonthChange(value);
+    <View style={{ flex: 1, backgroundColor: tokens.background }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingTop: insets.top + 12,
+          paddingBottom: insets.bottom + 96,
+          gap: 16,
         }}
-      />
-      {!!filters && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {['all', 'expense', 'income', 'transfer', 'refund', 'adjustment'].map((type) => (
-            <Button
-              size="sm"
-              key={type}
-              variant={type === p.typeFilter ? 'primary' : 'outline'}
-              onPress={() => p.onTypeFilterChange(type)}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ gap: 5 }}>
+          {p.onBack && (
+            <IconButton
+              label="Go back"
+              variant="ghost"
+              onPress={p.onBack}
+              style={{ marginLeft: -10 }}
             >
-              {type[0]!.toUpperCase() + type.slice(1)}
-            </Button>
-          ))}
+              <ArrowLeft size={21} color={tokens.foreground} />
+            </IconButton>
+          )}
+          <Text
+            accessibilityRole="header"
+            style={{
+              fontFamily: 'SpaceGrotesk_600SemiBold',
+              fontSize: 32,
+              lineHeight: 38,
+              letterSpacing: -1,
+            }}
+          >
+            Transactions
+          </Text>
+          <Text style={{ color: tokens.foregroundMuted, fontSize: 16, lineHeight: 22 }}>
+            All your transactions in one place.
+          </Text>
         </View>
-      )}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {metrics.map((metric) => (
-          <View key={metric.label} style={{ ...panel, width: '48%', gap: 7 }}>
-            <Typography variant="caption">{metric.label}</Typography>
-            <Text style={{ fontSize: 24, fontWeight: '600' }}>{metric.value}</Text>
-            <Typography
-              variant="caption"
+        <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View
               style={{
-                color:
-                  metric.comparison?.tone === 'positive'
-                    ? tokens.income
-                    : metric.comparison?.tone === 'negative'
-                      ? tokens.expense
-                      : tokens.foregroundMuted,
+                flex: 1,
+                minWidth: 0,
+                minHeight: 46,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                paddingHorizontal: 14,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: tokens.borderSubtle,
+                backgroundColor: tokens.surfaceSubtle,
               }}
             >
-              {metric.comparison?.label ?? metric.fallback}
-            </Typography>
+              <MagnifyingGlass size={19} color={tokens.foregroundMuted} />
+              <TextInput
+                accessibilityLabel="Search transactions"
+                placeholder="Search transactions…"
+                placeholderTextColor={tokens.foregroundSubtle}
+                selectionColor={tokens.primary}
+                cursorColor={tokens.primary}
+                value={p.query}
+                onChangeText={p.onQueryChange}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  paddingVertical: 10,
+                  color: tokens.foreground,
+                  fontFamily: 'Manrope_400Regular',
+                  fontSize: 15,
+                }}
+              />
+            </View>
+            <TypeSelect value={p.typeFilter} onChange={p.onTypeFilterChange} />
           </View>
-        ))}
-      </View>
-      {!!p.error && (
-        <Text accessibilityRole="alert" style={{ color: tokens.expense }}>
-          {p.error}
-        </Text>
-      )}
-      {!!p.rangeError && <Typography variant="caption">{p.rangeError}</Typography>}
-      {!!p.actionError && (
-        <Text accessibilityRole="alert" style={{ color: tokens.expense }}>
-          {p.actionError}
-        </Text>
-      )}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {(p.selectedCount ?? 0) > 0 && (
-          <>
-            <Button size="sm" variant="outline" onPress={p.onClearSelection}>
+          <MonthPicker month={p.month} onChange={p.onMonthChange} />
+        </View>
+        <View
+          accessibilityLabel="Transaction totals"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+        >
+          {metrics.map(({ label, value, note, fallback, Icon }) => (
+            <View
+              key={label}
+              style={{
+                ...panel,
+                flexGrow: 1,
+                flexBasis: '45%',
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                gap: 8,
+                padding: 12,
+              }}
+            >
+              <View
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                }}
+              >
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    left: 0,
+                    backgroundColor: tokens.primary,
+                    opacity: 0.13,
+                  }}
+                />
+                <Icon size={22} color={tokens.primary} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
+                  {label}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontFamily: 'SpaceGrotesk_600SemiBold',
+                    fontSize: 21,
+                    lineHeight: 27,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {value}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    lineHeight: 16,
+                    color:
+                      note?.tone === 'positive'
+                        ? tokens.income
+                        : note?.tone === 'negative'
+                          ? tokens.expense
+                          : tokens.foregroundMuted,
+                  }}
+                >
+                  {note?.label ?? fallback}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+        {!!p.error && (
+          <Text accessibilityRole="alert" style={{ color: tokens.expense }}>
+            {p.error}
+          </Text>
+        )}
+        {!!p.rangeError && (
+          <Text style={{ color: tokens.foregroundMuted, fontSize: 13, lineHeight: 18 }}>
+            {p.rangeError}
+          </Text>
+        )}
+        {!!p.actionError && (
+          <Text accessibilityRole="alert" style={{ color: tokens.expense }}>
+            {p.actionError}
+          </Text>
+        )}
+        {!!p.onToggleSelect && (p.selectedCount ?? 0) > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+            <Button size="sm" variant="ghost" onPress={p.onClearSelection}>
               Clear selection ({p.selectedCount})
             </Button>
-            <Button size="sm" disabled={p.deletePending} onPress={p.onDeleteSelected}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={p.deletePending}
+              onPress={p.onDeleteSelected}
+            >
               {p.deletePending ? 'Deleting…' : `Delete selected (${p.selectedCount})`}
             </Button>
-          </>
+          </View>
         )}
-      </View>
-      <View style={panel}>
-        {p.loading ? (
-          <Typography variant="caption">Loading transactions…</Typography>
-        ) : p.error || p.rangeError ? null : p.items.length === 0 ? (
-          <FinanceEmptyState
-            kind={p.query ? 'search' : 'transaction'}
-            title={p.query ? 'No matching transactions.' : 'No transactions in this period.'}
-            description={
-              p.query
-                ? 'Try another search or adjust the selected month and filters.'
-                : 'Transactions matching this month and filter will appear here.'
-            }
-            compact
-          />
-        ) : (
-          <TransactionCards
-            items={p.items}
-            onSelect={p.onSelect}
-            selectedIds={p.selectedIds}
-            onToggleSelect={p.onToggleSelect}
-            selectableIds={p.selectableIds}
-          />
-        )}
-      </View>
-      <Button onPress={p.onCreate}>Add transaction</Button>
-    </ScrollView>
+        <View
+          accessibilityLabel="Transactions"
+          style={{ ...panel, paddingVertical: 10, paddingHorizontal: 16 }}
+        >
+          {p.loading ? (
+            <Text
+              accessibilityRole="text"
+              style={{
+                paddingVertical: 36,
+                textAlign: 'center',
+                color: tokens.foregroundMuted,
+              }}
+            >
+              Loading transactions…
+            </Text>
+          ) : (
+            <TransactionCards
+              items={p.items}
+              onSelect={p.onSelect}
+              selectedIds={p.selectedIds}
+              onToggleSelect={p.onToggleSelect}
+              selectableIds={p.selectableIds}
+            />
+          )}
+        </View>
+      </ScrollView>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add transaction"
+        onPress={p.onCreate}
+        style={({ pressed }) => ({
+          position: 'absolute',
+          right: 18,
+          bottom: insets.bottom + 20,
+          width: 52,
+          height: 52,
+          borderRadius: 26,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: tokens.primary,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Plus size={26} color={tokens.primaryForeground} />
+      </Pressable>
+    </View>
   );
 }

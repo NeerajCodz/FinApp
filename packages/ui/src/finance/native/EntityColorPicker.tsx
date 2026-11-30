@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, TextInput, View } from 'react-native';
+import { Modal, TextInput, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { Button, Text, useTheme } from '@finapp/ui/native';
 import {
   colorHueOptions,

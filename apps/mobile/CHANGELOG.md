@@ -2,6 +2,18 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.1
+
+- Every finance screen follows the web layout: web app bar and tab bar, Home with a compact
+  summary and shortcuts, Activity, transactions, People, Groups, Profile, settings, accounts,
+  categories, goals, recurring, trash and analytics. Adds Settings → API & developer.
+- One-screen add-transaction and split forms, attachments, and Settings → Defaults (also on
+  Profile).
+- FinAI start screen with a centred logo and starter prompts.
+- "Checking your account" no longer flashes while you use the app.
+- Sync keeps pulling changes after it catches up; devices with the old sync state re-read once.
+- Rows, bold text and buttons with icons render correctly on Android.
+
 ## 1.12.0
 
 - Home is the same dashboard as web (metrics, cash flow, limits, people, recent, groups, bills,

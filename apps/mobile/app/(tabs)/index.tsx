@@ -2,9 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useQueries, type RequestForQueries } from 'convex/react';
-import { Cloud, CloudAlert, CloudOff, RefreshCw } from 'lucide-react-native';
 import { api } from '@convex/_generated/api';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   HomeDashboard,
   buildHomeDashboard,
@@ -15,12 +13,12 @@ import {
   type HomePerson,
   type HomeRecord,
 } from '@finapp/ui/home';
-import { FinanceBrand, resolveDefaultCurrency } from '@finapp/ui/finance';
+import { resolveDefaultCurrency } from '@finapp/ui/finance';
 import { Spinner, useTheme } from '@finapp/ui/native';
 import { layoutTokens } from '@finapp/ui/tokens';
 import { SpendingPeriodSheet } from '@/components/home/SpendingPeriodSheet';
+import { useGroupRecords } from '@/hooks/useGroupRecords';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
-import { useUnreadNotificationCount } from '@/hooks/useNotifications';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 const none: readonly HomeRecord[] = [];
@@ -32,16 +30,7 @@ function recordKey(record: HomeRecord): string {
 /** Home tab: the same dashboard as the web Home, fed by this device's local records. */
 export default function HomeScreen() {
   const { tokens } = useTheme();
-  const insets = useSafeAreaInsets();
-  const {
-    userId,
-    isConnected,
-    isSyncing,
-    failedEntries,
-    conflicts,
-    syncError,
-    fetchTransactionRange,
-  } = useLocalSync();
+  const { userId, isConnected, fetchTransactionRange } = useLocalSync();
   const [now] = useState(() => Date.now());
   const [period, setPeriod] = useState('This month');
   const [periodOpen, setPeriodOpen] = useState(false);
@@ -58,7 +47,9 @@ export default function HomeScreen() {
   const accountsState = useLocalRecords<HomeRecord>(userId, 'account');
   const transactionsState = useLocalRecords<HomeRecord>(userId, 'transaction');
   const categoriesState = useLocalRecords<HomeRecord>(userId, 'category');
-  const groupsState = useLocalRecords<HomeRecord>(userId, 'group');
+  // Local groups plus the ones you joined on the cloud (same source as the People tab), so a
+  // group someone else owns still shows up here.
+  const groupsState = useGroupRecords(userId, isConnected);
   const groupMembersState = useLocalRecords<HomeRecord>(userId, 'groupMember');
   const profilesState = useLocalRecords<HomeRecord>(userId, 'profile');
   const recurringRulesState = useLocalRecords<HomeRecord>(userId, 'recurringRule');
@@ -72,12 +63,26 @@ export default function HomeScreen() {
     range.endAt,
     isConnected ? fetchTransactionRange : undefined,
   );
-  const notificationCount = useUnreadNotificationCount(userId);
 
   const accounts = accountsState.data ?? none;
   const categories = categoriesState.data ?? none;
-  const groups = groupsState.data ?? none;
-  const groupMembers = groupMembersState.data ?? none;
+  const groups = groupsState.data as readonly HomeRecord[];
+  const groupDetails = groupsState.groupDetails;
+  const groupMembers = useMemo(() => {
+    const local = groupMembersState.data ?? none;
+    // Groups whose members aren't on this device take their roster from the cloud detail.
+    const extra: HomeRecord[] = [];
+    for (const group of groups) {
+      const cloudId = typeof group.cloudId === 'string' ? group.cloudId : '';
+      const members = cloudId ? groupDetails[`detail:${cloudId}`]?.members : undefined;
+      if (!members?.length) continue;
+      const ids = [group.id, group._id, group.cloudId].filter(Boolean).map(String);
+      if (local.some((member) => ids.includes(String(member.groupId ?? '')))) continue;
+      for (const member of members)
+        extra.push({ id: `${cloudId}:${member.id}`, groupId: cloudId, memberId: member.id });
+    }
+    return extra.length ? [...local, ...extra] : local;
+  }, [groupDetails, groupMembersState.data, groups]);
   const profiles = profilesState.data ?? none;
   const recurringRules = recurringRulesState.data ?? none;
   const goals = goalsState.data ?? none;
@@ -154,27 +159,6 @@ export default function HomeScreen() {
     }))
     .filter((account) => account.id.length > 0);
 
-  const syncAttention = Boolean(syncError) || failedEntries.length > 0 || conflicts.length > 0;
-  const SyncIcon = !isConnected
-    ? CloudOff
-    : syncAttention
-      ? CloudAlert
-      : isSyncing
-        ? RefreshCw
-        : Cloud;
-  const syncLabel = !isConnected
-    ? 'Offline, open sync status'
-    : syncAttention
-      ? 'Sync needs attention'
-      : isSyncing
-        ? 'Syncing'
-        : 'Synced, open sync status';
-  const syncColor = !isConnected
-    ? tokens.warning
-    : syncAttention
-      ? tokens.destructive
-      : tokens.foregroundMuted;
-
   // Signed out, or the signed-in identity is still settling: nothing to show yet.
   if (!userId) return <View style={{ flex: 1, backgroundColor: tokens.background }} />;
   const firstLoad = accountsState.loading || transactionsState.loading;
@@ -184,15 +168,14 @@ export default function HomeScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: tokens.background }}
         contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: insets.top + 16,
+          paddingHorizontal: 16,
+          paddingTop: 20,
           paddingBottom: layoutTokens.sectionGap,
           gap: 18,
         }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <FinanceBrand />
         {firstLoad ? (
           <View
             accessibilityLabel="Loading your dashboard"
@@ -211,14 +194,9 @@ export default function HomeScreen() {
             search={search}
             dateLabel={formatHomeDateLabel(range.startAt, range.endAt)}
             currency={currency}
-            notificationCount={notificationCount}
             onSearchChange={setSearch}
             onAccountChange={setSelectedAccountId}
             onChooseDate={() => setPeriodOpen(true)}
-            onOpenSync={() => router.push('/settings/sync' as never)}
-            syncLabel={syncLabel}
-            syncIcon={<SyncIcon size={18} color={syncColor} />}
-            onOpenNotifications={() => router.push('/notifications' as never)}
             onOpenAnalytics={() => router.push('/analytics' as never)}
             onOpenTransaction={(id) =>
               router.push(`/transaction/${encodeURIComponent(id)}` as never)

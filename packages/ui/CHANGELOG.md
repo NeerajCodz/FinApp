@@ -2,6 +2,16 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.1
+
+- Native `Pressable` wrapper that resolves function styles (NativeWind dropped them); native
+  text maps font weights to Manrope faces; icon buttons keep their labels.
+- `QuickForm` pieces (type segment, amount row, field chips, extra tiles, picker sheet,
+  attachment strip) and rewritten transaction, split, line-item and receipt-scan screens on web
+  and native.
+- Native activity, analytics, settings and home metrics follow web; `FINAI_STARTERS`.
+- Shared sync cursor and rejected-default helpers; `Tile` takes a size.
+
 ## 1.12.0
 
 - Native home sections match web; shared home copy (`home/copy.ts`); `CalendarClock` and

@@ -1,13 +1,18 @@
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { ArrowUpRight, PiggyBank } from '@finapp/ui/icons/native';
-import { Button, Card, Typography, useTheme } from '@finapp/ui/native';
+import { Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { CategoryIcon } from '@finapp/ui/finance';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
-import { HomeHeadingAction, HomeSectionHeading } from './HomeSectionHeading';
+import {
+  HomeEmptyAction,
+  HomeHeadingAction,
+  HomePanel,
+  HomeSectionHeading,
+} from './HomeSectionHeading';
 
 const goalsCopy = homeCopy.goals;
 const categoriesCopy = homeCopy.categories;
@@ -34,7 +39,7 @@ export function HomeGoalsCategories({
   );
   return (
     <View style={{ gap: 12 }}>
-      <Card style={{ gap: 5 }}>
+      <HomePanel>
         <HomeSectionHeading
           eyebrow={goalsCopy.eyebrow}
           title={goalsCopy.title}
@@ -111,15 +116,11 @@ export function HomeGoalsCategories({
             compact
             title={goalsCopy.emptyTitle}
             description={goalsCopy.emptyDescription}
-            action={
-              <Button size="sm" variant="outline" onPress={onSeeAllGoals}>
-                {goalsCopy.emptyAction}
-              </Button>
-            }
+            action={<HomeEmptyAction label={goalsCopy.emptyAction} onPress={onSeeAllGoals} />}
           />
         )}
-      </Card>
-      <Card style={{ gap: 5 }}>
+      </HomePanel>
+      <HomePanel>
         <HomeSectionHeading
           eyebrow={categoriesCopy.eyebrow}
           title={categoriesCopy.title}
@@ -174,13 +175,11 @@ export function HomeGoalsCategories({
             title={categoriesCopy.emptyTitle}
             description={categoriesCopy.emptyDescription}
             action={
-              <Button size="sm" variant="outline" onPress={onSeeAllCategories}>
-                {categoriesCopy.emptyAction}
-              </Button>
+              <HomeEmptyAction label={categoriesCopy.emptyAction} onPress={onSeeAllCategories} />
             }
           />
         )}
-      </Card>
+      </HomePanel>
     </View>
   );
 }

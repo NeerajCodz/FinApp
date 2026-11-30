@@ -12,9 +12,16 @@ import type { HomeDashboardProps } from '../types';
 /** Same sections, order and copy as the web dashboard (see `homeSectionOrder`), stacked for phones. */
 export function HomeDashboard(props: HomeDashboardProps) {
   return (
-    <View style={{ gap: 22 }}>
+    <View style={{ gap: 12 }}>
       <HomeHeader {...props} />
-      <HomeMetrics data={props.data} currency={props.currency} />
+      <HomeMetrics
+        data={props.data}
+        currency={props.currency}
+        onOpenCategories={props.onSeeAllCategories}
+        onOpenGoals={props.onSeeAllGoals}
+        onOpenBills={props.onSeeAllBills}
+        onOpenGroups={props.onSeeAllGroups}
+      />
       <HomeFlowLimits
         data={props.data}
         currency={props.currency}

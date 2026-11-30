@@ -1,12 +1,6 @@
 import React from 'react';
-import {
-  ActivityIndicator,
-  Linking,
-  Pressable,
-  ScrollView,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import {
   ArrowUpRight,
   Bug,

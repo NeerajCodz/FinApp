@@ -2,6 +2,16 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.12.1
+
+- One-screen add-transaction and split forms with tiles for Attach, Notes, Merchant and Items;
+  time is chosen in the date picker; splits include the whole group by default.
+- Transaction attachments (photos and PDFs), uploaded once the transaction syncs.
+- Settings → Defaults for the default account and expense and income categories; the add form no
+  longer has default toggles.
+- Offline sync pages changes by revision, so changes made elsewhere keep arriving after a
+  catch-up; rejected defaults are dropped instead of failing forever.
+
 ## 1.12.0
 
 - Settings → API & developer: personal access tokens, connected apps, webhooks, your OAuth apps

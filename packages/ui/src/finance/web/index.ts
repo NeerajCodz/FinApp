@@ -146,6 +146,8 @@ export {
   GroupsOverviewScreen,
   type GroupsOverviewScreenProps,
   type GroupOverviewItem,
+  type GroupOverviewSummary,
+  type GroupOverviewActivity,
 } from './GroupsOverviewScreen';
 export {
   InvitationInbox,
@@ -343,3 +345,4 @@ export {
   type LockTimeoutMinutes,
 } from '../lockTimeout';
 export { AboutScreen, type AboutScreenProps } from './AboutScreen';
+export { AttachmentStrip, type AttachSource, type QuickAttachment } from './QuickForm';

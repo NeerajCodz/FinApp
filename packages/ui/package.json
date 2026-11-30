@@ -1,6 +1,6 @@
 {
   "name": "@finapp/ui",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "private": true,
   "exports": {
     "./native": "./src/native/index.tsx",
@@ -55,6 +55,7 @@
     "./finance/expense-draft": "./src/finance/groupExpenseDraft.ts",
     "./finance/expense-impact": "./src/finance/expenseImpact.ts",
     "./finance/sync-errors": "./src/finance/syncErrors.ts",
+    "./finance/sync-cursor": "./src/finance/syncCursor.ts",
     "./finance/expense-outbox": "./src/finance/groupExpenseOutbox.ts",
     "./finance/line-items": "./src/finance/lineItems.ts",
     "./ai/receipt-scan": "./src/ai/receiptScan.ts",

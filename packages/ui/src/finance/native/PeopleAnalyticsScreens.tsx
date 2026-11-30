@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ChatCircle } from '@finapp/ui/icons/native';
 import { Avatar, Text, useTheme } from '@finapp/ui/native';
@@ -87,7 +88,7 @@ function Header({
           {title}
         </Text>
         {subtitle ? (
-          <Text numberOfLines={1} style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
+          <Text numberOfLines={2} style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
             {subtitle}
           </Text>
         ) : null}
@@ -102,9 +103,11 @@ function Kpis({ items }: { items: readonly { label: string; value: string; note?
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
       {items.map((item) => (
-        <View key={item.label} style={[card, { flexBasis: '47%', flexGrow: 1, gap: 4 }]}>
+        <View key={item.label} style={[card, { width: '48%', flexGrow: 0, gap: 4 }]}>
           <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{item.label}</Text>
-          <Text style={{ color: tokens.foreground, fontSize: 20, fontWeight: '600' }}>
+          <Text
+            style={{ color: tokens.foreground, fontSize: 22, lineHeight: 30, fontWeight: '700' }}
+          >
             {item.value}
           </Text>
           {item.note ? (
@@ -121,7 +124,7 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
   const card = useCard();
   return (
     <View style={[card, { gap: 12 }]}>
-      <Text style={{ color: tokens.foreground, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+      <Text style={{ color: tokens.foreground, fontSize: 16, fontWeight: '700' }}>{title}</Text>
       {children}
     </View>
   );
@@ -184,12 +187,15 @@ export type PeopleAnalyticsScreenProps = {
   people: readonly HubPerson[] | undefined;
   peopleTruncated?: boolean;
   groups: readonly HubGroup[];
+  owed: string;
+  owing: string;
+  balancesLoading?: boolean;
   onBack: () => void;
   onOpenPerson: (person: HubPerson) => void;
   onOpenGroup: (group: HubGroup) => void;
 };
 
-/** Analytics across your network: people, groups and unread. */
+/** Analytics across your network: people, groups, unread and balances. */
 export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
   const { tokens } = useTheme();
   const people = p.people ?? [];
@@ -201,9 +207,15 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
     people.reduce((sum, person) => sum + person.unreadCount, 0) +
     p.groups.reduce((sum, group) => sum + (group.unreadCount ?? 0), 0);
   const maxMembers = Math.max(1, ...p.groups.map((group) => group.memberCount));
+  const owedGroups = p.groups.filter((group) => group.balanceTone === 'positive');
+  const owingGroups = p.groups.filter((group) => group.balanceTone === 'negative');
   return (
     <Screen>
-      <Header title="People analytics" subtitle="Your conversations and groups" onBack={p.onBack} />
+      <Header
+        title="People analytics"
+        subtitle="Your conversations, groups and shared balances."
+        onBack={p.onBack}
+      />
       <Kpis
         items={[
           {
@@ -211,15 +223,29 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
             value: formatLowerBound(people.length, p.peopleTruncated),
             note: `${people.filter((person) => person.active).length} active now`,
           },
-          { label: 'Groups', value: String(p.groups.length) },
+          { label: 'Groups', value: String(p.groups.length), note: 'You belong to' },
           { label: 'Unread', value: formatLowerBound(unread, unreadCapped), note: 'Across chats' },
-          {
-            label: 'Chatting with',
-            value: String(people.filter((person) => person.conversationId).length),
-            note: 'Direct conversations',
-          },
+          { label: 'You are owed', value: p.owed, note: `${owedGroups.length} groups` },
+          { label: 'You owe', value: p.owing, note: `${owingGroups.length} groups` },
         ]}
       />
+      <Panel title="Group balances">
+        {[...owedGroups, ...owingGroups].map((group) => (
+          <Row
+            key={group.id}
+            leading={<GroupTile icon={group.icon} color={group.color} size={36} />}
+            title={group.name}
+            trailing={group.balanceLabel}
+            trailingTone={group.balanceTone}
+            onPress={() => p.onOpenGroup(group)}
+          />
+        ))}
+        {!owedGroups.length && !owingGroups.length ? (
+          <Text style={{ color: tokens.foregroundMuted }}>
+            {p.balancesLoading ? 'Balances are still loading…' : "You're settled up everywhere."}
+          </Text>
+        ) : null}
+      </Panel>
       <Panel title="Group sizes">
         {p.groups.length ? (
           [...p.groups]
@@ -286,23 +312,6 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
           </Text>
         )}
       </Panel>
-      <Panel title="Groups">
-        {p.groups.length ? (
-          p.groups.map((group) => (
-            <Row
-              key={group.id}
-              leading={<GroupTile icon={group.icon} color={group.color} size={36} />}
-              title={group.name}
-              subtitle={`${group.memberCount} members`}
-              trailing={group.balanceLabel}
-              trailingTone={group.balanceTone}
-              onPress={() => p.onOpenGroup(group)}
-            />
-          ))
-        ) : (
-          <Text style={{ color: tokens.foregroundMuted }}>No groups yet.</Text>
-        )}
-      </Panel>
     </Screen>
   );
 }
@@ -359,6 +368,11 @@ export function PersonAnalyticsScreen(p: PersonAnalyticsScreenProps) {
   const received = d.days.reduce((sum, day) => sum + day.received, 0);
   const activeDays = d.days.filter((day) => day.sent + day.received > 0).length;
   const max = Math.max(1, ...d.days.map((day) => day.sent + day.received));
+  const busiest = d.days.reduce(
+    (best, day) => (day.sent + day.received > best.sent + best.received ? day : best),
+    { dayStart: 0, sent: 0, received: 0 },
+  );
+  const busiestCount = busiest.sent + busiest.received;
   const since = d.friendsSince ?? d.conversationSince;
   const received_color = tokens.chart.blue;
   const mix = (
@@ -431,6 +445,11 @@ export function PersonAnalyticsScreen(p: PersonAnalyticsScreenProps) {
           },
           { label: 'Sent / received', value: `${sent} / ${received}` },
           { label: 'Active days', value: String(activeDays), note: 'of 30' },
+          {
+            label: 'Busiest day',
+            value: busiestCount ? shortDate(busiest.dayStart) : '—',
+            note: busiestCount ? `${busiestCount} messages` : undefined,
+          },
           {
             label: d.friends ? 'Friends since' : 'Chatting since',
             value: since ? shortDate(since) : '—',

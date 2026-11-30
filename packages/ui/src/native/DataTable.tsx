@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View, type ViewProps } from 'react-native';
+import { ScrollView, Text, View, type ViewProps } from 'react-native';
+import { Pressable } from './Pressable';
 import { useTheme } from './ThemeProvider';
 import { layoutTokens } from '../tokens';
 

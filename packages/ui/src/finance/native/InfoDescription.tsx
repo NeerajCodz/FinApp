@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, TouchableOpacity, View } from 'react-native';
+import { Modal, TouchableOpacity, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { Info, X } from 'lucide-react-native';
 import { Text, Typography, useTheme } from '@finapp/ui/native';
 

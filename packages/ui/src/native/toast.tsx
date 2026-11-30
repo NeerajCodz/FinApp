@@ -1,5 +1,6 @@
 import React from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { useReducedMotion } from './motion';
 import { useTheme } from './ThemeProvider';
 import { Text } from './typography';
@@ -29,6 +30,8 @@ export function hasToastViewport(): boolean {
 }
 
 export function showToast(input: ToastInput): number {
+  // Never show an empty toast (e.g. an error without a message).
+  if (!input.title?.trim()) return -1;
   const id = nextId++;
   items = [...items.slice(-2), { ...input, id }];
   emit();

@@ -3,7 +3,8 @@ import * as LucideIcons from 'lucide-react-native';
 import type { LucideProps } from 'lucide-react-native';
 import * as PhosphorIcons from 'phosphor-react-native';
 import type { IconProps as PhosphorProps } from 'phosphor-react-native';
-import { FlatList, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { FlatList, Modal, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '../../native/Pressable';
 import { Button, Input, Sheet, Text, Typography, useTheme } from '@finapp/ui/native';
 import {
   allEmojiPickerOptions,

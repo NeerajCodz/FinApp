@@ -117,20 +117,20 @@ export default function McpConnectionsScreen() {
   return (
     <SettingsScreen
       title="MCP connections"
-      subtitle="AI apps that can use your Finapp"
+      subtitle="AI apps that can use your Finapp, and exactly what they’re allowed to do"
       onBack={back}
     >
       <SettingsHero
         icon={<PlugZap size={22} color={tokens.primary} />}
         title={`${active.length} active ${active.length === 1 ? 'connection' : 'connections'}`}
-        description="Connect ChatGPT, Claude or any MCP client to fin.neeraj.fyi/mcp."
+        description="Connect ChatGPT, Claude or any MCP client to https://fin.neeraj.fyi/mcp. Changes here apply on the app’s next request."
       />
       <SettingsGroup title="Access control">
         <SettingsSwitch
           icon={<Power size={19} color={tone('primary')} />}
           tone="primary"
           title="Allow AI apps"
-          description="Off blocks every connected app at once"
+          description="Turn off to block every connected app at once without disconnecting them."
           checked={settings?.enabled ?? true}
           disabled={!live || !settings || savingSettings}
           onChange={(enabled) => void save({ enabled })}
@@ -139,7 +139,7 @@ export default function McpConnectionsScreen() {
           icon={<Eye size={19} color={tone('info')} />}
           tone="info"
           title="Read-only mode"
-          description="Apps can look but not change anything"
+          description="Apps can look but not change anything."
           checked={settings?.readOnly ?? false}
           disabled={!live || !settings?.enabled || savingSettings}
           onChange={(readOnly) => void save({ readOnly })}
@@ -148,7 +148,7 @@ export default function McpConnectionsScreen() {
           icon={<ShieldAlert size={19} color={tone('warning')} />}
           tone="warning"
           title="Allow deletes"
-          description="Delete tools always need your confirmation"
+          description="Delete, remove and archive tools. They always need your confirmation in the app."
           checked={settings?.allowDestructive ?? true}
           disabled={!live || !settings?.enabled || settings?.readOnly || savingSettings}
           onChange={(allowDestructive) => void save({ allowDestructive })}
@@ -303,7 +303,7 @@ export default function McpConnectionsScreen() {
         ) : (
           <SettingsLink
             title="No apps connected"
-            description="Add Finapp as a connector in ChatGPT or Claude."
+            description="Add Finapp as a connector in ChatGPT or Claude to get started."
           />
         )}
       </SettingsGroup>
@@ -312,7 +312,7 @@ export default function McpConnectionsScreen() {
           icon={<ExternalLink size={19} color={tone('primary')} />}
           tone="primary"
           title="MCP dashboard"
-          description="Server URL, tools, activity and OAuth setup"
+          description="Server URL, tool catalogue, widgets, activity log and OAuth setup"
           onPress={() => void Linking.openURL(DASHBOARD)}
         />
       </SettingsGroup>

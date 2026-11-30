@@ -39,6 +39,7 @@ import {
   recordGroupRangeCoverage,
 } from './repository';
 import { syncOutbox } from './sync';
+import { pullStart, revisionCursor } from '@finapp/ui/finance/sync-cursor';
 import { legacyBudgetReceipt } from './legacyBudgetReceipt';
 import {
   deleteGroupExpense,
@@ -541,11 +542,16 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
 
   const pullChanges = React.useCallback(
     async (targetUserId: string) => {
-      let cursor = await getSyncCursor(targetUserId);
+      const start = pullStart(await getSyncCursor(targetUserId));
+      // flush() re-reads the snapshot before pulling when an older version left a cursor behind.
+      if (start.kind === 'legacy') throw new Error('SYNC_SNAPSHOT_REQUIRED');
+      let afterRevision = start.afterRevision;
       let accountSnapshotsStale = false;
       while (true) {
+        // Resume by revision: a finished page's continueCursor never sees later changes.
         const page: ChangesPage = await convex.query(api.sync.queries.changes, {
-          paginationOpts: { numItems: 100, cursor },
+          afterRevision,
+          paginationOpts: { numItems: 100, cursor: null },
         });
         accountSnapshotsStale ||= page.page.some((change) => change.entityType === 'transactions');
         const changes = page.page.map((change) => {
@@ -560,11 +566,11 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
             document: change.document as LocalRecord | undefined,
           };
         });
-        await applyCloudChanges(targetUserId, changes, page.continueCursor);
+        const pulledThrough = page.page[page.page.length - 1]?.revision ?? afterRevision;
+        await applyCloudChanges(targetUserId, changes, revisionCursor(pulledThrough));
         if (page.isDone) break;
-        if (!page.continueCursor || page.continueCursor === cursor)
-          throw new Error('INVALID_SYNC_CURSOR');
-        cursor = page.continueCursor;
+        if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
+        afterRevision = pulledThrough;
       }
       if (accountSnapshotsStale) {
         let accountCursor: string | null = null;
@@ -736,9 +742,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     },
     [fetchGroupRange],
   );
-  const bootstrap = React.useCallback(
-    async (targetUserId: string) => {
-      const syncWindow = await getSyncWindow(targetUserId);
+  /** Reads the profile, every bootstrap section and the sync window's transactions. */
+  const readSnapshot = React.useCallback(
+    async (targetUserId: string, syncWindow: LocalSyncWindow) => {
       const { startAt, endAt } = syncWindowRange(syncWindow);
       const identity = await convex.query(api.sync.queries.bootstrapIdentity, {});
       await upsert(targetUserId, 'profile', [identity.profile as LocalRecord]);
@@ -799,10 +805,35 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         cursor = page.continueCursor;
       }
       await fetchGroupHistoryRange(targetUserId, startAt, endAt);
+    },
+    [convex, fetchGroupHistoryRange],
+  );
+  const bootstrap = React.useCallback(
+    async (targetUserId: string) => {
+      const syncWindow = await getSyncWindow(targetUserId);
+      await readSnapshot(targetUserId, syncWindow);
       await markBootstrapCompleted(targetUserId);
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
     },
-    [convex, fetchGroupHistoryRange, pullChanges],
+    [readSnapshot],
+  );
+  /**
+   * An older version stored a Convex cursor that stopped seeing new changes, so records changed
+   * elsewhere since then (an account archived on another device, say) are stale here. Re-read
+   * the snapshot once, then pull by revision from the point read before it.
+   */
+  const resnapshotLegacyCursor = React.useCallback(
+    async (targetUserId: string) => {
+      if (pullStart(await getSyncCursor(targetUserId)).kind !== 'legacy') return;
+      const head: ChangesPage = await convex.query(api.sync.queries.changes, {
+        paginationOpts: { numItems: 1, cursor: null },
+      });
+      const syncWindow = await getSyncWindow(targetUserId);
+      await readSnapshot(targetUserId, syncWindow);
+      await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
+      await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
+    },
+    [convex, readSnapshot],
   );
 
   const runOutboxEntry = React.useCallback(
@@ -835,6 +866,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     const task = (async () => {
       try {
         if (!(await hasCompletedBootstrap(userId))) await bootstrap(userId);
+        else await resnapshotLegacyCursor(userId);
         if (await hasPendingSyncWindowBackfill(userId)) {
           const days = await getSyncWindow(userId);
           const { startAt, endAt } = syncWindowRange(days);
@@ -867,6 +899,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     fetchGroupHistoryRange,
     fetchTransactionRange,
     pullChanges,
+    resnapshotLegacyCursor,
     runOutboxEntry,
     userId,
     validatedOnline,

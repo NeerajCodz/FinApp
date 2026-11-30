@@ -414,7 +414,7 @@ function SplitSummaryBlock() {
         balance={formatInr(3_450)}
         meaning="you are owed"
         icon="🏖️"
-        role="Admin"
+        role="admin"
         description="Beach house, scooters and too much seafood."
         members={people.slice(0, 4).map((p) => ({ name: p.name, avatarId: p.avatarId }))}
         onPress={noop}

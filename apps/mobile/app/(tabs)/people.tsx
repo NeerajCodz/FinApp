@@ -1,15 +1,17 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
-import { Search, UserPlus } from 'lucide-react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { ScrollView, TextInput, View } from 'react-native';
+import { ArrowRight, Bell, MessageCircle, Search, UserPlus, UsersRound } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button, Input, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, NativeSelect, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
+import { withAlpha } from '@finapp/ui/tokens';
 import {
   FinanceEmptyState,
   SocialPersonRow,
   SocialSection,
+  SocialStat,
   type IncomingInvitation,
   type SocialProfileSummary,
 } from '@finapp/ui/finance';
@@ -28,7 +30,7 @@ type Conversation = Profile & {
   updatedAt: number;
   unreadCount?: number;
   unreadCapped?: boolean;
-  lastMessage: null | { text?: string };
+  lastMessage: null | { text?: string; mine?: boolean; createdAt?: number };
 };
 type PeopleFilter = 'all' | 'friends' | 'requests' | 'messages';
 type SuggestionSort = 'mutuals' | 'name';
@@ -40,6 +42,15 @@ const filters: { id: PeopleFilter; label: string }[] = [
   { id: 'messages', label: 'Messages' },
 ];
 
+const timeAgo = (timestamp: number) => {
+  const elapsed = Math.max(0, Date.now() - timestamp);
+  if (elapsed < 60_000) return 'Just now';
+  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)}m ago`;
+  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)}h ago`;
+  return `${Math.floor(elapsed / 86_400_000)}d ago`;
+};
+
+/** People: the web People page at phone width (friends, suggestions, chats, network overview). */
 export default function PeopleScreen() {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
@@ -48,6 +59,7 @@ export default function PeopleScreen() {
   const [filter, setFilter] = useState<PeopleFilter>('all');
   const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('mutuals');
   const [inboxOpen, setInboxOpen] = useState(false);
+  const searchRef = useRef<TextInput>(null);
   const friends = useQuery(api.social.queries.friends, userId && isConnected ? {} : 'skip') as
     Profile[] | undefined;
   const requests = useQuery(api.social.queries.requests, userId && isConnected ? {} : 'skip') as
@@ -81,10 +93,6 @@ export default function PeopleScreen() {
     () => new Set((requests?.outgoing ?? []).map((row) => String(row.user.id))),
     [requests],
   );
-  const requestCount =
-    (requests?.incoming.length ?? 0) +
-    (requests?.outgoing.length ?? 0) +
-    (invitations?.length ?? 0);
 
   async function runAction(action: () => Promise<unknown>) {
     try {
@@ -94,7 +102,11 @@ export default function PeopleScreen() {
     }
   }
 
-  function openProfile(profile: Profile) {
+  function openChat(conversationId: Id<'directConversations'>) {
+    router.push(`/messages/${encodeURIComponent(String(conversationId))}` as never);
+  }
+
+  function openProfile(profile: Pick<Profile, 'username'>) {
     if (profile.username)
       router.push(`/@${encodeURIComponent(profile.username.replace(/^@+/, ''))}` as never);
   }
@@ -119,14 +131,44 @@ export default function PeopleScreen() {
         action={
           <Button
             size="sm"
-            variant={isFriend ? 'outline' : 'primary'}
+            variant="outline"
+            style={{ borderRadius: 999 }}
+            accessibilityLabel={
+              isFriend
+                ? `Message ${profile.displayName}`
+                : hasIncoming
+                  ? 'Respond'
+                  : hasOutgoing
+                    ? 'Pending'
+                    : `Add ${profile.displayName} as a friend`
+            }
             onPress={() => {
               if (isFriend) void openConversation(profile.id);
               else if (hasIncoming || hasOutgoing) setInboxOpen(true);
               else void runAction(() => sendRequest({ recipientId: profile.id }));
             }}
           >
-            {isFriend ? 'Chat' : hasIncoming ? 'Respond' : hasOutgoing ? 'Pending' : 'Add friend'}
+            {isFriend ? (
+              <MessageCircle size={15} color={tokens.foreground} />
+            ) : !hasIncoming && !hasOutgoing ? (
+              <UserPlus size={15} color={tokens.foreground} />
+            ) : null}
+            <Text
+              style={{
+                color: tokens.foreground,
+                fontFamily: 'SpaceGrotesk_600SemiBold',
+                fontSize: 13,
+                marginLeft: isFriend || (!hasIncoming && !hasOutgoing) ? 6 : 0,
+              }}
+            >
+              {isFriend
+                ? 'Message'
+                : hasIncoming
+                  ? 'Respond'
+                  : hasOutgoing
+                    ? 'Pending'
+                    : 'Add friend'}
+            </Text>
           </Button>
         }
       />
@@ -167,85 +209,136 @@ export default function PeopleScreen() {
     );
   }, [friends, search]);
   const searchResults = (results ?? []).filter((profile) => String(profile.id) !== userId);
-  const loading = Boolean(userId && isConnected && suggestions === undefined);
-  const visibleSuggestions = filter === 'all' || filter === 'friends';
   const visibleFriends = filter === 'all' || filter === 'friends';
-  const visibleRequests = filter === 'all' || filter === 'requests';
+  const visibleRequests = filter === 'requests';
   const visibleConversations = filter === 'all' || filter === 'messages';
+  const pendingCount = (requests?.incoming.length ?? 0) + (invitations?.length ?? 0);
+  const peopleCount = new Set([
+    ...(friends ?? []).map((person) => String(person.id)),
+    ...(requests?.incoming ?? []).map((row) => String(row.user.id)),
+    ...(requests?.outgoing ?? []).map((row) => String(row.user.id)),
+  ]).size;
+  const focusSearch = () => searchRef.current?.focus();
+  const eyebrow = {
+    color: tokens.primary,
+    fontSize: 11,
+    lineHeight: 14,
+    fontFamily: 'Manrope_700Bold',
+    letterSpacing: 1.4,
+  } as const;
+  const title = {
+    color: tokens.foreground,
+    fontSize: 34,
+    lineHeight: 40,
+    fontFamily: 'SpaceGrotesk_600SemiBold',
+    letterSpacing: -1.6,
+  } as const;
+  const panel = {
+    gap: 15,
+    borderWidth: 1,
+    borderColor: tokens.borderSubtle,
+    borderRadius: 16,
+    padding: 18,
+    backgroundColor: tokens.card,
+  } as const;
+  const linkText = { color: tokens.primary, fontSize: 13, fontWeight: '600' } as const;
+
+  if (!userId)
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: tokens.background }}
+        contentContainerStyle={{ padding: 16, paddingTop: insets.top + 14, gap: 16 }}
+      >
+        <View style={{ gap: 6 }}>
+          <Text style={eyebrow}>YOUR NETWORK</Text>
+          <Text accessibilityRole="header" style={title}>
+            People
+          </Text>
+        </View>
+        <FinanceEmptyState
+          kind="people"
+          title="Your circle starts here."
+          description="Sign in to find friends, share expenses, and keep conversations together."
+          action={<Button onPress={() => router.push('/(auth)/sign-in' as never)}>Sign in</Button>}
+        />
+      </ScrollView>
+    );
 
   return (
     <>
       <ScrollView
         style={{ flex: 1, backgroundColor: tokens.background }}
         contentContainerStyle={{
-          paddingHorizontal: 20,
+          paddingHorizontal: 16,
           paddingTop: insets.top + 14,
-          paddingBottom: insets.bottom + 26,
-          gap: 20,
-          alignItems: 'stretch',
+          paddingBottom: insets.bottom + 32,
+          gap: 14,
         }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flex: 1, gap: 5 }}>
-            <Text
-              style={{ color: tokens.primary, fontSize: 11, fontWeight: '700', letterSpacing: 1.3 }}
-            >
-              PEOPLE
-            </Text>
-            <Typography variant="title" style={{ fontSize: 32, lineHeight: 38 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={eyebrow}>YOUR NETWORK</Text>
+            <Text accessibilityRole="header" style={title}>
               People
-            </Typography>
-            <Text style={{ color: tokens.foregroundMuted, lineHeight: 21 }}>
-              Find people to connect and share expenses.
+            </Text>
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 14, lineHeight: 20 }}>
+              Find friends, settle balances, and manage your network.
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={requestCount ? `Requests, ${requestCount} pending` : 'Requests'}
-            onPress={() => setInboxOpen(true)}
-            style={{
-              position: 'relative',
-              minHeight: 42,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 7,
-              borderWidth: 1,
-              borderColor: tokens.borderSubtle,
-              borderRadius: 13,
-              paddingHorizontal: 11,
-              backgroundColor: tokens.surfaceSubtle,
-            }}
-          >
-            <UserPlus size={17} color={tokens.foreground} />
-            <Text style={{ fontSize: 12, fontWeight: '600' }}>Requests</Text>
-            {requestCount > 0 ? (
-              <View
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Button
+              variant="outline"
+              accessibilityLabel={pendingCount ? `Requests, ${pendingCount} pending` : 'Requests'}
+              onPress={() => setInboxOpen(true)}
+            >
+              <Text
                 style={{
-                  position: 'absolute',
-                  top: -7,
-                  right: -7,
-                  width: 19,
-                  height: 19,
-                  borderRadius: 10,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: tokens.primary,
+                  color: tokens.foreground,
+                  fontFamily: 'SpaceGrotesk_600SemiBold',
+                  fontSize: 15,
                 }}
               >
-                <Text style={{ color: tokens.primaryForeground, fontSize: 10, fontWeight: '700' }}>
-                  {requestCount > 9 ? '9+' : requestCount}
-                </Text>
-              </View>
-            ) : null}
-          </Pressable>
+                Requests
+              </Text>
+              {pendingCount > 0 ? (
+                <View
+                  style={{
+                    minWidth: 20,
+                    height: 20,
+                    marginLeft: 6,
+                    paddingHorizontal: 5,
+                    borderRadius: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: tokens.primary,
+                  }}
+                >
+                  <Text style={{ color: tokens.primaryForeground, fontSize: 11, lineHeight: 14 }}>
+                    {pendingCount}
+                  </Text>
+                </View>
+              ) : null}
+            </Button>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+              onPress={() => router.push('/notifications' as never)}
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 13,
+                borderWidth: 1,
+                borderColor: tokens.borderSubtle,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Bell size={18} color={tokens.foregroundMuted} />
+            </Pressable>
+          </View>
         </View>
-        {!isConnected ? (
-          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-            You’re offline. Reconnect to find people and send messages.
-          </Typography>
-        ) : null}
 
         <View
           style={{
@@ -261,212 +354,410 @@ export default function PeopleScreen() {
           }}
         >
           <Search size={19} color={tokens.foregroundMuted} />
-          <Input
+          <TextInput
+            ref={searchRef}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search by username"
+            placeholder="Search by username…"
+            placeholderTextColor={tokens.foregroundSubtle}
+            selectionColor={tokens.primary}
+            editable={isConnected}
             accessibilityLabel="Search people by username"
             autoCapitalize="none"
             autoCorrect={false}
-            style={{ flex: 1, borderWidth: 0, backgroundColor: 'transparent', minHeight: 46 }}
+            style={{
+              flex: 1,
+              minHeight: 46,
+              color: tokens.foreground,
+              fontFamily: 'Manrope_400Regular',
+              fontSize: 15,
+            }}
           />
         </View>
 
-        <ScrollView
+        <View
           accessibilityLabel="Filter people"
-          style={{ width: '100%' }}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
+          style={{
+            flexDirection: 'row',
+            gap: 4,
+            borderWidth: 1,
+            borderColor: tokens.borderSubtle,
+            borderRadius: 12,
+            padding: 4,
+            backgroundColor: tokens.card,
+          }}
         >
-          {filters.map((item) => (
-            <Button
-              key={item.id}
-              size="sm"
-              variant={filter === item.id ? 'primary' : 'outline'}
-              accessibilityState={{ selected: filter === item.id }}
-              onPress={() => setFilter(item.id)}
-            >
-              {item.label}
-            </Button>
-          ))}
-        </ScrollView>
-
-        {visibleSuggestions ? (
-          <View
-            accessibilityLabel="Sort people you may know"
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-          >
-            <Text style={{ color: tokens.foregroundMuted }}>Sort:</Text>
-            <Button
-              size="sm"
-              variant={suggestionSort === 'mutuals' ? 'primary' : 'outline'}
-              accessibilityLabel="Sort by mutual friends"
-              accessibilityState={{ selected: suggestionSort === 'mutuals' }}
-              onPress={() => setSuggestionSort('mutuals')}
-            >
-              Mutual friends
-            </Button>
-            <Button
-              size="sm"
-              variant={suggestionSort === 'name' ? 'primary' : 'outline'}
-              accessibilityLabel="Sort by name"
-              accessibilityState={{ selected: suggestionSort === 'name' }}
-              onPress={() => setSuggestionSort('name')}
-            >
-              Name
-            </Button>
-          </View>
-        ) : null}
-
-        {search.trim().length >= 2 ? (
-          <SocialSection title="Search results" count={searchResults.length}>
-            {results === undefined ? (
-              <Text style={{ color: tokens.foregroundMuted }}>Searching people…</Text>
-            ) : searchResults.length ? (
-              searchResults
-                .filter((profile) => profile.username)
-                .map((profile) => personRow(profile))
-            ) : (
-              <FinanceEmptyState
-                kind="search"
-                title="No matching people."
-                description="Try another username."
-                compact
-              />
-            )}
-          </SocialSection>
-        ) : null}
-
-        {visibleFriends ? (
-          <SocialSection title="Friends" count={friends?.length ?? 0}>
-            {friends === undefined && userId && isConnected ? (
-              <Text style={{ color: tokens.foregroundMuted }}>Loading friends…</Text>
-            ) : filteredFriends.length ? (
-              filteredFriends
-                .slice(0, filter === 'all' ? 6 : undefined)
-                .map((profile) => personRow(profile, 'Friend'))
-            ) : friends?.length && search.trim() ? (
-              <FinanceEmptyState
-                kind="search"
-                title="No friends match that search."
-                description="Clear the search to see your full network."
-                compact
-              />
-            ) : (
-              <FinanceEmptyState
-                kind="people"
-                title="Your circle starts here."
-                description="Find someone you know and send a friend request to start sharing."
-                compact
-              />
-            )}
-          </SocialSection>
-        ) : null}
-
-        {visibleSuggestions ? (
-          <SocialSection title="People you may know" count={suggestions?.length ?? 0}>
-            {loading ? (
-              <Text style={{ color: tokens.foregroundMuted }}>
-                Finding people from your mutual connections…
-              </Text>
-            ) : sortedSuggestions.length ? (
-              sortedSuggestions.map((profile) =>
-                personRow(
-                  profile,
-                  `${profile.mutualFriendCount} mutual ${profile.mutualFriendCount === 1 ? 'friend' : 'friends'}`,
-                ),
-              )
-            ) : (
-              <FinanceEmptyState
-                kind="people"
-                title="No suggestions yet."
-                description="Add friends to build your network and discover mutual connections."
-                compact
-              />
-            )}
-          </SocialSection>
-        ) : null}
-
-        {visibleRequests ? (
-          <SocialSection
-            title="Friend requests"
-            count={(requests?.incoming.length ?? 0) + (requests?.outgoing.length ?? 0)}
-            action={
-              <Button size="sm" variant="outline" onPress={() => setInboxOpen(true)}>
-                Manage requests
-              </Button>
-            }
-          >
-            {requests === undefined && userId && isConnected ? (
-              <Text style={{ color: tokens.foregroundMuted }}>Loading requests…</Text>
-            ) : requests?.incoming.length || requests?.outgoing.length ? (
-              <>
-                {requests.incoming.map((row) => personRow(row.user, 'Wants to connect'))}
-                {requests.outgoing.map((row) => personRow(row.user, 'Request pending'))}
-              </>
-            ) : (
-              <FinanceEmptyState
-                kind="people"
-                title="No friend requests."
-                description="Incoming and sent friend requests will appear here."
-                compact
-              />
-            )}
-          </SocialSection>
-        ) : null}
-
-        {visibleConversations ? (
-          <SocialSection title="Recent conversations" count={conversations?.length ?? 0}>
-            {conversations === undefined && userId && isConnected ? (
-              <Text style={{ color: tokens.foregroundMuted }}>Loading conversations…</Text>
-            ) : conversations?.length ? (
-              conversations.slice(0, filter === 'all' ? 4 : undefined).map((conversation) => (
-                <SocialPersonRow
-                  key={String(conversation.id)}
-                  profile={{
-                    id: conversation.userId,
-                    username: conversation.username,
-                    displayName: conversation.displayName ?? 'Finapp user',
-                    avatarId: conversation.avatarId,
-                    avatarUrl: conversation.avatarUrl,
+          {filters.map((item) => {
+            const active = filter === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setFilter(item.id)}
+                style={{
+                  flex: 1,
+                  minHeight: 38,
+                  borderRadius: 9,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 4,
+                  backgroundColor: active ? tokens.surfaceRaised : 'transparent',
+                  borderWidth: active ? 1 : 0,
+                  borderColor: tokens.borderSubtle,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: active ? tokens.primary : tokens.foregroundMuted,
+                    fontSize: 13,
+                    fontWeight: '600',
                   }}
-                  detail={conversation.lastMessage?.text ?? 'Start the conversation'}
-                  onPress={() =>
-                    router.push(`/messages/${encodeURIComponent(String(conversation.id))}` as never)
-                  }
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <NativeSelect
+          label="Sort people you may know"
+          options={[
+            { value: 'mutuals', label: 'Sort: Mutual friends' },
+            { value: 'name', label: 'Sort: Name' },
+          ]}
+          value={suggestionSort}
+          onChange={(value) => setSuggestionSort(value as SuggestionSort)}
+          style={{ width: '60%' }}
+        />
+        <Button onPress={focusSearch} accessibilityLabel="Find people">
+          <UserPlus size={17} color={tokens.primaryForeground} />
+          <Text
+            style={{
+              color: tokens.primaryForeground,
+              fontFamily: 'SpaceGrotesk_600SemiBold',
+              fontSize: 15,
+              marginLeft: 8,
+            }}
+          >
+            Find people
+          </Text>
+        </Button>
+
+        {!isConnected ? (
+          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            You’re offline. Reconnect to find people and send messages.
+          </Typography>
+        ) : null}
+
+        <View style={{ gap: 24, marginTop: 8 }}>
+          {search.trim().length >= 2 ? (
+            <SocialSection title="Search results" count={searchResults.length}>
+              {results === undefined ? (
+                <Text style={{ color: tokens.foregroundMuted }}>Searching people…</Text>
+              ) : searchResults.length ? (
+                searchResults.map((profile) => personRow(profile))
+              ) : (
+                <FinanceEmptyState
+                  kind="search"
+                  title="No matching people."
+                  description="Try another username. We only show public profile details."
+                  compact
+                />
+              )}
+            </SocialSection>
+          ) : null}
+
+          {visibleFriends ? (
+            <SocialSection title="Friends" count={friends?.length ?? 0}>
+              {friends === undefined && isConnected ? (
+                <Text style={{ color: tokens.foregroundMuted }}>Loading friends…</Text>
+              ) : filteredFriends.length ? (
+                filteredFriends
+                  .slice(0, filter === 'all' ? 6 : undefined)
+                  .map((profile) => personRow(profile, 'Friend'))
+              ) : friends?.length ? (
+                <FinanceEmptyState
+                  kind="search"
+                  title="No friends match that search."
+                  description="Clear the search to see your full network."
+                  compact
+                />
+              ) : (
+                <FinanceEmptyState
+                  kind="people"
+                  title="Your circle starts here."
+                  description="Find someone you know and send a friend request. Accepted friends can message and split expenses with you."
                   action={
-                    <Button
-                      size="sm"
-                      variant={conversation.unreadCount ? 'primary' : 'outline'}
-                      accessibilityLabel={
-                        conversation.unreadCount
-                          ? `Chat, ${conversation.unreadCount} unread`
-                          : 'Chat'
-                      }
-                      onPress={() =>
-                        router.push(
-                          `/messages/${encodeURIComponent(String(conversation.id))}` as never,
-                        )
-                      }
-                    >
-                      {conversation.unreadCount
-                        ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
-                        : 'Chat'}
+                    <Button variant="outline" onPress={focusSearch}>
+                      Find a friend
                     </Button>
                   }
+                  compact
                 />
-              ))
-            ) : (
-              <FinanceEmptyState
-                kind="message"
-                title="No conversations yet."
-                description="Open a friend’s profile and send a message to start a private conversation."
-                compact
+              )}
+            </SocialSection>
+          ) : null}
+
+          {visibleFriends ? (
+            <SocialSection
+              title="People you may know"
+              count={suggestions?.length ?? 0}
+              action={
+                <Pressable accessibilityRole="button" onPress={focusSearch} hitSlop={8}>
+                  <Text style={linkText}>Search by username</Text>
+                </Pressable>
+              }
+            >
+              {suggestions === undefined && isConnected ? (
+                <Text style={{ color: tokens.foregroundMuted }}>
+                  Finding people from your mutual connections…
+                </Text>
+              ) : sortedSuggestions.length ? (
+                sortedSuggestions.map((profile) =>
+                  personRow(
+                    profile,
+                    `${profile.mutualFriendCount} mutual ${profile.mutualFriendCount === 1 ? 'friend' : 'friends'}`,
+                  ),
+                )
+              ) : (
+                <FinanceEmptyState
+                  kind="people"
+                  title="No suggestions yet."
+                  description="Add friends to build your network. We’ll suggest verified people connected to your circle."
+                  compact
+                />
+              )}
+            </SocialSection>
+          ) : null}
+
+          {visibleRequests ? (
+            <SocialSection
+              title="Friend requests"
+              count={(requests?.incoming.length ?? 0) + (requests?.outgoing.length ?? 0)}
+              action={
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setInboxOpen(true)}
+                  hitSlop={8}
+                >
+                  <Text style={linkText}>Manage</Text>
+                </Pressable>
+              }
+            >
+              {requests === undefined && isConnected ? (
+                <Text style={{ color: tokens.foregroundMuted }}>Loading requests…</Text>
+              ) : requests?.incoming.length || requests?.outgoing.length ? (
+                <>
+                  {requests.incoming.map((row) =>
+                    personRow(row.user, `Requested ${timeAgo(row.createdAt)}`),
+                  )}
+                  {requests.outgoing.map((row) =>
+                    personRow(row.user, `Sent ${timeAgo(row.createdAt)}`),
+                  )}
+                </>
+              ) : (
+                <FinanceEmptyState
+                  kind="people"
+                  title="No friend requests."
+                  description="Incoming and sent friend requests will appear here."
+                  compact
+                />
+              )}
+            </SocialSection>
+          ) : null}
+
+          {visibleConversations ? (
+            <SocialSection title="Recent conversations" count={conversations?.length ?? 0}>
+              {conversations === undefined && isConnected ? (
+                <Text style={{ color: tokens.foregroundMuted }}>Loading conversations…</Text>
+              ) : conversations?.length ? (
+                conversations.slice(0, filter === 'all' ? 4 : undefined).map((conversation) => (
+                  <SocialPersonRow
+                    key={String(conversation.id)}
+                    profile={{
+                      id: conversation.userId,
+                      username: conversation.username,
+                      displayName: conversation.displayName ?? 'Finapp user',
+                      avatarId: conversation.avatarId,
+                      avatarUrl: conversation.avatarUrl,
+                    }}
+                    detail={
+                      conversation.lastMessage
+                        ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text ?? ''}`
+                        : 'Start the conversation'
+                    }
+                    onPress={() => openProfile(conversation)}
+                    action={
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        style={{ borderRadius: 999 }}
+                        accessibilityLabel={
+                          conversation.unreadCount
+                            ? `Open chat, ${conversation.unreadCount} new`
+                            : 'Open chat'
+                        }
+                        onPress={() => openChat(conversation.id)}
+                      >
+                        <Text
+                          style={{
+                            color: tokens.foreground,
+                            fontFamily: 'SpaceGrotesk_600SemiBold',
+                            fontSize: 13,
+                            marginRight: 6,
+                          }}
+                        >
+                          {conversation.unreadCount
+                            ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
+                            : 'Open'}
+                        </Text>
+                        <ArrowRight size={15} color={tokens.foreground} />
+                      </Button>
+                    }
+                  />
+                ))
+              ) : (
+                <FinanceEmptyState
+                  kind="message"
+                  title="No conversations yet."
+                  description="Open a friend’s profile and send a message to start a private conversation."
+                  compact
+                />
+              )}
+            </SocialSection>
+          ) : null}
+        </View>
+
+        <View style={[panel, { marginTop: 8 }]} accessibilityLabel="Network overview">
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <UsersRound size={18} color={tokens.primary} />
+            <Text style={{ fontSize: 16, fontWeight: '700' }}>Network overview</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 7 }}>
+            {(
+              [
+                ['Friends', friends?.length ?? '—'],
+                ['Pending', requests ? pendingCount : '—'],
+                ['People', friends && requests ? peopleCount : '—'],
+              ] as const
+            ).map(([label, value]) => (
+              <SocialStat
+                key={label}
+                label={label}
+                value={value}
+                style={{
+                  flex: 1,
+                  minHeight: 76,
+                  padding: 10,
+                  borderWidth: 0,
+                  borderRadius: 11,
+                  backgroundColor: tokens.surfaceRaised,
+                }}
               />
-            )}
-          </SocialSection>
-        ) : null}
+            ))}
+          </View>
+        </View>
+
+        <View style={panel}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <MessageCircle size={18} color={tokens.primary} />
+            <Text style={{ flex: 1, fontSize: 16, fontWeight: '700' }}>Recent messages</Text>
+            {conversations && conversations.length > 3 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setFilter('messages')}
+                hitSlop={8}
+              >
+                <Text style={linkText}>View all</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {conversations === undefined ? (
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
+              {isConnected ? 'Loading conversations…' : 'Reconnect to load conversations.'}
+            </Text>
+          ) : conversations.length ? (
+            conversations.slice(0, 3).map((conversation) => (
+              <Pressable
+                key={String(conversation.id)}
+                accessibilityRole="button"
+                onPress={() => openChat(conversation.id)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingVertical: 9,
+                  paddingHorizontal: 5,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '700' }}>
+                    {conversation.displayName ?? 'Finapp user'}
+                    {conversation.unreadCount
+                      ? ` · ${conversation.unreadCount}${conversation.unreadCapped ? '+' : ''} new`
+                      : ''}
+                  </Text>
+                  <Text numberOfLines={1} style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
+                    {conversation.lastMessage?.text ?? 'Start the conversation'}
+                  </Text>
+                </View>
+                <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
+                  {timeAgo(conversation.lastMessage?.createdAt ?? conversation.updatedAt)}
+                </Text>
+              </Pressable>
+            ))
+          ) : (
+            <FinanceEmptyState
+              kind="message"
+              title="Say hello."
+              description="Your conversations will appear here."
+              compact
+            />
+          )}
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: 12,
+            borderWidth: 1,
+            borderColor: withAlpha(tokens.primary, 0.3),
+            borderRadius: 16,
+            padding: 18,
+            backgroundColor: withAlpha(tokens.primary, 0.06),
+          }}
+        >
+          <View
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 12,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: withAlpha(tokens.primary, 0.14),
+            }}
+          >
+            <UsersRound size={21} color={tokens.primary} />
+          </View>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={{ fontSize: 15, fontWeight: '700' }}>Split expenses together</Text>
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 13, lineHeight: 19 }}>
+              Create a group to split bills with friends or family.
+            </Text>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push('/groups/new' as never)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}
+            >
+              <Text style={linkText}>Create a group</Text>
+              <ArrowRight size={15} color={tokens.primary} />
+            </Pressable>
+          </View>
+        </View>
       </ScrollView>
 
       <RequestsSheet

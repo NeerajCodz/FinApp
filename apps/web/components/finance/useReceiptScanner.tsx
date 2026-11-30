@@ -99,6 +99,7 @@ export function useReceiptScanner({
       disabled={disabled || scanner.busy}
       onFile={(file) => void scanFile(file)}
       onDismissError={scanner.reset}
+      compact
     />
   );
   return { card, busy: scanner.busy };

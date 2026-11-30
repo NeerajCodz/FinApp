@@ -1,12 +1,12 @@
 import React from 'react';
 import { ScrollView, TouchableOpacity, View } from 'react-native';
 import { ArrowUpRight, UsersThree } from '@finapp/ui/icons/native';
-import { Avatar, Card, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Avatar, Text, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { homeCopy } from '../copy';
 import type { HomePerson } from '../types';
-import { HomeSectionHeading } from './HomeSectionHeading';
+import { HomePanel, HomeSectionHeading } from './HomeSectionHeading';
 
 const copy = homeCopy.people;
 
@@ -25,7 +25,7 @@ export function HomePeople({
 }) {
   const { tokens } = useTheme();
   return (
-    <Card style={{ gap: 10 }}>
+    <HomePanel>
       <HomeSectionHeading
         eyebrow={copy.eyebrow}
         title={copy.title}
@@ -101,6 +101,6 @@ export function HomePeople({
           description={copy.emptyDescription}
         />
       )}
-    </Card>
+    </HomePanel>
   );
 }

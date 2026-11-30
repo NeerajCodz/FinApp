@@ -11,6 +11,7 @@ import { minorToDecimal } from '@finapp/ui/finance';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { commitLocalWrite } from '@/local/commands';
+import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
 import type { LocalRecord } from '@/local/repository';
 import {
   lineItemDrafts,
@@ -55,6 +56,7 @@ export default function EditTransactionScreen() {
   const categoryState = useLocalRecords<LocalRecord>(userId, 'category');
   const record = transactionState.data?.find((item) => routeId && idsOf(item).includes(routeId));
   const transaction = record as Transaction | undefined;
+  const files = useTransactionAttachments(userId, record ? idsOf(record) : []);
   const accounts = (accountState.data ?? []).filter(
     (item) => (item as Entity).archivedAt === undefined,
   ) as Entity[];
@@ -203,6 +205,13 @@ export default function EditTransactionScreen() {
             typeof transaction.updatedAt === 'number' ? transaction.updatedAt : undefined,
         },
       );
+      const cloudId = [transaction.cloudId, transaction._id].find(
+        (value): value is string => typeof value === 'string' && value.length > 0,
+      );
+      await files.commit({
+        ...(cloudId ? { cloudId } : {}),
+        ...(typeof transaction.id === 'string' ? { localId: transaction.id } : {}),
+      });
       toast.success('Transaction updated');
       router.replace(`/transaction/${encodeURIComponent(recordId(transaction))}` as never);
     } catch (cause) {
@@ -284,6 +293,10 @@ export default function EditTransactionScreen() {
       }}
       onSubmit={() => void save()}
       onBack={() => router.back()}
+      attachments={files.attachments}
+      onAttach={files.onAttach}
+      onRemoveAttachment={files.onRemove}
+      onOpenAttachment={files.onOpen}
       items={items}
       onItemsChange={setItems}
     />

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, TouchableOpacity, View } from 'react-native';
+import { Modal, ScrollView, TouchableOpacity, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { Filter } from '@finapp/ui/icons/native';
 import { Typography } from './typography';
 import { useTheme } from './ThemeProvider';

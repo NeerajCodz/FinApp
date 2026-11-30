@@ -32,10 +32,13 @@ export function Tile({
   icon = 'phosphor:UsersThree',
   color,
   large = false,
+  size,
 }: {
   icon?: string;
   color?: string;
   large?: boolean;
+  /** Fixed edge in px for inline uses such as a field chip. */
+  size?: number;
 }) {
   const { tokens } = useTheme();
   const ink = color && isAccentColor(color) ? contrastForeground(color) : tokens.primaryForeground;
@@ -43,10 +46,20 @@ export function Tile({
     <span
       className={`${s.tile} ${large ? s.largeTile : ''}`}
       style={
-        { ...(color ? { '--tile-color': color } : {}), '--tile-ink': ink } as React.CSSProperties
+        {
+          ...(color ? { '--tile-color': color } : {}),
+          '--tile-ink': ink,
+          ...(size
+            ? { width: size, height: size, minWidth: size, borderRadius: Math.round(size / 3.5) }
+            : {}),
+        } as React.CSSProperties
       }
     >
-      <EntityIcon value={icon} size={large ? 62 : 27} color={ink} />
+      <EntityIcon
+        value={icon}
+        size={size ? Math.round(size * 0.62) : large ? 62 : 27}
+        color={ink}
+      />
     </span>
   );
 }

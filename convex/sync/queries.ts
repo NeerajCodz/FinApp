@@ -466,14 +466,24 @@ export const groupSettlementRange = query({
   },
 });
 
+/**
+ * The user's sync changes in revision order. Clients resume with `afterRevision` (the highest
+ * revision they have applied), not a stored cursor: once a page reports `isDone`, Convex's
+ * `continueCursor` points past the end of the range, so a cursor saved then never sees later
+ * changes.
+ */
 export const changes = query({
-  args: { paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { paginationOpts }) => {
+  args: { paginationOpts: paginationOptsValidator, afterRevision: v.optional(v.int64()) },
+  handler: async (ctx, { paginationOpts, afterRevision }) => {
     const user = await authenticatedUser(ctx);
     assertPageSize(paginationOpts.numItems);
     const page = await ctx.db
       .query('syncChanges')
-      .withIndex('by_user_revision', (index) => index.eq('scopeUserId', user._id))
+      .withIndex('by_user_revision', (index) =>
+        afterRevision === undefined
+          ? index.eq('scopeUserId', user._id)
+          : index.eq('scopeUserId', user._id).gt('revision', afterRevision),
+      )
       .paginate(paginationOpts);
     const state = await ctx.db
       .query('userSyncState')

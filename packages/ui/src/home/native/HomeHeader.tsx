@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
+import { ChevronDown } from 'lucide-react-native';
 import { Bell, CalendarDays, MagnifyingGlass, ShieldCheck } from '@finapp/ui/icons/native';
+import { Pressable } from '../../native/Pressable';
 import { Button, IconButton, Input, Sheet, Text, Typography, useTheme } from '@finapp/ui/native';
 import { homeCopy } from '../copy';
 import type { HomeAccountOption } from '../types';
@@ -37,6 +39,19 @@ export function HomeHeader({
   const { tokens } = useTheme();
   const [accountOpen, setAccountOpen] = useState(false);
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
+  // Web `.finance-home-filter`: 40px, 12px radius, hairline border on the panel colour.
+  const filterStyle = {
+    flex: 1,
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    backgroundColor: tokens.card,
+  } as const;
+  const filterText = { flexShrink: 1, fontSize: 13, lineHeight: 18 } as const;
   return (
     <View style={{ gap: 13 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
@@ -112,25 +127,34 @@ export function HomeHeader({
         </View>
       </View>
       <View style={{ flexDirection: 'row', gap: 7, alignItems: 'center' }}>
-        <Button
-          variant="outline"
-          size="sm"
-          onPress={onChooseDate}
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={`Spending period, ${dateLabel}`}
-          style={{ flex: 1, justifyContent: 'flex-start', paddingHorizontal: 10 }}
+          onPress={onChooseDate}
+          style={({ pressed }) => ({
+            ...filterStyle,
+            borderColor: pressed ? tokens.primary : tokens.border,
+          })}
         >
-          <CalendarDays size={15} color={tokens.foregroundMuted} style={{ marginRight: 6 }} />
-          {dateLabel}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onPress={() => setAccountOpen(true)}
+          <CalendarDays size={16} color={tokens.foreground} />
+          <Text numberOfLines={1} style={[filterText, { color: tokens.foreground }]}>
+            {dateLabel}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={`${copy.accountFilterLabel}, ${selectedAccount?.name ?? copy.allAccounts}`}
-          style={{ flex: 1, justifyContent: 'flex-start', paddingHorizontal: 10 }}
+          onPress={() => setAccountOpen(true)}
+          style={({ pressed }) => ({
+            ...filterStyle,
+            borderColor: pressed ? tokens.primary : tokens.border,
+          })}
         >
-          {selectedAccount?.name ?? copy.allAccounts}
-        </Button>
+          <Text numberOfLines={1} style={[filterText, { flex: 1, color: tokens.foreground }]}>
+            {selectedAccount?.name ?? copy.allAccounts}
+          </Text>
+          <ChevronDown size={14} color={tokens.foregroundMuted} />
+        </Pressable>
       </View>
       <View style={{ justifyContent: 'center' }}>
         <Input
@@ -139,9 +163,9 @@ export function HomeHeader({
           value={search}
           onChangeText={onSearchChange}
           returnKeyType="search"
-          style={{ minHeight: 44, paddingLeft: 40 }}
+          style={{ height: 40, minHeight: 40, borderRadius: 12, paddingLeft: 36, fontSize: 13 }}
         />
-        <View pointerEvents="none" style={{ position: 'absolute', left: 14 }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: 12 }}>
           <MagnifyingGlass size={16} color={tokens.foregroundMuted} />
         </View>
       </View>

@@ -1,25 +1,19 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
-import {
-  AvatarStack,
-  Button,
-  IconTile,
-  Input,
-  PressableScale,
-  StatusPill,
-  Typography,
-  useTheme,
-} from '@finapp/ui/native';
+import { TextInput, View } from 'react-native';
+import { Minus, Plus, X } from 'lucide-react-native';
+import { Pressable } from '../../native/Pressable';
+import { AvatarStack, IconTile, StatusPill, Text, Typography, useTheme } from '@finapp/ui/native';
 import { withAlpha } from '../../tokens';
 import {
   addLineItem,
   computeLineItems,
   formatLineAmount,
   itemSharers,
+  lineItemsSummary,
   MAX_LINE_ITEM_TITLE,
   MAX_LINE_ITEMS,
-  moveLineItem,
   removeLineItem,
+  stepLineItemQuantity,
   toggleItemParticipant,
   updateLineItem,
   type LineItemDraft,
@@ -41,14 +35,14 @@ export type LineItemsEditorProps = {
   onChange: (rows: LineItemDraft[]) => void;
   /** Per-row problems from `computeLineItems`; computed here when omitted. */
   rowErrors?: readonly string[];
-  /** People sharing the expense: shows a "who had this" picker on every item. */
+  /** People sharing the expense: small avatar toggles on every item ("who had this"). */
   people?: readonly LineItemPerson[];
   disabled?: boolean;
   /** Rows to highlight for review (e.g. lines a receipt scan was unsure about). */
   reviewIds?: readonly string[];
 };
 
-/** Add, edit, reorder and remove line items, with a live total. */
+/** Compact bill: one row per item (name, qty, amount, remove), add rows and a summary. */
 export function LineItemsEditor({
   rows,
   currency,
@@ -61,266 +55,278 @@ export function LineItemsEditor({
   const { tokens } = useTheme();
   const parsed = computeLineItems(rows, currency);
   const errors = rowErrors ?? parsed.rowErrors;
+  const summary = lineItemsSummary(rows, currency);
   const participantIds = people?.map((person) => person.userId) ?? [];
+  const field = {
+    minHeight: 36,
+    paddingHorizontal: 8,
+    paddingVertical: 0,
+    borderRadius: 8,
+    color: tokens.foreground,
+    backgroundColor: tokens.surfaceSubtle,
+    fontSize: 14,
+  } as const;
+  const divider = { borderTopWidth: 1, borderTopColor: tokens.borderSubtle } as const;
+  const full = rows.length >= MAX_LINE_ITEMS;
+  const line = (label: string, value: bigint, bold = false) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 16 }}>
+      <Text
+        style={{
+          color: bold ? tokens.foreground : tokens.foregroundMuted,
+          fontSize: bold ? 15 : 13,
+          fontFamily: bold ? 'SpaceGrotesk_600SemiBold' : undefined,
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        style={{
+          minWidth: 90,
+          textAlign: 'right',
+          fontSize: bold ? 15 : 13,
+          fontFamily: bold ? 'SpaceGrotesk_600SemiBold' : undefined,
+          fontVariant: ['tabular-nums'],
+          color: bold ? tokens.foreground : tokens.foregroundMuted,
+        }}
+      >
+        {formatLineAmount(value, currency)}
+      </Text>
+    </View>
+  );
   return (
-    <View style={{ gap: 10 }}>
+    <View
+      style={{
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: tokens.borderSubtle,
+        backgroundColor: tokens.card,
+        overflow: 'hidden',
+      }}
+    >
       {rows.map((row, index) => {
         const sharers = people ? itemSharers(row, participantIds) : [];
-        const error = errors[index] ?? '';
+        // An untouched row isn't an error yet; flag it once the user starts filling it in.
+        const untouched = !row.title.trim() && !row.amount.trim();
+        const error = untouched ? '' : (errors[index] ?? '');
         const nobody = Boolean(people && !sharers.length);
         const review = Boolean(reviewIds?.includes(row.id));
+        const warn = Boolean(error) || nobody || review;
+        const qty = Number(row.quantity) || 1;
         return (
           <View
             key={row.id}
-            style={{
-              gap: 8,
-              padding: 12,
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: error || nobody || review ? tokens.warning : tokens.borderSubtle,
-              backgroundColor: tokens.card,
-            }}
+            style={[{ paddingHorizontal: 10, paddingVertical: 8, gap: 6 }, index ? divider : null]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <IconTile tone="neutral" size={28}>
-                <Typography variant="caption">{index + 1}</Typography>
-              </IconTile>
-              <Input
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TextInput
                 accessibilityLabel={`Item ${index + 1} name`}
-                placeholder="Item, e.g. Starters"
+                placeholder="Item"
+                placeholderTextColor={tokens.foregroundSubtle}
                 value={row.title}
                 maxLength={MAX_LINE_ITEM_TITLE}
                 editable={!disabled}
                 onChangeText={(title) => onChange(updateLineItem(rows, row.id, { title }))}
-                style={{ flex: 1 }}
+                style={{
+                  ...field,
+                  flex: 1,
+                  borderWidth: 1,
+                  borderColor: warn && !row.title.trim() ? tokens.warning : 'transparent',
+                }}
               />
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Input
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <StepButton
+                  label={`Less of item ${index + 1}`}
+                  disabled={disabled || qty <= 1}
+                  onPress={() => onChange(stepLineItemQuantity(rows, row.id, -1, currency))}
+                >
+                  <Minus size={14} color={tokens.foregroundMuted} />
+                </StepButton>
+                <Text
+                  accessibilityLabel={`Quantity ${qty}`}
+                  style={{ minWidth: 18, textAlign: 'center', fontSize: 13 }}
+                >
+                  {qty}
+                </Text>
+                <StepButton
+                  label={`More of item ${index + 1}`}
+                  disabled={disabled}
+                  onPress={() => onChange(stepLineItemQuantity(rows, row.id, 1, currency))}
+                >
+                  <Plus size={14} color={tokens.foregroundMuted} />
+                </StepButton>
+              </View>
+              <TextInput
                 accessibilityLabel={`Item ${index + 1} amount in ${currency}`}
                 keyboardType="decimal-pad"
-                placeholder={`0.00 ${currency}`}
+                placeholder="0.00"
+                placeholderTextColor={tokens.foregroundSubtle}
                 value={row.amount}
                 editable={!disabled}
                 onChangeText={(amount) => onChange(updateLineItem(rows, row.id, { amount }))}
-                style={{ flex: 2, textAlign: 'right', fontVariant: ['tabular-nums'] }}
+                style={{
+                  ...field,
+                  width: 84,
+                  textAlign: 'right',
+                  fontVariant: ['tabular-nums'],
+                  borderWidth: 1,
+                  borderColor: warn && row.title.trim() ? tokens.warning : 'transparent',
+                }}
               />
-              <Input
-                accessibilityLabel={`Item ${index + 1} quantity (optional)`}
-                keyboardType="number-pad"
-                placeholder="Qty"
-                value={row.quantity}
-                editable={!disabled}
-                onChangeText={(quantity) => onChange(updateLineItem(rows, row.id, { quantity }))}
-                style={{ flex: 1, textAlign: 'center' }}
-              />
-              <RowButton
-                icon="phosphor:CaretUp"
-                label={`Move item ${index + 1} up`}
-                disabled={disabled || index === 0}
-                onPress={() => onChange(moveLineItem(rows, row.id, -1))}
-              />
-              <RowButton
-                icon="phosphor:CaretDown"
-                label={`Move item ${index + 1} down`}
-                disabled={disabled || index === rows.length - 1}
-                onPress={() => onChange(moveLineItem(rows, row.id, 1))}
-              />
-              <RowButton
-                icon="phosphor:Trash"
-                label={`Remove item ${index + 1}`}
-                tone="destructive"
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove item ${index + 1}`}
                 disabled={disabled}
+                hitSlop={6}
                 onPress={() => onChange(removeLineItem(rows, row.id))}
-              />
-            </View>
-            {people && (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                <PersonChip
-                  label="Everyone"
-                  selected={row.participantIds === null}
-                  disabled={disabled}
-                  onPress={() =>
-                    onChange(
-                      updateLineItem(rows, row.id, {
-                        participantIds: row.participantIds === null ? [] : null,
-                      }),
-                    )
-                  }
-                />
-                {people.map((person) => (
-                  <PersonChip
-                    key={person.userId}
-                    label={person.name.split(' ')[0] || person.name}
-                    person={person}
-                    selected={row.participantIds !== null && sharers.includes(person.userId)}
-                    disabled={disabled}
-                    onPress={() =>
-                      onChange(
-                        rows.map((item) =>
-                          item.id === row.id
-                            ? toggleItemParticipant(item, person.userId, participantIds)
-                            : item,
-                        ),
-                      )
-                    }
-                  />
-                ))}
-              </View>
-            )}
-            {(error || nobody) && (
-              <Typography
-                variant="caption"
-                accessibilityRole="alert"
-                style={{ color: tokens.warning }}
+                style={{ width: 24, height: 36, alignItems: 'center', justifyContent: 'center' }}
               >
-                {nobody ? 'Tap the people who had this item.' : error}
-              </Typography>
-            )}
-            {review && !error && !nobody && (
-              <Typography variant="caption" style={{ color: tokens.warning }}>
-                Check this line against the bill.
-              </Typography>
-            )}
+                <X size={16} color={tokens.foregroundMuted} />
+              </Pressable>
+            </View>
+            {people?.length ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                {people.map((person) => {
+                  const on = sharers.includes(person.userId);
+                  return (
+                    <Pressable
+                      key={person.userId}
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={`${person.name} had item ${index + 1}`}
+                      accessibilityState={{ checked: on }}
+                      disabled={disabled}
+                      onPress={() =>
+                        onChange(
+                          rows.map((item) =>
+                            item.id === row.id
+                              ? toggleItemParticipant(item, person.userId, participantIds)
+                              : item,
+                          ),
+                        )
+                      }
+                      style={{
+                        padding: 1,
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderColor: on ? tokens.split : 'transparent',
+                        opacity: on ? 1 : 0.4,
+                      }}
+                    >
+                      <GroupAvatar
+                        name={person.name}
+                        avatarId={person.avatarId}
+                        avatarUrl={person.avatarUrl}
+                        size={22}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            {error && error !== 'Add at least one item.' ? (
+              <Text accessibilityRole="alert" style={{ color: tokens.warning, fontSize: 11 }}>
+                {error}
+              </Text>
+            ) : nobody ? (
+              <Text accessibilityRole="alert" style={{ color: tokens.warning, fontSize: 11 }}>
+                Pick who had it.
+              </Text>
+            ) : null}
           </View>
         );
       })}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button
-          size="sm"
-          variant="outline"
-          style={{ flex: 1 }}
-          disabled={disabled || rows.length >= MAX_LINE_ITEMS}
+      <View
+        style={[
+          { flexDirection: 'row', gap: 16, paddingHorizontal: 10, minHeight: 40 },
+          rows.length ? divider : null,
+        ]}
+      >
+        <AddLink
+          label="Add item"
+          disabled={disabled || full}
           onPress={() => onChange(addLineItem(rows))}
-        >
-          Add item
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          style={{ flex: 1 }}
-          disabled={disabled || rows.length >= MAX_LINE_ITEMS}
+        />
+        <AddLink
+          label="Tax / tip"
+          disabled={disabled || full}
           onPress={() => onChange(addLineItem(rows, 'Tax / tip'))}
-        >
-          Add tax / tip
-        </Button>
+        />
       </View>
       <View
-        style={{
-          flexDirection: 'row',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          paddingTop: 8,
-          borderTopWidth: 1,
-          borderTopColor: tokens.borderSubtle,
-        }}
+        style={[
+          {
+            gap: 4,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            backgroundColor: withAlpha(tokens.foreground, 0.03),
+          },
+          divider,
+        ]}
       >
-        <Typography variant="label">
-          Total · {rows.length} {rows.length === 1 ? 'item' : 'items'}
-        </Typography>
-        <Typography
-          variant="heading"
-          accessibilityLabel={`Items total ${formatLineAmount(parsed.totalMinor, currency)}`}
-          style={{ fontVariant: ['tabular-nums'] }}
-        >
-          {formatLineAmount(parsed.totalMinor, currency)}
-        </Typography>
+        {summary.extrasMinor > 0n ? line('Subtotal', summary.subtotalMinor) : null}
+        {summary.extrasMinor > 0n ? line('Tax & tip', summary.extrasMinor) : null}
+        {line('Total', parsed.totalMinor, true)}
       </View>
     </View>
   );
 }
 
-function RowButton({
-  icon,
+function StepButton({
   label,
   onPress,
   disabled,
-  tone,
+  children,
 }: {
-  icon: string;
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  tone?: 'destructive';
+  children: React.ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={onPress}
+      style={{
+        width: 22,
+        height: 30,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: disabled ? 0.35 : 1,
+      }}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+function AddLink({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
 }) {
   const { tokens } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: Boolean(disabled) }}
-      disabled={disabled}
-      onPress={onPress}
-      hitSlop={6}
-      style={{
-        width: 32,
-        height: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
-        opacity: disabled ? 0.35 : 1,
-      }}
-    >
-      <EntityIcon
-        value={icon}
-        size={18}
-        color={tone === 'destructive' ? tokens.destructive : tokens.foregroundMuted}
-      />
-    </Pressable>
-  );
-}
-
-function PersonChip({
-  label,
-  person,
-  selected,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  person?: LineItemPerson;
-  selected: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const { tokens } = useTheme();
-  return (
-    <PressableScale
-      accessibilityRole="checkbox"
-      accessibilityLabel={person ? `${person.name} had this` : 'Everyone had this'}
-      accessibilityState={{ checked: selected }}
       disabled={disabled}
       onPress={onPress}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        minHeight: 34,
-        paddingVertical: 4,
-        paddingLeft: person ? 4 : 12,
-        paddingRight: 12,
-        borderRadius: 999,
-        borderWidth: 1.5,
-        borderColor: selected ? tokens.split : tokens.borderSubtle,
-        backgroundColor: selected ? withAlpha(tokens.split, 0.12) : tokens.card,
+        gap: 4,
+        opacity: disabled ? 0.4 : 1,
       }}
     >
-      {person ? (
-        <GroupAvatar
-          name={person.name}
-          avatarId={person.avatarId}
-          avatarUrl={person.avatarUrl}
-          size={24}
-        />
-      ) : (
-        <EntityIcon value="phosphor:UsersThree" size={16} color={tokens.split} />
-      )}
-      <Typography
-        variant="caption"
-        style={{ color: selected ? tokens.foreground : tokens.foregroundMuted }}
-      >
-        {label}
-      </Typography>
-    </PressableScale>
+      <Plus size={15} color={tokens.primary} />
+      <Text style={{ color: tokens.primary, fontSize: 13 }}>{label}</Text>
+    </Pressable>
   );
 }
 

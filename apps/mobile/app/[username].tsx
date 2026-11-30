@@ -2,7 +2,8 @@ import { useMutation, useQuery } from 'convex/react';
 import type { Id } from '@convex/_generated/dataModel';
 import { api } from '@convex/_generated/api';
 import React from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Pressable } from '@finapp/ui/native';
 import {
   ArrowLeft,
   ArrowLeftRight,

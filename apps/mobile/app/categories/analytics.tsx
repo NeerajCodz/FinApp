@@ -173,6 +173,7 @@ export default function CategoryAnalyticsRoute() {
       loading={loading}
       error={error ? `Category analytics could not be opened: ${error}` : undefined}
       onOpenCategory={(id) => router.push(`/category/${encodeURIComponent(id)}` as never)}
+      onBack={() => router.back()}
     />
   );
 }

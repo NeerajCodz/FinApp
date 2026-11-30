@@ -375,3 +375,57 @@ export function personalItemsState(
 export function startItemizing(amount: string, title = ''): LineItemDraft[] {
   return [{ ...emptyLineItem(title.trim().slice(0, MAX_LINE_ITEM_TITLE)), amount: amount.trim() }];
 }
+
+const EXTRA_LINE = /\b(tax|taxes|tip|tips|service|gst|vat|cgst|sgst|igst)\b/i;
+
+/** True for tax / tip / service charge rows (shown separately in the bill summary). */
+export function isExtraLine(row: Pick<LineItemDraft, 'title'>): boolean {
+  return EXTRA_LINE.test(row.title);
+}
+
+export type LineItemsSummary = {
+  /** Sum of the ordinary items. */
+  subtotalMinor: bigint;
+  /** Sum of tax / tip / service rows. */
+  extrasMinor: bigint;
+};
+
+/** Subtotal vs. tax & tip for the bill summary; their sum is `computeLineItems().totalMinor`. */
+export function lineItemsSummary(
+  rows: readonly LineItemDraft[],
+  currency: string,
+): LineItemsSummary {
+  let subtotalMinor = 0n;
+  let extrasMinor = 0n;
+  for (const row of rows) {
+    const amount = tryParseMinor(row.amount, currency);
+    if (amount === null || amount <= 0n) continue;
+    if (isExtraLine(row)) extrasMinor += amount;
+    else subtotalMinor += amount;
+  }
+  return { subtotalMinor, extrasMinor };
+}
+
+/**
+ * Steps a row's quantity by one (minimum 1). The row amount is the line total, so a valid
+ * amount scales with the quantity (same unit price).
+ */
+export function stepLineItemQuantity(
+  rows: readonly LineItemDraft[],
+  id: string,
+  delta: -1 | 1,
+  currency: string,
+): LineItemDraft[] {
+  return rows.map((row) => {
+    if (row.id !== id) return row;
+    const current = /^\d{1,6}$/.test(row.quantity.trim()) ? Number(row.quantity.trim()) : 1;
+    const next = Math.min(999_999, Math.max(1, current + delta));
+    if (next === current) return row;
+    const amount = tryParseMinor(row.amount, currency);
+    const scaled =
+      amount !== null && amount > 0n && (amount * BigInt(next)) % BigInt(current) === 0n
+        ? lineItemsTotalInput((amount * BigInt(next)) / BigInt(current), currency)
+        : row.amount;
+    return { ...row, quantity: next === 1 ? '' : String(next), amount: scaled };
+  });
+}

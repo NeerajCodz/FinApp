@@ -116,7 +116,7 @@ export function MfaSettings({ live }: { live: boolean }) {
             ? 'Not available yet'
             : totp
               ? 'On. Sign-in asks for a code from your app.'
-              : 'Codes from Google Authenticator, 1Password, Authy…'
+              : 'Use Google Authenticator, 1Password, Authy or similar for sign-in codes'
         }
         trailing={
           panel ? null : totp ? (
@@ -214,7 +214,7 @@ export function MfaSettings({ live }: { live: boolean }) {
         title="Recovery codes"
         description={
           !status || status.recoveryTotal === 0
-            ? 'Single-use codes for when you can’t get a code'
+            ? 'Single-use codes for when you can’t get a code. Made when you set up an authenticator app.'
             : `${status.recoveryRemaining} of ${status.recoveryTotal} left`
         }
         trailing={

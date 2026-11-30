@@ -1,7 +1,10 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { Button, Input, Textarea, useTheme } from '../../native';
-import { SettingsChips, SettingsGroup, SettingsScreen } from '../../finance/native/SettingsKit';
+import { View } from 'react-native';
+import { CheckCircle2, Flag, LifeBuoy, Plus } from 'lucide-react-native';
+import { NativeSelect } from '../../native/NativeSelect';
+import { Pressable } from '../../native/Pressable';
+import { Button, Input, Text, Textarea, useTheme } from '../../native';
+import { SettingsScreen } from '../../finance/native/SettingsKit';
 import {
   formatSupportTime,
   REPORT_DESCRIPTION_MAX,
@@ -94,15 +97,41 @@ export function SupportHomeScreen({
 }) {
   const { tokens } = useTheme();
   return (
-    <SettingsScreen title="Support" subtitle="Talk to the Finapp team" onBack={onBack}>
+    <SettingsScreen
+      title="Support"
+      subtitle="Talk to the Finapp team"
+      onBack={onBack}
+      actions={
+        <Button size="sm" onPress={onNewTicket}>
+          <Plus size={16} color={tokens.primaryForeground} />
+          <Text
+            style={{
+              marginLeft: 6,
+              color: tokens.primaryForeground,
+              fontFamily: 'SpaceGrotesk_600SemiBold',
+              fontSize: 13,
+            }}
+          >
+            New ticket
+          </Text>
+        </Button>
+      }
+    >
       <Note>{supportPrivacyNote}</Note>
-      <Button onPress={onNewTicket}>New ticket</Button>
       {tickets === undefined ? (
-        <Note>Loading…</Note>
+        <View accessibilityRole="progressbar" style={{ paddingVertical: 24, alignItems: 'center' }}>
+          <Note>Loading…</Note>
+        </View>
       ) : tickets.length === 0 ? (
         <Card>
-          <Text style={{ color: tokens.foreground, fontWeight: '700' }}>No tickets yet</Text>
-          <Note>Questions, problems or ideas: open a ticket and we’ll reply here.</Note>
+          <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+            <LifeBuoy size={32} color={tokens.foregroundMuted} />
+            <Text style={{ color: tokens.foreground, fontWeight: '700' }}>No tickets yet</Text>
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 13, textAlign: 'center' }}>
+              Questions, problems or ideas: open a ticket and we’ll reply here.
+            </Text>
+            <Button onPress={onNewTicket}>Open a ticket</Button>
+          </View>
         </Card>
       ) : (
         <View style={{ gap: 8 }}>
@@ -140,9 +169,12 @@ export function SupportHomeScreen({
         </View>
       )}
       <Card>
-        <Text style={{ color: tokens.foreground, fontWeight: '700' }}>Something wrong?</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Flag size={18} color={tokens.foreground} />
+          <Text style={{ color: tokens.foreground, fontWeight: '700' }}>Something wrong?</Text>
+        </View>
         <Note>Report a person, a group or a bug. Reports go to our moderators.</Note>
-        <Button variant="outline" size="sm" onPress={onReport}>
+        <Button variant="outline" size="sm" onPress={onReport} style={{ alignSelf: 'flex-start' }}>
           Report a problem
         </Button>
       </Card>
@@ -172,18 +204,22 @@ export function SupportNewTicketScreen({
   const [message, setMessage] = React.useState('');
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  const { tokens } = useTheme();
   const ready = Boolean(category && subject.trim() && message.trim());
   return (
     <SettingsScreen title="New ticket" subtitle="We usually reply within a day" onBack={onBack}>
-      <SettingsGroup>
-        <SettingsChips
-          title="Topic"
+      <Card>
+        <FieldLabel>Topic</FieldLabel>
+        <NativeSelect
+          hideLabel
+          label="Topic"
           value={category}
-          options={categories ?? []}
+          options={(categories ?? []).map((option) => ({
+            value: option.value,
+            label: option.label,
+          }))}
           onChange={setCategory}
         />
-      </SettingsGroup>
-      <Card>
         <FieldLabel>Subject</FieldLabel>
         <Input
           value={subject}
@@ -195,14 +231,19 @@ export function SupportNewTicketScreen({
         <Textarea
           value={message}
           maxLength={SUPPORT_MESSAGE_MAX}
-          placeholder="Steps, what you expected, what happened. No passwords or card numbers."
+          placeholder="Steps, what you expected, what happened. Please don’t include passwords or card numbers."
           onChangeText={setMessage}
+          style={{ minHeight: 160 }}
         />
+        <Text style={{ alignSelf: 'flex-end', color: tokens.foregroundMuted, fontSize: 12 }}>
+          {message.length}/{SUPPORT_MESSAGE_MAX}
+        </Text>
         {linkedCrash ? <Note>{crashTicketNote}</Note> : null}
         <Note>{supportPrivacyNote}</Note>
         {error ? <ErrorText>{error}</ErrorText> : null}
         <Button
           disabled={!ready || busy}
+          style={{ alignSelf: 'flex-start' }}
           onPress={async () => {
             setBusy(true);
             setError('');
@@ -259,8 +300,8 @@ export function SupportTicketScreen({
       title={ticket.subject}
       subtitle={`#${ticket.number} · ${ticket.categoryLabel}`}
       onBack={onBack}
+      actions={<StatusPill status={ticket.status} />}
     >
-      <StatusPill status={ticket.status} />
       <View style={{ gap: 10 }}>
         {ticket.messages.map((message) => (
           <View
@@ -310,35 +351,37 @@ export function SupportTicketScreen({
             onChangeText={setText}
           />
           {error ? <ErrorText>{error}</ErrorText> : null}
-          <Button
-            disabled={!text.trim() || busy}
-            onPress={async () => {
-              setBusy(true);
-              setError('');
-              try {
-                await onReply(text.trim());
-                setText('');
-              } catch (cause) {
-                setError(supportErrorText(cause));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? 'Sending…' : 'Reply'}
-          </Button>
-          <Button
-            variant="ghost"
-            onPress={async () => {
-              try {
-                await onCloseTicket();
-              } catch (cause) {
-                setError(supportErrorText(cause));
-              }
-            }}
-          >
-            Close ticket
-          </Button>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button
+              disabled={!text.trim() || busy}
+              onPress={async () => {
+                setBusy(true);
+                setError('');
+                try {
+                  await onReply(text.trim());
+                  setText('');
+                } catch (cause) {
+                  setError(supportErrorText(cause));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? 'Sending…' : 'Reply'}
+            </Button>
+            <Button
+              variant="ghost"
+              onPress={async () => {
+                try {
+                  await onCloseTicket();
+                } catch (cause) {
+                  setError(supportErrorText(cause));
+                }
+              }}
+            >
+              Close ticket
+            </Button>
+          </View>
         </Card>
       )}
     </SettingsScreen>
@@ -377,11 +420,16 @@ export function ReportScreen({
     return (
       <SettingsScreen title={reportTitle(targetType)} onBack={onBack}>
         <Card>
-          <Text style={{ color: tokens.foreground, fontWeight: '700' }}>
-            Thanks for letting us know
-          </Text>
-          <Note>Our moderators will review it.</Note>
-          {onDone ? <Button onPress={onDone}>Done</Button> : null}
+          <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+            <CheckCircle2 size={36} color={tokens.positive} />
+            <Text style={{ color: tokens.foreground, fontWeight: '700' }}>
+              Thanks for letting us know
+            </Text>
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 13, textAlign: 'center' }}>
+              Our moderators will review it. We may follow up by notification.
+            </Text>
+            {onDone ? <Button onPress={onDone}>Done</Button> : null}
+          </View>
         </Card>
       </SettingsScreen>
     );
@@ -391,40 +439,59 @@ export function ReportScreen({
       subtitle={targetLabel ? `Reporting ${targetLabel}` : undefined}
       onBack={onBack}
     >
-      {onChangeType ? (
-        <SettingsGroup>
-          <SettingsChips
-            title="What are you reporting?"
-            value={targetType}
-            options={[
-              { value: 'user' as const, label: 'A person' },
-              { value: 'bug' as const, label: 'A bug' },
-            ]}
-            onChange={(next) => onChangeType(next)}
-          />
-        </SettingsGroup>
-      ) : null}
-      <SettingsGroup>
-        <SettingsChips title="Reason" value={reason} options={reasons ?? []} onChange={setReason} />
-      </SettingsGroup>
       <Card>
+        {onChangeType ? (
+          <View style={{ gap: 6 }}>
+            <FieldLabel>What are you reporting?</FieldLabel>
+            <NativeSelect
+              hideLabel
+              label="What are you reporting?"
+              value={targetType}
+              options={[
+                { value: 'user', label: 'A person' },
+                { value: 'bug', label: 'A bug' },
+              ]}
+              onChange={(next) => onChangeType(next as ReportTargetType)}
+            />
+          </View>
+        ) : null}
         {askUsername ? (
-          <>
+          <View style={{ gap: 6 }}>
             <FieldLabel>Their username</FieldLabel>
             <Input
               value={username}
               autoCapitalize="none"
+              autoCorrect={false}
               placeholder="@username"
               onChangeText={setUsername}
             />
-          </>
+          </View>
         ) : null}
-        <FieldLabel>{targetType === 'bug' ? 'What happened?' : 'Tell us more'}</FieldLabel>
-        <Textarea
-          value={description}
-          maxLength={REPORT_DESCRIPTION_MAX}
-          onChangeText={setDescription}
-        />
+        <View style={{ gap: 6 }}>
+          <FieldLabel>Reason</FieldLabel>
+          <NativeSelect
+            hideLabel
+            label="Reason"
+            value={reason}
+            options={(reasons ?? []).map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
+            onChange={setReason}
+          />
+        </View>
+        <View style={{ gap: 6 }}>
+          <FieldLabel>{targetType === 'bug' ? 'What happened?' : 'Tell us more'}</FieldLabel>
+          <Textarea
+            value={description}
+            maxLength={REPORT_DESCRIPTION_MAX}
+            onChangeText={setDescription}
+            style={{ minHeight: 160 }}
+          />
+          <Text style={{ alignSelf: 'flex-end', color: tokens.foregroundMuted, fontSize: 12 }}>
+            {description.length}/{REPORT_DESCRIPTION_MAX}
+          </Text>
+        </View>
         <Note>
           Your report is private and stored encrypted. The person you report isn’t told who sent it.
         </Note>
@@ -432,6 +499,7 @@ export function ReportScreen({
         <Button
           variant="destructive"
           disabled={!ready || busy}
+          style={{ alignSelf: 'flex-start' }}
           onPress={async () => {
             setBusy(true);
             setError('');

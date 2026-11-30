@@ -1,12 +1,17 @@
 import React from 'react';
 import { TouchableOpacity, View } from 'react-native';
 import { ArrowUpRight, CalendarClock, UsersThree } from '@finapp/ui/icons/native';
-import { Button, Card, Typography, useTheme } from '@finapp/ui/native';
+import { Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
-import { HomeHeadingAction, HomeSectionHeading } from './HomeSectionHeading';
+import {
+  HomeEmptyAction,
+  HomeHeadingAction,
+  HomePanel,
+  HomeSectionHeading,
+} from './HomeSectionHeading';
 
 const groupsCopy = homeCopy.groups;
 const billsCopy = homeCopy.bills;
@@ -35,7 +40,7 @@ export function HomeGroupsBills({
   } as const;
   return (
     <View style={{ gap: 12 }}>
-      <Card style={{ gap: 5 }}>
+      <HomePanel>
         <HomeSectionHeading
           eyebrow={groupsCopy.eyebrow}
           title={groupsCopy.title}
@@ -71,15 +76,11 @@ export function HomeGroupsBills({
             compact
             title={groupsCopy.emptyTitle}
             description={groupsCopy.emptyDescription}
-            action={
-              <Button size="sm" variant="outline" onPress={onSeeAllGroups}>
-                {groupsCopy.emptyAction}
-              </Button>
-            }
+            action={<HomeEmptyAction label={groupsCopy.emptyAction} onPress={onSeeAllGroups} />}
           />
         )}
-      </Card>
-      <Card style={{ gap: 5 }}>
+      </HomePanel>
+      <HomePanel>
         <HomeSectionHeading
           eyebrow={billsCopy.eyebrow}
           title={billsCopy.title}
@@ -116,14 +117,10 @@ export function HomeGroupsBills({
             compact
             title={billsCopy.emptyTitle}
             description={billsCopy.emptyDescription}
-            action={
-              <Button size="sm" variant="outline" onPress={onSeeAllBills}>
-                {billsCopy.emptyAction}
-              </Button>
-            }
+            action={<HomeEmptyAction label={billsCopy.emptyAction} onPress={onSeeAllBills} />}
           />
         )}
-      </Card>
+      </HomePanel>
     </View>
   );
 }

@@ -26,24 +26,29 @@ export function FinanceBrand({ syncTone }: { syncTone?: FinanceSyncTone }) {
       accessible
       accessibilityRole="text"
       accessibilityLabel={syncTone ? `Finapp. ${syncLabels[syncTone]}` : 'Finapp'}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}
     >
       <View
         accessible={false}
         style={{
-          width: 7,
-          height: 7,
-          borderRadius: 4,
+          width: 12,
+          height: 12,
+          borderRadius: 6,
           backgroundColor: statusColor,
+          shadowColor: statusColor,
+          shadowOpacity: syncTone === 'idle' ? 0 : 0.34,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 0 },
         }}
       />
       <Text
+        numberOfLines={1}
         style={{
           color: tokens.foreground,
-          fontFamily: 'SpaceGrotesk_600SemiBold',
-          fontSize: 15,
-          lineHeight: 20,
-          letterSpacing: -0.5,
+          fontFamily: 'SpaceGrotesk_700Bold',
+          fontSize: 24,
+          lineHeight: 28,
+          letterSpacing: -1.3,
         }}
       >
         finapp

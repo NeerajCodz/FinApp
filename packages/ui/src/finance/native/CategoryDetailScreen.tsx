@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable } from '../../native/Pressable';
 import {
   ArrowLeft,
   CalendarDays,
@@ -122,6 +124,7 @@ export function CategoryDetailScreen({
 }: CategoryDetailScreenProps) {
   const [deleteWithTransactions, setDeleteWithTransactions] = React.useState(false);
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<DetailPeriod>('month');
   const [chartType, setChartType] = useState<'expense' | 'income'>('expense');
   const now = new Date();
@@ -259,7 +262,10 @@ export function CategoryDetailScreen({
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={styles.page}
+      contentContainerStyle={[
+        styles.page,
+        { paddingTop: insets.top + 14, paddingBottom: insets.bottom + 40 },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.header}>

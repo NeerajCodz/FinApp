@@ -102,15 +102,15 @@ export default function PrivacySettingsScreen() {
       <SettingsHero
         icon={<ShieldCheck size={22} color={tone('positive')} />}
         title="Your amounts stay private"
-        description="Balances, amounts and notes are never in telemetry. Only people you split with see shared expenses."
+        description="Balances, amounts, account names and notes are never in telemetry, and only people you split with see shared expenses."
       />
 
-      <SettingsGroup title="Who can find you">
+      <SettingsGroup title="Who can find you" description="People search and friend requests">
         <SettingsSwitch
           icon={<Search size={19} color={tone('info')} />}
           tone="info"
           title="Show me in search"
-          description="Off: people need your exact username"
+          description="Off: people need your exact username to find you"
           checked={settings?.discoverable ?? true}
           disabled={disabled}
           onChange={(discoverable) => void save({ discoverable })}
@@ -128,11 +128,11 @@ export default function PrivacySettingsScreen() {
         <SettingsItem
           icon={<UserPlus size={19} color={tone()} />}
           title="Groups and splits"
-          description="People can still add you after you share an invite link."
+          description="People can still add you to a group or split once you share an invite link with them."
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Activity status">
+      <SettingsGroup title="Activity status" description="What people in your chats see">
         <SettingsSwitch
           icon={<Eye size={19} color={tone('positive')} />}
           tone="positive"
@@ -165,9 +165,9 @@ export default function PrivacySettingsScreen() {
           title="Export your data"
           description={
             ready
-              ? `${accounts.data!.length} accounts · ${transactions.data!.length} transactions · ${groups.data!.length} groups`
+              ? `CSV files: ${accounts.data!.length} accounts, ${transactions.data!.length} transactions, ${categories.data!.length} categories, ${groups.data!.length} groups, ${settlements.data!.length} settlements`
               : readErrors
-                ? 'Couldn’t load your records.'
+                ? 'Your saved data couldn’t be read. Try again.'
                 : userId
                   ? 'Counting your records…'
                   : 'Sign in to count your records.'
@@ -202,7 +202,7 @@ export default function PrivacySettingsScreen() {
           icon={<Trash2 size={19} color={tone('warning')} />}
           tone="warning"
           title="Trash"
-          description="Deleted items and when they’re removed"
+          description="Deleted items and when they’re removed for good"
           onPress={() => router.push('/settings/trash' as never)}
         />
       </SettingsGroup>
@@ -213,7 +213,7 @@ export default function PrivacySettingsScreen() {
             icon={<Trash2 size={19} color={tone('danger')} />}
             tone="danger"
             title="Deletion requested"
-            description={`Requested ${new Date(settings.deletionRequestedAt).toLocaleDateString()}. Your account and data will be deleted.`}
+            description={`Requested on ${new Date(settings.deletionRequestedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. Your account and data will be permanently deleted.`}
             trailing={
               <Button
                 size="sm"
@@ -225,7 +225,7 @@ export default function PrivacySettingsScreen() {
                     .catch(() => toast.error('Couldn’t cancel'))
                 }
               >
-                Cancel
+                Cancel request
               </Button>
             }
           />
@@ -234,7 +234,7 @@ export default function PrivacySettingsScreen() {
             icon={<Trash2 size={19} color={tone('danger')} />}
             danger
             title="Delete my account"
-            description="Permanently delete your account and data"
+            description="Permanently delete your account and data. You can cancel until it’s processed."
             onPress={
               disabled
                 ? undefined
@@ -258,6 +258,15 @@ export default function PrivacySettingsScreen() {
           />
         )}
       </SettingsGroup>
+
+      {!isConnected ? (
+        <SettingsGroup>
+          <SettingsItem
+            title="Offline"
+            description="You’re offline. Reconnect to change privacy settings."
+          />
+        </SettingsGroup>
+      ) : null}
     </SettingsScreen>
   );
 }

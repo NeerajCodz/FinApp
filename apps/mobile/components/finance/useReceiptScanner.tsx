@@ -123,6 +123,7 @@ export function useReceiptScanner({
       onTakePhoto={() => void pick('camera')}
       onChoosePhoto={() => void pick('library')}
       onDismissError={scanner.reset}
+      compact
     />
   );
   return { card, busy: scanner.busy };

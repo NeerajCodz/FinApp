@@ -1,6 +1,15 @@
 import React from 'react';
 import { View, type ViewStyle } from 'react-native';
-import { Avatar, Button, IconButton, Input, Label, Typography, useTheme } from '@finapp/ui/native';
+import {
+  Avatar,
+  Button,
+  IconButton,
+  Input,
+  Label,
+  Text,
+  Typography,
+  useTheme,
+} from '@finapp/ui/native';
 import { ArrowLeft } from '@finapp/ui/icons/native';
 import { EntityIcon } from './EntityIconPicker';
 
@@ -129,17 +138,42 @@ export function GroupMetric({
   color?: string;
 }) {
   const { tokens } = useTheme();
+  // Web Metric at phone width: a small tile beside label, value and note.
   return (
-    <GroupPanel style={{ flexGrow: 1, flexBasis: '46%', padding: 16, gap: 7 }}>
-      <GroupTile icon={icon} color={color} size={42} />
-      <Typography variant="caption">{title}</Typography>
-      <Typography
-        variant="heading"
-        style={{ fontVariant: ['tabular-nums'], color: color ?? tokens.foreground }}
-      >
-        {value}
-      </Typography>
-      {!!detail && <Typography variant="caption">{detail}</Typography>}
+    <GroupPanel
+      style={{
+        flexGrow: 1,
+        flexBasis: '46%',
+        minHeight: 76,
+        padding: 12,
+        gap: 9,
+        borderRadius: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+      }}
+    >
+      <GroupTile icon={icon} color={color} size={35} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={{ color: tokens.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{title}</Text>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{
+            color: tokens.foreground,
+            fontSize: 19,
+            lineHeight: 26,
+            fontFamily: 'Manrope_700Bold',
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {value}
+        </Text>
+        {!!detail && (
+          <Text style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
+            {detail}
+          </Text>
+        )}
+      </View>
     </GroupPanel>
   );
 }
