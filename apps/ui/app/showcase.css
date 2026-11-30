@@ -457,6 +457,8 @@ body {
 
 .sc-page {
   display: grid;
+  /* A shrinkable track: long code lines scroll inside their block at phone width. */
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--sc-gap) * 2);
   max-width: 1080px;
 }
@@ -505,6 +507,7 @@ body {
 
 .sc-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sc-gap);
   scroll-margin-top: 76px;
 }
@@ -590,6 +593,8 @@ body {
 
 .sc-stack {
   display: grid;
+  /* One shrinkable track, so a long code line scrolls instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -1278,6 +1283,18 @@ body {
 
 .sc-footer a {
   color: inherit;
+}
+
+/* Inline links in page prose ("Built with: …", "see the native hub"): themed, not browser blue. */
+.sc-page :is(p, li) a:not([class], .sc-preview a) {
+  color: var(--finapp-foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--finapp-primary);
+  text-underline-offset: 3px;
+}
+
+.sc-page :is(p, li) a:not([class], .sc-preview a):hover {
+  color: var(--finapp-primary);
 }
 
 .sc-visually-hidden {
