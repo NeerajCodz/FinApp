@@ -365,6 +365,7 @@ export default defineSchema({
     .index('by_owner_trashedAt', ['ownerId', 'trashedAt'])
     .index('by_creator_trashedAt', ['creatorId', 'trashedAt'])
     .index('by_trashedBy_trashedAt', ['trashedBy', 'trashedAt'])
+    .index('by_trashedAt', ['trashedAt'])
     .index('by_publicToken', ['publicToken']),
   transactionListItems: defineTable({
     listId: v.id('transactionLists'),
