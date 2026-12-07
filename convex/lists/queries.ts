@@ -119,7 +119,7 @@ export const mine = query({
     for (const list of created) candidateIds.add(String(list._id));
     for (const share of [...userShares, ...emailShares]) candidateIds.add(String(share.listId));
     for (const state of states) {
-      if (state.sourceLinkId) candidateIds.add(String(state.listId));
+      if (state.sourceLinkId || state.sourceLinkToken) candidateIds.add(String(state.listId));
     }
 
     const statesByList = latestStateByList(states);
@@ -135,10 +135,28 @@ export const mine = query({
       }),
     );
 
-    return rows
+    const visible = rows
       .filter((row): row is { access: ResolvedListAccess } => row !== null)
-      .sort((left, right) => right.access.list.updatedAt - left.access.list.updatedAt)
-      .map(({ access }) => ({
+      .sort((left, right) => right.access.list.updatedAt - left.access.list.updatedAt);
+    return Promise.all(visible.map(async ({ access }) => {
+      let isShared = access.source !== 'owner';
+      if (!isShared) {
+        const [shares, links] = await Promise.all([
+          ctx.db
+            .query('transactionListShares')
+            .withIndex('by_list', (q) => q.eq('listId', access.list._id))
+            .collect(),
+          ctx.db
+            .query('transactionListLinks')
+            .withIndex('by_list', (q) => q.eq('listId', access.list._id))
+            .collect(),
+        ]);
+        const now = Date.now();
+        isShared = Boolean(access.list.publicToken) || shares.length > 0 || links.some(
+          (link) => link.revokedAt === undefined && (link.expiresAt === undefined || link.expiresAt > now),
+        );
+      }
+      return {
         id: String(access.list._id),
         name: access.list.name,
         description: access.list.description,
@@ -150,7 +168,9 @@ export const mine = query({
         // Preserve the legacy field while exposing the finer-grained role for newer clients.
         access: access.role === 'owner' ? ('owner' as const) : ('shared' as const),
         role: access.role,
-      }));
+        isShared,
+      };
+    }));
   },
 });
 
@@ -324,10 +344,13 @@ export const getPublic = query({
       ctx.db.get(link.list.ownerId),
     ]);
     return {
+      id: String(link.list._id),
       name: link.list.name,
       description: link.list.description,
       icon: link.list.icon,
       color: link.list.color,
+      showCategory: link.list.showCategory ?? false,
+      showDateTime: link.list.showDateTime ?? false,
       transactionCount: link.list.transactionCount,
       canAdd: false,
       ownerName: owner?.displayName ?? owner?.username ?? 'Finapp user',

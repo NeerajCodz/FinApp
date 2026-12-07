@@ -405,6 +405,8 @@ export default defineSchema({
     listId: v.id('transactionLists'),
     userId: v.id('users'),
     sourceLinkId: v.optional(v.id('transactionListLinks')),
+    /** Legacy view-link token for signed-in directory access until that link is revoked. */
+    sourceLinkToken: optionalText,
     archivedAt: optionalTime,
     removedAt: optionalTime,
     createdAt: timestamp,

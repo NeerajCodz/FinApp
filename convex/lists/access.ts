@@ -203,8 +203,11 @@ export async function getListAccess(
       ? await activeLinkByToken(ctx, presentedLink.token, now)
       : await activeLinkById(ctx, presentedLink.linkId, now);
   } else if (user) {
-    if (state?.removedAt === undefined && state?.sourceLinkId)
-      link = await activeLinkById(ctx, state.sourceLinkId, now);
+    if (state?.removedAt === undefined) {
+      if (state?.sourceLinkId) link = await activeLinkById(ctx, state.sourceLinkId, now);
+      else if (state?.sourceLinkToken)
+        link = await activeLinkByToken(ctx, state.sourceLinkToken, now);
+    }
   }
 
   if (!link || link.listId !== list._id)
