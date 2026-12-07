@@ -15,6 +15,7 @@ import {
   type QueryCtx,
 } from '../_generated/server';
 import { requireUser } from '../shared/auth';
+import { activeLinkById, getListAccess } from '../lists/access';
 import { allocateParticipants } from '../splits/domain';
 import { toolErrorCode } from './agent';
 import { executeManageAction, isManageKind } from './manageActions';
@@ -79,7 +80,50 @@ export type FinaiActionView = {
   canDecide: boolean;
   /** False for an interrupted confirmation or retry whose write may already have happened. */
   canCancel: boolean;
+  /** Available only to the action requester while they still have owner access to this live link. */
+  resultUrl?: string;
 };
+
+async function ownerLinkResultUrl(
+  ctx: QueryCtx,
+  row: Doc<'finaiActions'>,
+  viewerId: Id<'users'>,
+): Promise<string | undefined> {
+  if (
+    row.userId !== viewerId ||
+    row.status !== 'done' ||
+    row.resultId === undefined ||
+    (row.kind !== 'list.createLink' && row.kind !== 'list.rotateLink')
+  )
+    return undefined;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(row.payload);
+  } catch {
+    return undefined;
+  }
+  if (!payload || typeof payload !== 'object' || !('listId' in payload)) return undefined;
+  const listId = ctx.db.normalizeId('transactionLists', String(payload.listId));
+  const linkId = ctx.db.normalizeId('transactionListLinks', row.resultId);
+  if (!listId || !linkId) return undefined;
+  const [user, link, linkRecord] = await Promise.all([
+    ctx.db.get(viewerId),
+    activeLinkById(ctx, linkId),
+    ctx.db.get(linkId),
+  ]);
+  if (
+    !user ||
+    !link ||
+    link.listId !== listId ||
+    !linkRecord ||
+    linkRecord.listId !== listId ||
+    linkRecord.createdBy !== viewerId
+  )
+    return undefined;
+  const access = await getListAccess(ctx, listId, user);
+  if (!access || access.role !== 'owner' || access.source === 'link') return undefined;
+  return `https://fin.neeraj.fyi/list/shared/${link.token}`;
+}
 
 /** Action states for reply messages, keyed by message id, as the viewer sees them. */
 export async function actionViews(
@@ -94,9 +138,7 @@ export async function actionViews(
         .query('finaiActions')
         .withIndex('by_message', (q) => q.eq('messageId', messageId))
         .collect();
-      return [
-        messageId,
-        rows.map((row): FinaiActionView => {
+      const actions = await Promise.all(rows.map(async (row): Promise<FinaiActionView> => {
           const status = isStaleRunning(row, now)
             ? 'pending'
             : row.status === 'pending' && row.expiresAt <= now
@@ -104,6 +146,7 @@ export async function actionViews(
               : row.status;
           const retryableImport = row.kind === 'transaction.import' && row.status === 'failed';
           const canDecide = (status === 'pending' || retryableImport) && row.userId === viewerId;
+          const resultUrl = await ownerLinkResultUrl(ctx, row, viewerId);
           return {
             id: row._id,
             title: row.title,
@@ -111,9 +154,10 @@ export async function actionViews(
             ...(row.errorCode ? { errorCode: row.errorCode } : {}),
             canDecide,
             canCancel: canDecide && row.status === 'pending',
+            ...(resultUrl ? { resultUrl } : {}),
           };
-        }),
-      ] as const;
+        }));
+      return [messageId, actions] as const;
     }),
   );
   return new Map(entries.filter(([, rows]) => rows.length > 0));

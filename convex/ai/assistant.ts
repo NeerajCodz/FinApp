@@ -22,6 +22,7 @@ import { assistantSystemPrompt } from './prompts';
 import { finaiPreferencePrompt, finaiToolAllowed } from '../shared/finaiSettings';
 import { chatForUser } from './keys';
 import { manageTools } from './manageTools';
+import { listTools, listManageTools } from './listTools';
 import { importTools } from './importTools';
 import { createStreamWriter } from './streamWriter';
 import { deleteConversationAttachments, linkAttachments, presentAttachment } from './attachments';
@@ -574,7 +575,7 @@ ${finaiPreferencePrompt(settings)}`;
               )
             : [],
         ),
-        tools: [...assistantTools, ...manageTools, ...importTools].filter((tool) =>
+        tools: [...assistantTools, ...listTools, ...manageTools, ...listManageTools, ...importTools].filter((tool) =>
           finaiToolAllowed(settings, tool.name),
         ),
         onProgress: async (step: AgentProgress) => {

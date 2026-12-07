@@ -23,6 +23,8 @@ export type FinaiActionState = {
   canDecide: boolean;
   /** False when only a retry is safe (an interrupted confirmation). */
   canCancel?: boolean;
+  /** Owner-only URL for a completed list-link action; supplied only by a permission-checked query. */
+  resultUrl?: string;
 };
 
 /** One tool call the agent made for a reply. */

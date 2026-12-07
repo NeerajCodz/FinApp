@@ -82,7 +82,7 @@ export const manageTools: FinaiTool[] = [
         throw new ToolArgError('INVALID_CURSOR');
       const kind = requestedKind ?? cursorKind;
       const result = await ctx.run.runQuery(api.trash.listPage, { kind, cursor: pageCursor });
-      const items = result.items.map((item) => ({
+      const items = result.items.filter((item) => item.kind !== 'list').map((item) => ({
         kind: item.kind,
         id: item.id,
         title: item.title,

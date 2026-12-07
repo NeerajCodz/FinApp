@@ -61,6 +61,7 @@ export const update = mutation({
         planning: v.optional(v.boolean()),
         groups: v.optional(v.boolean()),
         people: v.optional(v.boolean()),
+        lists: v.optional(v.boolean()),
       }),
     ),
     allowActions: v.optional(v.boolean()),

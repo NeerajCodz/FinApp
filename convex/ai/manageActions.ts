@@ -28,6 +28,14 @@ const asBig = (value: unknown): bigint =>
       ? BigInt(value)
       : 0n;
 
+function stringArray(payload: Payload, key: string, max: number) {
+  const value = payload[key];
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > max || value.some((item) => typeof item !== 'string'))
+    throw new Error('INVALID_ACTION_PAYLOAD');
+  return value as string[];
+}
+
 async function record(ctx: ActionCtx, userId: Id<'users'>, kind: string, id: string): Promise<Rec> {
   const doc = await ctx.runQuery(internal.ai.records.owned, {
     userId,
@@ -48,6 +56,22 @@ export const MANAGE_KINDS = [
   'account.create',
   'account.update',
   'recurring.create',
+  'list.create',
+  'list.update',
+  'list.addItems',
+  'list.removeItem',
+  'list.setMember',
+  'list.removeMember',
+  'list.leave',
+  'list.createLink',
+  'list.rotateLink',
+  'list.revokeLink',
+  'list.archive',
+  'list.unarchive',
+  'list.removeForMe',
+  'list.trash',
+  'list.restore',
+  'list.purge',
   'entity.delete',
   'trash.purge',
 ] as const;
@@ -230,6 +254,134 @@ export async function executeManageAction(
         clientMutationId,
       });
       return String(id);
+    }
+    case 'list.create': {
+      const id = await ctx.runMutation(api.lists.mutations.create, {
+        name: text(payload, 'name')!,
+        description: text(payload, 'description'),
+        icon: text(payload, 'icon'),
+        color: text(payload, 'color'),
+        transactionIds: stringArray(payload, 'transactionIds', 300),
+      });
+      return String(id);
+    }
+    case 'list.update': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.mutations.update, {
+        listId: id as Id<'transactionLists'>,
+        name: text(payload, 'name')!,
+        description: text(payload, 'description'),
+        icon: text(payload, 'icon'),
+        color: text(payload, 'color'),
+        ...(typeof payload.showCategory === 'boolean' ? { showCategory: payload.showCategory } : {}),
+        ...(typeof payload.showDateTime === 'boolean' ? { showDateTime: payload.showDateTime } : {}),
+      });
+      return id;
+    }
+    case 'list.addItems': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.mutations.addItems, {
+        listId: id as Id<'transactionLists'>,
+        transactionIds: stringArray(payload, 'transactionIds', 300),
+      });
+      return id;
+    }
+    case 'list.removeItem': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.mutations.removeItem, {
+        listId: id as Id<'transactionLists'>,
+        itemId: text(payload, 'itemId') as Id<'transactionListItems'>,
+      });
+      return id;
+    }
+    case 'list.setMember': {
+      const id = text(payload, 'listId')!;
+      const role = text(payload, 'role');
+      if (role !== 'viewer' && role !== 'editor' && role !== 'owner')
+        throw new Error('INVALID_ACTION_PAYLOAD');
+      await ctx.runMutation(api.lists.mutations.setMember, {
+        listId: id as Id<'transactionLists'>,
+        recipient: text(payload, 'recipient')!,
+        role,
+        notify: payload.notify === true,
+      });
+      return id;
+    }
+    case 'list.removeMember': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.mutations.removeMember, {
+        listId: id as Id<'transactionLists'>,
+        recipient: text(payload, 'recipient')!,
+      });
+      return id;
+    }
+    case 'list.leave': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.mutations.leave, { listId: id as Id<'transactionLists'> });
+      return id;
+    }
+    case 'list.createLink': {
+      const id = text(payload, 'listId')!;
+      const role = text(payload, 'role');
+      if (role !== 'viewer' && role !== 'editor') throw new Error('INVALID_ACTION_PAYLOAD');
+      const result = await ctx.runMutation(api.lists.mutations.createLink, {
+        listId: id as Id<'transactionLists'>,
+        role,
+        expiresAt: num(payload, 'expiresAt'),
+      });
+      // Keep the bearer token out of action results; a current owner-only query resolves it for
+      // the completed card. Only the link row id is stored as this action's result.
+      return String(result.linkId);
+    }
+    case 'list.rotateLink': {
+      const id = text(payload, 'listId')!;
+      const role = text(payload, 'role');
+      if (role !== 'viewer' && role !== 'editor') throw new Error('INVALID_ACTION_PAYLOAD');
+      const result = await ctx.runMutation(api.lists.mutations.rotateLink, {
+        listId: id as Id<'transactionLists'>,
+        linkId: text(payload, 'linkId') as Id<'transactionListLinks'>,
+        role,
+        expiresAt: num(payload, 'expiresAt'),
+      });
+      return String(result.linkId);
+    }
+    case 'list.revokeLink': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.mutations.revokeLink, {
+        listId: id as Id<'transactionLists'>,
+        linkId: text(payload, 'linkId') as Id<'transactionListLinks'>,
+      });
+      return id;
+    }
+    case 'list.archive': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.lifecycle.archive, { listId: id as Id<'transactionLists'> });
+      return id;
+    }
+    case 'list.unarchive': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.lifecycle.unarchive, { listId: id as Id<'transactionLists'> });
+      return id;
+    }
+    case 'list.removeForMe': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.lifecycle.removeForMe, { listId: id as Id<'transactionLists'> });
+      return id;
+    }
+    case 'list.trash': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.lists.mutations.remove, { listId: id as Id<'transactionLists'> });
+      return id;
+    }
+    case 'list.restore': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.trash.restore, { kind: 'list', id });
+      return id;
+    }
+    case 'list.purge': {
+      const id = text(payload, 'listId')!;
+      await ctx.runMutation(api.trash.purge, { kind: 'list', id });
+      return id;
     }
     case 'entity.delete': {
       const target = text(payload, 'kind');
