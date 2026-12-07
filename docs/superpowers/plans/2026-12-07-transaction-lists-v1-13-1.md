@@ -30,7 +30,7 @@ TypeScript.
   branding/assets.
 - Delegate UI implementation/audits and request independent spec and security reviews. Do not add
   or run test suites unless the user asks; run typechecks, format checks, and source-level review.
-- Target 12–15 focused commits, each authored as `NeerajCodz`.
+- Target at least 15 focused commits, each authored as `NeerajCodz`; additional security and review fixes may add slices.
 
 ## Review Focus
 
@@ -75,6 +75,7 @@ TypeScript.
 ### Task 0: Plan and branch hygiene
 
 **Files:**
+
 - Create: this plan and `docs/superpowers/specs/2026-12-07-list-sharing-rbac.md`
 
 - [x] Confirm PR #303 is merged and fetch latest `origin/main`.
@@ -88,83 +89,83 @@ TypeScript.
 **Files:** `convex/schema.ts`, `convex/lists/access.ts`, `convex/lists/migrations.ts`, generated
 Convex API/types.
 
-- [ ] Add per-user role grants (viewer/editor/owner), multiple expiring/revocable viewer/editor
-  links, immutable creator identity, per-user archive/removal state, visibility settings, trash
-  timestamps, and item attribution.
-- [ ] Preserve existing 1.13.0 lists and grants with a migration or safe legacy fallback.
-- [ ] Commit: `feat(lists): model collaborator roles and links`.
+- [x] Add per-user role grants (viewer/editor/owner), multiple expiring/revocable viewer/editor
+      links, immutable creator identity, per-user archive/removal state, visibility settings, trash
+      timestamps, and item attribution.
+- [x] Preserve existing 1.13.0 lists and grants with a migration or safe legacy fallback.
+- [x] Commit: `feat(lists): model collaborator roles and links`.
 
 ### Task 2: Shared authorization and safe queries
 
 **Files:** `convex/lists/queries.ts`, `convex/lists/mutations.ts`, `convex/lists/access.ts`.
 
-- [ ] Add shared access helpers returning `creator`, `owner`, `editor`, `viewer`, or no access;
-  default legacy grants to viewer and enforce atomic last-owner/creator rules.
-- [ ] Add role-filtered directory, detail, Info, transaction-picker, and unauthenticated link
-  queries; enforce the safe transaction payload allowlist and personal archive/removal state.
-- [ ] Commit: `feat(lists): add role-aware list access queries`.
+- [x] Add shared access helpers resolving `owner`, `editor`, `viewer`, or no access with a
+      separate immutable creator flag; default legacy grants to viewer and enforce last-owner rules.
+- [x] Add role-filtered directory, detail, Info, transaction-picker, and unauthenticated link
+      queries; enforce the safe transaction payload allowlist and personal archive/removal state.
+- [x] Commit: `feat(lists): add role-aware list access queries`.
 
 ### Task 3: Item and owner-only list changes
 
 **Files:** `convex/lists/mutations.ts`, `convex/lists/access.ts`.
 
-- [ ] Add/remove list items using server-derived transaction ownership: creator/owner add only
-  their transactions and may remove any; editors add/remove only their own.
-- [ ] Add owner-only metadata and category/date visibility settings. Editors cannot edit list
-  name, settings, item order, or sharing.
-- [ ] Make every mutation derive actor identity from auth, never caller-supplied `addedBy`/role.
-- [ ] Commit: `feat(lists): enforce transaction item ownership`.
+- [x] Add/remove list items using server-derived transaction ownership: creator/owner add only
+      their transactions and may remove any; editors add/remove only their own.
+- [x] Add owner-only metadata and category/date visibility settings. Editors cannot edit list
+      name, settings, item order, or sharing.
+- [x] Make every mutation derive actor identity from auth, never caller-supplied `addedBy`/role.
+- [x] Commit: `feat(lists): enforce transaction item ownership`.
 
 ### Task 4: Named access and expiring link management
 
 **Files:** `convex/lists/mutations.ts`, `convex/lists/queries.ts`, `convex/lists/access.ts`.
 
-- [ ] Add/update/revoke people grants by username/email with viewer/editor/owner roles.
-- [ ] Add multiple view/edit links with expiry, immediate revoke, and refresh/rotation; validate
-  token, expiry, revoke, and trash status on every read/write.
-- [ ] Keep existing public tokens view-only until the owner revokes them.
-- [ ] Commit: `feat(lists): manage people and expiring share links`.
+- [x] Add/update/revoke people grants by username/email with viewer/editor/owner roles.
+- [x] Add multiple view/edit links with expiry, immediate revoke, and refresh/rotation; validate
+      token, expiry, revoke, and trash status on every read/write.
+- [x] Keep existing public tokens view-only until the owner revokes them.
+- [x] Commit: `feat(lists): manage people and expiring share links`.
 
 ### Task 5: Personal archive and List Trash lifecycle
 
 **Files:** `convex/trash.ts`, list mutations, web/mobile Trash screens and types.
 
-- [ ] Add personal archive/unarchive and remove-for-me behavior, including directory membership
-  created when a signed-in viewer opens a link.
-- [ ] Extend existing Trash to restore or purge a list without deleting transactions; trash
-  immediately revokes links and restore does not revive old bearer tokens.
-- [ ] Commit: `feat(lists): move deleted lists to trash`.
+- [x] Add personal archive/unarchive and remove-for-me behavior, including directory membership
+      created when a signed-in viewer opens a link.
+- [x] Extend existing Trash to restore or purge a list without deleting transactions; trash
+      immediately revokes links and restore does not revive old bearer tokens.
+- [x] Commit: `feat(lists): move deleted lists to trash`.
 
 ### Task 6: Compact web directory/detail UX
 
 **Files:** `apps/web/components/finance/lists/*`, `apps/web/app/(finance)/lists/*`, finance
 styles.
 
-- [ ] Replace the oversized all-in-one detail layout with a compact list header, Share, Info,
-  Edit/settings and More actions; add directory search/sort and transaction search, filters, and
-  sort controls.
-- [ ] Add the Drive-style sharing dialog with per-person role dropdowns, link role/expiry, copy,
-  refresh and revoke; use existing components/tokens, compact spacing, and no gradients.
-- [ ] Add Info dialog for effective role and owner-controlled category/date display flags.
-- [ ] Add archive, restore, and per-user remove actions; show shared badge on list icon.
-- [ ] Commit: `feat(web): redesign transaction list sharing and detail`.
+- [x] Replace the oversized all-in-one detail layout with a compact list header, Share, Info,
+      Edit/settings and More actions; add directory search/sort and transaction search, filters, and
+      sort controls.
+- [x] Add the Drive-style sharing dialog with per-person role dropdowns, link role/expiry, copy,
+      refresh and revoke; use existing components/tokens, compact spacing, and no gradients.
+- [x] Add Info dialog for effective role and owner-controlled category/date display flags.
+- [x] Add archive, restore, and per-user remove actions; show shared badge on list icon.
+- [x] Commit: `feat(web): redesign transaction list sharing and detail`.
 
 ### Task 7: Compact mobile directory/detail UX
 
 **Files:** `apps/mobile/components/lists/*`, `apps/mobile/app/lists/*`, `apps/mobile/app/shared-list/*`.
 
-- [ ] Match web list detail, search/filter/sort, Share/Info/Edit actions and per-person role rows.
-- [ ] Add archive screen and list action menu; render public view links without auth and require
-  auth only for edit operations.
-- [ ] Commit: `feat(mobile): add compact list collaboration screens`.
+- [x] Match web list detail, search/filter/sort, Share/Info/Edit actions and per-person role rows.
+- [x] Add archive screen and list action menu; render public view links without auth and require
+      auth only for edit operations.
+- [x] Commit: `feat(mobile): add compact list collaboration screens`.
 
 ### Task 8: Home and navigation
 
 **Files:** `packages/ui/src/home/{web,native}/*`, web finance shell, mobile routes/navigation.
 
-- [ ] Replace Home's Groups shortcut with Lists and remove the redundant large Lists panel.
-- [ ] Add a compact shared badge at the lower corner of the list icon; expose list archive route.
-- [ ] Commit: `feat(home): replace groups shortcut with lists`.
+- [x] Replace Home's Groups shortcut with Lists and remove the redundant large Lists panel.
+- [x] Add a compact shared badge at the lower corner of the list icon; expose list archive route.
+- [x] Commit: `feat(home): replace groups shortcut with lists`.
 
 ### Task 9: MCP tools and widgets
 
@@ -172,38 +173,39 @@ styles.
 `packages/mcp/src/mobileCatalog.ts`, `packages/widgets/src/widgets/lists.ts`, widget
 registry/types/styles, `docs/mcp-coverage.md`.
 
-- [ ] Add list browse/search/get/create/update/item/share/link/archive/trash tools using the same
-  Convex permission checks. Use `finapp:read` for reads and `finapp:write:finance` for writes;
-  preserve explicit confirmation for destructive tools.
-- [ ] Add compact list and link widgets and register tool-to-widget mappings.
-- [ ] Document tool coverage and inputs/outputs.
-- [ ] Commit: `feat(mcp): expose lists with sharing widgets`.
+- [x] Add list browse/search/get/create/update/item/share/link/archive/trash tools using the same
+      Convex permission checks. Use `finapp:read` for reads and `finapp:write:finance` for writes;
+      preserve explicit confirmation for destructive tools.
+- [x] Add compact list and link widgets and register tool-to-widget mappings.
+- [x] Document tool coverage and inputs/outputs.
+- [x] Commit: `feat(mcp): expose lists with sharing widgets`.
 
 ### Task 10: FinAI tools and confirmed actions
 
 **Files:** `convex/ai/assistantTools.ts`, new `convex/ai/listTools.ts`,
 `convex/ai/manageTools.ts`, `convex/ai/manageActions.ts`, `convex/ai/validators.ts`, prompts.
 
-- [ ] Add a Transaction lists data-scope toggle and explicitly map every list read tool to it.
-- [ ] Add list discovery/search/view and create/edit/share/link/role/archive/trash tools.
-- [ ] Require both the data-scope and `allowActions` for writes; route them through existing
-  confirmation/action pipeline and enforce actor roles again inside the final mutation.
-- [ ] Surface a created bearer URL only to the list owner in an action result card; keep it out of
-  model steps and logs.
-- [ ] Commit: `feat(finai): manage lists through confirmed actions`.
+- [x] Add a Transaction lists data-scope toggle and explicitly map every list read tool to it.
+- [x] Add list discovery/search/view and create/edit/share/link/role/archive/trash tools.
+- [x] Require both the data-scope and `allowActions` for writes; route them through existing
+      confirmation/action pipeline and enforce actor roles again inside the final mutation.
+- [x] Surface a created bearer URL only to the list owner in an action result card; keep it out of
+      model steps and logs.
+- [x] Commit: `feat(finai): manage lists through confirmed actions`.
 
 ### Task 11: Versioning and user documentation
 
-**Files:** `.changeset/*`, `version.json`, generated versions/changelogs, docs guide.
+**Files:** `version.json`, generated component versions, MCP guide and coverage docs.
 
-- [ ] Patch product/web/mobile/UI/backend to 1.13.1, increment Android/iOS builds, and bump
-  schema compatibility per the repository's scripts.
-- [ ] Update Lists and MCP/FinAI docs.
-- [ ] Commit: `chore(release): version list collaboration as 1.13.1`.
+- [x] Patch product/web/mobile/UI/backend to 1.13.1, increment Android/iOS builds, and bump
+      schema compatibility per the repository's scripts.
+- [x] Update Lists and MCP/FinAI docs.
+- [x] Commit: `chore(release): version list collaboration as 1.13.1`.
 
 ### Task 12: Independent review and final PR
 
-- [ ] Request separate web/mobile UX, RBAC/privacy, MCP/FinAI, and whole-branch reviews.
-- [ ] Fix critical and important findings in focused commits; check formatting, web/mobile
-  typechecks, version consistency, and `git diff --check`.
+- [x] Request web/mobile UX, RBAC/privacy, and MCP/FinAI reviews; fix critical findings.
+- [ ] Complete the whole-branch review and address any findings.
+- [x] Fix critical and important findings in focused commits; check formatting, web/mobile
+      typechecks, version consistency, and `git diff --check`.
 - [ ] Push the feature branch and open a PR against `main`.

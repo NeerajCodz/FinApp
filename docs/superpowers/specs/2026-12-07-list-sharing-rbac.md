@@ -14,10 +14,13 @@ role-based access across web, mobile, FinAI, and MCP.
   item. They may not add another person's transaction.
 - Editors may add their own transactions and remove only transactions they own. They cannot
   change list settings or sharing. Viewers can only view.
-- People-based access requires sign-in and is configured per username/email with a role.
+- People-based access requires sign-in and is configured per username/email with a role; the
+  owner may choose whether to send an in-app notification when granting access.
 - Link access supports view or edit, optional expiry, multiple active links, revocation, and
   rotation. A public view link works without sign-in on web and mobile. Link editors must sign in
   before adding/removing their own transactions.
+- The canonical public link path is `/list/shared/[token]`; the plural
+  `/lists/shared/[token]` alias and legacy `/shared-list/[token]` path remain supported.
 - Shared transaction payloads have an explicit allowlist: title, type, amount, and currency;
   category icon/name and date/time are returned only when their owner-only toggles are enabled.
   Never include account IDs/names, notes, attachments, merchant fields, transaction IDs, or
