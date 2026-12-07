@@ -1,118 +1,194 @@
+import { v } from 'convex/values';
 import { query, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
-import { v } from 'convex/values';
 import { getOptionalUser } from '../shared/auth';
+import {
+  activeLinkByToken,
+  getListAccess,
+  type ListRole,
+  type ResolvedListAccess,
+} from './access';
 
 const pickerLimit = 300;
 
-async function visibleItems(ctx: QueryCtx, listId: Doc<'transactionLists'>['_id']) {
+type SafeListItem = {
+  id: string;
+  title: string;
+  type: string;
+  amountMinor: bigint;
+  currency: string;
+  canRemove: boolean;
+  occurredAt?: number;
+  categoryName?: string;
+  categoryIcon?: string;
+};
+
+/**
+ * Shared list projections intentionally contain no transaction ID, merchant, account, note,
+ * attachment, or category ID. `id` is the list-item ID only when the authenticated actor may
+ * remove that item; otherwise it is a position-based display key for existing clients.
+ */
+async function visibleItems(
+  ctx: QueryCtx,
+  list: Doc<'transactionLists'>,
+  user: Doc<'users'> | null,
+  role: ListRole,
+): Promise<SafeListItem[]> {
   const rows = await ctx.db
     .query('transactionListItems')
-    .withIndex('by_list_position', (q) => q.eq('listId', listId))
+    .withIndex('by_list_position', (q) => q.eq('listId', list._id))
     .collect();
   const ordered = rows.sort((left, right) => left.position - right.position);
-  const items = await Promise.all(
-    ordered.map(async (row) => {
+  const projected = await Promise.all(
+    ordered.map(async (row, index): Promise<SafeListItem | null> => {
       const transaction = await ctx.db.get(row.transactionId);
       if (!transaction || transaction.deletedAt !== undefined || transaction.status === 'voided')
         return null;
+
       const categoryId = transaction.categoryId
         ? ctx.db.normalizeId('categories', transaction.categoryId)
         : null;
-      const category = categoryId ? await ctx.db.get(categoryId) : null;
+      const category = list.showCategory && categoryId ? await ctx.db.get(categoryId) : null;
+      const canRemove = Boolean(
+        user &&
+          (role === 'owner' || (role === 'editor' && transaction.ownerId === user._id)),
+      );
       return {
-        id: String(transaction._id),
+        // An authorized remover gets the relation ID, never the underlying transaction ID.
+        id: canRemove ? String(row._id) : `item-${index}`,
         title: transaction.title,
-        merchant: transaction.merchant,
         type: transaction.type,
         amountMinor: transaction.amountMinor,
         currency: transaction.currency,
-        occurredAt: transaction.occurredAt,
-        categoryName: category?.name,
-        categoryIcon: category?.icon,
-        categoryColor: category?.color,
+        canRemove,
+        ...(list.showDateTime ? { occurredAt: transaction.occurredAt } : {}),
+        ...(category ? { categoryName: category.name, categoryIcon: category.icon } : {}),
       };
     }),
   );
-  return items.filter((item): item is NonNullable<typeof item> => item !== null);
+  return projected.filter((item): item is SafeListItem => item !== null);
 }
 
-async function hasPeopleAccess(
-  ctx: QueryCtx,
-  listId: Doc<'transactionLists'>['_id'],
-  user: Doc<'users'>,
-) {
-  const byUser = await ctx.db
-    .query('transactionListShares')
-    .withIndex('by_user', (q) => q.eq('userId', user._id))
-    .collect();
-  if (byUser.some((share) => share.listId === listId)) return true;
-  const email = user.email?.trim().toLowerCase();
-  if (!email) return false;
-  const byEmail = await ctx.db
-    .query('transactionListShares')
-    .withIndex('by_email', (q) => q.eq('email', email))
-    .collect();
-  return byEmail.some((share) => share.listId === listId);
+function latestStateByList(states: Doc<'transactionListUserStates'>[]) {
+  const result = new Map<string, Doc<'transactionListUserStates'>>();
+  for (const state of states) {
+    const key = String(state.listId);
+    const previous = result.get(key);
+    if (!previous || state.updatedAt > previous.updatedAt) result.set(key, state);
+  }
+  return result;
 }
 
-/** Lists the current user's own and explicitly shared transaction lists. */
+/** Lists active owned, shared, and link-recorded lists in the current user's directory. */
 export const mine = query({
   args: {},
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
     if (!user) return [];
-    const owned = await ctx.db
-      .query('transactionLists')
-      .withIndex('by_owner_updatedAt', (q) => q.eq('ownerId', user._id))
-      .order('desc')
-      .take(100);
-    const userShares = await ctx.db
-      .query('transactionListShares')
-      .withIndex('by_user', (q) => q.eq('userId', user._id))
-      .collect();
+
     const email = user.email?.trim().toLowerCase();
-    const emailShares = email
-      ? await ctx.db
-          .query('transactionListShares')
-          .withIndex('by_email', (q) => q.eq('email', email))
-          .collect()
-      : [];
-    const sharedIds = new Set([...userShares, ...emailShares].map((share) => String(share.listId)));
-    const shared = await Promise.all(
-      [...sharedIds].map(async (id) => {
-        const normalized = ctx.db.normalizeId('transactionLists', id);
-        return normalized ? ctx.db.get(normalized) : null;
+    const [owned, userShares, emailShares, states] = await Promise.all([
+      ctx.db
+        .query('transactionLists')
+        .withIndex('by_owner_updatedAt', (q) => q.eq('ownerId', user._id))
+        .order('desc')
+        .take(100),
+      ctx.db
+        .query('transactionListShares')
+        .withIndex('by_user', (q) => q.eq('userId', user._id))
+        .collect(),
+      email
+        ? ctx.db
+            .query('transactionListShares')
+            .withIndex('by_email', (q) => q.eq('email', email))
+            .collect()
+        : Promise.resolve([]),
+      ctx.db
+        .query('transactionListUserStates')
+        .withIndex('by_user', (q) => q.eq('userId', user._id))
+        .collect(),
+    ]);
+
+    const candidateIds = new Set<string>();
+    for (const list of owned) candidateIds.add(String(list._id));
+    for (const share of [...userShares, ...emailShares]) candidateIds.add(String(share.listId));
+    for (const state of states) {
+      if (state.sourceLinkId) candidateIds.add(String(state.listId));
+    }
+
+    const statesByList = latestStateByList(states);
+    const rows = await Promise.all(
+      [...candidateIds].map(async (value) => {
+        const listId = ctx.db.normalizeId('transactionLists', value);
+        if (!listId) return null;
+        const state = statesByList.get(value);
+        if (state?.archivedAt !== undefined || state?.removedAt !== undefined) return null;
+        const access = await getListAccess(ctx, listId, user);
+        if (!access) return null;
+        return { access };
       }),
     );
-    const rows = new Map<string, { list: Doc<'transactionLists'>; access: 'owner' | 'shared' }>();
-    for (const list of owned) rows.set(String(list._id), { list, access: 'owner' });
-    for (const list of shared) {
-      if (
-        list &&
-        list.ownerId !== user._id &&
-        list.shareMode === 'people' &&
-        (await hasPeopleAccess(ctx, list._id, user))
-      )
-        rows.set(String(list._id), { list, access: 'shared' });
-    }
-    return [...rows.values()]
-      .sort((left, right) => right.list.updatedAt - left.list.updatedAt)
-      .map(({ list, access }) => ({
-        id: String(list._id),
-        name: list.name,
-        description: list.description,
-        icon: list.icon,
-        color: list.color,
-        shareMode: list.shareMode,
-        transactionCount: list.transactionCount,
-        updatedAt: list.updatedAt,
-        access,
+
+    return rows
+      .filter((row): row is { access: ResolvedListAccess } => row !== null)
+      .sort((left, right) => right.access.list.updatedAt - left.access.list.updatedAt)
+      .map(({ access }) => ({
+        id: String(access.list._id),
+        name: access.list.name,
+        description: access.list.description,
+        icon: access.list.icon,
+        color: access.list.color,
+        shareMode: access.list.shareMode,
+        transactionCount: access.list.transactionCount,
+        updatedAt: access.list.updatedAt,
+        // Preserve the legacy field while exposing the finer-grained role for newer clients.
+        access: access.role === 'owner' ? ('owner' as const) : ('shared' as const),
+        role: access.role,
       }));
   },
 });
 
-/** The authenticated transaction picker used when creating and editing a list. */
+/** Lists only this user's archived lists, while rechecking the underlying access route. */
+export const archived = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getOptionalUser(ctx);
+    if (!user) return [];
+    const states = await ctx.db
+      .query('transactionListUserStates')
+      .withIndex('by_user', (q) => q.eq('userId', user._id))
+      .collect();
+    const statesByList = latestStateByList(states);
+    const candidates = [...statesByList.entries()].filter(
+      ([, state]) => state.archivedAt !== undefined && state.removedAt === undefined,
+    );
+    const rows = await Promise.all(
+      candidates.map(async ([value]) => {
+        const listId = ctx.db.normalizeId('transactionLists', value);
+        if (!listId) return null;
+        const access = await getListAccess(ctx, listId, user);
+        return access ? { access } : null;
+      }),
+    );
+    return rows
+      .filter((row): row is { access: ResolvedListAccess } => row !== null)
+      .sort((left, right) => right.access.list.updatedAt - left.access.list.updatedAt)
+      .map(({ access }) => ({
+        id: String(access.list._id),
+        name: access.list.name,
+        description: access.list.description,
+        icon: access.list.icon,
+        color: access.list.color,
+        shareMode: access.list.shareMode,
+        transactionCount: access.list.transactionCount,
+        updatedAt: access.list.updatedAt,
+        access: access.role === 'owner' ? ('owner' as const) : ('shared' as const),
+        role: access.role,
+      }));
+  },
+});
+
+/** The authenticated transaction picker returns only records owned by the current actor. */
 export const transactionsForPicker = query({
   args: {},
   handler: async (ctx) => {
@@ -148,74 +224,106 @@ export const transactionsForPicker = query({
   },
 });
 
-/** Opens a list for its owner or an explicitly invited Finapp account. */
+/** Opens a list through a direct grant or an optional active bearer link. */
 export const get = query({
-  args: { listId: v.id('transactionLists') },
-  handler: async (ctx, { listId }) => {
+  args: {
+    listId: v.id('transactionLists'),
+    linkToken: v.optional(v.string()),
+  },
+  handler: async (ctx, { listId, linkToken }) => {
     const user = await getOptionalUser(ctx);
     if (!user) return null;
-    const list = await ctx.db.get(listId);
-    if (!list) return null;
-    const isOwner = list.ownerId === user._id;
-    if (!isOwner && (list.shareMode !== 'people' || !(await hasPeopleAccess(ctx, listId, user))))
-      return null;
-    const [items, owner, grants] = await Promise.all([
-      visibleItems(ctx, listId),
-      ctx.db.get(list.ownerId),
+    const access = await getListAccess(
+      ctx,
+      listId,
+      user,
+      linkToken ? { token: linkToken } : undefined,
+    );
+    if (!access) return null;
+
+    const isOwner = access.role === 'owner';
+    const [items, owner, grants, links] = await Promise.all([
+      visibleItems(ctx, access.list, user, access.role),
+      ctx.db.get(access.list.ownerId),
       isOwner
         ? ctx.db
             .query('transactionListShares')
-            .withIndex('by_list', (q) => q.eq('listId', listId))
+            .withIndex('by_list', (q) => q.eq('listId', access.list._id))
+            .collect()
+        : Promise.resolve([]),
+      isOwner
+        ? ctx.db
+            .query('transactionListLinks')
+            .withIndex('by_list', (q) => q.eq('listId', access.list._id))
             .collect()
         : Promise.resolve([]),
     ]);
-    const recipients = await Promise.all(
+
+    const members = await Promise.all(
       grants.map(async (grant) => {
         const invited = grant.userId ? await ctx.db.get(grant.userId) : null;
         return {
           email: grant.email,
           username: invited?.username,
           displayName: invited?.displayName ?? invited?.name,
+          role: grant.role ?? 'viewer',
         };
       }),
     );
+
     return {
-      id: String(list._id),
-      name: list.name,
-      description: list.description,
-      icon: list.icon,
-      color: list.color,
-      shareMode: list.shareMode,
-      ...(isOwner ? { publicToken: list.publicToken, recipients } : {}),
-      transactionCount: list.transactionCount,
-      updatedAt: list.updatedAt,
+      id: String(access.list._id),
+      name: access.list.name,
+      description: access.list.description,
+      icon: access.list.icon,
+      color: access.list.color,
+      shareMode: access.list.shareMode,
+      showCategory: access.list.showCategory ?? false,
+      showDateTime: access.list.showDateTime ?? false,
+      ...(isOwner
+        ? {
+            publicToken: access.list.publicToken,
+            members,
+            // Keep the pre-role clients' recipient shape while exposing each explicit role.
+            recipients: members,
+            links: links.map((link) => ({
+              id: String(link._id),
+              token: link.token,
+              role: link.role,
+              expiresAt: link.expiresAt,
+              revokedAt: link.revokedAt,
+              createdAt: link.createdAt,
+            })),
+          }
+        : {}),
+      transactionCount: access.list.transactionCount,
+      updatedAt: access.list.updatedAt,
       access: isOwner ? ('owner' as const) : ('shared' as const),
+      role: access.role,
+      canAdd: Boolean(user && (access.role === 'owner' || access.role === 'editor')),
       ownerName: owner?.displayName ?? owner?.username ?? 'Finapp user',
       items,
     };
   },
 });
 
-/** Bearer-link access returns only the selected transaction fields needed to display the list. */
+/** Anonymous bearer-link projection. Even an editor link is view-only through this endpoint. */
 export const getPublic = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    if (!/^[0-9a-f]{64}$/.test(token)) return null;
-    const list = await ctx.db
-      .query('transactionLists')
-      .withIndex('by_publicToken', (q) => q.eq('publicToken', token))
-      .unique();
-    if (!list || list.shareMode !== 'link' || list.publicToken !== token) return null;
+    const link = await activeLinkByToken(ctx, token);
+    if (!link) return null;
     const [items, owner] = await Promise.all([
-      visibleItems(ctx, list._id),
-      ctx.db.get(list.ownerId),
+      visibleItems(ctx, link.list, null, 'viewer'),
+      ctx.db.get(link.list.ownerId),
     ]);
     return {
-      name: list.name,
-      description: list.description,
-      icon: list.icon,
-      color: list.color,
-      transactionCount: list.transactionCount,
+      name: link.list.name,
+      description: link.list.description,
+      icon: link.list.icon,
+      color: link.list.color,
+      transactionCount: link.list.transactionCount,
+      canAdd: false,
       ownerName: owner?.displayName ?? owner?.username ?? 'Finapp user',
       items,
     };
