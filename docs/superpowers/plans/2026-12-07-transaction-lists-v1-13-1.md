@@ -135,20 +135,21 @@ Convex API/types.
   immediately revokes links and restore does not revive old bearer tokens.
 - [ ] Commit: `feat(lists): move deleted lists to trash`.
 
-### Task 4: Compact web directory/detail UX
+### Task 6: Compact web directory/detail UX
 
 **Files:** `apps/web/components/finance/lists/*`, `apps/web/app/(finance)/lists/*`, finance
 styles.
 
 - [ ] Replace the oversized all-in-one detail layout with a compact list header, Share, Info,
-  Edit/settings and More actions; show transactions with search, filters, and sort controls.
+  Edit/settings and More actions; add directory search/sort and transaction search, filters, and
+  sort controls.
 - [ ] Add the Drive-style sharing dialog with per-person role dropdowns, link role/expiry, copy,
   refresh and revoke; use existing components/tokens, compact spacing, and no gradients.
 - [ ] Add Info dialog for effective role and owner-controlled category/date display flags.
 - [ ] Add archive, restore, and per-user remove actions; show shared badge on list icon.
 - [ ] Commit: `feat(web): redesign transaction list sharing and detail`.
 
-### Task 5: Compact mobile directory/detail UX
+### Task 7: Compact mobile directory/detail UX
 
 **Files:** `apps/mobile/components/lists/*`, `apps/mobile/app/lists/*`, `apps/mobile/app/shared-list/*`.
 
@@ -167,8 +168,9 @@ styles.
 
 ### Task 9: MCP tools and widgets
 
-**Files:** `convex/mcp.ts`, `packages/mcp/src/tools/lists.ts`, `packages/mcp/src/tools/index.ts`,
-`packages/widgets/src/widgets/lists.ts`, widget registry/types/styles, `docs/mcp-coverage.md`.
+**Files:** `convex/mcp.ts`, `packages/mcp/src/tools/lists.ts`, `packages/mcp/src/server.ts`,
+`packages/mcp/src/mobileCatalog.ts`, `packages/widgets/src/widgets/lists.ts`, widget
+registry/types/styles, `docs/mcp-coverage.md`.
 
 - [ ] Add list browse/search/get/create/update/item/share/link/archive/trash tools using the same
   Convex permission checks. Use `finapp:read` for reads and `finapp:write:finance` for writes;
@@ -199,7 +201,7 @@ styles.
 - [ ] Update Lists and MCP/FinAI docs.
 - [ ] Commit: `chore(release): version list collaboration as 1.13.1`.
 
-### Task 11: Independent review and final PR
+### Task 12: Independent review and final PR
 
 - [ ] Request separate web/mobile UX, RBAC/privacy, MCP/FinAI, and whole-branch reviews.
 - [ ] Fix critical and important findings in focused commits; check formatting, web/mobile

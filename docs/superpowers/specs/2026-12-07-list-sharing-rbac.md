@@ -30,6 +30,9 @@ role-based access across web, mobile, FinAI, and MCP.
   Info action, and separate edit/settings controls. Sharing uses a familiar Drive-style dialog:
   add people, choose a role per person, review current access, configure link role/expiry, copy,
   rotate, or revoke links. Do not use Google logos/assets or gradients.
+- UX reference: [Google Drive sharing and access controls](https://support.google.com/drive/answer/7166529)
+  for the interaction pattern of named people rows, role selectors, general link access, and
+  expiration. FinApp keeps its own layout, copy, theme, and permission semantics.
 - Collaborators can archive a list or remove it from their own directory without affecting other
   users. Archive has a dedicated screen. Owners can move their list to Trash; restore is possible
   through the existing Trash flow. Deleting a list never deletes its transactions.
