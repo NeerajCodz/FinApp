@@ -14,7 +14,6 @@ const linkRoles = ['viewer', 'editor'] as const;
 export const LIST_TRASH_KINDS = ['list'] as const;
 
 type ListId = Id<'transactionLists'>;
-type ItemId = Id<'transactionListItems'>;
 type ItemRow = {
   id: string;
   title: string;
