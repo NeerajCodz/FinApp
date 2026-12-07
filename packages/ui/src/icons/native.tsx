@@ -28,6 +28,7 @@ import {
   KeyRound as LucideLockKey,
   Filter as LucideFilter,
   Landmark as LucideLandmark,
+  ListMusic as LucideListMusic,
   MoreHorizontal as LucideMoreHorizontal,
   LoaderCircle as LucideLoaderCircle,
   Search as LucideMagnifyingGlass,
@@ -92,6 +93,7 @@ export const MagnifyingGlass = withWeight(LucideMagnifyingGlass);
 export const NotePencil = withWeight(LucideNotePencil);
 export const Palette = withWeight(LucidePalette);
 export const Landmark = withWeight(LucideLandmark);
+export const ListMusic = withWeight(LucideListMusic);
 export const Phone = withWeight(LucidePhone);
 export const PiggyBank = withWeight(LucidePiggyBank);
 export const MoreHorizontal = withWeight(LucideMoreHorizontal);

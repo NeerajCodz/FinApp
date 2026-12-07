@@ -1,7 +1,6 @@
 import React from 'react';
 import { HomeFlowLimits } from './HomeFlowLimits';
 import { HomeGoalsCategories } from './HomeGoalsCategories';
-import { HomeLists } from './HomeLists';
 import { HomeGroupsBills } from './HomeGroupsBills';
 import { HomeHeader } from './HomeHeader';
 import { HomeMetrics } from './HomeMetrics';
@@ -13,7 +12,14 @@ export function HomeDashboard(props: HomeDashboardProps) {
   return (
     <div className="finance-home-dashboard">
       <HomeHeader {...props} />
-      <HomeMetrics data={props.data} currency={props.currency} />
+      <HomeMetrics
+        data={props.data}
+        currency={props.currency}
+        onOpenCategories={props.onSeeAllCategories}
+        onOpenGoals={props.onSeeAllGoals}
+        onOpenBills={props.onSeeAllBills}
+        onOpenLists={props.onSeeAllLists}
+      />
       <HomeFlowLimits
         data={props.data}
         currency={props.currency}
@@ -50,13 +56,6 @@ export function HomeDashboard(props: HomeDashboardProps) {
         onSeeAllGoals={props.onSeeAllGoals}
         onOpenCategory={props.onOpenCategory}
         onSeeAllCategories={props.onSeeAllCategories}
-      />
-      <HomeLists
-        lists={props.lists}
-        loading={props.listsLoading ?? false}
-        onOpen={props.onOpenList}
-        onSeeAll={props.onSeeAllLists}
-        onCreate={props.onCreateList}
       />
     </div>
   );
