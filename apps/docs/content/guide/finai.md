@@ -16,7 +16,7 @@ FinAI reads your data through the same permissions the app uses, so it only ever
 | Planning | Category limits with their usage, savings goals                                                    |
 | Groups   | Your groups, group balances, shared expenses                                                       |
 | People   | Your friends list                                                                                  |
-| Lists    | Browse and search transaction lists, view permitted items, share, manage links, archive and Trash |
+| Lists    | Browse and search transaction lists, view permitted items, share, manage links, archive and Trash  |
 
 It can also prepare changes: new or edited transactions, group expenses, settlements, goal contributions, payment reminders, new or edited goals, categories, category limits, accounts and recurring payments, transaction-list settings and items, collaborator roles, share links, archive and Trash actions, deleting Trash items for good, and bulk imports from spreadsheets (see [Receipts and import](/guide/receipts-and-import)). List permissions are checked again when a card is confirmed. Owners may add only their own transactions and remove any list item; editors can add or remove only their own; viewers can read only.
 
@@ -60,23 +60,23 @@ A thread has one FinAI reply in progress at a time. Mentions that arrive while i
 
 Open **Settings → AI → FinAI** on web or mobile.
 
-| Setting                  | What it does                                                                          | Default  |
-| ------------------------ | ------------------------------------------------------------------------------------- | -------- |
-| FinAI                    | Master switch for the assistant, the floating button and `@finai`                     | On       |
-| Tone                     | Friendly, Concise, Professional or Playful                                            | Friendly |
-| Answer length            | Short, Balanced or Detailed                                                           | Balanced |
-| Language                 | Auto (replies in your language) or a fixed language                                   | Auto     |
-| Emoji                    | Allow a few emoji in replies                                                          | Off      |
-| About you                | Up to 1,000 characters of context, for example your pay day                           | Empty    |
-| Custom instructions      | Up to 1,500 characters on how to answer                                               | Empty    |
+| Setting                  | What it does                                                                                             | Default  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- | -------- |
+| FinAI                    | Master switch for the assistant, the floating button and `@finai`                                        | On       |
+| Tone                     | Friendly, Concise, Professional or Playful                                                               | Friendly |
+| Answer length            | Short, Balanced or Detailed                                                                              | Balanced |
+| Language                 | Auto (replies in your language) or a fixed language                                                      | Auto     |
+| Emoji                    | Allow a few emoji in replies                                                                             | Off      |
+| About you                | Up to 1,000 characters of context, for example your pay day                                              | Empty    |
+| Custom instructions      | Up to 1,500 characters on how to answer                                                                  | Empty    |
 | What FinAI can read      | Money, Category limits and goals, Groups, People, Transaction lists. Turning one off removes those tools | All on   |
-| Prepare changes          | Allow confirmation cards                                                              | On       |
-| @finai in chats          | Answer mentions in group chats and DMs                                                | On       |
-| Auto-categorise receipts | Pick a category when you scan a receipt                                               | On       |
-| Attach files             | Allow attachments                                                                     | On       |
-| Delete attachments after | Attachment retention                                                                  | 24 hours |
-| Floating FinAI button    | Show the launcher on every screen                                                     | On       |
-| Show steps               | Show the tools FinAI used under each reply                                            | On       |
+| Prepare changes          | Allow confirmation cards                                                                                 | On       |
+| @finai in chats          | Answer mentions in group chats and DMs                                                                   | On       |
+| Auto-categorise receipts | Pick a category when you scan a receipt                                                                  | On       |
+| Attach files             | Allow attachments                                                                                        | On       |
+| Delete attachments after | Attachment retention                                                                                     | 24 hours |
+| Floating FinAI button    | Show the launcher on every screen                                                                        | On       |
+| Show steps               | Show the tools FinAI used under each reply                                                               | On       |
 
 ## Bring your own key (BYOK)
 

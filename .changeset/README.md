@@ -1,17 +1,24 @@
-# Changesets
+# Changesets and releases
 
-Every PR that changes shipped behaviour adds a changeset:
-
-```sh
-bunx changeset          # pick @finapp/web, @finapp/mobile and/or @finapp/ui, then patch/minor/major
-```
-
-The Convex backend is not a workspace package, so bump it in `version.json` directly:
+Add a changeset for shipped web, mobile, UI, or backend behavior. Changesets are reviewed and applied as part of the release process:
 
 ```sh
-bun run version:bump backend minor
+bunx changeset
 ```
 
-To cut a release, run `bun run version:release`. It applies the pending changesets (versions and
-CHANGELOGs), copies the new versions into `version.json`, and regenerates
-`app.json` and `convex/shared/version.ts`. Shipped manifests are attached to each GitHub release as `version.json`. See `docs/versioning.md`.
+Select the affected **@finapp/web**, **@finapp/mobile**, and/or **@finapp/ui** packages and choose the SemVer level. The Convex backend is not a workspace package, so update its component version through the root script:
+
+```sh
+bun run version:bump backend patch
+```
+
+Product and component versions are synchronized through **version.json** and the version scripts. Do not hand-edit generated app manifests or **convex/shared/version.ts**.
+
+To apply pending changesets and prepare a release:
+
+```sh
+bun run version:release
+bun run version:check
+```
+
+The workflow, compatibility rules, build numbers, and release tags are documented in [versioning](../docs/versioning.md).
