@@ -4,7 +4,11 @@ import { mutation, type MutationCtx } from '../_generated/server';
 import { requireUser } from '../shared/auth';
 import { requireListAccess, activeLinkByToken } from './access';
 
-async function listUserStates(ctx: MutationCtx, listId: Id<'transactionLists'>, userId: Id<'users'>) {
+async function listUserStates(
+  ctx: MutationCtx,
+  listId: Id<'transactionLists'>,
+  userId: Id<'users'>,
+) {
   const rows = await ctx.db
     .query('transactionListUserStates')
     .withIndex('by_list_user', (q) => q.eq('listId', listId).eq('userId', userId))
@@ -36,9 +40,7 @@ async function writeState(
       : patch.clearArchived
         ? { archivedAt: undefined }
         : {}),
-    ...(patch.removedAt !== undefined
-      ? { removedAt: patch.removedAt }
-      : {}),
+    ...(patch.removedAt !== undefined ? { removedAt: patch.removedAt } : {}),
     ...(patch.sourceLinkId !== undefined ? { sourceLinkId: patch.sourceLinkId } : {}),
     ...(patch.sourceLinkToken !== undefined ? { sourceLinkToken: patch.sourceLinkToken } : {}),
     ...(patch.clearSourceLinkId ? { sourceLinkId: undefined } : {}),
@@ -117,4 +119,3 @@ export const removeForMe = mutation({
     return true;
   },
 });
-
