@@ -6,6 +6,15 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.13.0
+
+Web 1.13.0 · Mobile 1.13.0 · UI 1.13.0 · Backend 1.13.0 · API 1 · Schema 11
+
+Shared transaction lists across web and mobile, with private, link and specific-person access.
+
+- **Lists:** create ordered transaction lists and curate collections from existing transactions.
+- **Sharing:** control access, generate bearer links and optionally send in-app notifications.
+
 ## 1.12.1
 
 Web 1.12.1 · Mobile 1.12.1 · UI 1.12.1 · Backend 1.12.1 · API 1 · Schema 10

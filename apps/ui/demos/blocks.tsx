@@ -172,9 +172,7 @@ function HomeDashboardBlock() {
       onSeeAllCategories={noop}
       onOpenGroup={noop}
       onSeeAllGroups={noop}
-      lists={[
-        { id: 'goa', name: 'Goa trip', transactionCount: 8, access: 'owner' },
-      ]}
+      lists={[{ id: 'goa', name: 'Goa trip', transactionCount: 8, access: 'owner' }]}
       onOpenList={noop}
       onSeeAllLists={noop}
       onCreateList={noop}

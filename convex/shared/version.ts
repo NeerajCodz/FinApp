@@ -4,7 +4,7 @@
  */
 
 /** The FinApp product release these components shipped in. */
-export const PRODUCT_VERSION = '1.12.1';
+export const PRODUCT_VERSION = '1.13.0';
 export const RELEASE_CHANNEL = 'stable';
 
 /** Independent component versions (SemVer). */

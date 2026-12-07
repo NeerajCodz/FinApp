@@ -2,6 +2,12 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.13.0
+
+- Schema 11: add owner-managed transaction lists, ordered items and explicit account/email grants.
+- Add private, people and bearer-link access with owner-only write mutations.
+- Add list-sharing notification preferences and optional in-app notifications.
+
 ## 1.12.1
 
 - `transactions/attachments`: upload URL, attach, list and remove photos and PDFs on a
