@@ -2594,7 +2594,9 @@
 }
 .finance-home-list-card {
   cursor: pointer;
-  transition: border-color 150ms ease, transform 150ms ease;
+  transition:
+    border-color 150ms ease,
+    transform 150ms ease;
 }
 .finance-home-list-card:hover {
   border-color: var(--finapp-primary) !important;
