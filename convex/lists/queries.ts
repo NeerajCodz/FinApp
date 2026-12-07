@@ -87,10 +87,15 @@ export const mine = query({
     if (!user) return [];
 
     const email = user.email?.trim().toLowerCase();
-    const [owned, userShares, emailShares, states] = await Promise.all([
+    const [owned, created, userShares, emailShares, states] = await Promise.all([
       ctx.db
         .query('transactionLists')
         .withIndex('by_owner_updatedAt', (q) => q.eq('ownerId', user._id))
+        .order('desc')
+        .take(100),
+      ctx.db
+        .query('transactionLists')
+        .withIndex('by_creator_updatedAt', (q) => q.eq('creatorId', user._id))
         .order('desc')
         .take(100),
       ctx.db
@@ -111,6 +116,7 @@ export const mine = query({
 
     const candidateIds = new Set<string>();
     for (const list of owned) candidateIds.add(String(list._id));
+    for (const list of created) candidateIds.add(String(list._id));
     for (const share of [...userShares, ...emailShares]) candidateIds.add(String(share.listId));
     for (const state of states) {
       if (state.sourceLinkId) candidateIds.add(String(state.listId));
