@@ -1,5 +1,5 @@
 /**
- * Trash: deleting a transaction, account, category, goal or recurring rule moves it here
+ * Trash: deleting a transaction, account, category, goal, recurring rule or list moves it here
  * (the record keeps `deletedAt` / `archivedAt`). Items can be restored or deleted for good;
  * a daily job deletes items older than the user's retention (Settings → Trash, default 30 days).
  * Budgets trashed before budgets became category limits stay listed; restoring one sets its
@@ -29,6 +29,7 @@ export const TRASH_KINDS = [
   'budget',
   'goal',
   'recurring',
+  'list',
 ] as const;
 export type TrashKind = (typeof TRASH_KINDS)[number];
 export const TRASH_RETENTION_OPTIONS = [1, 7, 14, 30, 60, 90, 0] as const;
@@ -43,6 +44,7 @@ type TableOf = {
   budget: 'budgets';
   goal: 'goals';
   recurring: 'recurringRules';
+  list: 'transactionLists';
 };
 const TABLE: TableOf = {
   transaction: 'transactions',
@@ -51,6 +53,7 @@ const TABLE: TableOf = {
   budget: 'budgets',
   goal: 'goals',
   recurring: 'recurringRules',
+  list: 'transactionLists',
 };
 
 const kindValidator = v.union(
@@ -60,6 +63,7 @@ const kindValidator = v.union(
   v.literal('budget'),
   v.literal('goal'),
   v.literal('recurring'),
+  v.literal('list'),
 );
 
 export type TrashItem = {
@@ -82,7 +86,13 @@ export async function retentionDays(ctx: QueryCtx, userId: Id<'users'>): Promise
 }
 
 const deletedAtOf = (kind: TrashKind, doc: Record<string, unknown>) =>
-  Number((kind === 'transaction' ? doc.deletedAt : doc.archivedAt) ?? 0);
+  Number(
+    (kind === 'transaction'
+      ? doc.deletedAt
+      : kind === 'list'
+        ? doc.trashedAt
+        : doc.archivedAt) ?? 0,
+  );
 
 function describe(
   kind: TrashKind,
@@ -131,6 +141,11 @@ function describe(
         title: String(doc.name ?? 'Recurring'),
         subtitle: `Recurring · ${String(doc.frequency ?? '')}`,
       };
+    case 'list':
+      return {
+        title: String(doc.name ?? 'List'),
+        subtitle: `List · ${String(doc.transactionCount ?? 0)} transactions`,
+      };
   }
 }
 
@@ -144,6 +159,23 @@ async function trashedOfKind(ctx: QueryCtx, userId: Id<'users'>, kind: TrashKind
       )
       .order('desc')
       .take(limit);
+  if (kind === 'list') {
+    const [owned, trashedBy] = await Promise.all([
+      ctx.db
+        .query('transactionLists')
+        .withIndex('by_owner_trashedAt', (q) => q.eq('ownerId', userId).gt('trashedAt', 0))
+        .order('desc')
+        .take(limit),
+      ctx.db
+        .query('transactionLists')
+        .withIndex('by_trashedBy_trashedAt', (q) => q.eq('trashedBy', userId).gt('trashedAt', 0))
+        .order('desc')
+        .take(limit),
+    ]);
+    const unique = new Map<string, Doc<'transactionLists'>>();
+    for (const list of [...owned, ...trashedBy]) unique.set(String(list._id), list);
+    return [...unique.values()].sort((left, right) => right.trashedAt! - left.trashedAt!).slice(0, limit);
+  }
   const table = TABLE[kind] as 'accounts' | 'categories' | 'budgets' | 'goals' | 'recurringRules';
   return ctx.db
     .query(table)
@@ -166,14 +198,18 @@ export const list = query({
       for (const row of rows) {
         const doc = row as unknown as Record<string, unknown>;
         const deletedAt = deletedAtOf(each, doc);
+        const itemDays =
+          each === 'list'
+            ? await retentionDays(ctx, (row as Doc<'transactionLists'>).ownerId)
+            : days;
         items.push({
           kind: each,
           id: String(row._id),
           ...describe(each, doc),
           deletedAt,
           purgeAt:
-            days > 0 && (each === 'transaction' || typeof doc.trashedAt === 'number')
-              ? deletedAt + days * DAY
+            itemDays > 0 && (each === 'transaction' || typeof doc.trashedAt === 'number')
+              ? deletedAt + itemDays * DAY
               : null,
         });
       }
@@ -200,6 +236,7 @@ export const listPage = query({
     const kinds = kind ? [kind] : TRASH_KINDS;
     let kindIndex = 0;
     let pageCursor: string | null = null;
+    let listPhase: 'owner' | 'trasher' = 'owner';
     if (cursor) {
       try {
         const parsed: unknown = JSON.parse(cursor);
@@ -214,10 +251,12 @@ export const listPage = query({
           parsed.kindIndex >= 0 &&
           parsed.kindIndex < kinds.length &&
           'pageCursor' in parsed &&
-          (parsed.pageCursor === null || typeof parsed.pageCursor === 'string')
+          (parsed.pageCursor === null || typeof parsed.pageCursor === 'string') &&
+          (!('listPhase' in parsed) || parsed.listPhase === 'owner' || parsed.listPhase === 'trasher')
         ) {
           kindIndex = parsed.kindIndex;
           pageCursor = parsed.pageCursor;
+          if ('listPhase' in parsed) listPhase = parsed.listPhase;
         } else {
           throw new Error('INVALID_CURSOR');
         }
@@ -228,7 +267,23 @@ export const listPage = query({
 
     const currentKind = kinds[kindIndex]!;
     const page =
-      currentKind === 'transaction'
+      currentKind === 'list'
+        ? listPhase === 'owner'
+          ? await ctx.db
+              .query('transactionLists')
+              .withIndex('by_owner_trashedAt', (q) =>
+                q.eq('ownerId', user._id).gt('trashedAt', 0),
+              )
+              .order('desc')
+              .paginate({ numItems: 40, cursor: pageCursor })
+          : await ctx.db
+              .query('transactionLists')
+              .withIndex('by_trashedBy_trashedAt', (q) =>
+                q.eq('trashedBy', user._id).gt('trashedAt', 0),
+              )
+              .order('desc')
+              .paginate({ numItems: 40, cursor: pageCursor })
+        : currentKind === 'transaction'
         ? await ctx.db
             .query('transactions')
             .withIndex('by_owner_group_deletedAt', (q) =>
@@ -245,23 +300,38 @@ export const listPage = query({
             .order('desc')
             .paginate({ numItems: 40, cursor: pageCursor });
     const items: TrashItem[] = [];
-    for (const row of page.page) {
+    const pageRows =
+      currentKind === 'list' && listPhase === 'trasher'
+        ? page.page.filter((row) => row.ownerId !== user._id)
+        : page.page;
+    for (const row of pageRows) {
       const doc = row as unknown as Record<string, unknown>;
       const deletedAt = deletedAtOf(currentKind, doc);
+      const itemDays =
+        currentKind === 'list'
+          ? await retentionDays(ctx, (row as Doc<'transactionLists'>).ownerId)
+          : days;
       items.push({
         kind: currentKind,
         id: String(row._id),
         ...describe(currentKind, doc),
         deletedAt,
-        purgeAt: days > 0 ? deletedAt + days * DAY : null,
+        purgeAt: itemDays > 0 ? deletedAt + itemDays * DAY : null,
       });
     }
 
     let nextKindIndex = kindIndex;
     let nextPageCursor: string | null = page.continueCursor;
+    let nextListPhase = listPhase;
     if (page.isDone) {
-      nextKindIndex++;
-      nextPageCursor = null;
+      if (currentKind === 'list' && listPhase === 'owner') {
+        nextListPhase = 'trasher';
+        nextPageCursor = null;
+      } else {
+        nextKindIndex++;
+        nextListPhase = 'owner';
+        nextPageCursor = null;
+      }
     }
     const more = nextKindIndex < kinds.length;
     return {
@@ -272,6 +342,9 @@ export const listPage = query({
             kind: kind ?? null,
             kindIndex: nextKindIndex,
             pageCursor: nextPageCursor,
+            ...(currentKind === 'list' && nextKindIndex === kindIndex
+              ? { listPhase: nextListPhase }
+              : {}),
           })
         : null,
     };
@@ -306,6 +379,45 @@ async function owned(ctx: QueryCtx, userId: Id<'users'>, kind: TrashKind, id: st
     (Doc<TableOf[TrashKind]> & { ownerId: Id<'users'> }) | null;
   if (!doc || doc.ownerId !== userId) return null;
   return doc;
+}
+
+async function isListOwner(ctx: MutationCtx, list: Doc<'transactionLists'>, userId: Id<'users'>) {
+  if (
+    list.ownerId === userId ||
+    (list.creatorId === userId && list.creatorLeftAt === undefined)
+  )
+    return true;
+  const grants = await ctx.db
+    .query('transactionListShares')
+    .withIndex('by_list', (q) => q.eq('listId', list._id))
+    .collect();
+  return grants.some((grant) => grant.userId === userId && grant.role === 'owner');
+}
+
+async function purgeListRelations(ctx: MutationCtx, list: Doc<'transactionLists'>) {
+  const [items, shares, links, states] = await Promise.all([
+    ctx.db
+      .query('transactionListItems')
+      .withIndex('by_list_position', (q) => q.eq('listId', list._id))
+      .collect(),
+    ctx.db
+      .query('transactionListShares')
+      .withIndex('by_list', (q) => q.eq('listId', list._id))
+      .collect(),
+    ctx.db
+      .query('transactionListLinks')
+      .withIndex('by_list', (q) => q.eq('listId', list._id))
+      .collect(),
+    ctx.db
+      .query('transactionListUserStates')
+      .withIndex('by_list', (q) => q.eq('listId', list._id))
+      .collect(),
+  ]);
+  for (const item of items) await ctx.db.delete(item._id);
+  for (const share of shares) await ctx.db.delete(share._id);
+  for (const link of links) await ctx.db.delete(link._id);
+  for (const state of states) await ctx.db.delete(state._id);
+  await ctx.db.delete(list._id);
 }
 
 const RESTORE_COMPANION_PAGE_SIZE = 50;
@@ -481,6 +593,20 @@ export async function restoreItem(
   kind: TrashKind,
   id: string,
 ) {
+  if (kind === 'list') {
+    const listId = ctx.db.normalizeId('transactionLists', id);
+    const list = listId ? await ctx.db.get(listId) : null;
+    if (!list || list.trashedAt === undefined) throw new Error('NOT_FOUND');
+    if (!(await isListOwner(ctx, list, userId))) throw new Error('INSUFFICIENT_PERMISSION');
+    await ctx.db.patch(list._id, {
+      deletedAt: undefined,
+      trashedAt: undefined,
+      trashedBy: undefined,
+      updatedAt: Date.now(),
+    });
+    // Bearer links were revoked on trash and stay revoked after restoration.
+    return { restored: 1 };
+  }
   const doc = await owned(ctx, userId, kind, id);
   if (!doc) throw new Error('NOT_FOUND');
   const record = doc as unknown as Record<string, unknown>;
@@ -564,6 +690,15 @@ export async function purgeItem(
   kind: TrashKind,
   id: string,
 ) {
+  if (kind === 'list') {
+    const listId = ctx.db.normalizeId('transactionLists', id);
+    const list = listId ? await ctx.db.get(listId) : null;
+    if (!list || (list.ownerId !== userId && list.trashedBy !== userId))
+      return { purged: 0 };
+    if (list.trashedAt === undefined) throw new Error('NOT_IN_TRASH');
+    await purgeListRelations(ctx, list);
+    return { purged: 1 };
+  }
   const doc = await owned(ctx, userId, kind, id);
   if (!doc) return { purged: 0 };
   const record = doc as unknown as Record<string, unknown>;
@@ -707,6 +842,11 @@ export const purgeExpired = internalMutation({
         ? await ctx.db
             .query('transactions')
             .withIndex('by_deletedAt', (q) => q.gt('deletedAt', 0).lt('deletedAt', cutoff))
+            .paginate({ numItems: EXPIRY_PAGE_SIZE, cursor })
+        : kind === 'list'
+        ? await ctx.db
+            .query('transactionLists')
+            .withIndex('by_trashedAt', (q) => q.gt('trashedAt', 0).lt('trashedAt', cutoff))
             .paginate({ numItems: EXPIRY_PAGE_SIZE, cursor })
         : await ctx.db
             .query(
