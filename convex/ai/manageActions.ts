@@ -273,8 +273,12 @@ export async function executeManageAction(
         description: text(payload, 'description'),
         icon: text(payload, 'icon'),
         color: text(payload, 'color'),
-        ...(typeof payload.showCategory === 'boolean' ? { showCategory: payload.showCategory } : {}),
-        ...(typeof payload.showDateTime === 'boolean' ? { showDateTime: payload.showDateTime } : {}),
+        ...(typeof payload.showCategory === 'boolean'
+          ? { showCategory: payload.showCategory }
+          : {}),
+        ...(typeof payload.showDateTime === 'boolean'
+          ? { showDateTime: payload.showDateTime }
+          : {}),
       });
       return id;
     }
@@ -360,12 +364,16 @@ export async function executeManageAction(
     }
     case 'list.unarchive': {
       const id = text(payload, 'listId')!;
-      await ctx.runMutation(api.lists.lifecycle.unarchive, { listId: id as Id<'transactionLists'> });
+      await ctx.runMutation(api.lists.lifecycle.unarchive, {
+        listId: id as Id<'transactionLists'>,
+      });
       return id;
     }
     case 'list.removeForMe': {
       const id = text(payload, 'listId')!;
-      await ctx.runMutation(api.lists.lifecycle.removeForMe, { listId: id as Id<'transactionLists'> });
+      await ctx.runMutation(api.lists.lifecycle.removeForMe, {
+        listId: id as Id<'transactionLists'>,
+      });
       return id;
     }
     case 'list.trash': {

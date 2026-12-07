@@ -286,7 +286,12 @@ export function ActionCardView({
               href={state.resultUrl}
               target="_blank"
               rel="noreferrer"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                textDecoration: 'none',
+              }}
             >
               Open list
             </a>

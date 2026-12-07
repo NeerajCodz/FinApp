@@ -3,12 +3,7 @@ import { query, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { getOptionalUser } from '../shared/auth';
 import { avatarUrlForUser } from '../avatars/helpers';
-import {
-  activeLinkByToken,
-  getListAccess,
-  type ListRole,
-  type ResolvedListAccess,
-} from './access';
+import { activeLinkByToken, getListAccess, type ListRole, type ResolvedListAccess } from './access';
 
 const pickerLimit = 300;
 
@@ -51,8 +46,7 @@ async function visibleItems(
         : null;
       const category = list.showCategory && categoryId ? await ctx.db.get(categoryId) : null;
       const canRemove = Boolean(
-        user &&
-          (role === 'owner' || (role === 'editor' && transaction.ownerId === user._id)),
+        user && (role === 'owner' || (role === 'editor' && transaction.ownerId === user._id)),
       );
       return {
         // An authorized remover gets the relation ID, never the underlying transaction ID.
@@ -139,39 +133,46 @@ export const mine = query({
     const visible = rows
       .filter((row): row is { access: ResolvedListAccess } => row !== null)
       .sort((left, right) => right.access.list.updatedAt - left.access.list.updatedAt);
-    return Promise.all(visible.map(async ({ access }) => {
-      let isShared = access.source !== 'owner';
-      if (!isShared) {
-        const [shares, links] = await Promise.all([
-          ctx.db
-            .query('transactionListShares')
-            .withIndex('by_list', (q) => q.eq('listId', access.list._id))
-            .collect(),
-          ctx.db
-            .query('transactionListLinks')
-            .withIndex('by_list', (q) => q.eq('listId', access.list._id))
-            .collect(),
-        ]);
-        const now = Date.now();
-        isShared = Boolean(access.list.publicToken) || shares.length > 0 || links.some(
-          (link) => link.revokedAt === undefined && (link.expiresAt === undefined || link.expiresAt > now),
-        );
-      }
-      return {
-        id: String(access.list._id),
-        name: access.list.name,
-        description: access.list.description,
-        icon: access.list.icon,
-        color: access.list.color,
-        shareMode: access.list.shareMode,
-        transactionCount: access.list.transactionCount,
-        updatedAt: access.list.updatedAt,
-        // Preserve the legacy field while exposing the finer-grained role for newer clients.
-        access: access.role === 'owner' ? ('owner' as const) : ('shared' as const),
-        role: access.role,
-        isShared,
-      };
-    }));
+    return Promise.all(
+      visible.map(async ({ access }) => {
+        let isShared = access.source !== 'owner';
+        if (!isShared) {
+          const [shares, links] = await Promise.all([
+            ctx.db
+              .query('transactionListShares')
+              .withIndex('by_list', (q) => q.eq('listId', access.list._id))
+              .collect(),
+            ctx.db
+              .query('transactionListLinks')
+              .withIndex('by_list', (q) => q.eq('listId', access.list._id))
+              .collect(),
+          ]);
+          const now = Date.now();
+          isShared =
+            Boolean(access.list.publicToken) ||
+            shares.length > 0 ||
+            links.some(
+              (link) =>
+                link.revokedAt === undefined &&
+                (link.expiresAt === undefined || link.expiresAt > now),
+            );
+        }
+        return {
+          id: String(access.list._id),
+          name: access.list.name,
+          description: access.list.description,
+          icon: access.list.icon,
+          color: access.list.color,
+          shareMode: access.list.shareMode,
+          transactionCount: access.list.transactionCount,
+          updatedAt: access.list.updatedAt,
+          // Preserve the legacy field while exposing the finer-grained role for newer clients.
+          access: access.role === 'owner' ? ('owner' as const) : ('shared' as const),
+          role: access.role,
+          isShared,
+        };
+      }),
+    );
   },
 });
 
@@ -288,9 +289,7 @@ export const get = query({
         : Promise.resolve([]),
     ]);
     const creator =
-      isOwner &&
-      access.list.creatorLeftAt === undefined &&
-      creatorId !== access.list.ownerId
+      isOwner && access.list.creatorLeftAt === undefined && creatorId !== access.list.ownerId
         ? await ctx.db.get(creatorId)
         : null;
 
@@ -310,7 +309,7 @@ export const get = query({
             (invited._id === access.list.ownerId ||
               (invited._id === creatorId && access.list.creatorLeftAt === undefined))
               ? 'owner'
-              : grant.role ?? 'viewer',
+              : (grant.role ?? 'viewer'),
           isSelf: invited?._id === user._id,
           isCreator: invited?._id === creatorId,
           isPrimaryOwner: invited?._id === access.list.ownerId,

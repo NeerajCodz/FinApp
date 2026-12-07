@@ -82,14 +82,16 @@ export const manageTools: FinaiTool[] = [
         throw new ToolArgError('INVALID_CURSOR');
       const kind = requestedKind ?? cursorKind;
       const result = await ctx.run.runQuery(api.trash.listPage, { kind, cursor: pageCursor });
-      const items = result.items.filter((item) => item.kind !== 'list').map((item) => ({
-        kind: item.kind,
-        id: item.id,
-        title: item.title,
-        detail: item.subtitle,
-        deletedOn: shortDate(item.deletedAt, ctx.timeZone),
-        deletedForGoodOn: item.purgeAt ? shortDate(item.purgeAt, ctx.timeZone) : 'never',
-      }));
+      const items = result.items
+        .filter((item) => item.kind !== 'list')
+        .map((item) => ({
+          kind: item.kind,
+          id: item.id,
+          title: item.title,
+          detail: item.subtitle,
+          deletedOn: shortDate(item.deletedAt, ctx.timeZone),
+          deletedForGoodOn: item.purgeAt ? shortDate(item.purgeAt, ctx.timeZone) : 'never',
+        }));
       return {
         data: {
           retentionDays: result.retentionDays,

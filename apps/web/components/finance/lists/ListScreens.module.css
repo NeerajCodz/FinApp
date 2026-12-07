@@ -75,7 +75,9 @@
   border-radius: 13px;
   padding: 10px 11px;
   background: var(--list-surface);
-  transition: border-color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
 }
 
 .listRow:hover {

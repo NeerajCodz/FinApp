@@ -177,11 +177,19 @@ export const detail = defineWidget<ListDetail>({
   empty: null,
   render: (d, k) => {
     if (!d || !d.name)
-      return k.page(k.empty('List not available', 'It may have been removed or shared link access has expired.', 'list'));
+      return k.page(
+        k.empty(
+          'List not available',
+          'It may have been removed or shared link access has expired.',
+          'list',
+        ),
+      );
     const items = k.arr(d.items);
     const rows = items.map((item) =>
       k.row({
-        lead: item.categoryName ? k.glyph(item.categoryName, item.categoryIcon, 'muted') : k.glyph(item.title),
+        lead: item.categoryName
+          ? k.glyph(item.categoryName, item.categoryIcon, 'muted')
+          : k.glyph(item.title),
         title: item.title,
         sub: [
           item.categoryName,
@@ -261,7 +269,10 @@ export const link = defineWidget<LinkResult>({
   empty: {},
   render: (d, k) =>
     k.page(
-      k.header('Share link', d.role === 'editor' ? 'Anyone with the link can edit' : 'Anyone with the link can view'),
+      k.header(
+        'Share link',
+        d.role === 'editor' ? 'Anyone with the link can edit' : 'Anyone with the link can view',
+      ),
       d.url
         ? k.card(
             k.kv([
@@ -270,7 +281,11 @@ export const link = defineWidget<LinkResult>({
               ['Expires', d.expiresAt ? k.date(d.expiresAt, 'datetime') : 'Never'],
             ]),
           )
-        : k.empty('Link not available', 'Only a list owner can create or refresh a share link.', 'link'),
+        : k.empty(
+            'Link not available',
+            'Only a list owner can create or refresh a share link.',
+            'link',
+          ),
       k.note('Treat this URL like a key. Anyone who has it can use the access level shown above.'),
     ),
 });
