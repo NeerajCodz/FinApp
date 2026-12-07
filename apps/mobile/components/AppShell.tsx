@@ -132,7 +132,8 @@ function hidesChrome(segments: string[], pathname: string): boolean {
     pathname.startsWith('/shared-list/') ||
     pathname.startsWith('/list/shared/') ||
     pathname.startsWith('/lists/shared/')
-  ) return true;
+  )
+    return true;
   if (/^\/group\/[^/]+\/chat/.test(pathname)) return true;
   if (pathname === '/finai' || pathname.startsWith('/finai/')) return true;
   if (/^\/support\/[^/]+$/.test(pathname) && pathname !== '/support/new') return true;

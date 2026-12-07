@@ -7,9 +7,7 @@ export type ListAccessCtx = QueryCtx | MutationCtx;
 export type ListRole = 'owner' | 'editor' | 'viewer';
 export type LinkRole = Exclude<ListRole, 'owner'>;
 
-export type PresentedListLink =
-  | { token: string }
-  | { linkId: Id<'transactionListLinks'> };
+export type PresentedListLink = { token: string } | { linkId: Id<'transactionListLinks'> };
 
 export type ActiveListLink = {
   list: Doc<'transactionLists'>;
@@ -44,10 +42,7 @@ function isActiveList(list: Doc<'transactionLists'> | null): list is Doc<'transa
   return Boolean(list && list.deletedAt === undefined && list.trashedAt === undefined);
 }
 
-function isActiveLinkRow(
-  link: Doc<'transactionListLinks'>,
-  now: number,
-): boolean {
+function isActiveLinkRow(link: Doc<'transactionListLinks'>, now: number): boolean {
   return link.revokedAt === undefined && (link.expiresAt === undefined || link.expiresAt > now);
 }
 
@@ -165,7 +160,7 @@ export async function getListAccess(
   if (!isActiveList(list)) return null;
 
   let directAccess: ResolvedListAccess | null = null;
-  let state: Awaited<ReturnType<typeof userStateForList>> = null;
+  let state: Awaited<ReturnType<typeof userStateForList>> | null = null;
   if (user) {
     state = await userStateForList(ctx, list._id, user._id);
     if (state?.removedAt === undefined) {
@@ -192,16 +187,16 @@ export async function getListAccess(
         (role, grant) => strongerRole(role, grant.role ?? 'viewer'),
         null,
       );
-      if (directRole)
-        directAccess = { list, user, role: directRole, source: 'grant' };
+      if (directRole) directAccess = { list, user, role: directRole, source: 'grant' };
     }
   }
 
   let link: ActiveListLink | null = null;
   if (presentedLink) {
-    link = 'token' in presentedLink
-      ? await activeLinkByToken(ctx, presentedLink.token, now)
-      : await activeLinkById(ctx, presentedLink.linkId, now);
+    link =
+      'token' in presentedLink
+        ? await activeLinkByToken(ctx, presentedLink.token, now)
+        : await activeLinkById(ctx, presentedLink.linkId, now);
   } else if (user) {
     if (state?.removedAt === undefined) {
       if (state?.sourceLinkId) link = await activeLinkById(ctx, state.sourceLinkId, now);
@@ -210,8 +205,7 @@ export async function getListAccess(
     }
   }
 
-  if (!link || link.listId !== list._id)
-    return directAccess;
+  if (!link || link.listId !== list._id) return directAccess;
 
   const linkAccess: ResolvedListAccess = { list, user, role: link.role, source: 'link', link };
   if (!directAccess || roleRank(linkAccess.role) > roleRank(directAccess.role)) return linkAccess;

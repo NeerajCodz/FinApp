@@ -363,15 +363,43 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         <Typography variant="caption">
           {selectedIds.length} {selectedIds.length === 1 ? 'transaction' : 'transactions'} selected
         </Typography>
-        <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: tokens.borderSubtle, paddingTop: 12 }}>
+        <View
+          style={{ gap: 8, borderTopWidth: 1, borderTopColor: tokens.borderSubtle, paddingTop: 12 }}
+        >
           <Typography variant="small">What people with access can see</Typography>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <Typography variant="caption" style={{ flex: 1 }}>Category icon and name</Typography>
-            <Switch value={showCategory} onValueChange={setShowCategory} trackColor={{ true: tokens.primary }} />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <Typography variant="caption" style={{ flex: 1 }}>
+              Category icon and name
+            </Typography>
+            <Switch
+              value={showCategory}
+              onValueChange={setShowCategory}
+              trackColor={{ true: tokens.primary }}
+            />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <Typography variant="caption" style={{ flex: 1 }}>Transaction date and time</Typography>
-            <Switch value={showDateTime} onValueChange={setShowDateTime} trackColor={{ true: tokens.primary }} />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <Typography variant="caption" style={{ flex: 1 }}>
+              Transaction date and time
+            </Typography>
+            <Switch
+              value={showDateTime}
+              onValueChange={setShowDateTime}
+              trackColor={{ true: tokens.primary }}
+            />
           </View>
           <Typography variant="caption">Only the list owner can change these settings.</Typography>
         </View>
@@ -479,7 +507,7 @@ type ListItem = {
   type: string;
   amountMinor: bigint;
   currency: string;
-  occurredAt: number;
+  occurredAt?: number;
   categoryName?: string;
 };
 
@@ -504,8 +532,10 @@ function TransactionRows({ items }: { items: readonly ListItem[] }) {
               {item.title}
             </Typography>
             <Typography variant="caption" numberOfLines={1}>
-              {item.merchant || item.categoryName || item.type} ·{' '}
-              {new Date(item.occurredAt).toLocaleDateString()}
+              {item.merchant || item.categoryName || item.type}
+              {item.occurredAt !== undefined
+                ? ` · ${new Date(item.occurredAt).toLocaleDateString()}`
+                : ''}
             </Typography>
           </View>
           <Typography variant="small" numberOfLines={1}>

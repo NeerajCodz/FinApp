@@ -201,7 +201,10 @@ async function activeOwnerIds(
     }
     const email = share.email?.trim().toLowerCase();
     if (!email) continue;
-    const owner = await ctx.db.query('users').withIndex('email', (q) => q.eq('email', email)).unique();
+    const owner = await ctx.db
+      .query('users')
+      .withIndex('email', (q) => q.eq('email', email))
+      .unique();
     if (owner && owner.deletedAt === undefined) ids.add(String(owner._id));
   }
   return ids;
@@ -222,12 +225,18 @@ async function ensureOtherOwnerRemains(
   if (remaining.length === 0) throw new Error('LIST_MUST_HAVE_AN_OWNER');
   const nextPrimaryId = remaining.includes(String(list.ownerId))
     ? list.ownerId
-    : ctx.db.normalizeId('users', remaining[0]);
+    : remaining[0]
+      ? ctx.db.normalizeId('users', remaining[0])
+      : null;
   if (!nextPrimaryId) throw new Error('LIST_MUST_HAVE_AN_OWNER');
   return { shares, nextPrimaryId };
 }
 
-async function clearRemovedState(ctx: MutationCtx, listId: Id<'transactionLists'>, userId: Id<'users'>) {
+async function clearRemovedState(
+  ctx: MutationCtx,
+  listId: Id<'transactionLists'>,
+  userId: Id<'users'>,
+) {
   const states = await ctx.db
     .query('transactionListUserStates')
     .withIndex('by_list_user', (q) => q.eq('listId', listId).eq('userId', userId))
@@ -249,8 +258,7 @@ async function upsertMember(
   const existing = await sharesForRecipient(ctx, list._id, recipient);
   const creatorId = list.creatorId ?? list.ownerId;
   const isCreator = recipient.userId === creatorId;
-  if (isCreator && role !== 'owner')
-    throw new Error('CREATOR_ROLE_LOCKED');
+  if (isCreator && role !== 'owner') throw new Error('CREATOR_ROLE_LOCKED');
   let nextPrimaryId: Id<'users'> | undefined;
   if (
     (existing.some((share) => share.role === 'owner') || recipient.userId === list.ownerId) &&
@@ -355,7 +363,9 @@ export const update = mutation({
         .query('transactionListItems')
         .withIndex('by_list_position', (q) => q.eq('listId', list._id))
         .collect();
-      const currentByTransaction = new Map(current.map((item) => [String(item.transactionId), item]));
+      const currentByTransaction = new Map(
+        current.map((item) => [String(item.transactionId), item]),
+      );
       const currentByItem = new Map(current.map((item) => [String(item._id), item]));
       const requestedIds = await Promise.all(
         uniqueIds.map(async (value) => {
@@ -374,11 +384,7 @@ export const update = mutation({
         throw new Error('DUPLICATE_LIST_TRANSACTION');
       const requestedSet = new Set(requestedIds.map(String));
       const additions = requestedIds.filter((id) => !currentByTransaction.has(String(id)));
-      const ownedAdditions = await validateOwnTransactions(
-        ctx,
-        user._id,
-        additions.map(String),
-      );
+      const ownedAdditions = await validateOwnTransactions(ctx, user._id, additions.map(String));
       const available = await Promise.all(
         requestedIds.map(async (id) => ({ id, transaction: await ctx.db.get(id) })),
       );
@@ -535,9 +541,7 @@ export const leave = mutation({
       if (list.ownerId === user._id || isCreator)
         await ctx.db.patch(listId, {
           ownerId: nextPrimaryId,
-          ...(isCreator
-            ? { creatorId, creatorLeftAt: Date.now() }
-            : {}),
+          ...(isCreator ? { creatorId, creatorLeftAt: Date.now() } : {}),
           updatedAt: Date.now(),
         });
       for (const share of ownShares) await ctx.db.delete(share._id);
@@ -589,8 +593,7 @@ export const revokeLink = mutation({
     const { list } = await requireListOwner(ctx, args.listId, user);
     const link = await ctx.db.get(args.linkId);
     if (!link || link.listId !== list._id) throw new Error('LIST_LINK_NOT_FOUND');
-    if (link.revokedAt === undefined)
-      await ctx.db.patch(link._id, { revokedAt: Date.now() });
+    if (link.revokedAt === undefined) await ctx.db.patch(link._id, { revokedAt: Date.now() });
     return true;
   },
 });
@@ -662,9 +665,10 @@ export const updateSharing = mutation({
     if (!user) throw new Error('AUTH_REQUIRED');
     const { list } = await requireListOwner(ctx, args.listId, user);
     if (args.recipients.length > MAX_RECIPIENTS) throw new Error('LIST_TOO_MANY_RECIPIENTS');
-    const recipients = args.mode === 'people'
-      ? await Promise.all(args.recipients.map((value) => resolveRecipient(ctx, value)))
-      : [];
+    const recipients =
+      args.mode === 'people'
+        ? await Promise.all(args.recipients.map((value) => resolveRecipient(ctx, value)))
+        : [];
     const now = Date.now();
     const previousShares = await ctx.db
       .query('transactionListShares')
@@ -683,7 +687,8 @@ export const updateSharing = mutation({
             (recipient.userId && share.userId === recipient.userId) ||
             (recipient.email && share.email?.trim().toLowerCase() === recipient.email),
         )
-      ) continue;
+      )
+        continue;
       acceptedByKey.set(
         recipient.userId ? String(recipient.userId) : `email:${recipient.email}`,
         recipient,
@@ -699,8 +704,7 @@ export const updateSharing = mutation({
           ...(share.email ? [`email:${share.email.trim().toLowerCase()}`] : []),
         ]),
     );
-    for (const share of previousShares)
-      if (share.role !== 'owner') await ctx.db.delete(share._id);
+    for (const share of previousShares) if (share.role !== 'owner') await ctx.db.delete(share._id);
     for (const recipient of accepted) {
       await ctx.db.insert('transactionListShares', {
         listId: list._id,

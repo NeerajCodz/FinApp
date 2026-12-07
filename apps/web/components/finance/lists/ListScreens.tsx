@@ -1119,7 +1119,7 @@ function ShareDialog({
                 <strong className={s.linkName}>Legacy view link</strong>
                 <small className={s.linkMeta}>Viewer · no expiry</small>
               </span>
-              <Button variant="outline" size="sm" onPress={() => void copy(list.publicToken)}>
+              <Button variant="outline" size="sm" onPress={() => void copy(list.publicToken!)}>
                 <Copy size={14} />
                 {copiedToken === list.publicToken ? 'Copied' : 'Copy'}
               </Button>
@@ -1227,7 +1227,9 @@ function LinkAccessRow({
         variant="outline"
         size="sm"
         disabled={
-          !active || disabled || (expiresAt && (!Number.isFinite(expiry) || expiry! <= Date.now()))
+          !active ||
+          disabled ||
+          Boolean(expiresAt && (!Number.isFinite(expiry) || expiry! <= Date.now()))
         }
         onPress={() =>
           void onMutate(
@@ -1693,7 +1695,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   async function ownerTrash() {
     if (
       !window.confirm(
-        `Move “${list.name}” to Trash? The transactions stay in their owners’ records.`,
+        `Move “${list?.name ?? 'this list'}” to Trash? The transactions stay in their owners’ records.`,
       )
     )
       return;

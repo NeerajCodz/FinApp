@@ -87,11 +87,8 @@ export async function retentionDays(ctx: QueryCtx, userId: Id<'users'>): Promise
 
 const deletedAtOf = (kind: TrashKind, doc: Record<string, unknown>) =>
   Number(
-    (kind === 'transaction'
-      ? doc.deletedAt
-      : kind === 'list'
-        ? doc.trashedAt
-        : doc.archivedAt) ?? 0,
+    (kind === 'transaction' ? doc.deletedAt : kind === 'list' ? doc.trashedAt : doc.archivedAt) ??
+      0,
   );
 
 function describe(
@@ -174,7 +171,9 @@ async function trashedOfKind(ctx: QueryCtx, userId: Id<'users'>, kind: TrashKind
     ]);
     const unique = new Map<string, Doc<'transactionLists'>>();
     for (const list of [...owned, ...trashedBy]) unique.set(String(list._id), list);
-    return [...unique.values()].sort((left, right) => right.trashedAt! - left.trashedAt!).slice(0, limit);
+    return [...unique.values()]
+      .sort((left, right) => right.trashedAt! - left.trashedAt!)
+      .slice(0, limit);
   }
   const table = TABLE[kind] as 'accounts' | 'categories' | 'budgets' | 'goals' | 'recurringRules';
   return ctx.db
@@ -252,11 +251,17 @@ export const listPage = query({
           parsed.kindIndex < kinds.length &&
           'pageCursor' in parsed &&
           (parsed.pageCursor === null || typeof parsed.pageCursor === 'string') &&
-          (!('listPhase' in parsed) || parsed.listPhase === 'owner' || parsed.listPhase === 'trasher')
+          (!('listPhase' in parsed) ||
+            parsed.listPhase === 'owner' ||
+            parsed.listPhase === 'trasher')
         ) {
           kindIndex = parsed.kindIndex;
           pageCursor = parsed.pageCursor;
-          if ('listPhase' in parsed) listPhase = parsed.listPhase;
+          if (
+            'listPhase' in parsed &&
+            (parsed.listPhase === 'owner' || parsed.listPhase === 'trasher')
+          )
+            listPhase = parsed.listPhase;
         } else {
           throw new Error('INVALID_CURSOR');
         }
@@ -271,9 +276,7 @@ export const listPage = query({
         ? listPhase === 'owner'
           ? await ctx.db
               .query('transactionLists')
-              .withIndex('by_owner_trashedAt', (q) =>
-                q.eq('ownerId', user._id).gt('trashedAt', 0),
-              )
+              .withIndex('by_owner_trashedAt', (q) => q.eq('ownerId', user._id).gt('trashedAt', 0))
               .order('desc')
               .paginate({ numItems: 40, cursor: pageCursor })
           : await ctx.db
@@ -284,21 +287,23 @@ export const listPage = query({
               .order('desc')
               .paginate({ numItems: 40, cursor: pageCursor })
         : currentKind === 'transaction'
-        ? await ctx.db
-            .query('transactions')
-            .withIndex('by_owner_group_deletedAt', (q) =>
-              q.eq('ownerId', user._id).eq('groupId', undefined).gt('deletedAt', 0),
-            )
-            .order('desc')
-            .paginate({ numItems: 40, cursor: pageCursor })
-        : await ctx.db
-            .query(
-              TABLE[currentKind] as
-                'accounts' | 'categories' | 'budgets' | 'goals' | 'recurringRules',
-            )
-            .withIndex('by_owner_archivedAt', (q) => q.eq('ownerId', user._id).gt('archivedAt', 0))
-            .order('desc')
-            .paginate({ numItems: 40, cursor: pageCursor });
+          ? await ctx.db
+              .query('transactions')
+              .withIndex('by_owner_group_deletedAt', (q) =>
+                q.eq('ownerId', user._id).eq('groupId', undefined).gt('deletedAt', 0),
+              )
+              .order('desc')
+              .paginate({ numItems: 40, cursor: pageCursor })
+          : await ctx.db
+              .query(
+                TABLE[currentKind] as
+                  'accounts' | 'categories' | 'budgets' | 'goals' | 'recurringRules',
+              )
+              .withIndex('by_owner_archivedAt', (q) =>
+                q.eq('ownerId', user._id).gt('archivedAt', 0),
+              )
+              .order('desc')
+              .paginate({ numItems: 40, cursor: pageCursor });
     const items: TrashItem[] = [];
     const pageRows =
       currentKind === 'list' && listPhase === 'trasher'
@@ -382,10 +387,7 @@ async function owned(ctx: QueryCtx, userId: Id<'users'>, kind: TrashKind, id: st
 }
 
 async function isListOwner(ctx: MutationCtx, list: Doc<'transactionLists'>, userId: Id<'users'>) {
-  if (
-    list.ownerId === userId ||
-    (list.creatorId === userId && list.creatorLeftAt === undefined)
-  )
+  if (list.ownerId === userId || (list.creatorId === userId && list.creatorLeftAt === undefined))
     return true;
   const grants = await ctx.db
     .query('transactionListShares')
@@ -700,8 +702,7 @@ export async function purgeItem(
   if (kind === 'list') {
     const listId = ctx.db.normalizeId('transactionLists', id);
     const list = listId ? await ctx.db.get(listId) : null;
-    if (!list || (list.ownerId !== userId && list.trashedBy !== userId))
-      return { purged: 0 };
+    if (!list || (list.ownerId !== userId && list.trashedBy !== userId)) return { purged: 0 };
     if (list.trashedAt === undefined) throw new Error('NOT_IN_TRASH');
     await purgeListRelations(ctx, list);
     return { purged: 1 };
@@ -851,16 +852,16 @@ export const purgeExpired = internalMutation({
             .withIndex('by_deletedAt', (q) => q.gt('deletedAt', 0).lt('deletedAt', cutoff))
             .paginate({ numItems: EXPIRY_PAGE_SIZE, cursor })
         : kind === 'list'
-        ? await ctx.db
-            .query('transactionLists')
-            .withIndex('by_trashedAt', (q) => q.gt('trashedAt', 0).lt('trashedAt', cutoff))
-            .paginate({ numItems: EXPIRY_PAGE_SIZE, cursor })
-        : await ctx.db
-            .query(
-              TABLE[kind] as 'accounts' | 'categories' | 'budgets' | 'goals' | 'recurringRules',
-            )
-            .withIndex('by_archivedAt', (q) => q.gt('archivedAt', 0).lt('archivedAt', cutoff))
-            .paginate({ numItems: EXPIRY_PAGE_SIZE, cursor });
+          ? await ctx.db
+              .query('transactionLists')
+              .withIndex('by_trashedAt', (q) => q.gt('trashedAt', 0).lt('trashedAt', cutoff))
+              .paginate({ numItems: EXPIRY_PAGE_SIZE, cursor })
+          : await ctx.db
+              .query(
+                TABLE[kind] as 'accounts' | 'categories' | 'budgets' | 'goals' | 'recurringRules',
+              )
+              .withIndex('by_archivedAt', (q) => q.gt('archivedAt', 0).lt('archivedAt', cutoff))
+              .paginate({ numItems: EXPIRY_PAGE_SIZE, cursor });
     let processed = 0;
     for (const row of page.page) {
       const doc = row as unknown as Record<string, unknown>;
