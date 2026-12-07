@@ -270,6 +270,7 @@ export const get = query({
     if (!access) return null;
 
     const isOwner = access.role === 'owner';
+    const creatorId = access.list.creatorId ?? access.list.ownerId;
     const [items, owner, grants, links] = await Promise.all([
       visibleItems(ctx, access.list, user, access.role),
       ctx.db.get(access.list.ownerId),
@@ -286,8 +287,14 @@ export const get = query({
             .collect()
         : Promise.resolve([]),
     ]);
+    const creator =
+      isOwner &&
+      access.list.creatorLeftAt === undefined &&
+      creatorId !== access.list.ownerId
+        ? await ctx.db.get(creatorId)
+        : null;
 
-    const members = await Promise.all(
+    const grantMembers = await Promise.all(
       grants.map(async (grant) => {
         const invited = grant.userId ? await ctx.db.get(grant.userId) : null;
         return {
@@ -296,10 +303,51 @@ export const get = query({
           displayName: invited?.displayName ?? invited?.name,
           avatarId: invited?.avatarId,
           avatarUrl: invited ? await avatarUrlForUser(ctx, invited) : null,
-          role: grant.role ?? 'viewer',
+          userId: invited ? String(invited._id) : undefined,
+          recipient: invited?.username ?? grant.email,
+          role:
+            invited &&
+            (invited._id === access.list.ownerId ||
+              (invited._id === creatorId && access.list.creatorLeftAt === undefined))
+              ? 'owner'
+              : grant.role ?? 'viewer',
+          isSelf: invited?._id === user._id,
+          isCreator: invited?._id === creatorId,
+          isPrimaryOwner: invited?._id === access.list.ownerId,
         };
       }),
     );
+    const memberUserIds = new Set(
+      grantMembers.flatMap((member) => (member.userId ? [member.userId] : [])),
+    );
+    const members = [...grantMembers];
+    const addOwnerRow = async (
+      person: Doc<'users'> | null,
+      flags: { creator: boolean; primary: boolean },
+    ) => {
+      if (!person || memberUserIds.has(String(person._id))) return;
+      members.push({
+        email: person.email,
+        username: person.username,
+        displayName: person.displayName ?? person.name,
+        avatarId: person.avatarId,
+        avatarUrl: await avatarUrlForUser(ctx, person),
+        userId: String(person._id),
+        recipient: person.username ?? person.email,
+        role: 'owner',
+        isSelf: person._id === user._id,
+        isCreator: flags.creator,
+        isPrimaryOwner: flags.primary,
+      });
+      memberUserIds.add(String(person._id));
+    };
+    if (isOwner) {
+      await addOwnerRow(owner, {
+        creator: owner?._id === creatorId,
+        primary: true,
+      });
+      await addOwnerRow(creator, { creator: true, primary: false });
+    }
 
     return {
       id: String(access.list._id),
