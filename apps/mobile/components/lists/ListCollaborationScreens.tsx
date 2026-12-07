@@ -306,21 +306,18 @@ export function ListsIndexScreen() {
       return b.updatedAt - a.updatedAt;
     });
   }, [lists, roleFilter, search, sort]);
-  const leave = useMutation(api.lists.mutations.leave);
   const removeForMe = useMutation(api.lists.lifecycle.removeForMe);
   const archive = useMutation(api.lists.lifecycle.archive);
   const trash = useMutation(api.lists.mutations.remove);
 
-  async function runListAction(action: 'archive' | 'remove' | 'leave' | 'trash', list: ListRecord) {
+  async function runListAction(action: 'archive' | 'remove' | 'trash', list: ListRecord) {
     const listId = list.id as ListId;
     try {
       if (action === 'archive') await archive({ listId });
       if (action === 'remove') await removeForMe({ listId });
-      if (action === 'leave') await leave({ listId });
       if (action === 'trash') await trash({ listId });
       setActionsFor(null);
-      if (action === 'trash' || action === 'remove' || action === 'leave')
-        router.replace('/lists' as never);
+      if (action === 'trash' || action === 'remove') router.replace('/lists' as never);
     } catch (cause) {
       toast.error('Could not update the list', {
         description: cause instanceof Error ? cause.message : 'Try again.',
@@ -328,32 +325,23 @@ export function ListsIndexScreen() {
     }
   }
 
-  function confirmAction(action: 'archive' | 'remove' | 'leave' | 'trash', list: ListRecord) {
+  function confirmAction(action: 'archive' | 'remove' | 'trash', list: ListRecord) {
     const copy =
       action === 'trash'
         ? [
             'Move to Trash?',
             'Only the list will move to Trash. Its transactions stay in their owners’ records.',
           ]
-        : action === 'leave'
-          ? ['Leave this list?', 'Another owner must remain on the list.']
-          : action === 'archive'
-            ? [
-                'Archive this list?',
-                'It will be hidden from your Lists directory until you unarchive it.',
-              ]
-            : ['Remove this list for you?', 'This won’t change access for other people.'];
+        : action === 'archive'
+          ? [
+              'Archive this list?',
+              'It will be hidden from your Lists directory until you unarchive it.',
+            ]
+          : ['Remove this list for you?', 'This won’t change access for other people.'];
     Alert.alert(copy[0]!, copy[1]!, [
       { text: 'Cancel', style: 'cancel' },
       {
-        text:
-          action === 'trash'
-            ? 'Move to Trash'
-            : action === 'archive'
-              ? 'Archive'
-              : action === 'leave'
-                ? 'Leave'
-                : 'Remove',
+        text: action === 'trash' ? 'Move to Trash' : action === 'archive' ? 'Archive' : 'Remove',
         style: action === 'trash' || action === 'remove' ? 'destructive' : 'default',
         onPress: () => void runListAction(action, list),
       },
@@ -504,7 +492,7 @@ function ListActionsSheet({
 }: {
   list: ListRecord | null;
   onClose: () => void;
-  onAction: (action: 'archive' | 'remove' | 'leave' | 'trash', list: ListRecord) => void;
+  onAction: (action: 'archive' | 'remove' | 'trash', list: ListRecord) => void;
 }) {
   if (!list) return null;
   return (
@@ -521,13 +509,6 @@ function ListActionsSheet({
               }}
             >
               Edit list settings
-            </Button>
-            <Button
-              variant="ghost"
-              style={{ justifyContent: 'flex-start' }}
-              onPress={() => onAction('leave', list)}
-            >
-              Leave list
             </Button>
             <Button
               variant="destructive"
@@ -761,13 +742,19 @@ function ListShareSheet({
     });
   }
 
-  async function rotateAccessLink(link: ListLink, role = link.role, expiration = expiry) {
+  async function rotateAccessLink(link: ListLink, role = link.role) {
     await run('rotate-' + link.id, async () => {
+      const expiresAt =
+        link.expiresAt === undefined
+          ? undefined
+          : link.expiresAt > Date.now()
+            ? link.expiresAt
+            : expiryAt();
       const result = await rotateLink({
         listId: list.id as ListId,
         linkId: link.id as ShareId,
         role,
-        expiresAt: expiryAt(expiration),
+        expiresAt,
       });
       await shareLink(result.token, list.name);
     });
@@ -1559,6 +1546,8 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
     );
   const current = list as unknown as ListRecord;
   const owner = current.role === 'owner';
+  const canLeave =
+    owner && (current.members ?? []).some((member) => member.role === 'owner' && !member.isSelf);
   const isShared = Boolean(
     current.isShared ||
     current.publicToken ||
@@ -1662,7 +1651,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
               Edit list settings
             </Button>
           ) : null}
-          {owner ? (
+          {canLeave ? (
             <Button
               variant="ghost"
               style={{ justifyContent: 'flex-start' }}
