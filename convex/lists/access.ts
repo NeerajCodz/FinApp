@@ -109,7 +109,9 @@ export async function activeLinkByToken(
     .query('transactionLists')
     .withIndex('by_publicToken', (q) => q.eq('publicToken', token))
     .unique();
-  if (!isActiveList(list) || list.shareMode !== 'link' || list.publicToken !== token) return null;
+  // Legacy bearer links remain view-only until their owner clears the token explicitly. A
+  // named-share change must not silently revoke a previously shared link.
+  if (!isActiveList(list) || list.publicToken !== token) return null;
   return { list, listId: list._id, role: 'viewer', token, legacy: true };
 }
 
