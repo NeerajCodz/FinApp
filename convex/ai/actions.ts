@@ -169,7 +169,9 @@ export async function actionViews(
             row.userId === viewerId &&
             (!isListAction(row.kind) || canUseListActions) &&
             !interruptedListAction;
-          const resultUrl = await ownerLinkResultUrl(ctx, row, viewerId);
+          const resultUrl = canUseListActions
+            ? await ownerLinkResultUrl(ctx, row, viewerId)
+            : undefined;
           return {
             id: row._id,
             title: row.title,

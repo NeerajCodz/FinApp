@@ -94,25 +94,11 @@ export const listTools: ToolFactory = (client) => [
     name: 'finapp.finance.lists.get',
     title: 'Get transaction list',
     description:
-      'Read a list that you can access by id, or read a public viewer link by token. Public viewer links open without sign-in in the app and website; editing through an editor link requires a signed-in user. Shared transaction results include only fields allowed by the owner’s display settings.',
+      'Read a list you can access by id, including named grants or a link visit remembered by FinApp. Public viewer links open without sign-in in the app and website. Shared transaction results include only fields allowed by the owner’s display settings.',
     scope: 'finapp:read',
     widget: 'lists.detail',
-    input: {
-      listId: docId('Transaction list').optional(),
-      linkToken: z.string().min(1).max(128).optional().describe('Bearer token from a list link.'),
-    },
+    input: { listId: docId('Transaction list') },
     run: async (args) => {
-      if (args.linkToken) {
-        return args.listId
-          ? redactListSecrets(
-              await client.query(api.lists.queries.get, {
-                listId: id<'transactionLists'>(args.listId),
-                linkToken: args.linkToken,
-              }),
-            )
-          : client.query(api.lists.queries.getPublic, { token: args.linkToken });
-      }
-      if (!args.listId) throw new Error('LIST_ID_OR_LINK_TOKEN_REQUIRED');
       return redactListSecrets(
         await client.query(api.lists.queries.get, {
           listId: id<'transactionLists'>(args.listId),
@@ -182,24 +168,20 @@ export const listTools: ToolFactory = (client) => [
     name: 'finapp.finance.lists.items.add',
     title: 'Add transactions to a list',
     description:
-      'Add your own transaction ids to a list you can edit. Owners and editors may add only their own transactions. A signed-in editor-link holder may provide linkToken.',
+      'Add your own transaction ids to a list you can edit. Owners and editors may add only their own transactions. FinApp checks your account’s direct or remembered link access.',
     scope: 'finapp:write:finance',
     widget: 'lists.detail',
     input: {
       listId: docId('Transaction list'),
       transactionIds: z.array(docId('Your transaction')).min(1).max(300),
-      linkToken: z.string().max(128).optional(),
     },
     run: async (args) => {
       const listId = id<'transactionLists'>(args.listId);
       await client.mutation(api.lists.mutations.addItems, {
         listId,
         transactionIds: args.transactionIds,
-        linkToken: args.linkToken,
       });
-      return redactListSecrets(
-        await client.query(api.lists.queries.get, { listId, linkToken: args.linkToken }),
-      );
+      return redactListSecrets(await client.query(api.lists.queries.get, { listId }));
     },
   }),
   defineTool({
@@ -214,18 +196,14 @@ export const listTools: ToolFactory = (client) => [
       listId: docId('Transaction list'),
       itemId: docId('List item'),
       confirm: confirm('remove this transaction from the list'),
-      linkToken: z.string().max(128).optional(),
     },
     run: async (args) => {
       const listId = id<'transactionLists'>(args.listId);
       await client.mutation(api.lists.mutations.removeItem, {
         listId,
         itemId: id<'transactionListItems'>(args.itemId),
-        linkToken: args.linkToken,
       });
-      return redactListSecrets(
-        await client.query(api.lists.queries.get, { listId, linkToken: args.linkToken }),
-      );
+      return redactListSecrets(await client.query(api.lists.queries.get, { listId }));
     },
   }),
   defineTool({
