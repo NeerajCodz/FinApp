@@ -9,23 +9,23 @@ export const RELEASE_CHANNEL = 'stable';
 
 /** Independent component versions (SemVer). */
 export const COMPONENT_VERSIONS = {
-  web: '1.12.1',
-  mobile: '1.12.1',
-  ui: '1.12.1',
-  backend: '1.12.1',
+  web: '1.13.0',
+  mobile: '1.13.0',
+  ui: '1.13.0',
+  backend: '1.13.0',
 } as const;
 
 /** Store build numbers for the current mobile version. */
-export const BUILD_NUMBERS = { android: 24, ios: 24 } as const;
+export const BUILD_NUMBERS = { android: 25, ios: 25 } as const;
 
 /**
  * What the running backend speaks. Clients compare their own version with the minimums and
  * ask to update (mobile) or reload (web) when they are older.
  */
 export const BACKEND_INFO = {
-  version: '1.12.1',
+  version: '1.13.0',
   apiVersion: 1,
-  schemaVersion: 10,
+  schemaVersion: 11,
   minimumMobileVersion: '1.11.0',
   minimumWebVersion: '1.11.0',
 } as const;

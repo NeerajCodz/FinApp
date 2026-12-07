@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { HomeFlowLimits } from './HomeFlowLimits';
 import { HomeGoalsCategories } from './HomeGoalsCategories';
+import { HomeLists } from './HomeLists';
 import { HomeGroupsBills } from './HomeGroupsBills';
 import { HomeHeader } from './HomeHeader';
 import { HomeMetrics } from './HomeMetrics';
@@ -56,6 +57,13 @@ export function HomeDashboard(props: HomeDashboardProps) {
         onSeeAllGoals={props.onSeeAllGoals}
         onOpenCategory={props.onOpenCategory}
         onSeeAllCategories={props.onSeeAllCategories}
+      />
+      <HomeLists
+        lists={props.lists}
+        loading={props.listsLoading ?? false}
+        onOpen={props.onOpenList}
+        onSeeAll={props.onSeeAllLists}
+        onCreate={props.onCreateList}
       />
     </View>
   );

@@ -12,6 +12,14 @@ export type HomePerson = {
 };
 
 export type HomeAccountOption = { id: string; name: string; currency: string };
+export type HomeListSummary = {
+  id: string;
+  name: string;
+  icon?: string;
+  color?: string;
+  transactionCount: number;
+  access: 'owner' | 'shared';
+};
 
 export type HomeDashboardProps = {
   data: HomeDashboardData;
@@ -41,6 +49,11 @@ export type HomeDashboardProps = {
   onSeeAllCategories: () => void;
   onOpenGroup: (id: string) => void;
   onSeeAllGroups: () => void;
+  lists: readonly HomeListSummary[];
+  listsLoading?: boolean;
+  onOpenList: (id: string) => void;
+  onSeeAllLists: () => void;
+  onCreateList: () => void;
   onOpenPerson: (username: string) => void;
   onSeeAllBills: () => void;
 };

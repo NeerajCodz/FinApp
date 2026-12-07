@@ -8,6 +8,7 @@ import {
   CalendarClock,
   Gauge,
   HandCoins,
+  ListMusic,
   ReceiptText,
   RefreshCw,
   ShieldCheck,
@@ -101,6 +102,13 @@ const sections: { title: string; options: Option[] }[] = [
         detail: 'Invitations, and members joining or leaving',
         icon: <UsersRound size={19} />,
         tone: 'info',
+      },
+      {
+        type: 'list',
+        label: 'Transaction lists',
+        detail: 'When someone shares a list with you',
+        icon: <ListMusic size={19} />,
+        tone: 'violet',
       },
       {
         type: 'social',

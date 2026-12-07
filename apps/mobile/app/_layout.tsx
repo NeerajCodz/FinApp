@@ -92,8 +92,10 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAuthRoute = segments[0] === '(auth)';
   const publicProfileRoute = pathname.startsWith('/@') && !pathname.startsWith('/@@');
+  const publicListRoute = pathname.startsWith('/shared-list/');
   const invitationRoute = pathname === '/group/invite';
-  const privateRoute = !isAuthRoute && !publicProfileRoute && !invitationRoute && !localUserId;
+  const privateRoute =
+    !isAuthRoute && !publicProfileRoute && !publicListRoute && !invitationRoute && !localUserId;
   const [authTimedOut, setAuthTimedOut] = React.useState(false);
   const [cachedIdentity, setCachedIdentity] = React.useState<string | null | undefined>();
 
@@ -118,12 +120,14 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       !localUserId &&
       !isAuthRoute &&
       !publicProfileRoute &&
+      !publicListRoute &&
       !invitationRoute &&
       (connection.isWebSocketConnected || cachedIdentity === null)
     )
       router.replace('/(auth)/welcome');
   }, [
     publicProfileRoute,
+    publicListRoute,
     invitationRoute,
     cachedIdentity,
     connection.isWebSocketConnected,
@@ -195,7 +199,13 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       )}
       {!invitationRoute && (
         <UpdatePrompt
-          ready={!isAuthRoute && !privateRoute && !publicProfileRoute && !!localUserId}
+          ready={
+            !isAuthRoute &&
+            !privateRoute &&
+            !publicProfileRoute &&
+            !publicListRoute &&
+            !!localUserId
+          }
         />
       )}
       <AccountSuspendedNotice tokens={tokens} />

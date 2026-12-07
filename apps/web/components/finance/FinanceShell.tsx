@@ -14,6 +14,7 @@ import {
   House,
   Landmark,
   CircleUserRound,
+  ListMusic,
   Tags,
   Target,
   UsersRound,
@@ -46,6 +47,7 @@ type SidebarProfile = LocalRecord & {
 const navigation: NavItem[] = [
   { href: '/dashboard', label: 'Home', icon: House },
   { href: '/activity', label: 'Activity', icon: History },
+  { href: '/lists', label: 'Lists', icon: ListMusic },
   { href: '/accounts', label: 'Accounts', icon: Landmark },
   { href: '/goals', label: 'Goals', icon: Target },
   { href: '/categories', label: 'Categories', icon: Tags },
