@@ -336,17 +336,29 @@ export default defineSchema({
   /** Curated, ordered transaction collections owned by one user. */
   transactionLists: defineTable({
     ownerId: v.id('users'),
+    /** Immutable first creator; legacy lists fall back to ownerId until populated. */
+    creatorId: v.optional(v.id('users')),
+    /** Creator may leave only after another active owner has been established. */
+    creatorLeftAt: optionalTime,
     name: v.string(),
     description: optionalText,
     icon: optionalText,
     /** Accent for the filled icon glyph; its tile always follows the current theme. */
     color: optionalText,
+    /** Shared category icon/name visibility; missing values default to false. */
+    showCategory: v.optional(v.boolean()),
+    /** Shared date/time visibility; missing values default to false. */
+    showDateTime: v.optional(v.boolean()),
     shareMode: v.union(v.literal('private'), v.literal('link'), v.literal('people')),
     /** Opaque bearer token. Only returned to the owner. Rotated whenever link access is re-enabled. */
     publicToken: optionalText,
     transactionCount: v.number(),
     createdAt: timestamp,
     updatedAt: timestamp,
+    /** Trash lifecycle timestamps; new role/link operations must reject trashed lists. */
+    deletedAt: optionalTime,
+    trashedAt: optionalTime,
+    trashedBy: v.optional(v.id('users')),
   })
     .index('by_owner_updatedAt', ['ownerId', 'updatedAt'])
     .index('by_publicToken', ['publicToken']),
@@ -354,6 +366,8 @@ export default defineSchema({
     listId: v.id('transactionLists'),
     transactionId: v.id('transactions'),
     position: v.number(),
+    /** Legacy rows fall back to the transaction's owner. */
+    addedById: v.optional(v.id('users')),
     createdAt: timestamp,
   })
     .index('by_list_position', ['listId', 'position'])
@@ -363,11 +377,38 @@ export default defineSchema({
     listId: v.id('transactionLists'),
     userId: v.optional(v.id('users')),
     email: optionalText,
+    /** Missing role on a legacy grant is interpreted as viewer. */
+    role: v.optional(v.union(v.literal('viewer'), v.literal('editor'), v.literal('owner'))),
     createdAt: timestamp,
   })
     .index('by_list', ['listId'])
     .index('by_user', ['userId'])
     .index('by_email', ['email']),
+  transactionListLinks: defineTable({
+    listId: v.id('transactionLists'),
+    /** Plaintext 64-character hex bearer token; only owner queries may return it. */
+    token: v.string(),
+    role: v.union(v.literal('viewer'), v.literal('editor')),
+    expiresAt: optionalTime,
+    revokedAt: optionalTime,
+    createdBy: v.id('users'),
+    createdAt: timestamp,
+  })
+    .index('by_token', ['token'])
+    .index('by_list', ['listId']),
+  transactionListUserStates: defineTable({
+    listId: v.id('transactionLists'),
+    userId: v.id('users'),
+    sourceLinkId: v.optional(v.id('transactionListLinks')),
+    archivedAt: optionalTime,
+    removedAt: optionalTime,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+    .index('by_list', ['listId'])
+    .index('by_user', ['userId'])
+    .index('by_list_user', ['listId', 'userId'])
+    .index('by_user_list', ['userId', 'listId']),
   // Members who left or were removed; keeps names and join history for the ledger.
   formerGroupMembers: defineTable({
     groupId: v.id('groups'),
