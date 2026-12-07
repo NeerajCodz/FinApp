@@ -10,6 +10,7 @@ import {
   PlugsConnected,
   ClockCounterClockwise,
 } from '@phosphor-icons/react';
+import { FinappLogo } from '../finance/web/FinappLogo';
 import { ListSkeleton } from '../web/visual';
 import { Illustration } from '../illustrations/web';
 import {
@@ -142,9 +143,7 @@ export function McpDashboard({
       <div className="mcp-workspace-inner">
         <nav className="mcp-topbar" aria-label="MCP workspace">
           <a href="/dashboard" className="mcp-brand">
-            <span className="mcp-brand-mark" aria-hidden="true">
-              F
-            </span>
+            <FinappLogo size={32} className="mcp-brand-mark" decorative />
             finapp
             <span className="mcp-brand-divider" />
             Integrations
@@ -168,7 +167,7 @@ export function McpDashboard({
           </div>
           <div className="mcp-bridge" aria-label="Connection requires your permission">
             <div className="mcp-bridge-node">
-              <span className="mcp-brand-mark">F</span>
+              <FinappLogo size={76} className="mcp-brand-mark" decorative />
               <span>Finapp</span>
             </div>
             <div className="mcp-bridge-line">

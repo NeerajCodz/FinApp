@@ -2,9 +2,9 @@ import React from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
+import { FinappLogo } from '@finapp/ui/finance';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthSubmit } from '@/components/auth/AuthFields';
-import { CoinLogo } from '@/components/brand/CoinLogo';
 import { isAuthReturnPath } from '@/lib/authRoutes';
 
 export default function WelcomeScreen() {
@@ -54,7 +54,7 @@ export default function WelcomeScreen() {
       }
     >
       <View style={{ alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-        <CoinLogo size={220} interactive />
+        <FinappLogo size={220} decorative />
       </View>
     </AuthScaffold>
   );

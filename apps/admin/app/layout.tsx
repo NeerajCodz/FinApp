@@ -3,7 +3,6 @@ import localFont from 'next/font/local';
 import { Manrope } from 'next/font/google';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
-import appIcon from '../../mobile/assets/icon.png';
 import '@finapp/ui/web/styles.css';
 import './admin.css';
 import { Providers } from './providers';
@@ -33,7 +32,7 @@ export const metadata: Metadata = {
   title: 'Finapp Admin',
   description: 'Finapp staff console.',
   applicationName: 'Finapp Admin',
-  icons: { icon: appIcon.src },
+  icons: { icon: '/brand/finapp-logo-admin.svg' },
   robots: { index: false, follow: false },
 };
 

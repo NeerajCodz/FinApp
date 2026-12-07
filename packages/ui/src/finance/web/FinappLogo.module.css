@@ -1,0 +1,20 @@
+.logo {
+  display: block;
+  flex: 0 0 auto;
+  aspect-ratio: 1;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+.logo[data-variant='primary'] {
+  background-image: url('/brand/finapp-logo-black.svg');
+}
+
+.logo[data-variant='admin'] {
+  background-image: url('/brand/finapp-logo-admin.svg');
+}
+
+.logo[data-variant='transparent'] {
+  background-image: url('/brand/finapp-logo-transparent.svg');
+}

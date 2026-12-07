@@ -26,6 +26,7 @@ export const metadata: Metadata = {
   title: { default: 'FinApp Docs', template: '%s · FinApp Docs' },
   description: 'Guides for FinApp, the MCP server, the public REST API, webhooks and self-hosting.',
   applicationName: 'FinApp Docs',
+  icons: { icon: '/brand/finapp-logo-black.svg' },
 };
 
 export const viewport: Viewport = {

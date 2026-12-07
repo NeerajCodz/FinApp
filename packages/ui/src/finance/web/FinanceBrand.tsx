@@ -1,4 +1,5 @@
 import styles from './FinanceBrand.module.css';
+import { FinappLogo } from './FinappLogo';
 
 type FinanceSyncTone = 'connected' | 'syncing' | 'attention' | 'idle';
 
@@ -16,8 +17,9 @@ export function FinanceBrand({ syncTone }: { syncTone?: FinanceSyncTone }) {
       className={styles.brand}
       aria-label={syncTone ? `Finapp. ${syncLabels[syncTone]}` : 'Finapp'}
     >
-      <span className={`${styles.dot} ${toneClass}`} aria-hidden="true" />
+      <FinappLogo size={32} decorative />
       <span>finapp</span>
+      {syncTone ? <span className={`${styles.dot} ${toneClass}`} aria-hidden="true" /> : null}
     </span>
   );
 }

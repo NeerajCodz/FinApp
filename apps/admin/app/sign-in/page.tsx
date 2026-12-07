@@ -6,6 +6,7 @@ import { useAuthActions } from '@convex-dev/auth/react';
 import { useAction, useConvexAuth } from 'convex/react';
 import { ShieldCheck } from 'lucide-react';
 import { Button, Input, Label } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { api } from '@convex/_generated/api';
 import { formatAuthError } from '@convex/shared/authErrors';
 
@@ -111,7 +112,7 @@ export default function SignInPage() {
     <main className="admin-auth">
       <section className="admin-auth-card" aria-labelledby="sign-in-title">
         <div className="admin-brand">
-          <ShieldCheck size={26} aria-hidden />
+          <FinappLogo size={28} variant="admin" decorative />
           Finapp <span>Admin</span>
         </div>
         <h1 id="sign-in-title" style={{ fontSize: 24 }}>

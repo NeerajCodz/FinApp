@@ -16,9 +16,8 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import appIcon from '../../mobile/assets/icon.png';
 import { ProductPreview } from '@/components/landing/ProductPreview';
-import { CoinLogo } from '@/components/brand/CoinLogo';
+import { FinappLogo } from '@finapp/ui/finance';
 import { LandingSessionRedirect } from '@/components/auth/LandingSessionRedirect';
 
 export const metadata: Metadata = {
@@ -59,7 +58,7 @@ function Brand() {
   return (
     <Link className="landing-brand" href="/" aria-label="Finapp home">
       <span className="landing-logo">
-        <Image src={appIcon} alt="" width={72} height={72} />
+        <FinappLogo size="100%" decorative />
       </span>
       <span>
         finapp<span className="landing-volt">.</span>
@@ -322,7 +321,7 @@ export default function HomePage() {
               Get started <ArrowUpRight size={20} aria-hidden="true" />
             </Link>
           </div>
-          <CoinLogo className="landing-closing-coin" interactive />
+          <FinappLogo className="landing-closing-logo" decorative />
         </section>
       </main>
 

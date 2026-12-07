@@ -28,6 +28,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Avatar, Button, Spinner, useTheme } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { api } from '@convex/_generated/api';
 import type { AdminPermission } from '@convex/admin/permissions';
 import { AdminProvider, type StaffMe } from '@/lib/admin';
@@ -200,7 +201,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="admin-shell">
         <aside className="admin-sidebar" data-open={open} aria-label="Console navigation">
           <Link href="/" className="admin-brand">
-            <ShieldCheck size={24} aria-hidden />
+            <FinappLogo size={28} variant="admin" decorative />
             Finapp <span>Admin</span>
           </Link>
           <nav className="admin-nav">

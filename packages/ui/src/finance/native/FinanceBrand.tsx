@@ -1,6 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useTheme } from '@finapp/ui/native';
+import { FinappLogo } from './FinappLogo';
 
 type FinanceSyncTone = 'connected' | 'syncing' | 'attention' | 'idle';
 
@@ -26,21 +27,9 @@ export function FinanceBrand({ syncTone }: { syncTone?: FinanceSyncTone }) {
       accessible
       accessibilityRole="text"
       accessibilityLabel={syncTone ? `Finapp. ${syncLabels[syncTone]}` : 'Finapp'}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}
     >
-      <View
-        accessible={false}
-        style={{
-          width: 12,
-          height: 12,
-          borderRadius: 6,
-          backgroundColor: statusColor,
-          shadowColor: statusColor,
-          shadowOpacity: syncTone === 'idle' ? 0 : 0.34,
-          shadowRadius: 6,
-          shadowOffset: { width: 0, height: 0 },
-        }}
-      />
+      <FinappLogo size={32} decorative />
       <Text
         numberOfLines={1}
         style={{
@@ -53,6 +42,21 @@ export function FinanceBrand({ syncTone }: { syncTone?: FinanceSyncTone }) {
       >
         finapp
       </Text>
+      {syncTone ? (
+        <View
+          accessible={false}
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: statusColor,
+            shadowColor: statusColor,
+            shadowOpacity: syncTone === 'idle' ? 0 : 0.34,
+            shadowRadius: 6,
+            shadowOffset: { width: 0, height: 0 },
+          }}
+        />
+      ) : null}
     </View>
   );
 }

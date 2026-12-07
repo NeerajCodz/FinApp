@@ -15,6 +15,7 @@ import {
   Sheet,
   Tabs,
 } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { currencies } from '@convex/shared/validators';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -228,9 +229,7 @@ export default function OnboardingPage() {
         <section className="auth-content" aria-labelledby="auth-title">
           <div className="auth-topline">
             <Link href="/" className="brand auth-brand" aria-label="Finapp home">
-              <span className="brand-mark" aria-hidden="true">
-                F
-              </span>
+              <FinappLogo size={28} decorative />
               <span>finapp</span>
             </Link>
           </div>
@@ -253,9 +252,7 @@ export default function OnboardingPage() {
         <section className="auth-content" aria-labelledby="auth-title">
           <div className="auth-topline">
             <Link href="/" className="brand auth-brand" aria-label="Finapp home">
-              <span className="brand-mark" aria-hidden="true">
-                F
-              </span>
+              <FinappLogo size={28} decorative />
               <span>finapp</span>
             </Link>
           </div>
@@ -316,9 +313,7 @@ export default function OnboardingPage() {
             <ArrowLeft size={16} />
           </Button>
           <Link href="/" className="brand auth-brand" aria-label="Finapp home">
-            <span className="brand-mark" aria-hidden="true">
-              F
-            </span>
+            <FinappLogo size={28} decorative />
             <span>finapp</span>
           </Link>
           <span className="auth-eyebrow">

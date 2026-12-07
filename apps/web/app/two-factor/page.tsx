@@ -9,6 +9,7 @@ import { api } from '@convex/_generated/api';
 import { formatAuthError } from '@convex/shared/authErrors';
 import { ArrowLeft, KeyRound, Mail, Smartphone } from 'lucide-react';
 import { Button, Input, InputOTP } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { pendingGroupInvitationPath } from '@/lib/authRoutes';
 
 type Method = 'totp' | 'email' | 'recovery';
@@ -147,9 +148,7 @@ export default function TwoFactorPage() {
       <section className="auth-content" aria-labelledby="auth-title">
         <div className="auth-topline">
           <Link href="/" className="brand auth-brand" aria-label="Finapp home">
-            <span className="brand-mark" aria-hidden="true">
-              F
-            </span>
+            <FinappLogo size={28} decorative />
             <span>finapp</span>
           </Link>
           <Link href="/sign-in" className="auth-home-link">

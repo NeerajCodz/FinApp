@@ -106,17 +106,8 @@
   font-weight: 500;
 }
 .mcp-brand-mark {
-  display: grid;
-  place-items: center;
   width: 32px;
   height: 32px;
-  background: var(--mcp-accent);
-  color: #10120b;
-  border-radius: 50%;
-  font-weight: 700;
-  font-size: 22px;
-  letter-spacing: -2px;
-  padding-right: 2px;
 }
 .mcp-brand-divider {
   width: 1px;
@@ -189,8 +180,8 @@
   height: 76px;
 }
 .mcp-bridge-node > .mcp-brand-mark {
-  font-size: 52px;
-  padding-right: 6px;
+  width: 76px;
+  height: 76px;
   box-shadow: 0 0 65px color-mix(in srgb, var(--mcp-accent) 10%, transparent);
 }
 .mcp-bridge-node > svg {

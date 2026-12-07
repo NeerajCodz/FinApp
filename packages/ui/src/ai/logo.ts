@@ -1,6 +1,6 @@
 /**
- * The FinAI mark: an orbit ring with a gap (the "coin" of FinApp, opened up), a four-point
- * spark at its centre and a small spark sitting in the gap. Shared geometry for the web and
+ * The FinAI mark: an orbit ring with a gap, a four-point spark at its centre, and a small
+ * spark sitting in the gap. Shared geometry for the web and
  * native components; colours come from the theme (ring = foreground, spark = primary).
  *
  * viewBox 0 0 32 32.

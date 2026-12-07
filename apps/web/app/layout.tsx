@@ -4,7 +4,6 @@ import { Manrope, Source_Serif_4 } from 'next/font/google';
 import appIcon from '../../mobile/assets/icon.png';
 import '@finapp/ui/web/styles.css';
 import './globals.css';
-import './coin.css';
 import './landing.css';
 import './auth.css';
 import './finance.css';

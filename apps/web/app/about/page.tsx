@@ -5,8 +5,7 @@ import { useQuery } from 'convex/react';
 import { useRouter } from 'next/navigation';
 import { api } from '@convex/_generated/api';
 import { PRODUCT_VERSION, RELEASE_CHANNEL } from '@convex/shared/version';
-import { CoinLogo } from '@/components/brand/CoinLogo';
-import { AboutScreen } from '@finapp/ui/finance';
+import { AboutScreen, FinappLogo } from '@finapp/ui/finance';
 import { releaseNotesFor, updateState, versionRows } from '@finapp/ui/version';
 
 export default function AboutPage() {
@@ -34,7 +33,7 @@ export default function AboutPage() {
   return (
     <main className="finance-content">
       <AboutScreen
-        logo={<CoinLogo interactive />}
+        logo={<FinappLogo size={150} decorative />}
         productVersion={PRODUCT_VERSION}
         channel={RELEASE_CHANNEL}
         rows={rows}

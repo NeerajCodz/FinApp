@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, Monitor, Moon, Search, Sun } from 'lucide-react';
 import { useTheme } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { NAV_LINKS, sectionForPath } from '@/lib/site';
 
 const APPEARANCES = [
@@ -36,7 +37,7 @@ export function SiteHeader({
           <Menu size={18} aria-hidden="true" />
         </button>
         <Link href="/" className="sc-brand" aria-label="FinApp UI home">
-          <span className="sc-brand__dot" aria-hidden="true" />
+          <FinappLogo size={28} decorative />
           finapp <small>ui</small>
         </Link>
         <nav className="sc-topnav" aria-label="Primary">

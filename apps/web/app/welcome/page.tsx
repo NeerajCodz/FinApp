@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useConvexAuth } from 'convex/react';
 import { ThemeProvider } from '@finapp/ui/web';
-import { CoinLogo } from '@/components/brand/CoinLogo';
+import { FinappLogo } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 
 export default function WelcomePage() {
@@ -24,9 +24,7 @@ export default function WelcomePage() {
       <main className="auth-welcome">
         <header className="auth-header">
           <Link href="/" className="auth-home-link auth-welcome-brand" aria-label="Finapp home">
-            <span className="auth-welcome-brand-mark" aria-hidden="true">
-              F
-            </span>
+            <FinappLogo size={28} decorative />
             <span>finapp</span>
           </Link>
           <span className="auth-welcome-header-note">Your money. Your moment.</span>
@@ -71,8 +69,8 @@ export default function WelcomePage() {
             </div>
           </div>
           <div className="auth-welcome-entry">
-            <div className="auth-welcome-coin-stage">
-              <CoinLogo className="auth-welcome-coin" interactive />
+            <div className="auth-welcome-mark-stage">
+              <FinappLogo className="auth-welcome-mark" decorative />
             </div>
             <div className="auth-welcome-actions">
               <Link href="/sign-up" className="auth-welcome-action auth-welcome-action--primary">
