@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 import { query, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { getOptionalUser } from '../shared/auth';
+import { avatarUrlForUser } from '../avatars/helpers';
 import {
   activeLinkByToken,
   getListAccess,
@@ -210,6 +211,7 @@ export const archived = query({
         updatedAt: access.list.updatedAt,
         access: access.role === 'owner' ? ('owner' as const) : ('shared' as const),
         role: access.role,
+        isShared: access.source !== 'owner' || Boolean(access.list.publicToken),
       }));
   },
 });
@@ -292,6 +294,8 @@ export const get = query({
           email: grant.email,
           username: invited?.username,
           displayName: invited?.displayName ?? invited?.name,
+          avatarId: invited?.avatarId,
+          avatarUrl: invited ? await avatarUrlForUser(ctx, invited) : null,
           role: grant.role ?? 'viewer',
         };
       }),
