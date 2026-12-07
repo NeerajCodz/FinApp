@@ -162,14 +162,17 @@ export async function getListAccess(
   const list = await getListById(ctx, listId);
   if (!isActiveList(list)) return null;
 
+  let directAccess: ResolvedListAccess | null = null;
+  let state: Awaited<ReturnType<typeof userStateForList>> = null;
   if (user) {
-    const state = await userStateForList(ctx, list._id, user._id);
+    state = await userStateForList(ctx, list._id, user._id);
     if (state?.removedAt === undefined) {
       if (
         list.ownerId === user._id ||
         (list.creatorId === user._id && list.creatorLeftAt === undefined)
-      )
+      ) {
         return { list, user, role: 'owner', source: 'owner' };
+      }
 
       const matches = await ctx.db
         .query('transactionListShares')
@@ -187,7 +190,8 @@ export async function getListAccess(
         (role, grant) => strongerRole(role, grant.role ?? 'viewer'),
         null,
       );
-      if (directRole) return { list, user, role: directRole, source: 'grant' };
+      if (directRole)
+        directAccess = { list, user, role: directRole, source: 'grant' };
     }
   }
 
@@ -197,13 +201,16 @@ export async function getListAccess(
       ? await activeLinkByToken(ctx, presentedLink.token, now)
       : await activeLinkById(ctx, presentedLink.linkId, now);
   } else if (user) {
-    const state = await userStateForList(ctx, list._id, user._id);
     if (state?.removedAt === undefined && state?.sourceLinkId)
       link = await activeLinkById(ctx, state.sourceLinkId, now);
   }
 
-  if (!link || link.listId !== list._id) return null;
-  return { list, user, role: link.role, source: 'link', link };
+  if (!link || link.listId !== list._id)
+    return directAccess;
+
+  const linkAccess: ResolvedListAccess = { list, user, role: link.role, source: 'link', link };
+  if (!directAccess || roleRank(linkAccess.role) > roleRank(directAccess.role)) return linkAccess;
+  return directAccess;
 }
 
 /**
