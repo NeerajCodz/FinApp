@@ -581,6 +581,29 @@ export const revokeLink = mutation({
   },
 });
 
+/** Revoke a legacy publicToken link that may not yet have a transactionListLinks row. */
+export const revokeLegacyLink = mutation({
+  args: { listId: v.id('transactionLists') },
+  handler: async (ctx, { listId }) => {
+    const user = await requireUser(ctx);
+    if (!user) throw new Error('AUTH_REQUIRED');
+    const { list } = await requireListOwner(ctx, listId, user);
+    const token = list.publicToken;
+    if (!token) return false;
+    const links = await ctx.db
+      .query('transactionListLinks')
+      .withIndex('by_list', (q) => q.eq('listId', listId))
+      .collect();
+    const now = Date.now();
+    for (const link of links) {
+      if (link.token === token && link.revokedAt === undefined)
+        await ctx.db.patch(link._id, { revokedAt: now });
+    }
+    await ctx.db.patch(list._id, { publicToken: undefined, updatedAt: now });
+    return true;
+  },
+});
+
 /** Replace one link with a fresh token, invalidating the old token in the same mutation. */
 export const rotateLink = mutation({
   args: {
