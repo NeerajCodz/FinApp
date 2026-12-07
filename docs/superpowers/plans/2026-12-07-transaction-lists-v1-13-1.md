@@ -34,17 +34,41 @@ TypeScript.
 
 ## Review Focus
 
-- **Public-link data minimization and display settings:** category icon/name and date/time are
-  absent unless enabled; account, note, and attachment details never leak.
+- **Public-link data minimization and display settings:** payload is title/type/amount/currency;
+  category icon/name and date/time are absent unless enabled; account IDs/names, notes,
+  attachments, merchant fields, transaction IDs, and category IDs never leak.
 - **Role escalation:** editors cannot add someone else's transaction, remove another person's
   transaction, change list settings, or manage links; owners cannot add someone else's transaction.
 - **Creator protection and owner exit:** collaborator owners cannot remove/demote creator; any
   owner exit preserves at least one owner.
 - **Link lifecycle:** expired, revoked, rotated, or trashed links fail immediately on both clients.
-- **Per-user archive/remove:** collaborator actions hide only their own directory entry and never
-  change the owner's list or other collaborators' view.
+- **Per-user archive/remove:** archive only hides the caller's directory entry; remove-for-me
+  denies direct membership access without revoking independently-held valid links.
 - **AI/MCP parity:** tools use the same authorization paths, respect MCP scopes, and avoid
   exposing list contents beyond the caller's role.
+
+## Decision Ledger
+
+- Ruling: Keep `ownerId` as the current primary owner/trash anchor and add immutable `creatorId` —
+  this preserves existing lists while supporting voluntary creator exit — cost if wrong: legacy
+  owner migration needs a corrective migration.
+- Ruling: Effective access is the strongest of direct role and a presented valid link role —
+  this lets one collaborator use both named and link grants without privilege escalation — cost if
+  wrong: a stricter policy might require an explicit per-user cap on link edit access.
+- Ruling: Public and shared transaction data uses the allowlist in the product spec; optional
+  category/date fields default off — minimizing transaction privacy exposure is safer than
+  preserving the previous broader projection — cost if wrong: owners may need to turn fields on.
+- Ruling: Archive is personal and preserves access; Remove for me hides direct access but does not
+  invalidate a bearer link the user independently has — this keeps archive reversible and avoids
+  changing other users' grants — cost if wrong: a user might expect remove-for-me to revoke every
+  link they know.
+- Ruling: Any active owner may trash/restore; the current primary owner and trashing owner see the
+  item in Trash; restore preserves named grants but revoked links stay revoked — this keeps trash
+  recoverable without reviving bearer credentials — cost if wrong: Trash may be visible to more
+  than one owner.
+- Ruling: MCP list writes use existing finance scopes; FinAI uses a new list data scope plus
+  existing action confirmation — this avoids widening OAuth scopes while exposing the requested
+  capabilities — cost if wrong: connected clients may need users to reauthorize finance writes.
 
 ## TODO / Commit Slices
 
@@ -56,7 +80,8 @@ TypeScript.
 - [x] Confirm PR #303 is merged and fetch latest `origin/main`.
 - [x] Create `feat/list-sharing-rbac-v131` from latest `origin/main`.
 - [x] Delete the old local branch `feat/transaction-lists`.
-- [ ] Commit the product spec and TODO plan.
+- [x] Delete the old merged remote branch `feat/transaction-lists`.
+- [x] Commit the product spec and TODO plan.
 
 ### Task 1: Role and sharing data model
 
@@ -67,28 +92,47 @@ Convex API/types.
   links, immutable creator identity, per-user archive/removal state, visibility settings, trash
   timestamps, and item attribution.
 - [ ] Preserve existing 1.13.0 lists and grants with a migration or safe legacy fallback.
-- [ ] Add shared access helpers that return the effective role without widening access.
 - [ ] Commit: `feat(lists): model collaborator roles and links`.
 
-### Task 2: Server authorization and list operations
+### Task 2: Shared authorization and safe queries
 
 **Files:** `convex/lists/queries.ts`, `convex/lists/mutations.ts`, `convex/lists/access.ts`.
 
+- [ ] Add shared access helpers returning `creator`, `owner`, `editor`, `viewer`, or no access;
+  default legacy grants to viewer and enforce atomic last-owner/creator rules.
 - [ ] Add role-filtered directory, detail, Info, transaction-picker, and unauthenticated link
-  queries; return only list items and fields allowed by list display policy.
-- [ ] Add/update/remove list items with per-transaction ownership checks and stable ordering.
-- [ ] Add per-person role changes, creator-protected owner lifecycle, public link creation,
-  expiry, revoke, rotate, archive, unarchive, remove-for-me, and owner metadata/settings updates.
-- [ ] Make every mutation derive actor identity from auth, never caller-supplied `addedBy`/role.
-- [ ] Commit: `feat(lists): enforce role based list access`.
+  queries; enforce the safe transaction payload allowlist and personal archive/removal state.
+- [ ] Commit: `feat(lists): add role-aware list access queries`.
 
-### Task 3: List Trash lifecycle
+### Task 3: Item and owner-only list changes
+
+**Files:** `convex/lists/mutations.ts`, `convex/lists/access.ts`.
+
+- [ ] Add/remove list items using server-derived transaction ownership: creator/owner add only
+  their transactions and may remove any; editors add/remove only their own.
+- [ ] Add owner-only metadata and category/date visibility settings. Editors cannot edit list
+  name, settings, item order, or sharing.
+- [ ] Make every mutation derive actor identity from auth, never caller-supplied `addedBy`/role.
+- [ ] Commit: `feat(lists): enforce transaction item ownership`.
+
+### Task 4: Named access and expiring link management
+
+**Files:** `convex/lists/mutations.ts`, `convex/lists/queries.ts`, `convex/lists/access.ts`.
+
+- [ ] Add/update/revoke people grants by username/email with viewer/editor/owner roles.
+- [ ] Add multiple view/edit links with expiry, immediate revoke, and refresh/rotation; validate
+  token, expiry, revoke, and trash status on every read/write.
+- [ ] Keep existing public tokens view-only until the owner revokes them.
+- [ ] Commit: `feat(lists): manage people and expiring share links`.
+
+### Task 5: Personal archive and List Trash lifecycle
 
 **Files:** `convex/trash.ts`, list mutations, web/mobile Trash screens and types.
 
-- [ ] Extend existing Trash to restore or purge a list without deleting transactions.
-- [ ] Ensure trashed lists invalidate links/grants at once and restore follows the documented
-  retention behavior.
+- [ ] Add personal archive/unarchive and remove-for-me behavior, including directory membership
+  created when a signed-in viewer opens a link.
+- [ ] Extend existing Trash to restore or purge a list without deleting transactions; trash
+  immediately revokes links and restore does not revive old bearer tokens.
 - [ ] Commit: `feat(lists): move deleted lists to trash`.
 
 ### Task 4: Compact web directory/detail UX
@@ -113,49 +157,45 @@ styles.
   auth only for edit operations.
 - [ ] Commit: `feat(mobile): add compact list collaboration screens`.
 
-### Task 6: Home and navigation
+### Task 8: Home and navigation
 
 **Files:** `packages/ui/src/home/{web,native}/*`, web finance shell, mobile routes/navigation.
 
-- [ ] Replace the Home Groups quick action with Lists and remove the extra large Home Lists panel.
-- [ ] Keep list icon badges compact and provide directory/archive routes from platform navigation.
+- [ ] Replace Home's Groups shortcut with Lists and remove the redundant large Lists panel.
+- [ ] Add a compact shared badge at the lower corner of the list icon; expose list archive route.
 - [ ] Commit: `feat(home): replace groups shortcut with lists`.
 
-### Task 7: MCP tools and widgets
+### Task 9: MCP tools and widgets
 
 **Files:** `convex/mcp.ts`, `packages/mcp/src/tools/lists.ts`, `packages/mcp/src/tools/index.ts`,
 `packages/widgets/src/widgets/lists.ts`, widget registry/types/styles, `docs/mcp-coverage.md`.
 
 - [ ] Add list browse/search/get/create/update/item/share/link/archive/trash tools using the same
-  Convex permission checks and existing read/write scopes.
+  Convex permission checks. Use `finapp:read` for reads and `finapp:write:finance` for writes;
+  preserve explicit confirmation for destructive tools.
 - [ ] Add compact list and link widgets and register tool-to-widget mappings.
 - [ ] Document tool coverage and inputs/outputs.
 - [ ] Commit: `feat(mcp): expose lists with sharing widgets`.
 
-### Task 8: FinAI tools and confirmed actions
+### Task 10: FinAI tools and confirmed actions
 
 **Files:** `convex/ai/assistantTools.ts`, new `convex/ai/listTools.ts`,
 `convex/ai/manageTools.ts`, `convex/ai/manageActions.ts`, `convex/ai/validators.ts`, prompts.
 
+- [ ] Add a Transaction lists data-scope toggle and explicitly map every list read tool to it.
 - [ ] Add list discovery/search/view and create/edit/share/link/role/archive/trash tools.
-- [ ] Route writes through the existing confirmation/action pipeline; enforce actor roles again
-  inside the final mutation.
+- [ ] Require both the data-scope and `allowActions` for writes; route them through existing
+  confirmation/action pipeline and enforce actor roles again inside the final mutation.
+- [ ] Surface a created bearer URL only to the list owner in an action result card; keep it out of
+  model steps and logs.
 - [ ] Commit: `feat(finai): manage lists through confirmed actions`.
 
-### Task 9: Home lists and directory indicators
-
-**Files:** existing home/list directory screens, styles, notification routes as needed.
-
-- [ ] Show shared badge at the lower corner of the icon, differentiate archived lists, and keep
-  owner/shared metadata compact.
-- [ ] Commit: `feat(lists): surface shared and archived status`.
-
-### Task 10: Versioning and user documentation
+### Task 11: Versioning and user documentation
 
 **Files:** `.changeset/*`, `version.json`, generated versions/changelogs, docs guide.
 
-- [ ] Patch product/web/mobile/UI/backend to 1.13.1 and bump mobile build/schema compatibility
-  per the repository's scripts.
+- [ ] Patch product/web/mobile/UI/backend to 1.13.1, increment Android/iOS builds, and bump
+  schema compatibility per the repository's scripts.
 - [ ] Update Lists and MCP/FinAI docs.
 - [ ] Commit: `chore(release): version list collaboration as 1.13.1`.
 
