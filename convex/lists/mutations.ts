@@ -628,42 +628,67 @@ export const updateSharing = mutation({
     const recipients = args.mode === 'people'
       ? await Promise.all(args.recipients.map((value) => resolveRecipient(ctx, value)))
       : [];
-    const accepted = recipients.filter(
-      (recipient) =>
-        recipient.userId !== user._id &&
-        (!recipient.email || recipient.email !== user.email?.trim().toLowerCase()),
-    );
-    if (args.mode === 'people' && accepted.length === 0) throw new Error('LIST_RECIPIENT_REQUIRED');
     const now = Date.now();
+    const previousShares = await ctx.db
+      .query('transactionListShares')
+      .withIndex('by_list', (q) => q.eq('listId', list._id))
+      .collect();
+    const ownerShares = previousShares.filter((share) => share.role === 'owner');
+    const creatorId = list.creatorId ?? list.ownerId;
+    const acceptedByKey = new Map<string, NormalizedRecipient>();
+    for (const recipient of recipients) {
+      if (
+        recipient.userId === user._id ||
+        recipient.userId === creatorId ||
+        (recipient.email && recipient.email === user.email?.trim().toLowerCase()) ||
+        ownerShares.some(
+          (share) =>
+            (recipient.userId && share.userId === recipient.userId) ||
+            (recipient.email && share.email?.trim().toLowerCase() === recipient.email),
+        )
+      ) continue;
+      acceptedByKey.set(
+        recipient.userId ? String(recipient.userId) : `email:${recipient.email}`,
+        recipient,
+      );
+    }
+    const accepted = [...acceptedByKey.values()];
+    if (args.mode === 'people' && accepted.length === 0) throw new Error('LIST_RECIPIENT_REQUIRED');
+    const previousRecipients = new Set(
+      previousShares
+        .filter((share) => share.role !== 'owner')
+        .flatMap((share) => [
+          ...(share.userId ? [String(share.userId)] : []),
+          ...(share.email ? [`email:${share.email.trim().toLowerCase()}`] : []),
+        ]),
+    );
+    for (const share of previousShares)
+      if (share.role !== 'owner') await ctx.db.delete(share._id);
     for (const recipient of accepted) {
-      const existing = await sharesForRecipient(ctx, list._id, recipient);
-      if (existing.length === 0) {
-        await upsertMember(ctx, list, user, recipient, 'viewer', args.notify, now);
-      }
+      await ctx.db.insert('transactionListShares', {
+        listId: list._id,
+        ...(recipient.userId ? { userId: recipient.userId } : {}),
+        ...(recipient.email ? { email: recipient.email } : {}),
+        role: 'viewer',
+        createdAt: now,
+      });
+      if (recipient.userId) await clearRemovedState(ctx, list._id, recipient.userId);
+      const wasShared =
+        (recipient.userId && previousRecipients.has(String(recipient.userId))) ||
+        (recipient.email && previousRecipients.has(`email:${recipient.email.toLowerCase()}`));
+      if (args.notify && !wasShared) await notifyRecipient(ctx, list, user, recipient, now);
     }
 
-    // Legacy share mode is display state only. Existing bearer URLs remain active until an
-    // explicit revoke/rotate action; converting the legacy token to a row keeps its old URL live.
-    const previousToken = list.publicToken;
+    // The old mutually-exclusive control replaces its old grants and link. The new UI uses
+    // setMember/createLink for independent people and general-access channels.
     const currentLinks = await ctx.db
       .query('transactionListLinks')
       .withIndex('by_list', (q) => q.eq('listId', list._id))
       .collect();
+    for (const link of currentLinks)
+      if (link.revokedAt === undefined) await ctx.db.patch(link._id, { revokedAt: now });
     let token: string | undefined;
     if (args.mode === 'link') {
-      if (
-        previousToken &&
-        !currentLinks.some((link) => link.token === previousToken) &&
-        /^[0-9a-f]{64}$/.test(previousToken)
-      ) {
-        await ctx.db.insert('transactionListLinks', {
-          listId: list._id,
-          token: previousToken,
-          role: 'viewer',
-          createdBy: user._id,
-          createdAt: list.createdAt,
-        });
-      }
       token = makePublicToken();
       await ctx.db.insert('transactionListLinks', {
         listId: list._id,
@@ -675,7 +700,7 @@ export const updateSharing = mutation({
     }
     await ctx.db.patch(list._id, {
       shareMode: args.mode,
-      ...(token ? { publicToken: token } : {}),
+      publicToken: token,
       updatedAt: now,
     });
     return { shareMode: args.mode, publicToken: token };
