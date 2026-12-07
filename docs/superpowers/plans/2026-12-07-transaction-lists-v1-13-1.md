@@ -205,7 +205,7 @@ registry/types/styles, `docs/mcp-coverage.md`.
 ### Task 12: Independent review and final PR
 
 - [x] Request web/mobile UX, RBAC/privacy, and MCP/FinAI reviews; fix critical findings.
-- [ ] Complete the whole-branch review and address any findings.
+- [x] Complete the whole-branch review and address the mobile link-expiry and owner-exit findings.
 - [x] Fix critical and important findings in focused commits; check formatting, web/mobile
       typechecks, version consistency, and `git diff --check`.
-- [ ] Push the feature branch and open a PR against `main`.
+- [x] Push `feat/list-sharing-rbac-v131` and open PR [#304](https://github.com/NeerajCodz/FinApp/pull/304) against `main`.
