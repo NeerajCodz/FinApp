@@ -7,6 +7,7 @@ import { api } from '@convex/_generated/api';
 import {
   CalendarClock,
   Landmark,
+  List,
   ReceiptText,
   RotateCcw,
   Settings,
@@ -20,7 +21,7 @@ import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import styles from './trash.module.css';
 
-type Kind = 'transaction' | 'account' | 'category' | 'budget' | 'goal' | 'recurring';
+type Kind = 'transaction' | 'account' | 'category' | 'budget' | 'goal' | 'recurring' | 'list';
 const KIND_LABEL: Record<Kind, string> = {
   transaction: 'Transactions',
   account: 'Accounts',
@@ -29,6 +30,7 @@ const KIND_LABEL: Record<Kind, string> = {
   budget: 'Old budgets',
   goal: 'Goals',
   recurring: 'Recurring',
+  list: 'Lists',
 };
 const KIND_ICON: Record<Kind, React.ComponentType<{ size?: number }>> = {
   transaction: ReceiptText,
@@ -37,6 +39,7 @@ const KIND_ICON: Record<Kind, React.ComponentType<{ size?: number }>> = {
   budget: Wallet,
   goal: Target,
   recurring: CalendarClock,
+  list: List,
 };
 
 const errorCopy: Record<string, string> = {
@@ -56,7 +59,7 @@ function remaining(purgeAt: number | null, now: number) {
   return days <= 1 ? 'Deleted for good within a day' : `Deleted for good in ${days} days`;
 }
 
-/** Trash: restore or permanently delete transactions, accounts, categories, goals, recurring. */
+/** Trash: restore or permanently delete finance records and transaction lists. */
 export default function TrashPage() {
   const router = useRouter();
   const { userId, isConnected } = useBrowserSync();
@@ -160,7 +163,7 @@ export default function TrashPage() {
       />
 
       <div className={styles.filters} role="tablist" aria-label="Filter Trash" data-span>
-        {(['all', 'transaction', 'account', 'category', 'goal', 'recurring'] as const).map(
+        {(['all', 'transaction', 'account', 'category', 'goal', 'recurring', 'list'] as const).map(
           (kind) => (
             <button
               key={kind}
@@ -228,7 +231,9 @@ export default function TrashPage() {
                           ? ' Its transactions are deleted too.'
                           : item.kind === 'goal'
                             ? ' Its contributions are deleted too.'
-                            : '';
+                            : item.kind === 'list'
+                              ? ' The transactions themselves will remain.'
+                              : '';
                       if (
                         !window.confirm(
                           `Delete “${item.title}” for good?${extra} This can’t be undone.`,

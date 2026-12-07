@@ -7,7 +7,7 @@ import { toast } from '@/lib/toast';
 import { Button, Input, Label, PasswordField, Typography } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit, isEmail } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
+import { isAuthReturnPath, isGroupInvitationToken } from '@/lib/authRoutes';
 
 export default function SignUpScreen() {
   const { next: rawNext, nextGroupInviteToken: rawInviteToken } = useLocalSearchParams<{
@@ -15,7 +15,7 @@ export default function SignUpScreen() {
     nextGroupInviteToken?: string;
   }>();
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
-  const mcpReturnPath = isMcpReturnPath(rawNext) ? rawNext : undefined;
+  const mcpReturnPath = isAuthReturnPath(rawNext) ? rawNext : undefined;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');

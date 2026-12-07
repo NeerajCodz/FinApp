@@ -6,7 +6,7 @@ import { toast } from '@/lib/toast';
 import { Button, InputOTP, Label, Typography } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
+import { isAuthReturnPath, isGroupInvitationToken } from '@/lib/authRoutes';
 
 export default function VerifyScreen() {
   const {
@@ -25,9 +25,9 @@ export default function VerifyScreen() {
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
   const email = typeof rawEmail === 'string' ? rawEmail : '';
   const onboardingNext = rawNextStep === 'onboarding' || rawNext === 'onboarding';
-  const mcpReturnPath = isMcpReturnPath(rawNext)
+  const mcpReturnPath = isAuthReturnPath(rawNext)
     ? rawNext
-    : isMcpReturnPath(rawMcpReturnPath)
+    : isAuthReturnPath(rawMcpReturnPath)
       ? rawMcpReturnPath
       : undefined;
   const [code, setCode] = useState('');

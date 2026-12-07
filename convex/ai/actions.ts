@@ -22,6 +22,7 @@ import { executeManageAction, isManageKind } from './manageActions';
 import { executeImport } from './importTools';
 import { finaiAgent } from './config';
 import { finaiActionKind, finaiActionStatus, finaiScopeType } from './validators';
+import { resolveFinaiSettings, type FinaiSettings } from '../shared/finaiSettings';
 
 export const propose = internalMutation({
   args: {
@@ -70,6 +71,17 @@ export const expire = internalMutation({
  */
 const isStaleRunning = (row: Doc<'finaiActions'>, now: number) =>
   row.status === 'running' && (row.decidedAt ?? row.createdAt) + finaiAgent.staleRunningMs <= now;
+
+const isListAction = (kind: Doc<'finaiActions'>['kind']) => kind.startsWith('list.');
+
+async function listActionsEnabled(ctx: QueryCtx, userId: Id<'users'>) {
+  const row = await ctx.db
+    .query('finaiSettings')
+    .withIndex('by_user', (q) => q.eq('userId', userId))
+    .unique();
+  const settings = resolveFinaiSettings(row?.settings as Partial<FinaiSettings> | undefined);
+  return settings.enabled && settings.allowActions && settings.dataScopes.lists;
+}
 
 export type FinaiActionView = {
   id: Id<'finaiActions'>;
@@ -138,25 +150,41 @@ export async function actionViews(
         .query('finaiActions')
         .withIndex('by_message', (q) => q.eq('messageId', messageId))
         .collect();
-      const actions = await Promise.all(rows.map(async (row): Promise<FinaiActionView> => {
-          const status = isStaleRunning(row, now)
-            ? 'pending'
-            : row.status === 'pending' && row.expiresAt <= now
-              ? 'expired'
-              : row.status;
+      const canUseListActions = rows.some((row) => isListAction(row.kind))
+        ? await listActionsEnabled(ctx, viewerId)
+        : true;
+      const actions = await Promise.all(
+        rows.map(async (row): Promise<FinaiActionView> => {
+          const interruptedListAction = isStaleRunning(row, now) && isListAction(row.kind);
+          const status = interruptedListAction
+            ? 'failed'
+            : isStaleRunning(row, now)
+              ? 'pending'
+              : row.status === 'pending' && row.expiresAt <= now
+                ? 'expired'
+                : row.status;
           const retryableImport = row.kind === 'transaction.import' && row.status === 'failed';
-          const canDecide = (status === 'pending' || retryableImport) && row.userId === viewerId;
+          const canDecide =
+            (status === 'pending' || retryableImport) &&
+            row.userId === viewerId &&
+            (!isListAction(row.kind) || canUseListActions) &&
+            !interruptedListAction;
           const resultUrl = await ownerLinkResultUrl(ctx, row, viewerId);
           return {
             id: row._id,
             title: row.title,
             status,
-            ...(row.errorCode ? { errorCode: row.errorCode } : {}),
+            ...(interruptedListAction
+              ? { errorCode: 'LIST_ACTION_INTERRUPTED' }
+              : row.errorCode
+                ? { errorCode: row.errorCode }
+                : {}),
             canDecide,
             canCancel: canDecide && row.status === 'pending',
             ...(resultUrl ? { resultUrl } : {}),
           };
-        }));
+        }),
+      );
       return [messageId, actions] as const;
     }),
   );
@@ -186,6 +214,12 @@ export const claim = internalMutation({
     const row = await ctx.db.get(actionId);
     if (!row || row.userId !== user._id) throw new Error('ACTION_NOT_FOUND');
     const now = Date.now();
+    if (isListAction(row.kind)) {
+      if (!(await listActionsEnabled(ctx, user._id))) throw new Error('LIST_ACTIONS_DISABLED');
+      // The list mutations do not accept an idempotency key. If a worker stopped after a
+      // write but before `finish`, don't replay a create/share/rotate action and duplicate it.
+      if (isStaleRunning(row, now)) throw new Error('LIST_ACTION_INTERRUPTED');
+    }
     // Imports can retry a recorded failure because each row mutation is idempotent.
     if (
       isStaleRunning(row, now) ||

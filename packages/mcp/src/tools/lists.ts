@@ -1,15 +1,7 @@
 import { api } from '../../../../convex/_generated/api';
 import type { ConvexHttpClient } from 'convex/browser';
 import { z } from 'zod';
-import {
-  confirm,
-  defineTool,
-  docId,
-  id,
-  limit,
-  timestamp,
-  type ToolFactory,
-} from '../toolkit';
+import { confirm, defineTool, docId, id, limit, timestamp, type ToolFactory } from '../toolkit';
 
 const role = z.enum(['viewer', 'editor', 'owner']);
 const linkRole = z.enum(['viewer', 'editor']);
@@ -22,6 +14,23 @@ function shareUrl(token: string) {
   } catch {
     return path;
   }
+}
+
+/** Owner queries include bearer tokens so the first-party UI can copy them.
+ * MCP read results must never disclose those tokens as fields. The explicit
+ * create/rotate actions below return a URL because the owner asked for a link.
+ */
+function redactListSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactListSecrets);
+  if (!value || typeof value !== 'object') return value;
+  const object = value as Record<string, unknown>;
+  const safe = Object.fromEntries(
+    Object.entries(object)
+      .filter(([key]) => key !== 'token' && key !== 'publicToken')
+      .map(([key, item]) => [key, redactListSecrets(item)]),
+  );
+  if ('publicToken' in object) safe.hasLegacyLink = Boolean(object.publicToken);
+  return safe;
 }
 
 export const listTools: ToolFactory = (client) => [
@@ -37,7 +46,9 @@ export const listTools: ToolFactory = (client) => [
       const result = await client.query(api.lists.queries.mine, {});
       const term = args.search?.trim().toLowerCase();
       const items = term
-        ? result.filter((item) => `${item.name} ${item.description ?? ''}`.toLowerCase().includes(term))
+        ? result.filter((item) =>
+            `${item.name} ${item.description ?? ''}`.toLowerCase().includes(term),
+          )
         : result;
       return { items: items.slice(0, args.limit), isDone: true };
     },
@@ -69,7 +80,8 @@ export const listTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.lists.archived',
     title: 'List archived transaction lists',
-    description: 'Browse lists you archived personally. Restore a list with finapp.finance.lists.unarchive.',
+    description:
+      'Browse lists you archived personally. Restore a list with finapp.finance.lists.unarchive.',
     scope: 'finapp:read',
     widget: 'lists.directory',
     input: { limit },
@@ -92,16 +104,20 @@ export const listTools: ToolFactory = (client) => [
     run: async (args) => {
       if (args.linkToken) {
         return args.listId
-          ? client.query(api.lists.queries.get, {
-              listId: id<'transactionLists'>(args.listId),
-              linkToken: args.linkToken,
-            })
+          ? redactListSecrets(
+              await client.query(api.lists.queries.get, {
+                listId: id<'transactionLists'>(args.listId),
+                linkToken: args.linkToken,
+              }),
+            )
           : client.query(api.lists.queries.getPublic, { token: args.linkToken });
       }
       if (!args.listId) throw new Error('LIST_ID_OR_LINK_TOKEN_REQUIRED');
-      return client.query(api.lists.queries.get, {
-        listId: id<'transactionLists'>(args.listId),
-      });
+      return redactListSecrets(
+        await client.query(api.lists.queries.get, {
+          listId: id<'transactionLists'>(args.listId),
+        }),
+      );
     },
   }),
   defineTool({
@@ -115,7 +131,10 @@ export const listTools: ToolFactory = (client) => [
       name: z.string().min(1).max(80),
       description: z.string().max(240).optional(),
       icon: z.string().max(96).optional(),
-      color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+      color: z
+        .string()
+        .regex(/^#[0-9a-f]{6}$/i)
+        .optional(),
       transactionIds: z.array(docId('Your transaction')).max(300).default([]),
     },
     run: async (args) => {
@@ -123,9 +142,11 @@ export const listTools: ToolFactory = (client) => [
         ...args,
         transactionIds: args.transactionIds,
       });
-      return client.query(api.lists.queries.get, {
-        listId: id<'transactionLists'>(String(listId)),
-      });
+      return redactListSecrets(
+        await client.query(api.lists.queries.get, {
+          listId: id<'transactionLists'>(String(listId)),
+        }),
+      );
     },
   }),
   defineTool({
@@ -140,13 +161,13 @@ export const listTools: ToolFactory = (client) => [
       name: z.string().min(1).max(80),
       description: z.string().max(240).optional(),
       icon: z.string().max(96).optional(),
-      color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+      color: z
+        .string()
+        .regex(/^#[0-9a-f]{6}$/i)
+        .optional(),
       showCategory: z.boolean().optional().describe('Show only category icon and name to viewers.'),
       showDateTime: z.boolean().optional().describe('Show transaction date and time to viewers.'),
-      transactionIds: z
-        .array(docId('Transaction or current list-item id'))
-        .max(300)
-        .optional(),
+      transactionIds: z.array(docId('Transaction or current list-item id')).max(300).optional(),
     },
     run: async (args) => {
       const listId = id<'transactionLists'>(args.listId);
@@ -154,7 +175,7 @@ export const listTools: ToolFactory = (client) => [
         ...args,
         listId,
       });
-      return client.query(api.lists.queries.get, { listId });
+      return redactListSecrets(await client.query(api.lists.queries.get, { listId }));
     },
   }),
   defineTool({
@@ -176,7 +197,9 @@ export const listTools: ToolFactory = (client) => [
         transactionIds: args.transactionIds,
         linkToken: args.linkToken,
       });
-      return client.query(api.lists.queries.get, { listId, linkToken: args.linkToken });
+      return redactListSecrets(
+        await client.query(api.lists.queries.get, { listId, linkToken: args.linkToken }),
+      );
     },
   }),
   defineTool({
@@ -200,7 +223,9 @@ export const listTools: ToolFactory = (client) => [
         itemId: id<'transactionListItems'>(args.itemId),
         linkToken: args.linkToken,
       });
-      return client.query(api.lists.queries.get, { listId, linkToken: args.linkToken });
+      return redactListSecrets(
+        await client.query(api.lists.queries.get, { listId, linkToken: args.linkToken }),
+      );
     },
   }),
   defineTool({
@@ -212,7 +237,11 @@ export const listTools: ToolFactory = (client) => [
     widget: 'lists.detail',
     input: {
       listId: docId('Transaction list'),
-      recipient: z.string().min(1).max(254).describe('FinApp username (optionally with @) or email.'),
+      recipient: z
+        .string()
+        .min(1)
+        .max(254)
+        .describe('FinApp username (optionally with @) or email.'),
       role,
       notify: z.boolean().default(false).describe('Send an in-app notification to the person.'),
     },
@@ -224,7 +253,7 @@ export const listTools: ToolFactory = (client) => [
         role: args.role,
         notify: args.notify,
       });
-      return client.query(api.lists.queries.get, { listId });
+      return redactListSecrets(await client.query(api.lists.queries.get, { listId }));
     },
   }),
   defineTool({
@@ -245,7 +274,7 @@ export const listTools: ToolFactory = (client) => [
         listId,
         recipient: args.recipient,
       });
-      return client.query(api.lists.queries.get, { listId });
+      return redactListSecrets(await client.query(api.lists.queries.get, { listId }));
     },
   }),
   defineTool({
@@ -259,7 +288,8 @@ export const listTools: ToolFactory = (client) => [
       listId: docId('Transaction list'),
       confirm: confirm('leave this list'),
     },
-    run: (args) => client.mutation(api.lists.mutations.leave, { listId: id<'transactionLists'>(args.listId) }),
+    run: (args) =>
+      client.mutation(api.lists.mutations.leave, { listId: id<'transactionLists'>(args.listId) }),
   }),
   defineTool({
     name: 'finapp.finance.lists.links.create',
@@ -279,7 +309,12 @@ export const listTools: ToolFactory = (client) => [
         role: args.role,
         expiresAt: args.expiresAt,
       });
-      return { ...link, url: shareUrl(link.token) };
+      return {
+        linkId: link.linkId,
+        url: shareUrl(link.token),
+        role: link.role,
+        expiresAt: link.expiresAt,
+      };
     },
   }),
   defineTool({
@@ -304,7 +339,12 @@ export const listTools: ToolFactory = (client) => [
         role: args.role,
         expiresAt: args.expiresAt,
       });
-      return { ...link, url: shareUrl(link.token) };
+      return {
+        linkId: link.linkId,
+        url: shareUrl(link.token),
+        role: link.role,
+        expiresAt: link.expiresAt,
+      };
     },
   }),
   defineTool({
@@ -344,11 +384,13 @@ export const listTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.lists.archive',
     title: 'Archive a list for me',
-    description: 'Hide a shared list from your active directory without changing anyone else’s access. List owners keep owned lists in Trash instead.',
+    description:
+      'Hide a shared list from your active directory without changing anyone else’s access. List owners keep owned lists in Trash instead.',
     scope: 'finapp:write:finance',
     widget: 'lists.directory',
     input: { listId: docId('Transaction list') },
-    run: (args) => client.mutation(api.lists.lifecycle.archive, { listId: id<'transactionLists'>(args.listId) }),
+    run: (args) =>
+      client.mutation(api.lists.lifecycle.archive, { listId: id<'transactionLists'>(args.listId) }),
   }),
   defineTool({
     name: 'finapp.finance.lists.unarchive',
@@ -357,32 +399,45 @@ export const listTools: ToolFactory = (client) => [
     scope: 'finapp:write:finance',
     widget: 'lists.directory',
     input: { listId: docId('Transaction list') },
-    run: (args) => client.mutation(api.lists.lifecycle.unarchive, { listId: id<'transactionLists'>(args.listId) }),
+    run: (args) =>
+      client.mutation(api.lists.lifecycle.unarchive, {
+        listId: id<'transactionLists'>(args.listId),
+      }),
   }),
   defineTool({
     name: 'finapp.finance.lists.remove_for_me',
     title: 'Remove a shared list from my directory',
-    description: 'Hide and leave your direct access to a shared list. This does not affect another user’s list or a bearer link you hold separately.',
+    description:
+      'Hide and leave your direct access to a shared list. This does not affect another user’s list or a bearer link you hold separately.',
     scope: 'finapp:write:finance',
     destructive: true,
     widget: 'lists.directory',
-    input: { listId: docId('Transaction list'), confirm: confirm('remove this list from your directory') },
-    run: (args) => client.mutation(api.lists.lifecycle.removeForMe, { listId: id<'transactionLists'>(args.listId) }),
+    input: {
+      listId: docId('Transaction list'),
+      confirm: confirm('remove this list from your directory'),
+    },
+    run: (args) =>
+      client.mutation(api.lists.lifecycle.removeForMe, {
+        listId: id<'transactionLists'>(args.listId),
+      }),
   }),
   defineTool({
     name: 'finapp.finance.lists.trash',
     title: 'Move a list to Trash',
-    description: 'Move a list you own to Trash. This revokes list links, preserves named grants for restore, and never deletes underlying transactions.',
+    description:
+      'Move a list you own to Trash. This revokes list links, preserves named grants for restore, and never deletes underlying transactions.',
     scope: 'finapp:write:finance',
     destructive: true,
     widget: 'lists.directory',
     input: { listId: docId('Transaction list'), confirm: confirm('move this list to Trash') },
-    run: (args) => client.mutation(api.lists.mutations.remove, { listId: id<'transactionLists'>(args.listId) }),
+    run: (args) =>
+      client.mutation(api.lists.mutations.remove, { listId: id<'transactionLists'>(args.listId) }),
   }),
   defineTool({
     name: 'finapp.finance.lists.trash.restore',
     title: 'Restore a list from Trash',
-    description: 'Restore a list from Trash. Old bearer links stay revoked; named grants remain in place.',
+    description:
+      'Restore a list from Trash. Old bearer links stay revoked; named grants remain in place.',
     scope: 'finapp:write:finance',
     widget: 'lists.directory',
     input: { listId: docId('Transaction list') },
@@ -391,10 +446,14 @@ export const listTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.lists.trash.purge',
     title: 'Permanently delete a list from Trash',
-    description: 'Permanently remove a trashed list and its access/item relations, never its underlying transactions.',
+    description:
+      'Permanently remove a trashed list and its access/item relations, never its underlying transactions.',
     scope: 'finapp:write:finance',
     destructive: true,
-    input: { listId: docId('Transaction list'), confirm: confirm('permanently delete this list from Trash') },
+    input: {
+      listId: docId('Transaction list'),
+      confirm: confirm('permanently delete this list from Trash'),
+    },
     run: (args) => client.mutation(api.trash.purge, { kind: 'list', id: args.listId }),
   }),
 ];

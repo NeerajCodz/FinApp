@@ -65,6 +65,16 @@
             {
               "scheme": "https",
               "host": "fin.neeraj.fyi",
+              "pathPrefix": "/list/shared/"
+            },
+            {
+              "scheme": "https",
+              "host": "fin.neeraj.fyi",
+              "pathPrefix": "/lists/shared/"
+            },
+            {
+              "scheme": "https",
+              "host": "fin.neeraj.fyi",
               "pathPrefix": "/shared-list/"
             }
           ],

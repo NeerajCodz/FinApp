@@ -7,6 +7,7 @@ import { api } from '@convex/_generated/api';
 import {
   CalendarClock,
   Landmark,
+  List,
   ReceiptText,
   RotateCcw,
   Settings,
@@ -25,7 +26,7 @@ import { Text, useTheme } from '@finapp/ui/native';
 import { toast } from '@/lib/toast';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 
-type Kind = 'transaction' | 'account' | 'category' | 'budget' | 'goal' | 'recurring';
+type Kind = 'transaction' | 'account' | 'category' | 'budget' | 'goal' | 'recurring' | 'list';
 const LABEL: Record<Kind, string> = {
   transaction: 'Transactions',
   account: 'Accounts',
@@ -34,6 +35,7 @@ const LABEL: Record<Kind, string> = {
   budget: 'Old budgets',
   goal: 'Goals',
   recurring: 'Recurring',
+  list: 'Lists',
 };
 const ICON: Record<Kind, React.ComponentType<{ size?: number; color?: string }>> = {
   transaction: ReceiptText,
@@ -42,6 +44,7 @@ const ICON: Record<Kind, React.ComponentType<{ size?: number; color?: string }>>
   budget: Wallet,
   goal: Target,
   recurring: CalendarClock,
+  list: List,
 };
 const back = () =>
   router.canGoBack() ? router.back() : router.navigate('/(tabs)/profile' as never);
@@ -162,7 +165,7 @@ export default function TrashScreen() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 6 }}
       >
-        {(['all', 'transaction', 'account', 'category', 'goal', 'recurring'] as const).map(
+        {(['all', 'transaction', 'account', 'category', 'goal', 'recurring', 'list'] as const).map(
           (kind) => {
             const active = filter === kind;
             const count =
@@ -288,7 +291,9 @@ export default function TrashScreen() {
                         ? 'Its transactions are deleted too. This can’t be undone.'
                         : item.kind === 'goal'
                           ? 'Its contributions are deleted too. This can’t be undone.'
-                          : 'This can’t be undone.',
+                          : item.kind === 'list'
+                            ? 'The transactions themselves will remain. This can’t be undone.'
+                            : 'This can’t be undone.',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {

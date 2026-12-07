@@ -1,6 +1,6 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { PublicListScreen } from '@/components/lists/ListScreens';
+import { PublicListScreen } from '@/components/lists/ListCollaborationScreens';
 
 export default function SharedListRoute() {
   const params = useLocalSearchParams<{ token: string | string[] }>();
