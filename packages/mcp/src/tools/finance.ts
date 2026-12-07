@@ -823,11 +823,11 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.trash.list',
     title: 'List Trash',
     description:
-      'Deleted transactions, accounts, categories, goals and recurring rules in Trash (plus budgets trashed before budgets became category limits; restoring one sets its category’s limit), with when each will be deleted for good.',
+      'Deleted transactions, accounts, categories, goals, recurring rules and transaction lists in Trash (plus budgets trashed before budgets became category limits; restoring one sets its category’s limit), with when each will be deleted for good.',
     scope: 'finapp:read',
     input: {
       kind: z
-        .enum(['transaction', 'account', 'category', 'budget', 'goal', 'recurring'])
+        .enum(['transaction', 'account', 'category', 'budget', 'goal', 'recurring', 'list'])
         .optional(),
     },
     run: (args) => client.query(api.trash.list, args.kind ? { kind: args.kind } : {}),
@@ -836,10 +836,10 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.trash.restore',
     title: 'Restore from Trash',
     description:
-      'Restore an item from Trash (a category or account brings back what was trashed with it).',
+      'Restore an item from Trash (a category or account brings back what was trashed with it; a list restores only the list and its access grants, never transactions).',
     scope: 'finapp:write:finance',
     input: {
-      kind: z.enum(['transaction', 'account', 'category', 'budget', 'goal', 'recurring']),
+      kind: z.enum(['transaction', 'account', 'category', 'budget', 'goal', 'recurring', 'list']),
       id: z.string().min(1).max(64),
     },
     run: (args) => client.mutation(api.trash.restore, { kind: args.kind, id: args.id }),
@@ -848,11 +848,11 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.trash.purge',
     title: 'Delete from Trash for good',
     description:
-      'Permanently delete a Trash item after explicit user confirmation. Cannot be undone; an account takes its transactions with it, a goal its contributions.',
+      'Permanently delete a Trash item after explicit user confirmation. Cannot be undone; an account takes its transactions with it, a goal its contributions, and a list removes only list/access relations, never its underlying transactions.',
     scope: 'finapp:write:finance',
     destructive: true,
     input: {
-      kind: z.enum(['transaction', 'account', 'category', 'budget', 'goal', 'recurring']),
+      kind: z.enum(['transaction', 'account', 'category', 'budget', 'goal', 'recurring', 'list']),
       id: z.string().min(1).max(64),
       confirm: confirm('permanently delete this item'),
     },
@@ -862,7 +862,7 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.trash.empty',
     title: 'Empty Trash',
     description:
-      'Permanently delete everything in Trash after explicit user confirmation (up to 100 items per call; when `more` is true, ask before calling again). An `inProgress` result means a background account/category purge is still running; do not report Trash as empty. Cannot be undone. Group expenses are never in Trash.',
+      'Permanently delete everything in Trash after explicit user confirmation (up to 100 items per call; when `more` is true, ask before calling again). This includes trashed lists, but never deletes transactions referenced by a list. An `inProgress` result means a background account/category purge is still running; do not report Trash as empty. Cannot be undone. Group expenses are never in Trash.',
     scope: 'finapp:write:finance',
     destructive: true,
     input: { confirm: confirm('permanently delete everything in Trash') },

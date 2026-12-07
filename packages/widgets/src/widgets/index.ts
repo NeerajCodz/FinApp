@@ -8,6 +8,7 @@ import { goalWidgets } from './goals';
 import { groupWidgets } from './groups';
 import { incomeWidgets } from './income';
 import { linkedWidgets } from './linked';
+import { listWidgets } from './lists';
 import { finaiWidgets, insightWidgets, securityWidgets, settingsWidgets } from './insights';
 import { recurringWidgets } from './recurring';
 import { chatWidgets, notificationWidgets, peopleWidgets, trashWidgets } from './social';
@@ -20,6 +21,7 @@ export const allWidgets: WidgetDefinition[] = [
   ...balanceWidgets,
   ...accountWidgets,
   ...transactionWidgets,
+  ...listWidgets,
   ...spendingWidgets,
   ...incomeWidgets,
   ...cashflowWidgets,

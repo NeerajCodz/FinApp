@@ -1,7 +1,8 @@
 # MCP coverage
 
 Every public Convex function that backs a user-facing capability, mapped to the
-MCP tool that exposes it. Inventory taken on `release/v1.11.1` (FinApp 1.11.1).
+MCP tool that exposes it. The original inventory was taken on `release/v1.11.1`;
+the Transaction Lists rows below are new for the planned 1.13.1 release.
 
 - **Status**: `existing` = tool already shipped; `new` = added in this pass;
   `covered` = reachable through another tool; `excluded` = deliberately not
@@ -40,7 +41,15 @@ MCP tool that exposes it. Inventory taken on `release/v1.11.1` (FinApp 1.11.1).
 | Recurring list / create      | `mcp:listOwnedRecords`, `recurring/mutations:create`   | `finapp.finance.recurring.list`, `.create`             | read / write:finance | existing                                                            |
 | Pause / resume recurring     | `recurring/mutations:setEnabled`                       | `finapp.finance.recurring.set_enabled`                 | write:finance        | existing                                                            |
 | Delete recurring (Trash)     | `recurring/mutations:remove`                           | `finapp.finance.recurring.delete`                      | write:finance        | existing (confirm)                                                  |
-| Trash list / restore / purge | `trash:list`, `restore`, `purge`                       | `finapp.finance.trash.list`, `.restore`, `.purge`      | read / write:finance | existing                                                            |
+| Transaction list directory / search | `lists/queries:mine`, `archived`                  | `finapp.finance.lists.list`, `.search`, `.archived`    | read                 | new                                                                 |
+| Read a list / public link    | `lists/queries:get`, `getPublic`                       | `finapp.finance.lists.get`                            | read                 | new; safe projection, public viewer links are read-only             |
+| Create / update list         | `lists/mutations:create`, `update`                     | `finapp.finance.lists.create`, `.update`              | write:finance        | new; server enforces owner and own-transaction rules                 |
+| Add / remove list item       | `lists/mutations:addItems`, `removeItem`                | `finapp.finance.lists.items.add`, `.remove`           | write:finance        | new; remove requires confirmation                                   |
+| Named people access          | `lists/mutations:setMember`, `removeMember`, `leave`    | `finapp.finance.lists.people.*`, `.leave`             | write:finance        | new; role checks and notification preference are server-enforced     |
+| View / edit share links      | `lists/mutations:createLink`, `rotateLink`, `revokeLink`, `revokeLegacyLink` | `finapp.finance.lists.links.*`          | write:finance        | new; rotate/revoke require confirmation; token returned owner-only  |
+| Archive / remove for me      | `lists/lifecycle:archive`, `unarchive`, `removeForMe`   | `finapp.finance.lists.archive`, `.unarchive`, `.remove_for_me` | write:finance | new; only affects the caller’s directory/access                   |
+| List Trash / restore / purge | `lists/mutations:remove`, `trash:restore`, `purge`      | `finapp.finance.lists.trash*`                         | write:finance        | new; trash and purge never delete transaction records                |
+| Trash list / restore / purge | `trash:list`, `restore`, `purge`                       | `finapp.finance.trash.list`, `.restore`, `.purge`      | read / write:finance | existing; now includes list records without touching transactions   |
 | Empty Trash                  | `trash:empty`                                          | `finapp.finance.trash.empty`                           | write:finance        | new (confirm)                                                       |
 | Trash retention              | `trash:setRetention`                                   | `finapp.finance.trash.set_retention`                   | write:finance        | new                                                                 |
 | Analytics                    | `analytics/queries:summary`                            | `finapp.finance.analytics.summary`                     | read                 | existing                                                            |
