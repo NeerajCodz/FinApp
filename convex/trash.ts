@@ -391,7 +391,14 @@ async function isListOwner(ctx: MutationCtx, list: Doc<'transactionLists'>, user
     .query('transactionListShares')
     .withIndex('by_list', (q) => q.eq('listId', list._id))
     .collect();
-  return grants.some((grant) => grant.userId === userId && grant.role === 'owner');
+  const user = await ctx.db.get(userId);
+  const email = user?.email?.trim().toLowerCase();
+  return grants.some(
+    (grant) =>
+      grant.role === 'owner' &&
+      (grant.userId === userId ||
+        (email !== undefined && grant.email?.trim().toLowerCase() === email)),
+  );
 }
 
 async function purgeListRelations(ctx: MutationCtx, list: Doc<'transactionLists'>) {

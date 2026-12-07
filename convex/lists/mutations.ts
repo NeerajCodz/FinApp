@@ -183,16 +183,26 @@ async function notifyRecipient(
   );
 }
 
-function activeOwnerIds(
+async function activeOwnerIds(
+  ctx: MutationCtx,
   list: Doc<'transactionLists'>,
   shares: Doc<'transactionListShares'>[],
-) {
+): Promise<Set<string>> {
   const ids = new Set<string>();
   ids.add(String(list.ownerId));
   const creatorId = list.creatorId ?? list.ownerId;
   if (list.creatorLeftAt === undefined) ids.add(String(creatorId));
   for (const share of shares) {
-    if (share.role === 'owner' && share.userId) ids.add(String(share.userId));
+    if (share.role !== 'owner') continue;
+    if (share.userId) {
+      const owner = await ctx.db.get(share.userId);
+      if (owner && owner.deletedAt === undefined) ids.add(String(share.userId));
+      continue;
+    }
+    const email = share.email?.trim().toLowerCase();
+    if (!email) continue;
+    const owner = await ctx.db.query('users').withIndex('email', (q) => q.eq('email', email)).unique();
+    if (owner && owner.deletedAt === undefined) ids.add(String(owner._id));
   }
   return ids;
 }
@@ -206,7 +216,9 @@ async function ensureOtherOwnerRemains(
     .query('transactionListShares')
     .withIndex('by_list', (q) => q.eq('listId', list._id))
     .collect();
-  const remaining = [...activeOwnerIds(list, shares)].filter((id) => id !== String(leavingUserId));
+  const remaining = [...(await activeOwnerIds(ctx, list, shares))].filter(
+    (id) => id !== String(leavingUserId),
+  );
   if (remaining.length === 0) throw new Error('LIST_MUST_HAVE_AN_OWNER');
   const nextPrimaryId = remaining.includes(String(list.ownerId))
     ? list.ownerId
@@ -523,7 +535,9 @@ export const leave = mutation({
       if (list.ownerId === user._id || isCreator)
         await ctx.db.patch(listId, {
           ownerId: nextPrimaryId,
-          ...(isCreator ? { creatorLeftAt: Date.now() } : {}),
+          ...(isCreator
+            ? { creatorId, creatorLeftAt: Date.now() }
+            : {}),
           updatedAt: Date.now(),
         });
       for (const share of ownShares) await ctx.db.delete(share._id);
