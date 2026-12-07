@@ -333,6 +333,41 @@ export default defineSchema({
     .index('by_user', ['userId'])
     .index('by_group_user', ['groupId', 'userId'])
     .index('by_user_group', ['userId', 'groupId']),
+  /** Curated, ordered transaction collections owned by one user. */
+  transactionLists: defineTable({
+    ownerId: v.id('users'),
+    name: v.string(),
+    description: optionalText,
+    icon: optionalText,
+    /** Accent for the filled icon glyph; its tile always follows the current theme. */
+    color: optionalText,
+    shareMode: v.union(v.literal('private'), v.literal('link'), v.literal('people')),
+    /** Opaque bearer token. Only returned to the owner. Rotated whenever link access is re-enabled. */
+    publicToken: optionalText,
+    transactionCount: v.number(),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+    .index('by_owner_updatedAt', ['ownerId', 'updatedAt'])
+    .index('by_publicToken', ['publicToken']),
+  transactionListItems: defineTable({
+    listId: v.id('transactionLists'),
+    transactionId: v.id('transactions'),
+    position: v.number(),
+    createdAt: timestamp,
+  })
+    .index('by_list_position', ['listId', 'position'])
+    .index('by_transaction', ['transactionId']),
+  /** A grant may be keyed to a Finapp account or a not-yet-registered email address. */
+  transactionListShares: defineTable({
+    listId: v.id('transactionLists'),
+    userId: v.optional(v.id('users')),
+    email: optionalText,
+    createdAt: timestamp,
+  })
+    .index('by_list', ['listId'])
+    .index('by_user', ['userId'])
+    .index('by_email', ['email']),
   // Members who left or were removed; keeps names and join history for the ledger.
   formerGroupMembers: defineTable({
     groupId: v.id('groups'),

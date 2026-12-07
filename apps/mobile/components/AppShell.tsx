@@ -128,6 +128,7 @@ function BottomBar({ onAdd }: { onAdd: () => void }) {
 function hidesChrome(segments: string[], pathname: string): boolean {
   if (segments[0] === '(auth)') return true;
   if (pathname.startsWith('/messages/')) return true;
+  if (pathname.startsWith('/shared-list/')) return true;
   if (/^\/group\/[^/]+\/chat/.test(pathname)) return true;
   if (pathname === '/finai' || pathname.startsWith('/finai/')) return true;
   if (/^\/support\/[^/]+$/.test(pathname) && pathname !== '/support/new') return true;

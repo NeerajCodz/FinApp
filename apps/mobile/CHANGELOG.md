@@ -1,5 +1,16 @@
 # Mobile app (@finapp/mobile)
 
+## 1.13.0
+
+### Minor Changes
+
+- Add curated transaction lists with optional private, link, and people sharing.
+
+### Patch Changes
+
+- Updated dependencies
+  - @finapp/ui@1.13.0
+
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
 ## 1.12.1

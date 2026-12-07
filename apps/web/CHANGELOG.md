@@ -1,5 +1,18 @@
 # Web app (@finapp/web)
 
+## 1.13.0
+
+### Minor Changes
+
+- Add curated transaction lists with optional private, link, and people sharing.
+
+### Patch Changes
+
+- Updated dependencies
+  - @finapp/ui@1.13.0
+  - @finapp/widgets@1.11.1
+  - @finapp/mcp@1.11.1
+
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
 ## 1.12.1

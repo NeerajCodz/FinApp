@@ -1,6 +1,6 @@
 'use client';
 
-import { useConvexAuth, useQueries, type RequestForQueries } from 'convex/react';
+import { useConvexAuth, useQueries, useQuery, type RequestForQueries } from 'convex/react';
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@convex/_generated/api';
@@ -12,6 +12,7 @@ import {
   homePeriodRange,
   parseHomeCustomDate,
   type HomeRecord,
+  type HomeListSummary,
 } from '@finapp/ui/home';
 import {
   normalizeNotificationPreferences,
@@ -40,6 +41,7 @@ export default function DashboardPage() {
   const { records: goalContributions } = useLocalRecords<HomeRecord>('goalContribution');
   const { records: notifications } = useLocalRecords<HomeNotification>('notification');
   const { records: userSettings } = useLocalRecords<HomeRecord>('settings');
+  const listsQuery = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
   const [now] = React.useState(() => Date.now());
   const [period, setPeriod] = React.useState('This month');
   const [periodOpen, setPeriodOpen] = React.useState(false);
@@ -131,6 +133,8 @@ export default function DashboardPage() {
     <div className="finance-home-page">
       <HomeDashboard
         data={data}
+        lists={(listsQuery ?? []) as HomeListSummary[]}
+        listsLoading={isConnected && listsQuery === undefined}
         people={people}
         peopleLoading={peopleLoading}
         peopleError={peopleQueryError}
@@ -151,6 +155,9 @@ export default function DashboardPage() {
         onSeeAllCategories={() => router.push('/categories')}
         onOpenGroup={(id) => router.push(`/group/${encodeURIComponent(id)}`)}
         onSeeAllGroups={() => router.push('/groups')}
+        onOpenList={(id) => router.push(`/lists/${encodeURIComponent(id)}`)}
+        onSeeAllLists={() => router.push('/lists')}
+        onCreateList={() => router.push('/lists/new')}
         onOpenPerson={(username) =>
           router.push(`/@${encodeURIComponent(username.replace(/^@+/, ''))}`)
         }

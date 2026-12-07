@@ -30,6 +30,7 @@ export async function createNotification(
   entityId: string | undefined,
   title: string,
   body: string,
+  sendPush = true,
 ): Promise<Id<'notifications'> | null> {
   const existing = await ctx.db
     .query('notifications')
@@ -55,7 +56,7 @@ export async function createNotification(
     .query('pushDevices')
     .withIndex('by_user', (query) => query.eq('userId', recipientId))
     .first();
-  if (device)
+  if (device && sendPush)
     await ctx.scheduler.runAfter(0, internal.notifications.push.deliver, {
       recipientId,
       notificationId: id,
@@ -80,6 +81,7 @@ export const setPreferences = mutation({
       security: v.boolean(),
       sync: v.boolean(),
       social: v.optional(v.boolean()),
+      list: v.optional(v.boolean()),
     }),
     clientMutationId: v.string(),
   },
@@ -103,6 +105,7 @@ export const setPreferences = mutation({
       ...args.preferences,
       split: args.preferences.split ?? stored.split,
       social: args.preferences.social ?? stored.social,
+      list: args.preferences.list ?? stored.list,
     };
     const now = Date.now();
     const updated = { ...settings, notificationPreferences: preferences, updatedAt: now };

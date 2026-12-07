@@ -68,6 +68,7 @@ describe('home dashboard web/native parity', () => {
       'HomeRecent',
       'HomeGroupsBills',
       'HomeGoalsCategories',
+      'HomeLists',
     ]);
     expect(homeSectionOrder).toHaveLength(Object.keys(sectionFiles).length);
   });

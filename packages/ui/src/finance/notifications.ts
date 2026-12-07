@@ -28,6 +28,7 @@ export type NotificationIconKind =
   | 'security'
   | 'sync'
   | 'transaction'
+  | 'list'
   | 'other';
 
 /** Kind colour of a notification's icon tile. */
@@ -53,6 +54,7 @@ export function notificationTone(
       return 'income';
     case 'transaction':
     case 'social':
+    case 'list':
       return 'accent';
     default:
       return 'neutral';
@@ -76,6 +78,7 @@ export function notificationIconKind(
     'security',
     'sync',
     'transaction',
+    'list',
   ];
   return known.includes(item.type as NotificationIconKind)
     ? (item.type as NotificationIconKind)
@@ -105,6 +108,8 @@ export function notificationKindLabel(type: string): string {
       return 'Sync';
     case 'social':
       return 'Friends';
+    case 'list':
+      return 'List sharing';
     default:
       return 'Update';
   }
@@ -126,7 +131,7 @@ export const notificationFilters: readonly NotificationFilter[] = [
   { key: 'all', label: 'All' },
   { key: 'unread', label: 'Unread' },
   { key: 'money', label: 'Money', types: ['transaction', 'budget', 'goal', 'recurring'] },
-  { key: 'shared', label: 'Shared', types: ['group', 'split', 'settlement'] },
+  { key: 'shared', label: 'Shared', types: ['group', 'split', 'settlement', 'list'] },
   { key: 'friends', label: 'Friends', types: ['social'] },
   { key: 'security', label: 'Security', types: ['security', 'sync'] },
 ];
@@ -201,7 +206,8 @@ export function notificationEmptyCopy(key: NotificationFilterKey): {
     case 'shared':
       return {
         title: 'Nothing shared yet',
-        description: 'Group expenses, settle-ups and payment reminders will show up here.',
+        description:
+          'Shared lists, group expenses, settle-ups and payment reminders will show up here.',
       };
     case 'friends':
       return {
@@ -358,6 +364,8 @@ export function notificationAction(
       return { kind: 'open', label: 'Manage apps' };
     case 'security':
       return { kind: 'open', label: 'Review security' };
+    case 'transactionList':
+      return { kind: 'open', label: 'Open list' };
     case 'account':
     case 'session':
       return item.type === 'security'

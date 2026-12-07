@@ -9,6 +9,7 @@ export const notificationTypes = [
   'security',
   'sync',
   'social',
+  'list',
 ] as const;
 export type NotificationType = (typeof notificationTypes)[number];
 export type NotificationPreferences = Record<NotificationType, boolean>;
@@ -24,6 +25,7 @@ export const defaultNotificationPreferences: NotificationPreferences = {
   security: true,
   sync: true,
   social: true,
+  list: true,
 };
 
 /**
@@ -66,6 +68,7 @@ export const notificationTypeLabels: Record<NotificationType, string> = {
   security: 'Security',
   sync: 'Sync problems',
   social: 'Friends & people',
+  list: 'List sharing',
 };
 
 export type NotificationRoute = { type: string; entityType?: string; entityId?: string };
@@ -81,6 +84,8 @@ export function notificationRoute(notification: NotificationRoute): string {
   if (notification.entityType === 'person' && notification.entityId)
     return `/network/person/${encodeURIComponent(notification.entityId)}`;
   if (notification.entityType === 'mcpConnection') return '/settings/ai/mcp';
+  if (notification.entityType === 'transactionList' && notification.entityId)
+    return `/lists/${encodeURIComponent(notification.entityId)}`;
   if (notification.entityType === 'recurring') return '/recurring';
   if (notification.entityType === 'sync') return '/settings/sync';
   if (notification.entityType === 'supportTicket' && notification.entityId)

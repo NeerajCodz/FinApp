@@ -2,7 +2,7 @@
   "expo": {
     "name": "Finapp",
     "slug": "finapp",
-    "version": "1.12.1",
+    "version": "1.13.0",
     "scheme": "finapp",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -36,12 +36,12 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.neerajcodz.finapp",
       "associatedDomains": ["applinks:fin.neeraj.fyi"],
-      "buildNumber": "24"
+      "buildNumber": "25"
     },
     "android": {
       "package": "com.neerajcodz.finapp",
       "allowBackup": false,
-      "versionCode": 24,
+      "versionCode": 25,
       "intentFilters": [
         {
           "action": "VIEW",
@@ -61,6 +61,11 @@
               "scheme": "https",
               "host": "fin.neeraj.fyi",
               "pathPrefix": "/people/"
+            },
+            {
+              "scheme": "https",
+              "host": "fin.neeraj.fyi",
+              "pathPrefix": "/shared-list/"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]

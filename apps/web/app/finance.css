@@ -2571,6 +2571,92 @@
 .finance-home-bill > strong {
   white-space: nowrap;
 }
+.finance-home-lists-panel {
+  margin-top: 18px;
+}
+.finance-home-list-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.finance-home-list-card,
+.finance-home-list-create {
+  display: flex;
+  min-width: 0;
+  min-height: 68px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 14px;
+  color: var(--finapp-foreground);
+  text-align: left;
+}
+.finance-home-list-card {
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    transform 150ms ease;
+}
+.finance-home-list-card:hover {
+  border-color: var(--finapp-primary) !important;
+  transform: translateY(-1px);
+}
+.finance-home-list-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 1px solid;
+  border-radius: 12px;
+  background: var(--finance-panel-raise);
+}
+.finance-home-list-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+.finance-home-list-copy strong,
+.finance-home-list-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finance-home-list-copy strong {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.finance-home-list-copy small,
+.finance-home-list-loading {
+  color: var(--finance-dim);
+  font-size: 0.68rem;
+}
+.finance-home-list-create {
+  justify-content: center;
+  border-style: dashed;
+  background: transparent;
+  color: var(--finance-dim);
+  cursor: pointer;
+}
+.finance-home-list-empty {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+.finance-home-list-empty button {
+  border: 0;
+  padding: 5px 0;
+  background: transparent;
+  color: var(--finance-lime);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
 .finance-home-empty,
 .finance-home-empty-block {
   color: var(--finance-muted);
@@ -2699,6 +2785,9 @@
     padding: 14px;
   }
   .finance-home-groups-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .finance-home-list-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .finance-home-transaction {

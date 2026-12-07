@@ -11,6 +11,7 @@ import {
   CheckCheck,
   CircleDot,
   HandCoins,
+  ListMusic,
   MailOpen,
   ReceiptText,
   RefreshCw,
@@ -55,6 +56,7 @@ const icons: Record<NotificationIconKind, LucideIcon> = {
   security: ShieldAlert,
   sync: RefreshCw,
   transaction: ArrowLeftRight,
+  list: ListMusic,
   other: Bell,
 };
 
