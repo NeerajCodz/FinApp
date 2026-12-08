@@ -47,9 +47,43 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://fin.neeraj.fyi'),
   title: 'Finapp — Money, in sync',
   description: 'A calmer way to keep spending, saving, and shared expenses in sync.',
   applicationName: 'Finapp',
+  authors: [{ name: 'Finapp' }],
+  creator: 'Finapp',
+  publisher: 'Finapp',
+  category: 'finance',
+  keywords: [
+    'personal finance',
+    'money management',
+    'expense tracking',
+    'savings goals',
+    'shared expenses',
+    'collaborative transaction lists',
+  ],
+  openGraph: {
+    type: 'website',
+    locale: 'en_US',
+    siteName: 'Finapp',
+    title: 'Finapp — Money, in sync',
+    description: 'A calmer way to keep spending, saving, and shared expenses in sync.',
+    images: [
+      {
+        url: '/og/finapp-open-graph.png',
+        width: 1200,
+        height: 630,
+        alt: 'Finapp — a clear place for everyday money and shared expenses',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Finapp — Money, in sync',
+    description: 'A calmer way to keep spending, saving, and shared expenses in sync.',
+    images: ['/og/finapp-open-graph.png'],
+  },
   icons: { icon: appIcon.src },
 };
 

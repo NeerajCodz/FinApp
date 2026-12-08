@@ -1,5 +1,7 @@
 # FinApp
 
+![Finapp — Money, without the mental load](assets/banner/github-readme-hero-1600x800.png)
+
 FinApp is a personal finance app for the web and mobile. It brings accounts, transactions, category limits, goals, shared group expenses, and collaborative transaction Lists into one workspace.
 
 ## What it includes
@@ -26,7 +28,11 @@ FinApp is a personal finance app for the web and mobile. It brings accounts, tra
 | convex               | Backend schema, functions, auth, and public API                        |
 | integrations/chatgpt | ChatGPT connector package files                                        |
 | assets/logo          | Approved brand assets and exported logo variants                       |
+| assets/banner        | Web banners, README artwork, and social preview exports                 |
+| assets/poster        | Product posters and campaign artwork                                    |
+| assets/marketing     | Social, mobile-promo, and marketing exports                             |
 | docs                 | Development, MCP, and release guides                                   |
+| apps/web/public/og   | Web Open Graph preview image                                             |
 
 ## Quick start
 
@@ -109,6 +115,16 @@ bun run expo:doctor
 
 The aggregate **bun run validate** runs all of these checks plus the version consistency check. Tests are also available per app with **bun run test:web**, **bun run test:ui**, and **bun run --cwd apps/mobile test**.
 
-## Brand assets
+## Brand and product artwork
 
-Use the F-only Finapp mark from **assets/logo**. The primary mark is volt **#B7FF4A** on black. The admin mark reverses those colors: black F on a volt background. Web and mobile use shared mark variants; native app icons also include Android adaptive and monochrome assets. The editable source is linked from [assets/logo/README.md](assets/logo/README.md).
+The F-only Finapp mark and its app variants are in [assets/logo](assets/logo/README.md). The primary mark is volt **#B7FF4A** on black. The admin mark reverses those colors: black F on a volt background.
+
+### Product poster
+
+<p align="center">
+  <img src="assets/poster/github-readme-product-poster-1000x1400.png" alt="Finapp product poster showing web and mobile finance screens" width="380" />
+</p>
+
+The approved banner, poster, and marketing exports are organized under [assets/banner](assets/banner/README.md), [assets/poster](assets/poster/README.md), and [assets/marketing](assets/marketing/README.md). PNGs are ready to use; SVGs retain scalable vector artwork. The source folders intentionally keep individual exports rather than bundling the same artwork into ZIP files.
+
+The web app uses the 1200 × 630 Open Graph image from `apps/web/public/og/finapp-open-graph.png`. Open Graph and Twitter large-image metadata are defined in `apps/web/app/layout.tsx`.
