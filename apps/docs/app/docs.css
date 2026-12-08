@@ -74,6 +74,9 @@ pre {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-family: var(--font-brand);
   font-size: 1.15rem;
   font-weight: 700;
@@ -81,7 +84,7 @@ pre {
   text-decoration: none;
 }
 
-.brand span {
+.brand > span:last-child {
   margin-left: 6px;
   padding: 2px 8px;
   border-radius: 999px;

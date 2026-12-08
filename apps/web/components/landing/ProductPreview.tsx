@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Coffee, Eye, EyeOff, Wallet } from 'lucide-react';
 import { BarChart } from '@finapp/ui/analytics';
-import { Money } from '@finapp/ui/finance';
+import { FinappLogo, Money } from '@finapp/ui/finance';
 
 const periods = {
   Week: {
@@ -29,6 +29,7 @@ export function ProductPreview() {
     <div className="landing-product" aria-label="Interactive Finapp preview with sample data">
       <div className="landing-product-header">
         <span className="landing-product-brand">
+          <FinappLogo size={20} decorative />
           finapp<span>.</span>
         </span>
         <span className="landing-sample-label">Sample account</span>

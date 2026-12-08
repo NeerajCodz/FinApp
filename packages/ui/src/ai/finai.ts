@@ -23,6 +23,8 @@ export type FinaiActionState = {
   canDecide: boolean;
   /** False when only a retry is safe (an interrupted confirmation). */
   canCancel?: boolean;
+  /** Owner-only URL for a completed list-link action; supplied only by a permission-checked query. */
+  resultUrl?: string;
 };
 
 /** One tool call the agent made for a reply. */
@@ -362,6 +364,9 @@ const errorCopy: Record<string, string> = {
   NO_ACCOUNT_IN_CURRENCY: 'Add an account in this currency first, then confirm again.',
   ACTION_EXPIRED: 'This card expired. Ask FinAI again.',
   ACTION_ALREADY_DECIDED: 'This card was already handled.',
+  LIST_ACTIONS_DISABLED: 'Turn on FinAI, Lists, and Prepare in settings to confirm list actions.',
+  LIST_ACTION_INTERRUPTED:
+    'This list action stopped before its result was confirmed. Check the list before asking FinAI again.',
   NOTHING_OWED: 'Nothing is owed between you right now.',
   INVALID_SPLIT: 'The split no longer adds up. Ask FinAI again.',
 };

@@ -90,6 +90,7 @@ import type * as groups_domain from "../groups/domain.js";
 import type * as groups_ledger from "../groups/ledger.js";
 import type * as groups_mutations from "../groups/mutations.js";
 import type * as groups_queries from "../groups/queries.js";
+import type * as lists_lifecycle from "../lists/lifecycle.js";
 import type * as lists_mutations from "../lists/mutations.js";
 import type * as lists_queries from "../lists/queries.js";
 import type * as http from "../http.js";
@@ -258,6 +259,7 @@ declare const fullApi: ApiFromModules<{
   "groups/ledger": typeof groups_ledger;
   "groups/mutations": typeof groups_mutations;
   "groups/queries": typeof groups_queries;
+  "lists/lifecycle": typeof lists_lifecycle;
   "lists/mutations": typeof lists_mutations;
   "lists/queries": typeof lists_queries;
   http: typeof http;

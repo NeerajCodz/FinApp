@@ -9,7 +9,7 @@ import { toast } from '@/lib/toast';
 import { Button, Input, InputOTP, Label, Typography } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
+import { isAuthReturnPath, isGroupInvitationToken } from '@/lib/authRoutes';
 
 type Method = 'totp' | 'email' | 'recovery';
 
@@ -75,9 +75,9 @@ export default function TwoFactorScreen() {
   );
   const sendEmailCode = useAction(api.auth.sendTwoFactorEmailCode);
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
-  const mcpReturnPath = isMcpReturnPath(rawMcpReturnPath)
+  const mcpReturnPath = isAuthReturnPath(rawMcpReturnPath)
     ? rawMcpReturnPath
-    : isMcpReturnPath(rawNext)
+    : isAuthReturnPath(rawNext)
       ? rawNext
       : undefined;
   const challengeId = typeof rawChallengeId === 'string' ? rawChallengeId : '';

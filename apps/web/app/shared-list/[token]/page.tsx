@@ -1,6 +1,6 @@
-import { PublicListScreen } from '@/components/finance/lists/ListScreens';
+import { redirect } from 'next/navigation';
 
 export default async function SharedListPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  return <PublicListScreen token={token} />;
+  redirect(`/list/shared/${encodeURIComponent(token)}`);
 }

@@ -2,12 +2,12 @@
 
 import React from 'react';
 import { Avatar } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { Illustration, illustrationScenes, type IllustrationScene } from '@finapp/ui/illustrations';
 import { illustrationCssPalette } from '@finapp/ui/illustrations/scenes';
 import { CodeBlock } from '@/components/docs/code-block';
 import { Section } from '@/components/docs/section';
 import { ThemedFrame } from '@/components/docs/themed-frame';
-import { CoinCanvas } from './coin-canvas';
 
 const SCENES = Object.keys(illustrationScenes) as IllustrationScene[];
 const AVATARS = Array.from({ length: 101 }, (_, i) => `AV${i}`);
@@ -127,19 +127,18 @@ export function IllustrationsGallery() {
       </Section>
 
       <Section
-        id="coin"
-        title="Brand coin"
-        description="@finapp/ui/coin renders the engraved coin with WebGL (and Expo GLView on native). Drag to spin it."
+        id="logo"
+        title="Finapp logo"
+        description="The F-only mark uses volt on black. Admin surfaces use the inverse black-on-volt variant."
       >
         <div className="sc-panel" style={{ display: 'grid', placeItems: 'center' }}>
-          <CoinCanvas size={260} />
+          <FinappLogo size={260} decorative />
         </div>
         <CodeBlock
-          code={`import { createCoinRenderer } from '@finapp/ui/coin';
-import { advanceCoinSpin, applyCoinDrag, createCoinFloat } from '@finapp/ui/coin/motion';
+          code={`import { FinappLogo } from '@finapp/ui/finance';
 
-const renderer = createCoinRenderer(canvas.getContext('webgl'));
-renderer.render(float.sample(seconds), canvas.width, canvas.height, interaction);`}
+<FinappLogo size={64} />
+<FinappLogo size={64} variant="admin" />`}
         />
       </Section>
 

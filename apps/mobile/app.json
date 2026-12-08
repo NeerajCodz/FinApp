@@ -2,7 +2,7 @@
   "expo": {
     "name": "Finapp",
     "slug": "finapp",
-    "version": "1.13.0",
+    "version": "1.13.1",
     "scheme": "finapp",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -36,12 +36,12 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.neerajcodz.finapp",
       "associatedDomains": ["applinks:fin.neeraj.fyi"],
-      "buildNumber": "25"
+      "buildNumber": "26"
     },
     "android": {
       "package": "com.neerajcodz.finapp",
       "allowBackup": false,
-      "versionCode": 25,
+      "versionCode": 26,
       "intentFilters": [
         {
           "action": "VIEW",
@@ -65,6 +65,16 @@
             {
               "scheme": "https",
               "host": "fin.neeraj.fyi",
+              "pathPrefix": "/list/shared/"
+            },
+            {
+              "scheme": "https",
+              "host": "fin.neeraj.fyi",
+              "pathPrefix": "/lists/shared/"
+            },
+            {
+              "scheme": "https",
+              "host": "fin.neeraj.fyi",
               "pathPrefix": "/shared-list/"
             }
           ],
@@ -74,7 +84,6 @@
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false

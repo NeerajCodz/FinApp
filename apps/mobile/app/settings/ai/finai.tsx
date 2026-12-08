@@ -13,6 +13,7 @@ import {
   Bot,
   CalendarCheck2,
   ListTree,
+  ListMusic,
   MessagesSquare,
   MousePointerClick,
   Paperclip,
@@ -210,6 +211,15 @@ export default function FinaiSettingsScreen() {
           checked={settings.dataScopes.people}
           disabled={off}
           onChange={(people) => void save({ dataScopes: { people } })}
+        />
+        <SettingsSwitch
+          icon={<ListMusic size={19} color={tone('warning')} />}
+          tone="warning"
+          title="Transaction lists"
+          description="Lists, collaborators, shared links and list transactions"
+          checked={settings.dataScopes.lists}
+          disabled={off}
+          onChange={(lists) => void save({ dataScopes: { lists } })}
         />
       </SettingsGroup>
 

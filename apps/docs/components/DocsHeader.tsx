@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { FinappLogo } from '@finapp/ui/finance';
 import { Search } from './Search';
 import { ThemeToggle } from './ThemeToggle';
 import { MenuButton } from './Sidebar';
@@ -8,6 +9,7 @@ export function DocsHeader() {
     <header className="topbar">
       <MenuButton />
       <Link className="brand" href="/">
+        <FinappLogo size={28} decorative />
         finapp<span>docs</span>
       </Link>
       <nav className="topnav" aria-label="Sections">

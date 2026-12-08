@@ -30,7 +30,7 @@ import {
 } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
+import { isAuthReturnPath, isGroupInvitationToken } from '@/lib/authRoutes';
 type CurrencyCode = (typeof currencies)[number];
 const localeCurrency: CurrencyCode = Intl.NumberFormat()
   .resolvedOptions()
@@ -87,7 +87,7 @@ export default function OnboardingScreen() {
     next?: string;
   }>();
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
-  const mcpReturnPath = isMcpReturnPath(rawMcpReturnPath) ? rawMcpReturnPath : undefined;
+  const mcpReturnPath = isAuthReturnPath(rawMcpReturnPath) ? rawMcpReturnPath : undefined;
   const [step, setStep] = useState(0);
   const [currency, setCurrency] = useState<CurrencyCode>(localeCurrency);
   const [currencyOpen, setCurrencyOpen] = useState(false);

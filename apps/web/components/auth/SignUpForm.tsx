@@ -58,7 +58,7 @@ export function SignUpForm() {
 
   return (
     <AuthFrame
-      coin
+      brandMark
       eyebrow="YOUR NEXT CHAPTER"
       title="Make room for clarity."
       description="A private space for your everyday money. Start with your email and a password."

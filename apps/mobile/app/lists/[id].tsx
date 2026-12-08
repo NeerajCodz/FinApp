@@ -1,6 +1,6 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { ListDetailScreen } from '@/components/lists/ListScreens';
+import { ListDetailScreen } from '@/components/lists/ListCollaborationScreens';
 
 export default function ListRoute() {
   const params = useLocalSearchParams<{ id: string | string[] }>();

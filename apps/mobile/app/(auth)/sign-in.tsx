@@ -9,7 +9,7 @@ import { toast } from '@/lib/toast';
 import { Button, Input, Label, PasswordField } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit, isIdentifier } from '@/components/auth/AuthFields';
-import { isGroupInvitationToken, isMcpReturnPath } from '@/lib/authRoutes';
+import { isAuthReturnPath, isGroupInvitationToken } from '@/lib/authRoutes';
 
 export default function SignInScreen() {
   const {
@@ -22,7 +22,7 @@ export default function SignInScreen() {
     nextGroupInviteToken?: string;
   }>();
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
-  const mcpReturnPath = isMcpReturnPath(rawNext) ? rawNext : undefined;
+  const authReturnPath = isAuthReturnPath(rawNext) ? rawNext : undefined;
   const [identifier, setIdentifier] = useState(() =>
     typeof initialIdentifier === 'string' ? initialIdentifier : '',
   );
@@ -57,7 +57,7 @@ export default function SignInScreen() {
           pathname: '/(auth)/verify',
           params: {
             email: result.email,
-            next: mcpReturnPath,
+            next: authReturnPath,
             nextStep: 'onboarding',
             ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
           },
@@ -72,8 +72,8 @@ export default function SignInScreen() {
         router.replace(
           inviteToken
             ? { pathname: '/group/invite', params: { token: inviteToken } }
-            : mcpReturnPath
-              ? (mcpReturnPath as never)
+            : authReturnPath
+              ? (authReturnPath as never)
               : '/(tabs)',
         );
       } else {
@@ -87,7 +87,7 @@ export default function SignInScreen() {
             preferred: result.preferred,
             emailUnavailable: result.status === 'email-unavailable' ? 'true' : undefined,
             ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
-            ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+            ...(authReturnPath ? { next: authReturnPath } : {}),
           },
         });
       }
@@ -113,7 +113,7 @@ export default function SignInScreen() {
               pathname: '/(auth)/sign-up',
               params: {
                 ...(inviteToken ? { nextGroupInviteToken: inviteToken } : {}),
-                ...(mcpReturnPath ? { next: mcpReturnPath } : {}),
+                ...(authReturnPath ? { next: authReturnPath } : {}),
               },
             })
           }

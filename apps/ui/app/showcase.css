@@ -85,13 +85,6 @@ body {
   white-space: nowrap;
 }
 
-.sc-brand__dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--finapp-primary);
-}
-
 .sc-brand small {
   font-family: var(--finapp-font-sans);
   font-size: 12px;

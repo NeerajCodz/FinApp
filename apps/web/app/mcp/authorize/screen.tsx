@@ -6,6 +6,7 @@ import { useConvexAuth, useAuthToken } from '@convex-dev/auth/react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { Button, ThemeProvider } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { authorizationDenialUrl } from '@finapp/mcp/authorizationCallback';
 
 type AuthorizationRequest = {
@@ -367,6 +368,7 @@ function ConsentFrame({ children }: { children: ReactNode }) {
         </a>
         <header className="mcp-access-header">
           <Link className="mcp-access-brand" href="/mcp/dashboard">
+            <FinappLogo size={42} decorative />
             finapp<span>MCP</span>
           </Link>
           <Link className="mcp-access-back" href="/mcp/dashboard">

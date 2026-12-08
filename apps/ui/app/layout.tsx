@@ -59,6 +59,7 @@ export const metadata: Metadata = {
   description:
     'The FinApp component library: live demos, props playgrounds, finance blocks, charts, MCP widgets, icons, illustrations and the theme customizer.',
   applicationName: 'FinApp UI',
+  icons: { icon: '/brand/finapp-logo-black.svg' },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

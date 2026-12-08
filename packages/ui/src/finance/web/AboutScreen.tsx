@@ -33,7 +33,7 @@ import {
 } from '../../version/model';
 
 export type AboutScreenProps = {
-  /** The brand mark (coin logo) rendered in the hero. */
+  /** The Finapp logo mark rendered in the hero. */
   logo: React.ReactNode;
   productVersion: string;
   channel: string;

@@ -4,9 +4,9 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   CalendarClock,
+  ListMusic,
   ReceiptText,
   Target,
-  UsersThree,
   Wallet,
 } from '@finapp/ui/icons/native';
 import { Pressable, Text, useTheme } from '@finapp/ui/native';
@@ -21,7 +21,7 @@ type Shortcut = { label: string; icon: typeof Wallet; onPress?: () => void };
 
 /**
  * Phone-first summary: one compact balance row, the four period figures in a single row of
- * small tiles, and icon shortcuts to Categories, Goals, Recurring bills and Groups, so the
+ * small tiles, and icon shortcuts to Categories, Goals, Recurring bills and Lists, so the
  * whole summary fits above the fold instead of five tall cards.
  */
 export function HomeMetrics({
@@ -30,14 +30,14 @@ export function HomeMetrics({
   onOpenCategories,
   onOpenGoals,
   onOpenBills,
-  onOpenGroups,
+  onOpenLists,
 }: {
   data: HomeDashboardData;
   currency: string;
   onOpenCategories?: () => void;
   onOpenGoals?: () => void;
   onOpenBills?: () => void;
-  onOpenGroups?: () => void;
+  onOpenLists?: () => void;
 }) {
   const { tokens } = useTheme();
   const tiles = [
@@ -65,7 +65,7 @@ export function HomeMetrics({
     { label: 'Categories', icon: ReceiptText, onPress: onOpenCategories },
     { label: 'Goals', icon: Target, onPress: onOpenGoals },
     { label: 'Recurring', icon: CalendarClock, onPress: onOpenBills },
-    { label: 'Groups', icon: UsersThree, onPress: onOpenGroups },
+    { label: 'Lists', icon: ListMusic, onPress: onOpenLists },
   ];
   return (
     <View accessibilityLabel={copy.label} style={{ gap: 8 }}>

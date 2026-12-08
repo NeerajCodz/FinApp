@@ -1,35 +1,31 @@
 # Finapp for ChatGPT
 
-The ChatGPT app/plugin package for the Finapp MCP server (`https://fin.neeraj.fyi/mcp`).
-Zip the contents of this folder (`plugin.json`, `mcp.json`, `assets/`) to upload it.
+This folder contains the ChatGPT connector package for the Finapp MCP server at **https://fin.neeraj.fyi/mcp**. Upload a ZIP containing **plugin.json**, **mcp.json**, and **assets/**.
 
-## Authentication: every registration method works
+## Configure the connector
 
-The authorization server (`https://fin.neeraj.fyi`) advertises all of these in
-`/.well-known/oauth-authorization-server` (also served at `/.well-known/openid-configuration`):
+In ChatGPT, create a custom connector in Developer Mode and use the MCP endpoint above with OAuth. Finapp supports:
 
-| ChatGPT setting                                   | What to enter                                                                                                                                                                                                                                                |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **CIMD** (recommended; the default in `mcp.json`) | Nothing. Finapp fetches and validates ChatGPT's client document and verifies its `private_key_jwt` assertions.                                                                                                                                               |
-| **Dynamic Client Registration**                   | Nothing. ChatGPT registers at `/oauth/register`.                                                                                                                                                                                                             |
-| **Your client credentials**                       | Create a client on <https://fin.neeraj.fyi/mcp/dashboard> → _OAuth setup_. Paste the client ID and secret, set the token auth method to the one you picked (`client_secret_basic` by default), and add ChatGPT's callback URL to the client's redirect URIs. |
+- Client ID Metadata Documents (the default setting in **mcp.json**).
+- Dynamic Client Registration at **/oauth/register**.
+- Credentials created in the Finapp MCP dashboard under **OAuth setup**.
 
-Common to all methods:
+The authorization server publishes OAuth discovery at **/.well-known/oauth-authorization-server**. The flow uses PKCE S256 and the **https://fin.neeraj.fyi/mcp** resource. Access tokens last one hour; this connector does not issue refresh tokens, so the client can start a new OAuth authorization when access expires. See [the MCP guide](../../docs/MCP_GUIDE.md) for current scope and deployment details.
 
-- PKCE `S256` and the `resource` parameter (`https://fin.neeraj.fyi/mcp`).
-- Refresh tokens (rotating, 60 days).
-- RFC 9207 `iss` on every authorization response, so ChatGPT uses its stable callback
-  `https://chatgpt.com/connector_platform_oauth_redirect`.
+Read access is required. Optional write scopes cover finance, social, groups, and personal data; users approve the requested permissions during consent.
 
-Scopes: `finapp:read` (always requested) plus `finapp:write:finance`, `finapp:write:social`,
-`finapp:write:groups` and `finapp:write:personal`.
+## Package icons
 
-## Domain verification
+**assets/logo.png** and **assets/composer-icon.png** use the approved black and volt F mark. Keep them square and within the connector’s 48–4096 pixel icon limit. The original vector and raster files are in [assets/logo](../../assets/logo/README.md).
 
-Set `OPENAI_APPS_CHALLENGE_TOKEN` in the web app's environment to the token ChatGPT shows. It's
-served as plain text at `https://fin.neeraj.fyi/.well-known/openai-apps-challenge`.
+## Verify the package
 
-## Icons
+Before uploading, confirm the manifest files and both PNGs are at the archive root in the expected structure:
 
-`assets/logo.png` and `assets/composer-icon.png` are both 1024×1024 PNGs, inside the 48–4096 px
-square limit.
+```sh
+cd integrations/chatgpt
+zip -r finapp-chatgpt.zip plugin.json mcp.json assets
+unzip -l finapp-chatgpt.zip
+```
+
+Do not include environment files, OAuth secrets, Convex deployment keys, or private signing keys in the connector archive.

@@ -103,6 +103,7 @@ export const WIDGET_DOMAINS: readonly WidgetDomain[] = [
   'balances',
   'accounts',
   'transactions',
+  'lists',
   'spending',
   'income',
   'cashflow',

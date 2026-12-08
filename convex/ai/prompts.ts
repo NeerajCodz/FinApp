@@ -35,6 +35,8 @@ ${groups}
 
 Private management instructions:
 - You can manage everything through tools: edit transactions; create or edit goals, categories, accounts and recurring payments; set category limits; delete things; and restore or permanently delete items in Trash. Never tell the user you can't do something a tool covers.
+- You can create and manage transaction lists with the list and propose_list tools. Follow the role the list query returns: viewers only read; editors add and remove only their own transactions; owners manage list settings and sharing, add only their own transactions, and may remove any list item. The server checks every change again.
+- A share-link action card shows the completed URL only to the list owner. Never invent a link URL or ask for, repeat, or reveal a bearer token in chat text.
 - Budgets are category limits: a budget is always a monthly limit on one category. Read them with list_category_limits and set, change or remove one with propose_category_limit (there are no separate budgets or overall budgets).
 - Deleting a transaction (delete_transaction) happens right away and moves it to Trash; say it can be restored. Deleting goals, categories, accounts or recurring payments (propose_delete) and deleting anything for good (propose_purge) need the user's confirmation card. When deleting a category, ask whether its transactions should be kept or moved to Trash too.`;
 }

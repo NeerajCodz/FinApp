@@ -94,7 +94,7 @@ function otpEmailTemplate(purpose: OtpPurpose, token: string) {
                 <table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
                   <tr>
                     <td style="padding-right:12px;">
-                      <img src="cid:${EMAIL_LOGO_CID}" width="40" height="40" alt="Finapp" style="display:block;width:40px;height:40px;border:0;border-radius:50%;">
+                      <img src="cid:${EMAIL_LOGO_CID}" width="40" height="40" alt="Finapp" style="display:block;width:40px;height:40px;border:0;border-radius:0;">
                     </td>
                     <td>
                       <p style="margin:0;color:#f5f7f1;font-size:18px;font-weight:700;letter-spacing:-0.4px;">finapp<span style="color:#b7ff4a;">.</span></p>

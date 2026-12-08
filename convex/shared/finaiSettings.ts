@@ -46,7 +46,7 @@ export function attachmentRetentionMs(retention: FinaiAttachmentRetention): numb
 }
 
 /** What FinAI may read. Each maps to a set of tools. */
-export const FINAI_DATA_SCOPES = ['money', 'planning', 'groups', 'people'] as const;
+export const FINAI_DATA_SCOPES = ['money', 'planning', 'groups', 'people', 'lists'] as const;
 
 export type FinaiTone = (typeof FINAI_TONES)[number];
 export type FinaiLength = (typeof FINAI_LENGTHS)[number];
@@ -90,7 +90,7 @@ export const FINAI_DEFAULTS: FinaiSettings = {
   customInstructions: '',
   aboutMe: '',
   useEmoji: false,
-  dataScopes: { money: true, planning: true, groups: true, people: true },
+  dataScopes: { money: true, planning: true, groups: true, people: true, lists: true },
   allowActions: true,
   allowChatMentions: true,
   autoCategorizeReceipts: true,
@@ -116,6 +116,30 @@ export const FINAI_SCOPE_TOOLS: Record<FinaiDataScope, readonly string[]> = {
   planning: ['list_category_limits', 'list_goals'],
   groups: ['list_groups', 'group_balances', 'group_expenses'],
   people: ['list_friends'],
+  lists: [
+    'list_transaction_lists',
+    'search_transaction_lists',
+    'view_transaction_list',
+    'list_transactions_for_list',
+    'list_archived_transaction_lists',
+    'list_transaction_lists_in_trash',
+    'propose_list_create',
+    'propose_list_update',
+    'propose_list_add_transactions',
+    'propose_list_remove_transaction',
+    'propose_list_share_with_user',
+    'propose_list_remove_member',
+    'propose_list_create_link',
+    'propose_list_rotate_link',
+    'propose_list_revoke_link',
+    'propose_list_archive',
+    'propose_list_unarchive',
+    'propose_list_remove_for_me',
+    'propose_list_trash',
+    'propose_list_leave',
+    'propose_list_restore',
+    'propose_list_purge',
+  ],
 };
 
 /** Merges a stored (possibly partial or older) record over the defaults, dropping bad values. */
@@ -145,6 +169,7 @@ export function resolveFinaiSettings(
       planning: bool(scopes.planning, true),
       groups: bool(scopes.groups, true),
       people: bool(scopes.people, true),
+      lists: bool(scopes.lists, true),
     },
     allowActions: bool(value.allowActions, FINAI_DEFAULTS.allowActions),
     allowChatMentions: bool(value.allowChatMentions, FINAI_DEFAULTS.allowChatMentions),
@@ -168,10 +193,10 @@ const DIRECT_ACTION_TOOLS = ['delete_transaction', 'restore_from_trash'];
 
 /** Whether a tool is allowed by these settings (unknown tools follow their family). */
 export function finaiToolAllowed(settings: FinaiSettings, toolName: string): boolean {
+  for (const scope of FINAI_DATA_SCOPES)
+    if (FINAI_SCOPE_TOOLS[scope].includes(toolName) && !settings.dataScopes[scope]) return false;
   if (toolName.startsWith('propose_') || DIRECT_ACTION_TOOLS.includes(toolName))
     return settings.allowActions;
-  for (const scope of FINAI_DATA_SCOPES)
-    if (FINAI_SCOPE_TOOLS[scope].includes(toolName)) return settings.dataScopes[scope];
   return true;
 }
 

@@ -14,7 +14,7 @@ import {
   versionRows,
   type UpdateState,
 } from '@finapp/ui/version';
-import { CoinLogo } from '@/components/brand/CoinLogo';
+import { FinappLogo } from '@finapp/ui/finance';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useAppUpdate } from '@/providers/UpdateProvider';
 import { toast } from '@/lib/toast';
@@ -63,7 +63,7 @@ export default function AboutRoute() {
 
   return (
     <AboutScreen
-      logo={<CoinLogo size={150} interactive />}
+      logo={<FinappLogo size={150} decorative />}
       productVersion={PRODUCT_VERSION}
       channel={RELEASE_CHANNEL}
       rows={rows}

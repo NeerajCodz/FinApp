@@ -241,6 +241,23 @@ Good starting points: `finapp.finance.overview`,
 | `finapp.finance.analytics.summary`       | Spending analytics                 | read          |                            |
 | `finapp.finance.dashboard.summary`       | Summarize one page of transactions | read          |                            |
 
+Transaction lists are also available through `finapp.finance.lists.list` and
+`.search`, `.archived`, `.get`, `.create`, `.update`, `.items.add`,
+`.items.remove`, `.people.set`, `.people.remove`, `.leave`, `.links.create`,
+`.links.rotate`, `.links.revoke`, `.links.revoke_legacy`, `.archive`,
+`.unarchive`, `.remove_for_me`, `.trash`, `.trash.restore`, and `.trash.purge`.
+Reads use `read`; changes use `write:finance`. List roles are checked by FinApp:
+viewers can only read, editors can add/remove their own transactions, and owners
+can manage sharing/settings and remove any list item. Underlying transactions
+remain in their owners' records when a list is trashed or purged. Ordinary list
+reads redact link bearer tokens; an owner receives a share URL only after
+explicitly creating or refreshing a link. Public link pages remain available on
+the FinApp web and mobile apps without sign-in.
+
+FinAI has a separate **Transaction lists** data-scope toggle. List actions are
+prepared for confirmation and require both that scope and **Prepare actions**;
+confirmation checks the current settings again.
+
 #### Groups
 
 | Tool                                     | Purpose                       | Scope        | Notes                  |

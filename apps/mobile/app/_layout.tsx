@@ -28,7 +28,7 @@ import { LocalSyncProvider, useLocalSync } from '@/providers/LocalSyncProvider';
 import { NotificationEffects } from '@/components/notifications/NotificationEffects';
 import { AppLockProvider } from '@/lib/security/AppLockProvider';
 import { readValidatedLocalUserId } from '@/local/identity';
-import { isMcpReturnPath } from '@/lib/authRoutes';
+import { isAuthReturnPath } from '@/lib/authRoutes';
 import { AppErrorBoundary, StaticErrorFallback } from '@/components/AppErrorBoundary';
 
 const configuredConvexUrl =
@@ -92,7 +92,10 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAuthRoute = segments[0] === '(auth)';
   const publicProfileRoute = pathname.startsWith('/@') && !pathname.startsWith('/@@');
-  const publicListRoute = pathname.startsWith('/shared-list/');
+  const publicListRoute =
+    pathname.startsWith('/shared-list/') ||
+    pathname.startsWith('/list/shared/') ||
+    pathname.startsWith('/lists/shared/');
   const invitationRoute = pathname === '/group/invite';
   const privateRoute =
     !isAuthRoute && !publicProfileRoute && !publicListRoute && !invitationRoute && !localUserId;
@@ -124,7 +127,11 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       !invitationRoute &&
       (connection.isWebSocketConnected || cachedIdentity === null)
     )
-      router.replace('/(auth)/welcome');
+      router.replace(
+        isAuthReturnPath(pathname)
+          ? { pathname: '/(auth)/welcome', params: { next: pathname } }
+          : '/(auth)/welcome',
+      );
   }, [
     publicProfileRoute,
     publicListRoute,
@@ -135,13 +142,14 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     isAuthenticated,
     isLoading,
     localUserId,
+    pathname,
     router,
   ]);
   // Signed in already: the welcome and sign-in screens aren't for you.
   const entryRoute =
     isAuthRoute &&
     ['welcome', 'sign-in', 'sign-up'].includes(String((segments as string[])[1] ?? '')) &&
-    !isMcpReturnPath(rawNext);
+    !isAuthReturnPath(rawNext);
   React.useEffect(() => {
     if (!isLoading && isAuthenticated && entryRoute) router.replace('/(tabs)');
   }, [entryRoute, isAuthenticated, isLoading, router]);
@@ -156,7 +164,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 
   return (
     <AppLockProvider
-      userId={invitationRoute && !isAuthenticated ? null : localUserId}
+      userId={!isAuthenticated && (invitationRoute || publicListRoute) ? null : localUserId}
       authRoute={isAuthRoute}
     >
       {children}

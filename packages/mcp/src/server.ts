@@ -14,6 +14,7 @@ import {
   type WidgetId,
 } from './toolkit';
 import { financeTools } from './tools/finance';
+import { listTools } from './tools/lists';
 import { groupTools } from './tools/groups';
 import { personalTools } from './tools/personal';
 import { socialTools } from './tools/social';
@@ -23,7 +24,7 @@ export const MCP_SERVER_VERSION = '2.0.0';
 
 const domainDescriptions: Record<ToolDomain, string> = {
   finance:
-    'Transactions (search, detail, line items), accounts, categories and their monthly limits (budgets), goals, recurring rules, Trash, overview and analytics.',
+    'Transactions (search, detail, line items), lists (browse, share and manage access), accounts, categories and their monthly limits (budgets), goals, recurring rules, Trash, overview and analytics.',
   groups:
     'Shared groups: settings, members and roles, ownership, invitations, expenses (create/edit/delete/history), balances, settle-up, settlements, reminders and chat (read, send, react, pin, mark read).',
   social:
@@ -44,6 +45,9 @@ const filterHints: Record<ToolDomain, string[]> = {
     'maxAmountMinor',
     'limit',
     'cursor',
+    'listId',
+    'linkToken',
+    'role',
   ],
   groups: ['groupId', 'startAt', 'endAt', 'limit', 'cursor'],
   social: ['direction', 'conversationId', 'startAt', 'endAt', 'limit', 'cursor'],
@@ -53,6 +57,7 @@ const filterHints: Record<ToolDomain, string[]> = {
 function allTools(client: ConvexHttpClient): AnyToolSpec[] {
   return [
     ...financeTools(client),
+    ...listTools(client),
     ...groupTools(client),
     ...socialTools(client),
     ...personalTools(client),
@@ -176,10 +181,10 @@ export function createMcpServer(
     {
       instructions: [
         'FinApp is a personal finance and bill-splitting app. Call finapp.catalog (or a finapp.<domain>.parent tool) to discover tools.',
-        'Good starting points: finapp.finance.overview, finapp.finance.transactions.list, finapp.groups.list then finapp.groups.balances.',
+        'Good starting points: finapp.finance.overview, finapp.finance.transactions.list, finapp.finance.lists.list, finapp.groups.list then finapp.groups.balances.',
         'Money is always integer minor units as strings (amountMinor) plus a *Formatted display string; never send floats.',
         'Fetch one bounded page at a time with explicit windows; use nextCursor to continue.',
-        'Writes need the matching granted scope. Confirm with the user before any write. Destructive tools (archiving goals, categories or accounts; removing friends or group members; leaving a group or transferring its ownership; purging or emptying Trash) require confirm: true; deleted finance records go to the Trash and can be restored.',
+        'Writes need the matching granted scope. Confirm with the user before any write. Destructive tools (archiving goals, categories or accounts; removing friends or group members; leaving a group or transferring its ownership; removing a list item; refreshing or revoking a share link; moving a list to Trash; purging or emptying Trash) require confirm: true. Trashing a list never deletes its transactions.',
       ].join(' '),
     },
   );

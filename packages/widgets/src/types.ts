@@ -5,6 +5,7 @@ export type WidgetDomain =
   | 'balances'
   | 'accounts'
   | 'transactions'
+  | 'lists'
   | 'spending'
   | 'income'
   | 'cashflow'

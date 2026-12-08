@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ThemeProvider } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { SignInForm } from '@/components/auth/SignInForm';
 
 export function McpLoginScreen() {
@@ -23,6 +24,7 @@ export function McpLoginScreen() {
         </a>
         <header className="mcp-access-header">
           <Link className="mcp-access-brand" href="/mcp/dashboard">
+            <FinappLogo size={42} decorative />
             finapp<span>MCP</span>
           </Link>
           <Link className="mcp-access-back" href="/mcp/dashboard">

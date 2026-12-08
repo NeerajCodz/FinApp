@@ -1,42 +1,49 @@
-# Finapp admin console
+# Admin console
 
-Staff console for Finapp: usage analytics, users and groups (metadata only), bans, security,
-Discord-style roles, support tickets with AI triage, reports, announcements and the audit log.
-It uses the same Convex deployment and Convex Auth as `apps/web`; staff sign in with their Finapp
-account. See [PRIVACY.md](./PRIVACY.md) for exactly what staff can and can't see.
+The admin app is a separate Next.js staff console for analytics, user and group metadata, security, staff roles, support tickets, reports, announcements, and audit events. It uses the same Convex deployment and account authentication as the web app. Read [PRIVACY.md](./PRIVACY.md) for staff data boundaries.
+
+The admin logo uses the inverse Finapp mark: a black F on the volt **#B7FF4A** background. Its source is in [`assets/logo/finapp-logo-admin.svg`](../../assets/logo/finapp-logo-admin.svg).
 
 ## Run locally
 
+Start Convex and the dashboard, set **NEXT_PUBLIC_CONVEX_URL** in the app’s local environment, and run:
+
 ```sh
-bun install
-NEXT_PUBLIC_CONVEX_URL=https://<deployment>.convex.cloud bun run dev:admin   # http://localhost:3001
+bun run dev:admin
 ```
+
+The console listens on port 3001. It shares the default port with the docs site.
 
 ## Convex environment
 
-| Variable          | Required    | Purpose                                                                                                                       |
-| ----------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `ADMIN_DATA_KEY`  | Recommended | 32 random bytes, base64. Encrypts tickets, reports, notes and ban reasons. Falls back to a key derived from `AI_KEYS_SECRET`. |
-| `ADMIN_HASH_SALT` | Optional    | Salt for hashing failed sign-in identifiers. Defaults to the data key.                                                        |
-| `GEMINI_API_KEY`  | Optional    | Already used by FinAI; enables ticket triage, summaries and suggested replies.                                                |
+| Variable        | Use                                                                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ADMIN_DATA_KEY  | Recommended 32 random bytes, base64; encrypts tickets, reports, notes, and ban reasons. If omitted, the server derives a key from **AI_KEYS_SECRET**. |
+| ADMIN_HASH_SALT | Optional salt for hashing failed sign-in identifiers; defaults to the data key.                                                                       |
+| GEMINI_API_KEY  | Optional; enables FinAI-assisted ticket triage, summaries, and suggested replies.                                                                     |
+
+Set secrets on the Convex deployment rather than committing them:
 
 ```sh
 bunx convex env set ADMIN_DATA_KEY "$(openssl rand -base64 32)"
 ```
 
-## Make the first owner
+## First staff owner
 
-Roles are granted to existing Finapp usernames. Bootstrap the first owner from a terminal (this
-also creates the default Admin, Moderator and Support roles):
+Bootstrap an existing username. This also creates the default Admin, Moderator, and Support roles:
 
 ```sh
 bunx convex run admin/roles:bootstrapOwner '{"username":"your_username"}'
 ```
 
-Everyone else gets roles from the console's Roles page.
+Other staff roles are managed in the console. Protect accounts with two-factor sign-in.
 
-## Deploy (Vercel)
+## Checks and deployment
 
-Create a separate Vercel project with root directory `apps/admin`, framework Next.js, install
-command `bun install` and build command `bun run build`. Set `NEXT_PUBLIC_CONVEX_URL` to the same
-deployment as the web app. Vercel Analytics and Speed Insights are included.
+```sh
+bun run typecheck:admin
+bun run --cwd apps/admin lint
+bun run build:admin
+```
+
+Deploy as a separate Vercel project with **apps/admin** as its root, **bun install** as the install command, and **bun run build** as the build command. Configure **NEXT_PUBLIC_CONVEX_URL** to target the same deployment as the web app.

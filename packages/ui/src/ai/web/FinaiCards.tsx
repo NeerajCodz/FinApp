@@ -6,7 +6,7 @@
  * directly if the A2UI processor rejects a payload.
  */
 import React from 'react';
-import { ArrowRight, CheckCircle, Sparkle, XCircle } from '@phosphor-icons/react';
+import { ArrowRight, CheckCircle, CopySimple, Sparkle, XCircle } from '@phosphor-icons/react';
 import { ThinkingOrb } from '../../web/ThinkingOrb';
 import {
   actionStatusLabel,
@@ -193,6 +193,7 @@ export function ActionCardView({
   onConfirm,
   onCancel,
 }: Props<'ActionCard'> & { onConfirm?: () => void; onCancel?: () => void }) {
+  const [copied, setCopied] = React.useState(false);
   const { actions, busy, onDecide } = React.useContext(FinaiActionsContext);
   const state = actions.get(actionId);
   const status = state?.status ?? 'pending';
@@ -249,6 +250,53 @@ export function ActionCardView({
         </div>
       ) : status === 'pending' && state && !state.canDecide ? (
         <p className={styles.caption}>Waiting for the person who asked to confirm.</p>
+      ) : null}
+      {status === 'done' && state?.resultUrl ? (
+        <div>
+          <p className={styles.caption}>Your share link is ready.</p>
+          <a
+            href={state.resultUrl}
+            target="_blank"
+            rel="noreferrer"
+            style={{
+              display: 'block',
+              marginTop: 4,
+              color: 'var(--finapp-primary)',
+              fontSize: 13,
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {state.resultUrl}
+          </a>
+          <div className={styles.actionButtons} style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(state.resultUrl!)
+                  .then(() => setCopied(true))
+                  .catch(() => setCopied(false));
+              }}
+            >
+              <CopySimple size={16} weight="bold" /> {copied ? 'Copied' : 'Copy link'}
+            </button>
+            <a
+              className={styles.primary}
+              href={state.resultUrl}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                textDecoration: 'none',
+              }}
+            >
+              Open list
+            </a>
+          </div>
+        </div>
       ) : null}
     </section>
   );

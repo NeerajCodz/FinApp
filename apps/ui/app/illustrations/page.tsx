@@ -10,7 +10,7 @@ export default function IllustrationsPage() {
       <PageHeader
         eyebrow="Illustrations"
         title="Illustrations gallery"
-        lede="Empty-state and onboarding scenes, the brand coin and the avatar set. Illustrations use theme tokens only, so switch the theme or accent and watch them follow."
+        lede="Empty-state and onboarding scenes, the Finapp mark, and the avatar set. Illustrations use theme tokens only, so switch the theme or accent and watch them follow."
       />
       <IllustrationsGallery />
     </div>

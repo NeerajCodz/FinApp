@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { ArrowLeft } from 'lucide-react';
 import { Button, InputOTP } from '@finapp/ui/web';
+import { FinappLogo } from '@finapp/ui/finance';
 import { safeMcpReturnPath } from '@/lib/authRoutes';
 
 export default function VerifyPage() {
@@ -54,9 +55,7 @@ export default function VerifyPage() {
       <section className="auth-content" aria-labelledby="auth-title">
         <div className="auth-topline">
           <Link href="/" className="brand auth-brand" aria-label="Finapp home">
-            <span className="brand-mark" aria-hidden="true">
-              F
-            </span>
+            <FinappLogo size={28} decorative />
             <span>finapp</span>
           </Link>
           <Link href="/sign-in" className="auth-home-link">

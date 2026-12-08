@@ -5,7 +5,7 @@
  * dispatch the catalog's `finai.confirm` / `finai.cancel` events to `onDecide`.
  */
 import React from 'react';
-import { View } from 'react-native';
+import { Share, View } from 'react-native';
 import { ArrowRight, CheckCircle, Sparkle, XCircle } from 'phosphor-react-native';
 import { Button, ThinkingOrb, Typography, useTheme } from '@finapp/ui/native';
 import { withAlpha, type ThemeTokens } from '../../tokens';
@@ -190,6 +190,21 @@ function ActionCard({
         </View>
       ) : status === 'pending' && state && !state.canDecide ? (
         <Typography variant="caption">Waiting for the person who asked to confirm.</Typography>
+      ) : null}
+      {status === 'done' && state?.resultUrl ? (
+        <View style={{ gap: 8 }}>
+          <Typography variant="caption">Your share link is ready.</Typography>
+          <Typography variant="small" numberOfLines={2} style={{ color: tokens.primary }}>
+            {state.resultUrl}
+          </Typography>
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() => void Share.share({ message: state.resultUrl! }).catch(() => undefined)}
+          >
+            Share link
+          </Button>
+        </View>
       ) : null}
     </Card>
   );

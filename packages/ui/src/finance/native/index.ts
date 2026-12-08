@@ -5,6 +5,7 @@ export {
 } from '../groupInvitationExpiry';
 export { DEFAULT_GROUP_COLOR } from '../groupColor';
 export { FinanceBrand } from './FinanceBrand';
+export { FinappLogo } from './FinappLogo';
 export { LockScreen, type LockScreenPerson } from './LockScreen';
 export {
   FinanceEmptyState,
