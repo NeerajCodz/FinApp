@@ -1,0 +1,602 @@
+[
+  {
+    "category": "banner",
+    "name": "02-web-banner-1920x1080",
+    "width": 1920,
+    "height": 1080,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "banner",
+    "name": "04-social-header-1500x500",
+    "width": 1500,
+    "height": 500,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "banner",
+    "name": "05-open-graph-1200x630",
+    "width": 1200,
+    "height": 630,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "poster",
+    "name": "01-launch-poster-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "poster",
+    "name": "06-feature-spending-1080x1080",
+    "width": 1080,
+    "height": 1080,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "poster",
+    "name": "07-feature-savings-1080x1080",
+    "width": 1080,
+    "height": 1080,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "poster",
+    "name": "08-feature-shared-1080x1080",
+    "width": 1080,
+    "height": 1080,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "marketing",
+    "name": "03-social-square-1080x1080",
+    "width": 1080,
+    "height": 1080,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "marketing",
+    "name": "09-story-1080x1920",
+    "width": 1080,
+    "height": 1920,
+    "design": "Original approved campaign",
+    "kind": "original"
+  },
+  {
+    "category": "banner",
+    "name": "github-readme-hero-1600x800",
+    "width": 1600,
+    "height": 800,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "github-readme-hero-compact-1600x600",
+    "width": 1600,
+    "height": 600,
+    "design": "Minimal brand hero",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "github-readme-hero-volt-1600x800",
+    "width": 1600,
+    "height": 800,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "github-social-preview-1280x640",
+    "width": 1280,
+    "height": 640,
+    "design": "Minimal brand hero",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "github-social-preview-volt-1280x640",
+    "width": 1280,
+    "height": 640,
+    "design": "Minimal brand hero",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "website-hero-ultrawide-2560x1080",
+    "width": 2560,
+    "height": 1080,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "website-hero-4k-3840x2160",
+    "width": 3840,
+    "height": 2160,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "website-hero-1440-1440x810",
+    "width": 1440,
+    "height": 810,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "google-play-feature-1024x500",
+    "width": 1024,
+    "height": 500,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "og-card-volt-1200x630",
+    "width": 1200,
+    "height": 630,
+    "design": "Minimal brand hero",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "release-announcement-1920x1080",
+    "width": 1920,
+    "height": 1080,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "linkedin-landscape-1200x627",
+    "width": 1200,
+    "height": 627,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "x-post-landscape-1600x900",
+    "width": 1600,
+    "height": 900,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "spending-banner-1920x1080",
+    "width": 1920,
+    "height": 1080,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "savings-banner-1920x1080",
+    "width": 1920,
+    "height": 1080,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "shared-expenses-banner-1920x1080",
+    "width": 1920,
+    "height": 1080,
+    "design": "Wide editorial product preview",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "linkedin-cover-1584x396",
+    "width": 1584,
+    "height": 396,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "facebook-cover-820x312",
+    "width": 820,
+    "height": 312,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "x-header-volt-1500x500",
+    "width": 1500,
+    "height": 500,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "community-header-1920x480",
+    "width": 1920,
+    "height": 480,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "docs-header-1200x300",
+    "width": 1200,
+    "height": 300,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "ultrawide-hero-2560x640",
+    "width": 2560,
+    "height": 640,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "display-leaderboard-728x90",
+    "width": 728,
+    "height": 90,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "display-billboard-970x250",
+    "width": 970,
+    "height": 250,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "mobile-banner-320x100",
+    "width": 320,
+    "height": 100,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "mobile-leaderboard-320x50",
+    "width": 320,
+    "height": 50,
+    "design": "Compact identity banner",
+    "kind": "expanded"
+  },
+  {
+    "category": "banner",
+    "name": "youtube-channel-art-2560x1440",
+    "width": 2560,
+    "height": 1440,
+    "design": "Centered channel-safe header concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "github-readme-product-poster-1000x1400",
+    "width": 1000,
+    "height": 1400,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "github-readme-product-poster-volt-1000x1400",
+    "width": 1000,
+    "height": 1400,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "print-a4-launch-2480x3508",
+    "width": 2480,
+    "height": 3508,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "print-a3-brand-3508x4961",
+    "width": 3508,
+    "height": 4961,
+    "design": "Brand manifesto",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "print-a4-feature-overview-2480x3508",
+    "width": 2480,
+    "height": 3508,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "launch-2x3-1200x1800",
+    "width": 1200,
+    "height": 1800,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "launch-3x4-1080x1440",
+    "width": 1080,
+    "height": 1440,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "feature-analytics-portrait-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "feature-offline-portrait-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "feature-privacy-portrait-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "brand-manifesto-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Brand manifesto",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "savings-poster-portrait-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "poster",
+    "name": "shared-expenses-poster-portrait-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Editorial product poster",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "instagram-feed-launch-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "instagram-feed-volt-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "instagram-story-safe-1080x1920",
+    "width": 1080,
+    "height": 1920,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "reels-cover-safe-1080x1920",
+    "width": 1080,
+    "height": 1920,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "pinterest-pin-1000x1500",
+    "width": 1000,
+    "height": 1500,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "social-square-privacy-1080x1080",
+    "width": 1080,
+    "height": 1080,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "social-square-offline-1080x1080",
+    "width": 1080,
+    "height": 1080,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "carousel-01-overview-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "carousel-02-spending-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "carousel-03-savings-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "carousel-04-shared-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "carousel-05-privacy-1080x1350",
+    "width": 1080,
+    "height": 1350,
+    "design": "Social campaign artboard",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "android-promo-home-1080x1920",
+    "width": 1080,
+    "height": 1920,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "android-promo-goals-1080x1920",
+    "width": 1080,
+    "height": 1920,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "android-promo-groups-1080x1920",
+    "width": 1080,
+    "height": 1920,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "iphone-large-concept-home-1320x2868",
+    "width": 1320,
+    "height": 2868,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "iphone-large-concept-goals-1320x2868",
+    "width": 1320,
+    "height": 2868,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "iphone-large-concept-groups-1320x2868",
+    "width": 1320,
+    "height": 2868,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "iphone-medium-concept-home-1206x2622",
+    "width": 1206,
+    "height": 2622,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "iphone-medium-concept-goals-1206x2622",
+    "width": 1206,
+    "height": 2622,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "iphone-medium-concept-groups-1206x2622",
+    "width": 1206,
+    "height": 2622,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "tablet-promo-concept-2048x2732",
+    "width": 2048,
+    "height": 2732,
+    "design": "Mobile promotional concept",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "display-medium-rectangle-300x250",
+    "width": 300,
+    "height": 250,
+    "design": "Display advertisement layout",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "display-large-rectangle-336x280",
+    "width": 336,
+    "height": 280,
+    "design": "Display advertisement layout",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "display-half-page-300x600",
+    "width": 300,
+    "height": 600,
+    "design": "Display advertisement layout",
+    "kind": "expanded"
+  },
+  {
+    "category": "marketing",
+    "name": "display-skyscraper-160x600",
+    "width": 160,
+    "height": 600,
+    "design": "Display advertisement layout",
+    "kind": "expanded"
+  }
+]

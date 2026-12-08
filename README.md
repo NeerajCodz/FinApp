@@ -31,6 +31,7 @@ FinApp is a personal finance app for the web and mobile. It brings accounts, tra
 | assets/banner        | Web banners, README artwork, and social preview exports                 |
 | assets/poster        | Product posters and campaign artwork                                    |
 | assets/marketing     | Social, mobile-promo, and marketing exports                             |
+| assets/manifest.json | Export catalog for the 75 source artboards                               |
 | docs                 | Development, MCP, and release guides                                   |
 | apps/web/public/og   | Web Open Graph preview image                                             |
 
