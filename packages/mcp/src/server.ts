@@ -184,7 +184,7 @@ export function createMcpServer(
         'Good starting points: finapp.finance.overview, finapp.finance.transactions.list, finapp.finance.lists.list, finapp.groups.list then finapp.groups.balances.',
         'Money is always integer minor units as strings (amountMinor) plus a *Formatted display string; never send floats.',
         'Fetch one bounded page at a time with explicit windows; use nextCursor to continue.',
-        'Writes need the matching granted scope. Confirm with the user before any write. Destructive tools (archiving goals, categories or accounts; removing friends or group members; leaving a group or transferring its ownership; removing a list item; refreshing or revoking a share link; moving a list to Trash; purging or emptying Trash) require confirm: true. Trashing a list never deletes its transactions.',
+        'Writes need the matching granted scope. Confirm with the user before any write. Destructive tools (archiving goals, categories or accounts; removing friends or group members; leaving a group or transferring its ownership; removing a list item; refreshing or revoking a share link; moving transactions or lists to Trash) require confirm: true. MCP can list and restore Trash, but has no permanent-delete or retention-control tools. Trashing a list never deletes its transactions.',
       ].join(' '),
     },
   );

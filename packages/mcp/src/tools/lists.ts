@@ -421,17 +421,4 @@ export const listTools: ToolFactory = (client) => [
     input: { listId: docId('Transaction list') },
     run: (args) => client.mutation(api.trash.restore, { kind: 'list', id: args.listId }),
   }),
-  defineTool({
-    name: 'finapp.finance.lists.trash.purge',
-    title: 'Permanently delete a list from Trash',
-    description:
-      'Permanently remove a trashed list and its access/item relations, never its underlying transactions.',
-    scope: 'finapp:write:finance',
-    destructive: true,
-    input: {
-      listId: docId('Transaction list'),
-      confirm: confirm('permanently delete this list from Trash'),
-    },
-    run: (args) => client.mutation(api.trash.purge, { kind: 'list', id: args.listId }),
-  }),
 ];
