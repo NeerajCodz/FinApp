@@ -7,6 +7,7 @@ import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
 import { EntityColorPicker, EntityIcon, EntityIconPicker } from '@finapp/ui/finance';
+import { listRole } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
 
 type ListId = Id<'transactionLists'>;
@@ -186,7 +187,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
   const [error, setError] = React.useState('');
 
   React.useEffect(() => {
-    if (!list || list.access !== 'owner' || list.id !== listId) return;
+    if (!list || listRole(list) !== 'owner' || list.id !== listId) return;
     setName(list.name);
     setDescription(list.description ?? '');
     setIcon(list.icon ?? 'phosphor:ListBullets');
@@ -268,7 +269,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         <Typography variant="small">Loading list…</Typography>
       </View>
     );
-  if (id && (!list || list.access !== 'owner'))
+  if (id && (!list || listRole(list) !== 'owner'))
     return (
       <View style={{ flex: 1, padding: 20, backgroundColor: tokens.background }}>
         <Typography variant="body">This list can’t be edited from this account.</Typography>
@@ -563,7 +564,7 @@ export function ListDetailScreen({ listId }: { listId: string }) {
   const [notice, setNotice] = React.useState('');
 
   React.useEffect(() => {
-    if (!list || list.access !== 'owner') return;
+    if (!list || listRole(list) !== 'owner') return;
     setMode(list.shareMode);
     setRecipients(
       (list.recipients ?? [])
@@ -596,7 +597,7 @@ export function ListDetailScreen({ listId }: { listId: string }) {
     );
 
   const currentList = list;
-  const owner = list.access === 'owner';
+  const owner = listRole(list) === 'owner';
   const link =
     owner && list.publicToken ? `https://fin.neeraj.fyi/shared-list/${list.publicToken}` : '';
 
