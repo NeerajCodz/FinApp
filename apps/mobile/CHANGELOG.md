@@ -1,5 +1,10 @@
 # Mobile app (@finapp/mobile)
 
+## 1.13.2
+
+- Restore owner actions and correct shared badges and access labels.
+- Add list analytics for signed-in lists and public share links.
+
 ## 1.13.0
 
 ### Minor Changes

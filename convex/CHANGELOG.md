@@ -2,6 +2,11 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.13.2
+
+- Keep list ownership independent of a user's directory flags and validate ownership transfers against effective access.
+- Project private contributor labels for analytics and report active sharing consistently.
+
 ## 1.13.0
 
 - Schema 11: add owner-managed transaction lists, ordered items and explicit account/email grants.
