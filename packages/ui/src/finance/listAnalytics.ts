@@ -1,4 +1,5 @@
 import type { AnalyticsBreakdownItem, AnalyticsBucket } from '@convex/analytics/domain';
+import { toMajor } from '../analytics/chart-utils';
 
 export type ListAnalyticsItem = {
   id: string;
@@ -163,4 +164,10 @@ export function summarizeList(items: readonly ListAnalyticsItem[]) {
     people: [...people.values()].sort((left, right) => right.count - left.count),
     types: [...types].map(([type, count]) => ({ label: typeLabels[type] ?? type, count })),
   };
+}
+
+export function listCashFlowAmounts(summary: MoneyTotals & { netMinor: bigint }, currency: string) {
+  return [summary.incomeMinor, summary.expenseMinor, summary.netMinor].map((amount) =>
+    toMajor(amount, currency),
+  );
 }

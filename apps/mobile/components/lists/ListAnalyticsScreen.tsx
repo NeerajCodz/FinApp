@@ -12,8 +12,8 @@ import {
   BreakdownDonut,
   CashFlowChart,
 } from '@finapp/ui/analytics';
-import { ColumnChart } from '@finapp/ui/charts';
-import type { ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
+import { ColumnChart, compactMoney, fullMoney } from '@finapp/ui/charts';
+import { listCashFlowAmounts, type ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
 import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { Empty, FilterSheet, IconButton, Typography, useTheme } from '@finapp/ui/native';
@@ -147,14 +147,30 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
           },
         ]}
       />
-      {list.showDateTime ? (
-        <AnalyticsChartPanel
-          title="Cash flow"
-          description="Income includes refunds. Transfers and adjustments appear in transaction activity."
-        >
+      <AnalyticsChartPanel
+        title="Cash flow"
+        description="Income includes refunds. Transfers and adjustments appear in transaction activity."
+      >
+        {summary.buckets.length ? (
           <CashFlowChart buckets={summary.buckets} currency={currency} />
-        </AnalyticsChartPanel>
-      ) : null}
+        ) : (
+          <ColumnChart
+            labels={['Income', 'Expenses', 'Net']}
+            series={[
+              {
+                id: 'totals',
+                label: 'Cash flow',
+                color: tokens.primary,
+                values: listCashFlowAmounts(summary, currency),
+              },
+            ]}
+            caption={`Cash flow totals in ${currency}`}
+            format={(value) => fullMoney(value, currency)}
+            axisFormat={(value) => compactMoney(value, currency)}
+            showLegend={false}
+          />
+        )}
+      </AnalyticsChartPanel>
       <AnalyticsChartPanel title="Transaction mix" description="Number of transactions by type">
         <ColumnChart
           labels={summary.types.map(({ label }) => label)}
