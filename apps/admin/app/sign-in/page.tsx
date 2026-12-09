@@ -4,7 +4,6 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { useAction, useConvexAuth } from 'convex/react';
-import { ShieldCheck } from 'lucide-react';
 import { Button, Input, Label } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { api } from '@convex/_generated/api';
