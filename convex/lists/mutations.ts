@@ -3,7 +3,13 @@ import { mutation, type MutationCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { requireUser } from '../shared/auth';
 import { createNotification } from '../notifications/mutations';
-import { requireListAccess, requireListOwner, type ListRole } from './access';
+import {
+  getListAccess,
+  isIntrinsicListOwner,
+  requireListAccess,
+  requireListOwner,
+  type ListRole,
+} from './access';
 
 const MAX_ITEMS = 300;
 const MAX_RECIPIENTS = 100;
@@ -157,7 +163,7 @@ async function sharesForRecipient(
   return all.filter(
     (share) =>
       (recipient.userId && share.userId === recipient.userId) ||
-      (normalizedEmail && share.email?.trim().toLowerCase() === normalizedEmail),
+      (!share.userId && normalizedEmail && share.email?.trim().toLowerCase() === normalizedEmail),
   );
 }
 
@@ -194,18 +200,18 @@ async function activeOwnerIds(
   if (list.creatorLeftAt === undefined) ids.add(String(creatorId));
   for (const share of shares) {
     if (share.role !== 'owner') continue;
-    if (share.userId) {
-      const owner = await ctx.db.get(share.userId);
-      if (owner && owner.deletedAt === undefined) ids.add(String(share.userId));
-      continue;
-    }
     const email = share.email?.trim().toLowerCase();
-    if (!email) continue;
-    const owner = await ctx.db
-      .query('users')
-      .withIndex('email', (q) => q.eq('email', email))
-      .unique();
-    if (owner && owner.deletedAt === undefined) ids.add(String(owner._id));
+    const owner = share.userId
+      ? await ctx.db.get(share.userId)
+      : email
+        ? await ctx.db
+            .query('users')
+            .withIndex('email', (q) => q.eq('email', email))
+            .unique()
+        : null;
+    if (!owner || owner.deletedAt !== undefined || ids.has(String(owner._id))) continue;
+    const access = await getListAccess(ctx, list._id, owner);
+    if (access?.role === 'owner') ids.add(String(owner._id));
   }
   return ids;
 }
@@ -229,7 +235,7 @@ async function ensureOtherOwnerRemains(
       ? ctx.db.normalizeId('users', remaining[0])
       : null;
   if (!nextPrimaryId) throw new Error('LIST_MUST_HAVE_AN_OWNER');
-  return { shares, nextPrimaryId };
+  return nextPrimaryId;
 }
 
 async function clearRemovedState(
@@ -257,16 +263,17 @@ async function upsertMember(
 ) {
   const existing = await sharesForRecipient(ctx, list._id, recipient);
   const creatorId = list.creatorId ?? list.ownerId;
-  const isCreator = recipient.userId === creatorId;
+  const isCreator = recipient.userId === creatorId && list.creatorLeftAt === undefined;
   if (isCreator && role !== 'owner') throw new Error('CREATOR_ROLE_LOCKED');
+  if (recipient.userId && role === 'owner' && isIntrinsicListOwner(list, recipient.userId))
+    return 'updated';
   let nextPrimaryId: Id<'users'> | undefined;
   if (
     (existing.some((share) => share.role === 'owner') || recipient.userId === list.ownerId) &&
     role !== 'owner' &&
     recipient.userId
   ) {
-    const owners = await ensureOtherOwnerRemains(ctx, list, recipient.userId);
-    nextPrimaryId = owners.nextPrimaryId;
+    nextPrimaryId = await ensureOtherOwnerRemains(ctx, list, recipient.userId);
   }
   const target = existing[0];
   if (target) {
@@ -505,11 +512,12 @@ export const removeMember = mutation({
     const recipient = await resolveRecipient(ctx, args.recipient);
     const creatorId = list.creatorId ?? list.ownerId;
     if (recipient.userId === user._id) throw new Error('USE_LIST_LEAVE_ACTION');
-    if (recipient.userId === creatorId) throw new Error('CREATOR_ROLE_LOCKED');
+    if (recipient.userId === creatorId && list.creatorLeftAt === undefined)
+      throw new Error('CREATOR_ROLE_LOCKED');
     const shares = await sharesForRecipient(ctx, list._id, recipient);
     const removingPrimary = recipient.userId === list.ownerId;
     if ((shares.some((share) => share.role === 'owner') || removingPrimary) && recipient.userId) {
-      const { nextPrimaryId } = await ensureOtherOwnerRemains(ctx, list, recipient.userId);
+      const nextPrimaryId = await ensureOtherOwnerRemains(ctx, list, recipient.userId);
       if (removingPrimary)
         await ctx.db.patch(list._id, { ownerId: nextPrimaryId, updatedAt: Date.now() });
     }
@@ -534,10 +542,14 @@ export const leave = mutation({
       userId: user._id,
       email: user.email?.trim().toLowerCase() || undefined,
     });
-    if (!isCreator && ownShares.length === 0) throw new Error('LIST_NOT_FOUND_OR_ACCESS_DENIED');
-    const hasOwnerGrant = ownShares.some((share) => share.role === 'owner');
-    if (isCreator || hasOwnerGrant || list.ownerId === user._id) {
-      const { shares, nextPrimaryId } = await ensureOtherOwnerRemains(ctx, list, user._id);
+    const access = await requireListAccess(ctx, listId, user);
+    if (
+      !isIntrinsicListOwner(list, user._id) &&
+      (access.source !== 'grant' || ownShares.length === 0)
+    )
+      throw new Error('LIST_NOT_FOUND_OR_ACCESS_DENIED');
+    if (access.role === 'owner') {
+      const nextPrimaryId = await ensureOtherOwnerRemains(ctx, list, user._id);
       if (list.ownerId === user._id || isCreator)
         await ctx.db.patch(listId, {
           ownerId: nextPrimaryId,
@@ -545,10 +557,6 @@ export const leave = mutation({
           updatedAt: Date.now(),
         });
       for (const share of ownShares) await ctx.db.delete(share._id);
-      // Protect against a second owner grant for a creator that came from an old share row.
-      if (isCreator) {
-        for (const share of shares) if (share.userId === user._id) await ctx.db.delete(share._id);
-      }
     } else {
       for (const share of ownShares) await ctx.db.delete(share._id);
       await ctx.db.patch(listId, { updatedAt: Date.now() });
