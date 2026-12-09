@@ -91,6 +91,7 @@ export const listTransactions = query({
         merchant: transaction.merchant,
         note: transaction.note,
         occurredAt: transaction.occurredAt,
+        updatedAt: transaction.updatedAt,
         status: transaction.status,
         groupId: transaction.groupId,
         items: lineItems(transaction),
@@ -987,6 +988,7 @@ export const getTransaction = query({
       amountMinor: transaction.amountMinor,
       currency: transaction.currency,
       occurredAt: transaction.occurredAt,
+      updatedAt: transaction.updatedAt,
       merchant: transaction.merchant,
       note: transaction.note,
       ...(isOwner
