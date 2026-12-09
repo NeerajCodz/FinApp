@@ -9,7 +9,7 @@ components that shipped together.
 | Web       | `components.web`                | Vercel production deploy     |
 | Mobile    | `components.mobile` + `build.*` | EAS build / store submission |
 | UI        | `components.ui`                 | used by web and mobile       |
-| Backend   | `components.backend`            | `bunx convex deploy`         |
+| Backend   | `components.backend`            | Deploy Convex workflow       |
 
 `version.json` is the **only** file edited by hand (or by the scripts). Everything else is
 generated and checked in CI (`bun run version:check`):
@@ -38,6 +38,26 @@ bun run version:build android        # only when shipping a new store build with
 Merge to `main`. The **Release** workflow tags `finapp-v…`, `web-v…`, `mobile-v…`, `ui-v…`,
 `backend-v…` and publishes a GitHub release from the `CHANGELOG.md` section, with the root
 `version.json` (as committed at the tag) attached as an asset.
+
+## Convex production deployment
+
+The **Deploy Convex** workflow deploys the root Convex backend on every push to
+`main` (including merged pull requests), independently of release tags and
+frontend or APK builds. It uses the pinned Bun version and frozen lockfile.
+Production deployments are serialized, and superseded commits are skipped.
+
+One-time setup:
+
+1. In the Convex dashboard, select the FinApp production deployment and generate
+   a production deploy key under deployment settings.
+2. In GitHub, go to Settings → Secrets and variables → Actions and add a repository
+   secret named `CONVEX_DEPLOY_KEY` containing that key.
+3. Merge the workflow, or run Actions → Deploy Convex → Run workflow on `main`.
+
+Keep runtime environment variables in the Convex production deployment settings.
+Do not use a preview key, commit the production key, or expose it to PR jobs.
+For a failed deployment, run the workflow against the latest `main` after fixing
+the error. This workflow does not execute data migrations explicitly.
 
 ## Android APKs
 
