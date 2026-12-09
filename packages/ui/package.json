@@ -5,6 +5,7 @@
   "exports": {
     "./native": "./src/native/index.tsx",
     "./web": "./src/web/index.tsx",
+    "./web/fonts": "./src/web/fonts/index.ts",
     "./web/styles.css": "./src/web/styles.css",
     "./tokens": "./src/tokens.ts",
     "./coin": "./src/coin/renderer.ts",

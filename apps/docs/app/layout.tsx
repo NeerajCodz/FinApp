@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Manrope, Space_Grotesk } from 'next/font/google';
+import { manrope, spaceGrotesk } from '@finapp/ui/web/fonts';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import '@finapp/ui/web/styles.css';
@@ -8,19 +8,6 @@ import { THEME_SCRIPT, themeCss } from '@/lib/theme';
 import { navigation } from '@/lib/content';
 import { DocsHeader } from '@/components/DocsHeader';
 import { Sidebar } from '@/components/Sidebar';
-
-const brand = Space_Grotesk({
-  subsets: ['latin'],
-  weight: ['500', '600', '700'],
-  variable: '--font-space-grotesk',
-  display: 'swap',
-});
-const reading = Manrope({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-manrope',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: { default: 'FinApp Docs', template: '%s · FinApp Docs' },
@@ -41,7 +28,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const nav = navigation();
   return (
-    <html lang="en" className={`${brand.variable} ${reading.variable}`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${spaceGrotesk.variable} ${manrope.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: themeCss() }} />
