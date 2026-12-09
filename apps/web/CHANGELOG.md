@@ -1,5 +1,10 @@
 # Web app (@finapp/web)
 
+## 1.13.3
+
+- Capture MCP server-start and protocol failures without logging credentials or financial data.
+- Exercise connector compatibility using Vercel's MCP client against the web route in tests.
+
 ## 1.13.2
 
 - Restore the Share button and owner actions. Simplify search, filters, and empty states on list details.

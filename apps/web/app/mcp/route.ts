@@ -1,5 +1,6 @@
 import { api } from '@convex/_generated/api';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { isJSONRPCErrorResponse } from '@modelcontextprotocol/sdk/types.js';
 import { mcpBackendClient, mcpResourceUrl, verifyMcpAccessToken } from '@finapp/mcp/oauth';
 import type { McpPrincipal } from '@finapp/mcp/oauth';
 import { createMcpServer } from '@finapp/mcp/server';
@@ -45,17 +46,18 @@ function withCors(response: Response, request: Request): Response {
   });
 }
 
-function unauthorized() {
+function bearerChallenge(error: 'unauthorized' | 'insufficient_scope' = 'unauthorized') {
   const metadata = new URL(
     '/.well-known/oauth-protected-resource/mcp',
     mcpResourceUrl(),
   ).toString();
-  return new Response(JSON.stringify({ error: 'unauthorized' }), {
-    status: 401,
+  const insufficient = error === 'insufficient_scope';
+  return new Response(JSON.stringify({ error }), {
+    status: insufficient ? 403 : 401,
     headers: {
       'Cache-Control': 'no-store',
       'Content-Type': 'application/json',
-      'WWW-Authenticate': `Bearer resource_metadata="${metadata}", scope="finapp:read"`,
+      'WWW-Authenticate': `Bearer resource_metadata="${metadata}", scope="finapp:read"${insufficient ? ', error="insufficient_scope"' : ''}`,
     },
   });
 }
@@ -68,19 +70,31 @@ function configurationUnavailable() {
 
 function rejectedPost(
   request: Request,
-  step: 'configuration' | 'origin' | 'token_verification' | 'identity' | 'grant' | 'transport',
+  step:
+    | 'configuration'
+    | 'origin'
+    | 'authorization_format'
+    | 'authorization_size'
+    | 'token_scope'
+    | 'token_verification'
+    | 'identity'
+    | 'grant',
   response: Response,
 ) {
   const requestId = crypto.randomUUID();
   console.warn('MCP request rejected', { step, requestId, status: response.status });
+  const tagged = withRequestId(response, requestId);
+  return step === 'configuration' ? tagged : withCors(tagged, request);
+}
+
+function withRequestId(response: Response, requestId: string) {
   const headers = new Headers(response.headers);
   headers.set(requestIdHeader, requestId);
-  const tagged = new Response(response.body, {
+  return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
-  return step === 'configuration' ? tagged : withCors(tagged, request);
 }
 
 function temporarilyUnavailable(
@@ -119,17 +133,23 @@ export async function POST(request: Request) {
     return rejectedPost(request, 'origin', new Response('Forbidden origin.', { status: 403 }));
   }
   const authorization = request.headers.get('authorization');
-  const token = authorization?.match(/^Bearer ([^\s]+)$/i)?.[1];
-  if (!token || token.length > 8_192) return withCors(unauthorized(), request);
+  if (authorization === null) return withCors(bearerChallenge(), request);
+  const token = authorization.match(/^Bearer ([^\s]+)$/i)?.[1];
+  if (!token) return rejectedPost(request, 'authorization_format', bearerChallenge());
+  if (token.length > 8_192) return rejectedPost(request, 'authorization_size', bearerChallenge());
 
   let principal: McpPrincipal | null;
   try {
     principal = await verifyMcpAccessToken(token);
   } catch {
-    return rejectedPost(request, 'token_verification', unauthorized());
+    return rejectedPost(request, 'token_verification', bearerChallenge());
   }
-  if (!principal || !principal.scopes.includes('finapp:read')) {
-    return rejectedPost(request, 'token_verification', unauthorized());
+  if (!principal) {
+    return rejectedPost(request, 'token_verification', bearerChallenge());
+  }
+
+  if (!principal.scopes.includes('finapp:read')) {
+    return rejectedPost(request, 'token_scope', bearerChallenge('insufficient_scope'));
   }
 
   let step: 'backend_client' | 'current_user' | 'access_policy' = 'backend_client';
@@ -140,7 +160,7 @@ export async function POST(request: Request) {
     step = 'current_user';
     const profile = await client.query(api.mcpOAuth.currentUser, {});
     if (!profile || profile.id !== principal.userId)
-      return rejectedPost(request, 'identity', unauthorized());
+      return rejectedPost(request, 'identity', bearerChallenge());
 
     // Current grant scopes and access settings apply even to an older access token.
     step = 'access_policy';
@@ -148,31 +168,54 @@ export async function POST(request: Request) {
   } catch (error) {
     return temporarilyUnavailable(request, step, error);
   }
-  if (!policy) return rejectedPost(request, 'grant', unauthorized());
+  if (!policy) return rejectedPost(request, 'grant', bearerChallenge());
   const scopes = policy.scopes;
 
-  const server = createMcpServer(client, scopes, principal.grantId, policy.settings);
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-    maxRequestBodySize: 1_048_576,
-  });
+  let server: ReturnType<typeof createMcpServer> | undefined;
+  let protocolError = false;
+  let receiving = false;
+  let response: Response;
   try {
+    server = createMcpServer(client, scopes, principal.grantId, policy.settings);
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+      maxRequestBodySize: 1_048_576,
+    });
+    // Observe outgoing envelopes at the SDK boundary, never parse a response body or SSE stream.
+    const send = transport.send.bind(transport);
+    transport.send = (message, options) => {
+      if ('error' in message && isJSONRPCErrorResponse(message)) protocolError = true;
+      return send(message, options);
+    };
+    // The SDK takes ownership of the transport on connect, including when start rejects.
     await server.connect(transport);
-    const response = await transport.handleRequest(request);
-    return response.status >= 400
-      ? rejectedPost(request, 'transport', response)
-      : withCors(response, request);
+    receiving = true;
+    response = await transport.handleRequest(request);
   } catch {
-    return rejectedPost(
-      request,
-      'transport',
-      new Response('MCP request could not be handled.', { status: 400 }),
-    );
-  } finally {
-    await transport.close();
-    await server.close();
+    response = new Response('MCP request could not be handled.', { status: receiving ? 400 : 500 });
   }
+  let cleanupFailed = false;
+  try {
+    await server?.close();
+  } catch {
+    cleanupFailed = true;
+  }
+  if (protocolError || cleanupFailed || response.status >= 400) {
+    const requestId = crypto.randomUUID();
+    if (response.status >= 400)
+      console.warn('MCP request rejected', {
+        step: receiving ? 'transport' : 'initialization',
+        requestId,
+        status: response.status,
+      });
+    if (protocolError)
+      console.warn('MCP protocol error', { step: 'protocol', requestId, status: response.status });
+    if (cleanupFailed)
+      console.warn('MCP cleanup failed', { step: 'cleanup', requestId, status: response.status });
+    response = withRequestId(response, requestId);
+  }
+  return withCors(response, request);
 }
 
 /**
