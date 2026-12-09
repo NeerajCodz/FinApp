@@ -1,0 +1,49 @@
+name: Deploy Convex
+
+# Deploy the backend independently of frontend and Android releases.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: convex-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - name: Versions match version.json
+        run: bun run version:check
+      - name: Deploy production backend
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          if [ -z "$CONVEX_DEPLOY_KEY" ]; then
+            echo "::error::Add the production CONVEX_DEPLOY_KEY repository secret."
+            exit 1
+          fi
+          # Do not roll back production by rerunning a superseded commit.
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ -z "$latest" ]; then
+            echo "::error::Unable to verify the current main branch."
+            exit 1
+          fi
+          if [ "$GITHUB_SHA" != "$latest" ]; then
+            echo "::notice::Skipping superseded commit; deploy the latest main instead."
+            exit 0
+          fi
+          bunx convex deploy
