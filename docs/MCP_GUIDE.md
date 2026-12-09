@@ -168,13 +168,13 @@ Declining a validated request uses non-prefetching navigation to the exact
 registered client redirect URI with `error=access_denied` and the original
 `state`. Invalid requests never produce an external denial callback.
 
-| Scope                   | Access through MCP                                                                                                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `finapp:read`           | Every read tool: overview, transaction search/detail, accounts, categories and their limits, goals, analytics, groups, balances, history, people, messages, profile. Required.                                                       |
-| `finapp:write:finance`  | Create/update/delete personal transactions (with line items), accounts, categories and their monthly limits (budgets), goals and contributions, recurring rules; restore, purge and empty Trash.                                     |
-| `finapp:write:social`   | Send/answer/cancel friend requests, remove friends, start conversations, send direct messages, reactions, pins and read receipts.                                                                                                    |
-| `finapp:write:groups`   | Create/update groups, invitations and links, member roles/removal, ownership transfer, leave, add/edit/delete expenses, late joiners, record/undo settlements, payment reminders, group chat (messages, pins, reactions, mark read). |
-| `finapp:write:personal` | Profile, default account/category, notification preferences, mark one/all notifications read, privacy (presence, discoverability, friend requests, sign-in alerts).                                                                  |
+| Scope                   | Access through MCP                                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `finapp:read`           | Every read tool: overview, transaction search/detail, accounts, categories and their limits, goals, analytics, groups, balances, history, people, messages, profile. Required.                                                                                                             |
+| `finapp:write:finance`  | Create/update personal transactions (including bounded bulk add/edit and recoverable bulk Trash), accounts, categories, monthly limits (budgets), goals and contributions, recurring rules; restore items from Trash. MCP cannot permanently delete Trash items or change Trash retention. |
+| `finapp:write:social`   | Send/answer/cancel friend requests, remove friends, start conversations, send direct messages, reactions, pins and read receipts.                                                                                                                                                          |
+| `finapp:write:groups`   | Create/update groups, invitations and links, member roles/removal, ownership transfer, leave, add/edit/delete expenses, late joiners, record/undo settlements, payment reminders, group chat (messages, pins, reactions, mark read).                                                       |
+| `finapp:write:personal` | Profile, default account/category, notification preferences, mark one/all notifications read, privacy (presence, discoverability, friend requests, sign-in alerts).                                                                                                                        |
 
 The endpoint validates the token and active grant before dispatch. Convex checks
 record ownership and group/conversation membership. Tool annotations describe
@@ -191,8 +191,7 @@ token and grant.
 The registry (`packages/mcp/src/tools/*`) is the single source of truth:
 `finapp.catalog`, the four `finapp.<domain>.parent` tools, the
 `finapp://catalog` resource, `/mcp/status` and the dashboard catalog are all
-generated from it. It currently holds `finapp.catalog`, 4 parents and 114 domain
-tools (119 total).
+generated from it, including the current parent and domain-tool registry.
 
 Good starting points: `finapp.finance.overview`,
 `finapp.finance.transactions.list`, `finapp.groups.list` →
@@ -207,7 +206,10 @@ Good starting points: `finapp.finance.overview`,
 | `finapp.finance.transactions.get`        | Get transaction                    | read          | widget: Expense detail     |
 | `finapp.finance.transactions.create`     | Create transaction                 | write:finance |                            |
 | `finapp.finance.transactions.update`     | Update transaction                 | write:finance |                            |
-| `finapp.finance.transactions.delete`     | Delete transaction                 | write:finance | confirm: true              |
+| `finapp.finance.transactions.delete`     | Move transaction to Trash          | write:finance | confirm: true              |
+| `finapp.finance.transactions.bulk_add`   | Add 1–25 transactions atomically   | write:finance | widget: Bulk changes       |
+| `finapp.finance.transactions.bulk_edit`  | Edit 1–25 transactions atomically  | write:finance | widget: Bulk changes       |
+| `finapp.finance.transactions.bulk_trash` | Move 1–25 to recoverable Trash     | write:finance | confirm: true; widget      |
 | `finapp.finance.accounts.list`           | List accounts                      | read          |                            |
 | `finapp.finance.accounts.get`            | Get account                        | read          |                            |
 | `finapp.finance.accounts.create`         | Create account                     | write:finance |                            |
@@ -235,9 +237,6 @@ Good starting points: `finapp.finance.overview`,
 | `finapp.finance.recurring.delete`        | Delete recurring rule (to Trash)   | write:finance | confirm: true              |
 | `finapp.finance.trash.list`              | List Trash                         | read          |                            |
 | `finapp.finance.trash.restore`           | Restore from Trash                 | write:finance |                            |
-| `finapp.finance.trash.purge`             | Delete from Trash for good         | write:finance | confirm: true              |
-| `finapp.finance.trash.empty`             | Empty Trash                        | write:finance | confirm: true              |
-| `finapp.finance.trash.set_retention`     | Set Trash retention                | write:finance |                            |
 | `finapp.finance.analytics.summary`       | Spending analytics                 | read          |                            |
 | `finapp.finance.dashboard.summary`       | Summarize one page of transactions | read          |                            |
 
@@ -245,11 +244,11 @@ Transaction lists are also available through `finapp.finance.lists.list` and
 `.search`, `.archived`, `.get`, `.create`, `.update`, `.items.add`,
 `.items.remove`, `.people.set`, `.people.remove`, `.leave`, `.links.create`,
 `.links.rotate`, `.links.revoke`, `.links.revoke_legacy`, `.archive`,
-`.unarchive`, `.remove_for_me`, `.trash`, `.trash.restore`, and `.trash.purge`.
+`.unarchive`, `.remove_for_me`, `.trash`, and `.trash.restore`.
 Reads use `read`; changes use `write:finance`. List roles are checked by FinApp:
 viewers can only read, editors can add/remove their own transactions, and owners
 can manage sharing/settings and remove any list item. Underlying transactions
-remain in their owners' records when a list is trashed or purged. Ordinary list
+remain in their owners' records when a list is trashed. Ordinary list
 reads redact link bearer tokens; an owner receives a share URL only after
 explicitly creating or refreshing a link. Public link pages remain available on
 the FinApp web and mobile apps without sign-in.
@@ -368,7 +367,7 @@ settle up before leaving or removing a member), `ITEMS_TOTAL_MISMATCH`,
 
 ### Line items
 
-`finapp.finance.transactions.create/update` and
+`finapp.finance.transactions.create/update`, `.bulk_add` / `.bulk_edit`, and
 `finapp.groups.expenses.create/update` accept optional `items`:
 `[{ id?, title, amountMinor, quantity?, participantIds? }]`. On updates, omit
 `items` to keep the current ones or pass `[]` to clear them. Item amounts must
@@ -378,6 +377,8 @@ A group split with method `itemized` shares each item equally among its
 `participantIds` (empty = every participant) and needs non-empty `items`.
 Transaction and expense outputs include `items`, and transaction
 search also matches item titles.
+In bulk tools, `transactions` is the array of transaction records; each row's
+`items` remains its optional line-item breakdown.
 
 ### Group expenses
 
@@ -390,16 +391,17 @@ reminder (once per member per day).
 
 ### In-chat widgets (MCP Apps)
 
-Five widgets follow the MCP Apps extension (`io.modelcontextprotocol/ui`,
+Core widgets follow the MCP Apps extension (`io.modelcontextprotocol/ui`,
 spec 2026-01-26), which both Claude and ChatGPT implement:
 
-| Widget             | Resource URI                         | Tools                                                                |
-| ------------------ | ------------------------------------ | -------------------------------------------------------------------- |
-| Financial overview | `ui://finapp/overview.v1.html`       | `finapp.finance.overview`                                            |
-| Transactions       | `ui://finapp/transactions.v1.html`   | `finapp.finance.transactions.list`, `finapp.groups.expenses.list`    |
-| Group balances     | `ui://finapp/group-balances.v1.html` | `finapp.groups.balances` (Remind / Settle up actions)                |
-| Expense detail     | `ui://finapp/expense.v1.html`        | `finapp.finance.transactions.get`, `finapp.groups.expenses.get`      |
-| Settle up          | `ui://finapp/settle-up.v1.html`      | `finapp.groups.settle_up.prepare` (records via `settlements.create`) |
+| Widget                   | Resource URI                            | Tools                                                                |
+| ------------------------ | --------------------------------------- | -------------------------------------------------------------------- |
+| Financial overview       | `ui://finapp/overview.v1.html`          | `finapp.finance.overview`                                            |
+| Transactions             | `ui://finapp/transactions.v1.html`      | `finapp.finance.transactions.list`, `finapp.groups.expenses.list`    |
+| Bulk transaction changes | `ui://finapp/transactions.bulk.v1.html` | `finapp.finance.transactions.bulk_add`, `.bulk_edit`, `.bulk_trash`  |
+| Group balances           | `ui://finapp/group-balances.v1.html`    | `finapp.groups.balances` (Remind / Settle up actions)                |
+| Expense detail           | `ui://finapp/expense.v1.html`           | `finapp.finance.transactions.get`, `finapp.groups.expenses.get`      |
+| Settle up                | `ui://finapp/settle-up.v1.html`         | `finapp.groups.settle_up.prepare` (records via `settlements.create`) |
 
 - Tools declare `_meta.ui.resourceUri` plus the ChatGPT alias
   `_meta["openai/outputTemplate"]` and `openai/toolInvocation/*` status text.
@@ -434,9 +436,18 @@ spec 2026-01-26), which both Claude and ChatGPT implement:
 
 Supply a UUID `clientMutationId` and reuse it when retrying the same logical
 write (one is generated otherwise). Destructive tools (deletes, archives,
-leaving a group, removing a member, undoing a settlement, revoking a link)
-require `confirm: true` and are annotated `destructiveHint`; obtain the user's
-approval first.
+leaving a group, removing a member, undoing a settlement, revoking a link or
+moving transactions/lists to Trash) require `confirm: true` and are annotated
+`destructiveHint`; obtain the user's approval first.
+
+Bulk transaction tools accept at most 25 rows and require a stable UUID
+`batchMutationId`; reuse it only for an exact retry of the same batch. Bulk add,
+edit and move-to-Trash are atomic: if any row is rejected, none are applied. The
+result widget identifies rejected rows and error codes. Bulk edit requires each
+row's `expectedUpdatedAt`, returned by transaction list/detail reads; a stale row
+returns `TRANSACTION_CHANGED`, so re-read it and submit a new batch ID. MCP can
+list and restore Trash, but exposes no permanent-delete, empty-Trash or
+retention-control tools.
 
 ## Verify a deployment
 

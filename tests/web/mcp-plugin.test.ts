@@ -543,8 +543,9 @@ describe('MCP plugin tools', () => {
 describe('MCP coverage tools', () => {
   const newTools = [
     'finapp.finance.accounts.set_appearance',
-    'finapp.finance.trash.empty',
-    'finapp.finance.trash.set_retention',
+    'finapp.finance.transactions.bulk_add',
+    'finapp.finance.transactions.bulk_edit',
+    'finapp.finance.transactions.bulk_trash',
     'finapp.groups.transfer_ownership',
     'finapp.groups.messages.mark_read',
     'finapp.social.friends.remove',
@@ -573,11 +574,17 @@ describe('MCP coverage tools', () => {
       destructive: true,
     });
     expect(catalog.get('finapp.groups.messages.mark_read')?.scope).toBe('finapp:write:groups');
-    expect(catalog.get('finapp.finance.trash.empty')).toMatchObject({
+    expect(catalog.get('finapp.finance.transactions.bulk_trash')).toMatchObject({
       scope: 'finapp:write:finance',
       destructive: true,
     });
-    expect(catalog.get('finapp.finance.trash.set_retention')?.destructive).toBe(false);
+    for (const name of [
+      'finapp.finance.trash.purge',
+      'finapp.finance.trash.empty',
+      'finapp.finance.trash.set_retention',
+      'finapp.finance.lists.trash.purge',
+    ])
+      expect(catalog.has(name), name).toBe(false);
     for (const name of [
       'finapp.social.inbox',
       'finapp.social.people.analytics',
@@ -626,14 +633,19 @@ describe('MCP coverage tools', () => {
   });
 
   it('hides the new destructive tools when deletes are off and writes in read-only mode', async () => {
-    backend.scopes = ['finapp:read', 'finapp:write:social', 'finapp:write:groups'];
+    backend.scopes = [
+      'finapp:read',
+      'finapp:write:finance',
+      'finapp:write:social',
+      'finapp:write:groups',
+    ];
     backend.access = { enabled: true, readOnly: false, allowDestructive: false, blockedTools: [] };
     let client = await connect();
     try {
       const names = (await client.listTools()).tools.map((tool) => tool.name);
       expect(names).not.toContain('finapp.social.friends.remove');
       expect(names).not.toContain('finapp.groups.transfer_ownership');
-      expect(names).not.toContain('finapp.finance.trash.empty');
+      expect(names).not.toContain('finapp.finance.transactions.bulk_trash');
       expect(names).toContain('finapp.social.direct_messages.mark_read');
     } finally {
       await client.close();
@@ -709,46 +721,21 @@ describe('MCP coverage tools', () => {
     }
   });
 
-  it('empties Trash only when confirmed and validates the retention options', async () => {
+  it('does not expose permanent Trash deletion or retention controls to MCP', async () => {
     backend.scopes = ['finapp:read', 'finapp:write:finance'];
-    backend.mutations = {
-      'trash:empty': () => ({ purged: 3, more: true }),
-      'trash:setRetention': (args) => args.days,
-    };
+    backend.mutations = { 'trash:empty': () => ({ purged: 3 }) };
     const client = await connect();
     try {
-      const unconfirmed = await client.callTool({
-        name: 'finapp.finance.trash.empty',
-        arguments: {},
-      });
-      expect(unconfirmed.isError).toBe(true);
+      for (const name of [
+        'finapp.finance.trash.purge',
+        'finapp.finance.trash.empty',
+        'finapp.finance.trash.set_retention',
+        'finapp.finance.lists.trash.purge',
+      ]) {
+        const result = await client.callTool({ name, arguments: { confirm: true } });
+        expect(result.isError).toBe(true);
+      }
       expect(backend.calls).toEqual([]);
-      const emptied = await client.callTool({
-        name: 'finapp.finance.trash.empty',
-        arguments: { confirm: true },
-      });
-      expect(text(emptied)).toMatch(/^Deleted 3 item\(s\) for good; more remain in Trash\./);
-      backend.mutations['trash:empty'] = () => ({ purged: 0, more: false, inProgress: true });
-      const waiting = await client.callTool({
-        name: 'finapp.finance.trash.empty',
-        arguments: { confirm: true },
-      });
-      expect(text(waiting)).toMatch(
-        /^Deleted 0 item\(s\) for good; a background purge is still running; Trash is not empty yet\./,
-      );
-      expect(backend.calls).toHaveLength(2);
-
-      const invalid = await client.callTool({
-        name: 'finapp.finance.trash.set_retention',
-        arguments: { days: 5 },
-      });
-      expect(invalid.isError).toBe(true);
-      expect(backend.calls).toHaveLength(2);
-      const retention = await client.callTool({
-        name: 'finapp.finance.trash.set_retention',
-        arguments: { days: 0 },
-      });
-      expect(data(retention)).toEqual({ retentionDays: 0 });
     } finally {
       await client.close();
     }
