@@ -1,5 +1,4 @@
 import { api } from '../../../../convex/_generated/api';
-import type { ConvexHttpClient } from 'convex/browser';
 import { z } from 'zod';
 import { confirm, defineTool, docId, id, limit, timestamp, type ToolFactory } from '../toolkit';
 
