@@ -3,14 +3,17 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { getFunctionName } from 'convex/server';
 
-const authorization = vi.hoisted(() => ({ active: true, upstreamError: false }));
+const authorization = vi.hoisted(() => ({
+  active: true,
+  upstreamError: false,
+  invalidToken: false,
+}));
 vi.mock('@finapp/mcp/oauth', () => ({
   mcpResourceUrl: () => 'https://finapp.test/mcp',
-  verifyMcpAccessToken: async () => ({
-    userId: 'user-one',
-    grantId: 'grant-one',
-    scopes: ['finapp:read'],
-  }),
+  verifyMcpAccessToken: async () => {
+    if (authorization.invalidToken) throw new Error('private verification details');
+    return { userId: 'user-one', grantId: 'grant-one', scopes: ['finapp:read'] };
+  },
   mcpBackendClient: async () => ({
     query: async (reference: Parameters<typeof getFunctionName>[0]) => {
       const name = getFunctionName(reference);
@@ -40,6 +43,7 @@ import { POST } from '../../apps/web/app/mcp/route';
 beforeEach(() => {
   authorization.active = true;
   authorization.upstreamError = false;
+  authorization.invalidToken = false;
 });
 
 describe('MCP HTTP endpoint', () => {
@@ -61,6 +65,9 @@ describe('MCP HTTP endpoint', () => {
           'finapp.personal.parent',
         ]),
       );
+      const catalog = await client.callTool({ name: 'finapp.catalog', arguments: {} });
+      expect(catalog.isError).not.toBe(true);
+      expect(catalog.structuredContent).toHaveProperty('data');
       const result = await client.callTool({ name: 'finapp.finance.parent', arguments: {} });
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
@@ -82,6 +89,28 @@ describe('MCP HTTP endpoint', () => {
     );
   });
 
+  it('correlates token verification failures without disclosing details', async () => {
+    authorization.invalidToken = true;
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const response = await POST(
+      new Request('https://finapp.test/mcp', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer fixture-token', Origin: 'https://chatgpt.com' },
+      }),
+    );
+    const requestId = response.headers.get('X-FinApp-MCP-Request-ID');
+    expect(response.status).toBe(401);
+    expect(response.headers.get('WWW-Authenticate')).toContain('resource_metadata=');
+    expect(response.headers.get('Access-Control-Expose-Headers')).toContain(
+      'X-FinApp-MCP-Request-ID',
+    );
+    expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await response.json()).toEqual({ error: 'unauthorized' });
+    expect(log.mock.calls).toEqual([
+      ['MCP request rejected', { step: 'token_verification', requestId, status: 401 }],
+    ]);
+  });
+
   it('reports a backend failure with correlation IDs and no private error details', async () => {
     authorization.upstreamError = true;
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -96,6 +125,7 @@ describe('MCP HTTP endpoint', () => {
       expect(response.status).toBe(503);
       expect(response.headers.get('WWW-Authenticate')).toBeNull();
       expect(body).toEqual({ error: 'backend_unavailable', requestId: expect.any(String) });
+      expect(response.headers.get('X-FinApp-MCP-Request-ID')).toBe(body.requestId);
       expect(log).toHaveBeenCalledWith('MCP backend request failed', {
         step: 'access_policy',
         requestId: body.requestId,
@@ -104,6 +134,26 @@ describe('MCP HTTP endpoint', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it('preserves the SDK response when the client cannot accept the required media types', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const response = await POST(
+      new Request('https://finapp.test/mcp', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer fixture-token', Accept: 'text/plain' },
+      }),
+    );
+    expect(response.status).toBe(406);
+    expect(await response.json()).toMatchObject({
+      jsonrpc: '2.0',
+      error: { code: expect.any(Number) },
+    });
+    expect(log).toHaveBeenCalledWith('MCP request rejected', {
+      step: 'transport',
+      requestId: response.headers.get('X-FinApp-MCP-Request-ID'),
+      status: 406,
+    });
   });
 
   it('rejects a revoked grant before initializing an MCP connection', async () => {

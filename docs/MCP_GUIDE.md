@@ -501,6 +501,19 @@ production credentials or database records.
 
 ## Troubleshooting
 
+`/mcp/status` checks local signing and the public Convex version endpoint. It
+does not test OAuth consent, a user's grant, or whether the target Convex
+deployment accepts the web server's backend JWT. A green status alone is not
+evidence that reconnecting will fix a client error.
+
+For a failed MCP `POST`, look for `X-FinApp-MCP-Request-ID` and match it to
+`MCP request rejected` or `MCP backend request failed` in Vercel Runtime Logs. If
+the connector only shows an internal error, filter by `/mcp` and the retry time.
+The log records the failing stage and a correlation ID, not the token, request
+body, user/grant IDs, or financial data. The expected initial no-token challenge
+is not logged. If no matching entry appears, that alone cannot prove the request
+did not reach the server.
+
 | Symptom                                    | Check                                                                                                                                      |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `503 server_not_configured` from `/mcp`    | Missing/invalid issuer or resource URL in the web environment; redeploy after fixing it.                                                   |

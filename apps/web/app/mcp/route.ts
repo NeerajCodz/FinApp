@@ -6,6 +6,7 @@ import { createMcpServer } from '@finapp/mcp/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+const requestIdHeader = 'X-FinApp-MCP-Request-ID';
 
 function allowedOrigin(origin: string | null, request: Request): boolean {
   if (!origin) return true;
@@ -32,7 +33,10 @@ function withCors(response: Response, request: Request): Response {
   if (!origin || !allowedOrigin(origin, request)) return response;
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', origin);
-  headers.set('Access-Control-Expose-Headers', 'WWW-Authenticate, MCP-Protocol-Version');
+  headers.set(
+    'Access-Control-Expose-Headers',
+    `WWW-Authenticate, MCP-Protocol-Version, ${requestIdHeader}`,
+  );
   headers.set('Vary', 'Origin');
   return new Response(response.body, {
     status: response.status,
@@ -62,6 +66,23 @@ function configurationUnavailable() {
   );
 }
 
+function rejectedPost(
+  request: Request,
+  step: 'configuration' | 'origin' | 'token_verification' | 'identity' | 'grant' | 'transport',
+  response: Response,
+) {
+  const requestId = crypto.randomUUID();
+  console.warn('MCP request rejected', { step, requestId, status: response.status });
+  const headers = new Headers(response.headers);
+  headers.set(requestIdHeader, requestId);
+  const tagged = new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+  return step === 'configuration' ? tagged : withCors(tagged, request);
+}
+
 function temporarilyUnavailable(
   request: Request,
   step: 'backend_client' | 'current_user' | 'access_policy',
@@ -76,7 +97,7 @@ function temporarilyUnavailable(
   return withCors(
     Response.json(
       { error: 'backend_unavailable', requestId },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      { status: 503, headers: { 'Cache-Control': 'no-store', [requestIdHeader]: requestId } },
     ),
     request,
   );
@@ -92,9 +113,10 @@ function isConfigured(): boolean {
 }
 
 export async function POST(request: Request) {
-  if (!isConfigured()) return configurationUnavailable();
+  // Do not invoke origin/CORS handling until the resource URL is configured.
+  if (!isConfigured()) return rejectedPost(request, 'configuration', configurationUnavailable());
   if (!allowedOrigin(request.headers.get('origin'), request)) {
-    return new Response('Forbidden origin.', { status: 403 });
+    return rejectedPost(request, 'origin', new Response('Forbidden origin.', { status: 403 }));
   }
   const authorization = request.headers.get('authorization');
   const token = authorization?.match(/^Bearer ([^\s]+)$/i)?.[1];
@@ -104,10 +126,10 @@ export async function POST(request: Request) {
   try {
     principal = await verifyMcpAccessToken(token);
   } catch {
-    return withCors(unauthorized(), request);
+    return rejectedPost(request, 'token_verification', unauthorized());
   }
   if (!principal || !principal.scopes.includes('finapp:read')) {
-    return withCors(unauthorized(), request);
+    return rejectedPost(request, 'token_verification', unauthorized());
   }
 
   let step: 'backend_client' | 'current_user' | 'access_policy' = 'backend_client';
@@ -117,7 +139,8 @@ export async function POST(request: Request) {
     client = await mcpBackendClient(principal);
     step = 'current_user';
     const profile = await client.query(api.mcpOAuth.currentUser, {});
-    if (!profile || profile.id !== principal.userId) return withCors(unauthorized(), request);
+    if (!profile || profile.id !== principal.userId)
+      return rejectedPost(request, 'identity', unauthorized());
 
     // Current grant scopes and access settings apply even to an older access token.
     step = 'access_policy';
@@ -125,7 +148,7 @@ export async function POST(request: Request) {
   } catch (error) {
     return temporarilyUnavailable(request, step, error);
   }
-  if (!policy) return withCors(unauthorized(), request);
+  if (!policy) return rejectedPost(request, 'grant', unauthorized());
   const scopes = policy.scopes;
 
   const server = createMcpServer(client, scopes, principal.grantId, policy.settings);
@@ -137,9 +160,15 @@ export async function POST(request: Request) {
   try {
     await server.connect(transport);
     const response = await transport.handleRequest(request);
-    return withCors(response, request);
+    return response.status >= 400
+      ? rejectedPost(request, 'transport', response)
+      : withCors(response, request);
   } catch {
-    return withCors(new Response('MCP request could not be handled.', { status: 400 }), request);
+    return rejectedPost(
+      request,
+      'transport',
+      new Response('MCP request could not be handled.', { status: 400 }),
+    );
   } finally {
     await transport.close();
     await server.close();
