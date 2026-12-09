@@ -4,7 +4,7 @@ description: Every Finapp MCP tool with its scope, plus the conventions for resu
 order: 3
 ---
 
-The server registers `finapp.catalog`, one parent tool per domain (`finapp.finance.parent`, `finapp.groups.parent`, `finapp.social.parent`, `finapp.personal.parent`) and 110 domain tools. The lists below are generated from the registry in `packages/mcp/src/tools/*`.
+The server registers `finapp.catalog`, one parent tool per domain (`finapp.finance.parent`, `finapp.groups.parent`, `finapp.social.parent`, `finapp.personal.parent`) and the domain tools. The lists below are generated from the registry in `packages/mcp/src/tools/*`.
 
 In the tables, **Scope** is the OAuth scope a tool needs (`read` is `finapp:read`, `write:finance` is `finapp:write:finance`, and so on). **needs `confirm`** marks destructive tools that refuse to run unless the caller passes `confirm: true` after the user has explicitly agreed. **Widget** marks tools whose result also renders an in-chat widget in clients that support MCP Apps.
 
@@ -21,46 +21,46 @@ The same catalog is available as the JSON resource `finapp://catalog`.
 
 ### Finance
 
-| Tool                                     | Purpose                            | Scope           | Notes           |
-| ---------------------------------------- | ---------------------------------- | --------------- | --------------- |
-| `finapp.finance.overview`                | Financial overview                 | `read`          | widget          |
-| `finapp.finance.transactions.list`       | Search transactions                | `read`          | widget          |
-| `finapp.finance.transactions.get`        | Get transaction                    | `read`          | widget          |
-| `finapp.finance.transactions.create`     | Create transaction                 | `write:finance` |                 |
-| `finapp.finance.transactions.update`     | Update transaction                 | `write:finance` |                 |
-| `finapp.finance.transactions.delete`     | Delete transaction (to Trash)      | `write:finance` |                 |
-| `finapp.finance.accounts.list`           | List accounts                      | `read`          | widget          |
-| `finapp.finance.accounts.get`            | Get account                        | `read`          |                 |
-| `finapp.finance.accounts.create`         | Create account                     | `write:finance` |                 |
-| `finapp.finance.accounts.rename`         | Rename account                     | `write:finance` |                 |
-| `finapp.finance.accounts.update`         | Update account details             | `write:finance` |                 |
-| `finapp.finance.accounts.set_appearance` | Set account icon or colour         | `write:finance` |                 |
-| `finapp.finance.accounts.archive`        | Archive account                    | `write:finance` | needs `confirm` |
-| `finapp.finance.categories.list`         | List categories                    | `read`          | widget          |
-| `finapp.finance.categories.get`          | Get category                       | `read`          |                 |
-| `finapp.finance.categories.create`       | Create category                    | `write:finance` |                 |
-| `finapp.finance.categories.rename`       | Rename category                    | `write:finance` |                 |
-| `finapp.finance.categories.update`       | Update category preferences        | `write:finance` |                 |
-| `finapp.finance.categories.set_limit`    | Set category monthly limit         | `write:finance` |                 |
-| `finapp.finance.categories.archive`      | Delete category (to Trash)         | `write:finance` | needs `confirm` |
-| `finapp.finance.category_limits.list`    | List category limits with usage    | `read`          | widget          |
-| `finapp.finance.goals.list`              | List savings goals                 | `read`          | widget          |
-| `finapp.finance.goals.create`            | Create savings goal                | `write:finance` |                 |
-| `finapp.finance.goals.update`            | Update savings goal                | `write:finance` |                 |
-| `finapp.finance.goals.contribute`        | Contribute to goal                 | `write:finance` |                 |
-| `finapp.finance.goals.archive`           | Archive savings goal               | `write:finance` | needs `confirm` |
-| `finapp.finance.goal_contributions.list` | List goal contributions            | `read`          | widget          |
-| `finapp.finance.recurring.list`          | List recurring rules               | `read`          | widget          |
-| `finapp.finance.recurring.create`        | Create recurring rule              | `write:finance` |                 |
-| `finapp.finance.recurring.set_enabled`   | Pause or resume recurring rule     | `write:finance` |                 |
-| `finapp.finance.recurring.delete`        | Delete recurring rule (to Trash)   | `write:finance` | needs `confirm` |
-| `finapp.finance.trash.list`              | List Trash                         | `read`          | widget          |
-| `finapp.finance.trash.restore`           | Restore from Trash                 | `write:finance` |                 |
-| `finapp.finance.trash.purge`             | Delete from Trash for good         | `write:finance` | needs `confirm` |
-| `finapp.finance.trash.empty`             | Empty Trash                        | `write:finance` | needs `confirm` |
-| `finapp.finance.trash.set_retention`     | Set Trash retention                | `write:finance` |                 |
-| `finapp.finance.analytics.summary`       | Spending analytics                 | `read`          |                 |
-| `finapp.finance.dashboard.summary`       | Summarize one page of transactions | `read`          | widget          |
+| Tool                                     | Purpose                            | Scope           | Notes                   |
+| ---------------------------------------- | ---------------------------------- | --------------- | ----------------------- |
+| `finapp.finance.overview`                | Financial overview                 | `read`          | widget                  |
+| `finapp.finance.transactions.list`       | Search transactions                | `read`          | widget                  |
+| `finapp.finance.transactions.get`        | Get transaction                    | `read`          | widget                  |
+| `finapp.finance.transactions.create`     | Create transaction                 | `write:finance` |                         |
+| `finapp.finance.transactions.update`     | Update transaction                 | `write:finance` |                         |
+| `finapp.finance.transactions.delete`     | Move transaction to Trash          | `write:finance` | needs `confirm`         |
+| `finapp.finance.transactions.bulk_add`   | Add 1–25 transactions atomically   | `write:finance` | widget                  |
+| `finapp.finance.transactions.bulk_edit`  | Edit 1–25 transactions atomically  | `write:finance` | widget                  |
+| `finapp.finance.transactions.bulk_trash` | Move 1–25 to recoverable Trash     | `write:finance` | needs `confirm`; widget |
+| `finapp.finance.accounts.list`           | List accounts                      | `read`          | widget                  |
+| `finapp.finance.accounts.get`            | Get account                        | `read`          |                         |
+| `finapp.finance.accounts.create`         | Create account                     | `write:finance` |                         |
+| `finapp.finance.accounts.rename`         | Rename account                     | `write:finance` |                         |
+| `finapp.finance.accounts.update`         | Update account details             | `write:finance` |                         |
+| `finapp.finance.accounts.set_appearance` | Set account icon or colour         | `write:finance` |                         |
+| `finapp.finance.accounts.archive`        | Archive account                    | `write:finance` | needs `confirm`         |
+| `finapp.finance.categories.list`         | List categories                    | `read`          | widget                  |
+| `finapp.finance.categories.get`          | Get category                       | `read`          |                         |
+| `finapp.finance.categories.create`       | Create category                    | `write:finance` |                         |
+| `finapp.finance.categories.rename`       | Rename category                    | `write:finance` |                         |
+| `finapp.finance.categories.update`       | Update category preferences        | `write:finance` |                         |
+| `finapp.finance.categories.set_limit`    | Set category monthly limit         | `write:finance` |                         |
+| `finapp.finance.categories.archive`      | Delete category (to Trash)         | `write:finance` | needs `confirm`         |
+| `finapp.finance.category_limits.list`    | List category limits with usage    | `read`          | widget                  |
+| `finapp.finance.goals.list`              | List savings goals                 | `read`          | widget                  |
+| `finapp.finance.goals.create`            | Create savings goal                | `write:finance` |                         |
+| `finapp.finance.goals.update`            | Update savings goal                | `write:finance` |                         |
+| `finapp.finance.goals.contribute`        | Contribute to goal                 | `write:finance` |                         |
+| `finapp.finance.goals.archive`           | Archive savings goal               | `write:finance` | needs `confirm`         |
+| `finapp.finance.goal_contributions.list` | List goal contributions            | `read`          | widget                  |
+| `finapp.finance.recurring.list`          | List recurring rules               | `read`          | widget                  |
+| `finapp.finance.recurring.create`        | Create recurring rule              | `write:finance` |                         |
+| `finapp.finance.recurring.set_enabled`   | Pause or resume recurring rule     | `write:finance` |                         |
+| `finapp.finance.recurring.delete`        | Delete recurring rule (to Trash)   | `write:finance` | needs `confirm`         |
+| `finapp.finance.trash.list`              | List Trash                         | `read`          | widget                  |
+| `finapp.finance.trash.restore`           | Restore from Trash                 | `write:finance` |                         |
+| `finapp.finance.analytics.summary`       | Spending analytics                 | `read`          |                         |
+| `finapp.finance.dashboard.summary`       | Summarize one page of transactions | `read`          | widget                  |
 
 ### Groups
 
@@ -190,14 +190,16 @@ A tool hidden by your account's [access controls](/mcp/permissions-and-security#
 ## Writes
 
 - Supply a UUID `clientMutationId` and reuse it when retrying the same logical write. One is generated if you omit it. Retrying with the same id never applies the write twice.
-- Destructive tools (archiving accounts and goals, moving categories and recurring rules to Trash, purging or emptying Trash, deleting group expenses, undoing settlements, removing members or friends, leaving a group, transferring ownership, revoking invitation links) require `confirm: true` and are annotated with `destructiveHint`. Obtain the user's approval first.
-- `finapp.finance.transactions.delete` does **not** need `confirm`: the transaction moves to Trash and can be restored with `finapp.finance.trash.restore`.
+- Bulk transaction tools accept at most 25 rows and require a stable UUID `batchMutationId`; reuse it only for an exact retry of the same batch. Bulk add, edit and move-to-Trash are atomic: if any row is rejected, none are applied. The result widget identifies rejected rows and error codes.
+- Bulk edit requires each row's `expectedUpdatedAt`, returned by transaction list/detail reads. A stale row returns `TRANSACTION_CHANGED`; re-read it and use a new batch ID.
+- Destructive tools (archiving accounts and goals, moving transactions, categories, recurring rules or lists to Trash, deleting group expenses, undoing settlements, removing members or friends, leaving a group, transferring ownership, revoking invitation links) require `confirm: true` and are annotated with `destructiveHint`. Obtain the user's approval first.
+- MCP can list and restore Trash, but has no permanent-delete, empty-Trash or retention-control tools.
 
 Tool annotations describe read-only, destructive and idempotent behaviour, but they are not a substitute for the server's scope checks or the user's approval.
 
 ## Line items
 
-`finapp.finance.transactions.create` / `update` and `finapp.groups.expenses.create` / `update` accept optional `items`:
+`finapp.finance.transactions.create` / `update`, `bulk_add` / `bulk_edit`, and `finapp.groups.expenses.create` / `update` accept optional `items`:
 
 ```json
 [
@@ -216,6 +218,7 @@ Tool annotations describe read-only, destructive and idempotent behaviour, but t
 - Omitted ids are generated; keep ids when editing.
 - A group split with method `itemized` shares each item equally among its `participantIds` (empty means every participant) and needs non-empty `items`.
 - Transaction and expense outputs include `items`, and transaction search also matches item titles.
+- In bulk tools, `transactions` is the array of transaction records; each row's `items` remains its optional line-item breakdown.
 
 ## Group expenses
 
@@ -228,15 +231,16 @@ Tool annotations describe read-only, destructive and idempotent behaviour, but t
 
 ## In-chat widgets (MCP Apps)
 
-Widgets follow the MCP Apps extension (`io.modelcontextprotocol/ui`, spec 2026-01-26), which Claude and ChatGPT implement. They live in the `@finapp/widgets` package (`packages/widgets`); every widget there is registered as a UI resource, and 37 tools link to one. The core widgets are:
+Widgets follow the MCP Apps extension (`io.modelcontextprotocol/ui`, spec 2026-01-26), which Claude and ChatGPT implement. They live in the `@finapp/widgets` package (`packages/widgets`); every widget there is registered as a UI resource. The original core widgets are:
 
-| Widget             | Resource URI                         | Tools                                                                                  |
-| ------------------ | ------------------------------------ | -------------------------------------------------------------------------------------- |
-| Financial overview | `ui://finapp/overview.v1.html`       | `finapp.finance.overview`                                                              |
-| Transactions       | `ui://finapp/transactions.v1.html`   | `finapp.finance.transactions.list`, `finapp.groups.expenses.list`                      |
-| Group balances     | `ui://finapp/group-balances.v1.html` | `finapp.groups.balances` (Remind and Settle up actions)                                |
-| Expense detail     | `ui://finapp/expense.v1.html`        | `finapp.finance.transactions.get`, `finapp.groups.expenses.get`                        |
-| Settle up          | `ui://finapp/settle-up.v1.html`      | `finapp.groups.settle_up.prepare` (records through `finapp.groups.settlements.create`) |
+| Widget                   | Resource URI                            | Tools                                                                                  |
+| ------------------------ | --------------------------------------- | -------------------------------------------------------------------------------------- |
+| Financial overview       | `ui://finapp/overview.v1.html`          | `finapp.finance.overview`                                                              |
+| Transactions             | `ui://finapp/transactions.v1.html`      | `finapp.finance.transactions.list`, `finapp.groups.expenses.list`                      |
+| Bulk transaction changes | `ui://finapp/transactions.bulk.v1.html` | `finapp.finance.transactions.bulk_add`, `.bulk_edit`, `.bulk_trash`                    |
+| Group balances           | `ui://finapp/group-balances.v1.html`    | `finapp.groups.balances` (Remind and Settle up actions)                                |
+| Expense detail           | `ui://finapp/expense.v1.html`           | `finapp.finance.transactions.get`, `finapp.groups.expenses.get`                        |
+| Settle up                | `ui://finapp/settle-up.v1.html`         | `finapp.groups.settle_up.prepare` (records through `finapp.groups.settlements.create`) |
 
 Other linked widgets cover accounts, category limits, goals and contributions, recurring rules, Trash, period summaries, groups and members, invitations, expense history, settlements, group chat, friends, friend requests, people search, conversations, the people inbox, activity with a person, notifications, profile, signed-in devices and FinAI settings. The dashboard's **In-chat widgets** tab previews all of them with fictional sample data.
 
