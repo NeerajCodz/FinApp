@@ -173,7 +173,7 @@ export const mine = query({
         const access = await getListAccess(ctx, listId, user);
         if (!access) return null;
         if (
-          access.source !== 'owner' &&
+          access.role !== 'owner' &&
           (state?.archivedAt !== undefined || state?.removedAt !== undefined)
         )
           return null;
@@ -224,7 +224,7 @@ export const archived = query({
         const listId = ctx.db.normalizeId('transactionLists', value);
         if (!listId) return null;
         const access = await getListAccess(ctx, listId, user);
-        return access && access.source !== 'owner' ? { access } : null;
+        return access && access.role !== 'owner' ? { access } : null;
       }),
     );
     return rows
