@@ -6,6 +6,13 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.13.3
+
+Web 1.13.3 · Mobile 1.13.2 · UI 1.13.2 · Backend 1.13.2 · API 1 · Schema 12
+
+- Add privacy-safe diagnostics for connector startup, authentication, and MCP protocol errors.
+- Add a local connector smoke test using Vercel AI SDK and synthetic authorization fixtures.
+
 ## 1.13.2
 
 Web 1.13.2 · Mobile 1.13.2 · UI 1.13.2 · Backend 1.13.2 · API 1 · Schema 12

@@ -506,13 +506,14 @@ does not test OAuth consent, a user's grant, or whether the target Convex
 deployment accepts the web server's backend JWT. A green status alone is not
 evidence that reconnecting will fix a client error.
 
-For a failed MCP `POST`, look for `X-FinApp-MCP-Request-ID` and match it to
-`MCP request rejected` or `MCP backend request failed` in Vercel Runtime Logs. If
-the connector only shows an internal error, filter by `/mcp` and the retry time.
-The log records the failing stage and a correlation ID, not the token, request
-body, user/grant IDs, or financial data. The expected initial no-token challenge
-is not logged. If no matching entry appears, that alone cannot prove the request
-did not reach the server.
+For an MCP failure, look for `X-FinApp-MCP-Request-ID` and match it in Vercel
+Runtime Logs. If the connector shows only an internal error, filter by `/mcp`
+and the retry time. A JSON-RPC error can carry HTTP `200`; look for
+`MCP protocol error`, not just HTTP errors. Initialization failures, malformed
+authorization headers and cleanup errors have separate stages. The expected
+initial no-token challenge stays quiet. Log entries contain no token, request
+body, client request ID, user/grant ID, or financial data. No matching entry
+does not by itself prove the request failed before reaching FinApp.
 
 | Symptom                                    | Check                                                                                                                                      |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
