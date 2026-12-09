@@ -225,6 +225,12 @@ export const bulk = defineWidget<BulkTransactions>({
   },
   render: (d, k) => {
     const results = k.arr(d.results);
+    if (d.itemCount === 0 && results.length === 0) {
+      return k.page(
+        k.header('Transaction batch', 'No transactions'),
+        k.empty('No batch results', 'Results will appear here after a bulk transaction change.'),
+      );
+    }
     const verb =
       d.operation === 'trash' ? 'Moved to Trash' : d.operation === 'edit' ? 'Edited' : 'Added';
     const details = results.map((result) => {

@@ -42,6 +42,7 @@ function clientViews(id: string) {
 const NAME_KEYS = new Set([
   'name',
   'title',
+  'url',
   'displayName',
   'merchant',
   'label',
@@ -129,7 +130,14 @@ describe.each(widgets.map((widget) => [widget.id]))('%s', (id) => {
     for (const example of widget.examples) {
       const html = renderWidget(id, example);
       expect(html.length).toBeGreaterThan(80);
-      expect(html).not.toMatch(EXTERNAL_URL);
+      if (id === 'lists.link') {
+        // The owner needs the URL as copyable text. The widget must not embed a link or resource.
+        const shareText = /<dd>https:\/\/finapp\.example\/list\/shared\/[a-f0-9]{64}<\/dd>/;
+        expect(html).toMatch(shareText);
+        expect(html.replace(shareText, '')).not.toMatch(EXTERNAL_URL);
+      } else {
+        expect(html).not.toMatch(EXTERNAL_URL);
+      }
       expect(html).not.toContain('undefined');
       expect(html).not.toContain('NaN');
     }
