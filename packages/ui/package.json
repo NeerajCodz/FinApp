@@ -51,6 +51,7 @@
     "./illustrations/scenes": "./src/illustrations/scenes.ts",
     "./icons/native": "./src/icons/native.tsx",
     "./mcp": "./src/mcp/index.tsx",
+    "./finance/list-access": "./src/finance/listAccess.ts",
     "./finance/money": "./src/finance/money.ts",
     "./finance/expense-draft": "./src/finance/groupExpenseDraft.ts",
     "./finance/expense-impact": "./src/finance/expenseImpact.ts",

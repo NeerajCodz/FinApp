@@ -131,6 +131,10 @@ export async function activeLinkById(
   };
 }
 
+export function isIntrinsicListOwner(list: Doc<'transactionLists'>, userId: Id<'users'>) {
+  return list.ownerId === userId || (list.creatorId === userId && list.creatorLeftAt === undefined);
+}
+
 async function userStateForList(
   ctx: ListAccessCtx,
   listId: Id<'transactionLists'>,
@@ -144,9 +148,8 @@ async function userStateForList(
 }
 
 /**
- * Resolve access for a list ID. Direct owner/grant access wins over a presented link. If no direct
- * grant applies, a valid presented link is used; otherwise a still-active link recorded in the
- * user's list directory can be used. `removedAt` blocks direct and recorded-directory access but
+ * Resolve access for a list ID. The strongest role from a direct grant and a valid link wins. A link can be
+ * presented on this request or recorded in the user's directory. `removedAt` blocks direct and recorded-directory access but
  * a separately presented valid link remains usable. `archivedAt` affects mine only.
  */
 export async function getListAccess(
@@ -162,15 +165,10 @@ export async function getListAccess(
   let directAccess: ResolvedListAccess | null = null;
   let state: Awaited<ReturnType<typeof userStateForList>> | null = null;
   if (user) {
+    // Directory flags can hide a membership but cannot demote the recorded owner or creator.
+    if (isIntrinsicListOwner(list, user._id)) return { list, user, role: 'owner', source: 'owner' };
     state = await userStateForList(ctx, list._id, user._id);
     if (state?.removedAt === undefined) {
-      if (
-        list.ownerId === user._id ||
-        (list.creatorId === user._id && list.creatorLeftAt === undefined)
-      ) {
-        return { list, user, role: 'owner', source: 'owner' };
-      }
-
       const matches = await ctx.db
         .query('transactionListShares')
         .withIndex('by_user', (q) => q.eq('userId', user._id))
@@ -182,7 +180,9 @@ export async function getListAccess(
             .withIndex('by_email', (q) => q.eq('email', email))
             .collect()
         : [];
-      const grants = [...matches, ...emailMatches].filter((grant) => grant.listId === list._id);
+      const grants = [...matches, ...emailMatches.filter((grant) => !grant.userId)].filter(
+        (grant) => grant.listId === list._id,
+      );
       const directRole = grants.reduce<ListRole | null>(
         (role, grant) => strongerRole(role, grant.role ?? 'viewer'),
         null,
