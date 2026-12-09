@@ -434,6 +434,7 @@ export const getPublic = query({
       showDateTime: link.list.showDateTime ?? false,
       transactionCount: link.list.transactionCount,
       canAdd: false,
+      linkRole: link.role,
       ownerName: owner?.displayName ?? owner?.username ?? 'Finapp user',
       items,
     };

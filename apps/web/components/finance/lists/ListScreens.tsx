@@ -1716,7 +1716,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   const analyticsHref = `/list/${encodeURIComponent(listId)}/analytics${linkToken ? `?linkToken=${encodeURIComponent(linkToken)}` : ''}`;
   const shared = isListShared(list);
   const canLeave = Boolean(
-    list.members?.some((member) => member.role === 'owner' && !member.isSelf),
+    list.members?.some((member) => member.role === 'owner' && member.userId && !member.isSelf),
   );
 
   async function ownerTrash() {
@@ -2000,11 +2000,9 @@ export function PublicListScreen({ token }: { token: string }) {
         </div>
       </header>
       {list.description ? <p className={s.muted}>{list.description}</p> : null}
-      {!isAuthenticated ? (
+      {!isAuthenticated && list.linkRole === 'editor' ? (
         <div className={s.detailToolbar}>
-          <span className={s.muted}>
-            Anyone with this link can view. Editors need to sign in to add their own transactions.
-          </span>
+          <span className={s.muted}>Sign in to add your own transactions to this list.</span>
           <Button
             variant="outline"
             size="sm"

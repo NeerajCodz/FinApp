@@ -543,24 +543,19 @@ export const leave = mutation({
       email: user.email?.trim().toLowerCase() || undefined,
     });
     const access = await requireListAccess(ctx, listId, user);
-    if (
-      !isIntrinsicListOwner(list, user._id) &&
-      (access.source !== 'grant' || ownShares.length === 0)
-    )
+    if (!isIntrinsicListOwner(list, user._id) && ownShares.length === 0)
       throw new Error('LIST_NOT_FOUND_OR_ACCESS_DENIED');
     if (access.role === 'owner') {
       const nextPrimaryId = await ensureOtherOwnerRemains(ctx, list, user._id);
-      if (list.ownerId === user._id || isCreator)
-        await ctx.db.patch(listId, {
-          ownerId: nextPrimaryId,
-          ...(isCreator ? { creatorId, creatorLeftAt: Date.now() } : {}),
-          updatedAt: Date.now(),
-        });
-      for (const share of ownShares) await ctx.db.delete(share._id);
+      await ctx.db.patch(listId, {
+        ownerId: nextPrimaryId,
+        ...(isCreator ? { creatorId, creatorLeftAt: Date.now() } : {}),
+        updatedAt: Date.now(),
+      });
     } else {
-      for (const share of ownShares) await ctx.db.delete(share._id);
       await ctx.db.patch(listId, { updatedAt: Date.now() });
     }
+    for (const share of ownShares) await ctx.db.delete(share._id);
     return true;
   },
 });

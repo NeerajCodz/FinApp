@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import {
   Archive,
@@ -70,6 +71,7 @@ type ListMember = {
   displayName?: string;
   avatarId?: string;
   avatarUrl?: string | null;
+  userId?: string;
   role: ListRole;
   isSelf?: boolean;
   isCreator?: boolean;
@@ -1483,6 +1485,7 @@ export function ListTransactionSection({
 
 export function ListDetailScreen({ listId, linkToken }: { listId: string; linkToken?: string }) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const id = listId as ListId;
   const list = useQuery(api.lists.queries.get, { listId: id, ...(linkToken ? { linkToken } : {}) });
   const removeItem = useMutation(api.lists.mutations.removeItem);
@@ -1587,11 +1590,19 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   const owner = role === 'owner';
   const canAdd = current.canAdd ?? (owner || role === 'editor');
   const canLeave =
-    owner && (current.members ?? []).some((member) => member.role === 'owner' && !member.isSelf);
+    owner &&
+    (current.members ?? []).some(
+      (member) => member.role === 'owner' && member.userId && !member.isSelf,
+    );
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 13 }}
+      contentContainerStyle={{
+        padding: 16,
+        paddingTop: insets.top + 8,
+        paddingBottom: insets.bottom + 24,
+        gap: 13,
+      }}
     >
       <ListHeader
         title={current.name}
@@ -1734,6 +1745,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
 
 export function PublicListScreen({ token }: { token: string }) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const auth = useConvexAuth();
   const list = useQuery(api.lists.queries.getPublic, { token });
   const rememberVisit = useMutation(api.lists.lifecycle.rememberLinkVisit);
@@ -1787,7 +1799,12 @@ export function PublicListScreen({ token }: { token: string }) {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 13 }}
+      contentContainerStyle={{
+        padding: 16,
+        paddingTop: insets.top + 8,
+        paddingBottom: insets.bottom + 24,
+        gap: 13,
+      }}
     >
       <ListHeader
         title={current.name}
@@ -1828,17 +1845,19 @@ export function PublicListScreen({ token }: { token: string }) {
           showCategory={current.showCategory}
         />
       </View>
-      <Button
-        variant="outline"
-        onPress={() =>
-          router.push({
-            pathname: '/(auth)/sign-in',
-            params: { next: '/list/shared/' + token },
-          } as never)
-        }
-      >
-        Sign in to contribute if you have edit access
-      </Button>
+      {!auth.isAuthenticated && current.linkRole === 'editor' ? (
+        <Button
+          variant="outline"
+          onPress={() =>
+            router.push({
+              pathname: '/(auth)/sign-in',
+              params: { next: '/list/shared/' + token },
+            } as never)
+          }
+        >
+          Sign in to add transactions
+        </Button>
+      ) : null}
       <ListInfoSheet
         list={current}
         visible={infoOpen}
