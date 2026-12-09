@@ -1,6 +1,6 @@
 {
   "name": "@finapp/ui-showcase",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "private": true,
   "description": "FinApp UI library showcase: live demos, props playgrounds, blocks, charts, widgets, icons, illustrations and the theme customizer.",
   "scripts": {

@@ -39,6 +39,7 @@ export const FINAPP_ICONS: readonly FinappIcon[] = [
   { name: 'House', lucide: 'House', tags: ['home', 'rent'] },
   { name: 'Info', lucide: 'Info', tags: ['help'] },
   { name: 'Landmark', lucide: 'Landmark', tags: ['bank', 'account'] },
+  { name: 'ListMusic', lucide: 'ListMusic', tags: ['lists', 'transactions'] },
   { name: 'LoaderCircle', lucide: 'LoaderCircle', tags: ['loading', 'spinner'] },
   { name: 'LockKey', lucide: 'KeyRound', tags: ['security', 'pin'] },
   { name: 'MagnifyingGlass', lucide: 'Search', tags: ['search'] },

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Manrope, Source_Serif_4, Space_Grotesk } from 'next/font/google';
+import { manrope, sourceSerif, spaceGrotesk } from '@finapp/ui/web/fonts';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import '@finapp/ui/web/styles.css';
@@ -22,31 +22,6 @@ const searchSources: SearchSources = {
   })),
   illustrations: Object.keys(illustrationScenes),
 };
-
-/** Brand face: display, headings, buttons and the logo. */
-const spaceGrotesk = Space_Grotesk({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-space-grotesk',
-  display: 'swap',
-});
-
-/** Reading face for body copy. */
-const manrope = Manrope({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-manrope',
-  display: 'swap',
-});
-
-/** FinAI's voice. */
-const sourceSerif = Source_Serif_4({
-  subsets: ['latin'],
-  weight: ['400', '600'],
-  style: ['normal', 'italic'],
-  variable: '--font-source-serif',
-  display: 'swap',
-});
 
 export const viewport: Viewport = {
   width: 'device-width',

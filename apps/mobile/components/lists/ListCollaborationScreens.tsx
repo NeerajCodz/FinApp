@@ -10,11 +10,16 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import {
   Archive,
   ArrowLeft,
   ArrowUpRight,
+  ChartNoAxesCombined,
+  Pencil,
+  Trash2,
+  UserMinus,
   Info,
   MoreHorizontal,
   Plus,
@@ -35,12 +40,17 @@ import {
   useTheme,
 } from '@finapp/ui/native';
 import { EntityIcon } from '@finapp/ui/finance';
+import {
+  isListShared,
+  listRole,
+  listRoleLabel,
+  type ListRole,
+} from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { toast } from '@/lib/toast';
 
 type ListId = Id<'transactionLists'>;
 type ShareId = Id<'transactionListLinks'>;
-type ListRole = 'owner' | 'editor' | 'viewer';
 type LinkRole = 'editor' | 'viewer';
 
 type ListItem = {
@@ -60,7 +70,8 @@ type ListMember = {
   username?: string;
   displayName?: string;
   avatarId?: string;
-  avatarUrl?: string;
+  avatarUrl?: string | null;
+  userId?: string;
   role: ListRole;
   isSelf?: boolean;
   isCreator?: boolean;
@@ -93,6 +104,7 @@ type ListRecord = {
   ownerName: string;
   isShared?: boolean;
   publicToken?: string;
+  recipients?: ListMember[];
   members?: ListMember[];
   links?: ListLink[];
   items: ListItem[];
@@ -158,11 +170,13 @@ function ListIcon({
 function ListHeader({
   title,
   subtitle,
+  leading,
   back,
   action,
 }: {
   title: string;
   subtitle?: string;
+  leading?: React.ReactNode;
   back?: () => void;
   action?: React.ReactNode;
 }) {
@@ -187,6 +201,7 @@ function ListHeader({
             <ArrowLeft size={18} color={tokens.foregroundMuted} />
           </TouchableOpacity>
         ) : null}
+        {leading}
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Typography variant="title" numberOfLines={1}>
             {title}
@@ -297,7 +312,7 @@ export function ListsIndexScreen() {
         !term || (list.name + ' ' + (list.description ?? '')).toLowerCase().includes(term);
       const roleMatches =
         roleFilter === 'all' ||
-        (roleFilter === 'owned' ? list.role === 'owner' : list.role !== 'owner');
+        (roleFilter === 'owned' ? listRole(list) === 'owner' : listRole(list) !== 'owner');
       return matches && roleMatches;
     });
     return rows.sort((a, b) => {
@@ -426,7 +441,12 @@ export function ListsIndexScreen() {
                   gap: 12,
                 }}
               >
-                <ListIcon icon={list.icon} color={list.color} size={46} shared={list.isShared} />
+                <ListIcon
+                  icon={list.icon}
+                  color={list.color}
+                  size={46}
+                  shared={isListShared(list)}
+                />
                 <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                   <Typography variant="bodyLarge" numberOfLines={1}>
                     {list.name}
@@ -434,7 +454,7 @@ export function ListsIndexScreen() {
                   <Typography variant="caption" numberOfLines={1}>
                     {list.transactionCount}{' '}
                     {list.transactionCount === 1 ? 'transaction' : 'transactions'}
-                    {list.role !== 'owner' ? ' · ' + list.role : ''}
+                    {listRole(list) !== 'owner' ? ' · ' + listRoleLabel[listRole(list)] : ''}
                   </Typography>
                 </View>
                 <ArrowUpRight size={17} color={tokens.foregroundMuted} />
@@ -498,7 +518,7 @@ function ListActionsSheet({
   return (
     <Sheet visible onClose={onClose} title={list.name}>
       <View style={{ gap: 8 }}>
-        {list.role === 'owner' ? (
+        {listRole(list) === 'owner' ? (
           <>
             <Button
               variant="ghost"
@@ -582,7 +602,7 @@ export function ListsArchiveScreen() {
               onPress={() => router.push(('/lists/' + encodeURIComponent(list.id)) as never)}
               style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 11 }}
             >
-              <ListIcon icon={list.icon} color={list.color} shared={list.isShared} size={44} />
+              <ListIcon icon={list.icon} color={list.color} shared={isListShared(list)} size={44} />
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                 <Typography variant="bodyLarge" numberOfLines={1}>
                   {list.name}
@@ -689,7 +709,13 @@ function ListShareSheet({
   const [notify, setNotify] = React.useState(false);
   const [busy, setBusy] = React.useState('');
   const [error, setError] = React.useState('');
-  const members = list.members ?? [];
+  const members = list.members ?? [
+    { displayName: list.ownerName, role: 'owner' as const, isSelf: true, isPrimaryOwner: true },
+    ...(list.recipients ?? []).map((member) => ({
+      ...member,
+      role: member.role ?? ('viewer' as const),
+    })),
+  ];
   const activeLinks = (list.links ?? []).filter((link) => link.revokedAt === undefined);
   const hasLegacyRow = Boolean(
     list.publicToken && activeLinks.some((link) => link.token === list.publicToken),
@@ -781,7 +807,7 @@ function ListShareSheet({
         showsVerticalScrollIndicator={false}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <ListIcon icon={list.icon} color={list.color} size={38} shared={list.isShared} />
+          <ListIcon icon={list.icon} color={list.color} size={38} shared={isListShared(list)} />
           <View style={{ flex: 1, gap: 2 }}>
             <Typography variant="bodyLarge" numberOfLines={1}>
               {list.name}
@@ -1269,16 +1295,18 @@ function AddTransactionsSheet({
   );
 }
 
-function TransactionList({
+export function ListTransactionSection({
   items,
   showDateTime,
-  canAdd,
+  showCategory,
+  canAdd = false,
   onAdd,
   onRemove,
 }: {
-  items: ListItem[];
-  showDateTime: boolean;
-  canAdd: boolean;
+  items: readonly ListItem[];
+  showDateTime?: boolean;
+  showCategory?: boolean;
+  canAdd?: boolean;
   onAdd?: () => void;
   onRemove?: (id: string) => void;
 }) {
@@ -1289,7 +1317,9 @@ function TransactionList({
   const [sort, setSort] = React.useState('title');
   const categories = [
     ...new Set(
-      items.map((item) => item.categoryName).filter((value): value is string => Boolean(value)),
+      (showCategory ? items : [])
+        .map((item) => item.categoryName)
+        .filter((value): value is string => Boolean(value)),
     ),
   ].sort();
   const rows = React.useMemo(() => {
@@ -1297,13 +1327,19 @@ function TransactionList({
     const result = items.filter((item) => {
       const matchesSearch =
         !term ||
-        (item.title + ' ' + item.type + ' ' + (item.categoryName ?? ''))
+        (
+          item.title +
+          ' ' +
+          item.type +
+          ' ' +
+          (showCategory ? ((showCategory && item.categoryName) ?? '') : '')
+        )
           .toLowerCase()
           .includes(term);
       return (
         matchesSearch &&
         (kind === 'all' || item.type === kind) &&
-        (categoryFilter === 'all' || item.categoryName === categoryFilter)
+        (!showCategory || categoryFilter === 'all' || item.categoryName === categoryFilter)
       );
     });
     return result.sort((a, b) => {
@@ -1315,7 +1351,7 @@ function TransactionList({
         return a.amountMinor === b.amountMinor ? 0 : a.amountMinor > b.amountMinor ? 1 : -1;
       return a.title.localeCompare(b.title);
     });
-  }, [categoryFilter, items, kind, search, showDateTime, sort]);
+  }, [categoryFilter, items, kind, search, showCategory, showDateTime, sort]);
   return (
     <View style={{ gap: 10 }}>
       <View
@@ -1333,50 +1369,54 @@ function TransactionList({
           </Button>
         ) : null}
       </View>
-      <SearchField value={search} onChangeText={setSearch} placeholder="Search transactions" />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
-        <FilterSheet
-          label="Type"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { label: 'All', value: 'all' },
-            { label: 'Expenses', value: 'expense' },
-            { label: 'Income', value: 'income' },
-            { label: 'Transfers', value: 'transfer' },
-            { label: 'Refunds', value: 'refund' },
-            { label: 'Adjustments', value: 'adjustment' },
-          ]}
-        />
-        {categories.length ? (
-          <FilterSheet
-            label="Category"
-            value={categoryFilter}
-            onChange={setCategoryFilter}
-            options={[
-              { label: 'All', value: 'all' },
-              ...categories.map((value) => ({ label: value, value })),
-            ]}
-          />
-        ) : null}
-        <NativeSelect
-          label="Sort transactions"
-          hideLabel
-          value={sort}
-          onChange={setSort}
-          options={[
-            ...(showDateTime
-              ? [
-                  { label: 'Newest', value: 'date-desc' },
-                  { label: 'Oldest', value: 'date-asc' },
-                ]
-              : []),
-            { label: 'Name', value: 'title' },
-            { label: 'Highest amount', value: 'amount-desc' },
-            { label: 'Lowest amount', value: 'amount-asc' },
-          ]}
-        />
-      </View>
+      {items.length > 0 ? (
+        <>
+          <SearchField value={search} onChangeText={setSearch} placeholder="Search transactions" />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+            <FilterSheet
+              label="Type"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { label: 'All', value: 'all' },
+                { label: 'Expenses', value: 'expense' },
+                { label: 'Income', value: 'income' },
+                { label: 'Transfers', value: 'transfer' },
+                { label: 'Refunds', value: 'refund' },
+                { label: 'Adjustments', value: 'adjustment' },
+              ]}
+            />
+            {categories.length ? (
+              <FilterSheet
+                label="Category"
+                value={categoryFilter}
+                onChange={setCategoryFilter}
+                options={[
+                  { label: 'All', value: 'all' },
+                  ...categories.map((value) => ({ label: value, value })),
+                ]}
+              />
+            ) : null}
+            <NativeSelect
+              label="Sort transactions"
+              hideLabel
+              value={sort}
+              onChange={setSort}
+              options={[
+                ...(showDateTime
+                  ? [
+                      { label: 'Newest', value: 'date-desc' },
+                      { label: 'Oldest', value: 'date-asc' },
+                    ]
+                  : []),
+                { label: 'Name', value: 'title' },
+                { label: 'Highest amount', value: 'amount-desc' },
+                { label: 'Lowest amount', value: 'amount-asc' },
+              ]}
+            />
+          </View>
+        </>
+      ) : null}
       {rows.length ? (
         rows.map((item) => (
           <View
@@ -1394,7 +1434,7 @@ function TransactionList({
               <Typography variant="bodyLarge" numberOfLines={1}>
                 {item.title}
               </Typography>
-              {item.categoryName ? (
+              {showCategory && item.categoryName ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                   {item.categoryIcon ? (
                     <EntityIcon
@@ -1445,6 +1485,7 @@ function TransactionList({
 
 export function ListDetailScreen({ listId, linkToken }: { listId: string; linkToken?: string }) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const id = listId as ListId;
   const list = useQuery(api.lists.queries.get, { listId: id, ...(linkToken ? { linkToken } : {}) });
   const removeItem = useMutation(api.lists.mutations.removeItem);
@@ -1544,33 +1585,53 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         <Typography variant="body">This list isn’t available to your account.</Typography>
       </View>
     );
-  const current = list as unknown as ListRecord;
-  const owner = current.role === 'owner';
+  const current: ListRecord = list;
+  const role = listRole(current);
+  const owner = role === 'owner';
+  const canAdd = current.canAdd ?? (owner || role === 'editor');
   const canLeave =
-    owner && (current.members ?? []).some((member) => member.role === 'owner' && !member.isSelf);
-  const isShared = Boolean(
-    current.isShared ||
-    current.publicToken ||
-    current.members?.length ||
-    current.links?.some((item) => item.revokedAt === undefined),
-  );
+    owner &&
+    (current.members ?? []).some(
+      (member) => member.role === 'owner' && member.userId && !member.isSelf,
+    );
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 13 }}
+      contentContainerStyle={{
+        padding: 16,
+        paddingTop: insets.top + 8,
+        paddingBottom: insets.bottom + 24,
+        gap: 13,
+      }}
     >
       <ListHeader
         title={current.name}
-        subtitle={owner ? 'Your transaction list' : 'Shared by ' + current.ownerName}
+        subtitle={owner ? 'Your list' : 'Shared by ' + current.ownerName}
+        leading={
+          <ListIcon
+            icon={current.icon}
+            color={current.color}
+            size={38}
+            shared={isListShared(current)}
+          />
+        }
         back={() => router.push('/lists' as never)}
         action={
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <IconAction label="List information" onPress={() => setInfoOpen(true)}>
-              <Info size={18} color={tokens.foregroundMuted} />
+          <View style={{ flexDirection: 'row', gap: 5 }}>
+            <IconAction
+              label="List analytics"
+              onPress={() =>
+                router.push({
+                  pathname: '/list/[id]/analytics',
+                  params: { id: listId, ...(linkToken ? { linkToken } : {}) },
+                })
+              }
+            >
+              <ChartNoAxesCombined size={18} color={tokens.foreground} />
             </IconAction>
             {owner ? (
               <IconAction label="Share list" onPress={() => setShareOpen(true)}>
-                <Share2 size={18} color={tokens.foregroundMuted} />
+                <Share2 size={18} color={tokens.primary} />
               </IconAction>
             ) : null}
             <IconAction label="More list actions" onPress={() => setMoreOpen(true)}>
@@ -1579,29 +1640,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
           </View>
         }
       />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
-        <ListIcon icon={current.icon} color={current.color} size={48} shared={isShared} />
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          {current.description ? (
-            <Typography variant="body" numberOfLines={2}>
-              {current.description}
-            </Typography>
-          ) : null}
-          <Typography variant="caption">
-            {current.items.length} {current.items.length === 1 ? 'transaction' : 'transactions'} ·{' '}
-            {owner ? 'Owner' : current.role}
-          </Typography>
-        </View>
-        {owner ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onPress={() => router.push(('/lists/' + encodeURIComponent(listId) + '/edit') as never)}
-          >
-            Edit
-          </Button>
-        ) : null}
-      </View>
+      {current.description ? <Typography variant="body">{current.description}</Typography> : null}
       <View
         style={{
           padding: 13,
@@ -1611,10 +1650,11 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
           backgroundColor: tokens.surfaceRaised,
         }}
       >
-        <TransactionList
+        <ListTransactionSection
           items={current.items}
           showDateTime={current.showDateTime}
-          canAdd={current.canAdd}
+          showCategory={current.showCategory}
+          canAdd={canAdd}
           onAdd={() => setAddOpen(true)}
           onRemove={(itemId) => void removeListItem(itemId)}
         />
@@ -1623,12 +1663,12 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         list={current}
         visible={infoOpen}
         onClose={() => setInfoOpen(false)}
-        roleLabel={owner ? 'Owner' : current.role}
+        roleLabel={listRoleLabel[role]}
       />
-      {owner ? (
+      {owner && shareOpen ? (
         <ListShareSheet list={current} visible={shareOpen} onClose={() => setShareOpen(false)} />
       ) : null}
-      {current.canAdd ? (
+      {canAdd ? (
         <AddTransactionsSheet
           list={current}
           visible={addOpen}
@@ -1639,6 +1679,16 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
       ) : null}
       <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="List actions">
         <View style={{ gap: 7 }}>
+          <Button
+            variant="ghost"
+            style={{ justifyContent: 'flex-start' }}
+            onPress={() => {
+              setMoreOpen(false);
+              setInfoOpen(true);
+            }}
+          >
+            <Info size={16} color={tokens.foregroundMuted} /> List information
+          </Button>
           {owner ? (
             <Button
               variant="ghost"
@@ -1648,7 +1698,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
                 router.push(('/lists/' + encodeURIComponent(listId) + '/edit') as never);
               }}
             >
-              Edit list settings
+              <Pencil size={16} color={tokens.foregroundMuted} /> Edit list settings
             </Button>
           ) : null}
           {canLeave ? (
@@ -1666,7 +1716,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
               style={{ justifyContent: 'flex-start' }}
               onPress={() => confirmAction('archive')}
             >
-              Archive for me
+              <Archive size={16} color={tokens.foregroundMuted} /> Archive for me
             </Button>
           ) : null}
           {!owner ? (
@@ -1675,7 +1725,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
               style={{ justifyContent: 'flex-start' }}
               onPress={() => confirmAction('remove')}
             >
-              Remove for me
+              <UserMinus size={16} color={tokens.destructiveForeground} /> Remove for me
             </Button>
           ) : null}
           {owner ? (
@@ -1684,7 +1734,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
               style={{ justifyContent: 'flex-start' }}
               onPress={() => confirmAction('trash')}
             >
-              Move list to Trash
+              <Trash2 size={16} color={tokens.destructiveForeground} /> Move to Trash
             </Button>
           ) : null}
         </View>
@@ -1695,6 +1745,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
 
 export function PublicListScreen({ token }: { token: string }) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const auth = useConvexAuth();
   const list = useQuery(api.lists.queries.getPublic, { token });
   const rememberVisit = useMutation(api.lists.lifecycle.rememberLinkVisit);
@@ -1744,28 +1795,40 @@ export function PublicListScreen({ token }: { token: string }) {
     );
   if (auth.isAuthenticated && authenticatedList)
     return <ListDetailScreen listId={String(list.id)} linkToken={token} />;
-  const current = list as unknown as ListRecord;
+  const current = list;
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 13 }}
+      contentContainerStyle={{
+        padding: 16,
+        paddingTop: insets.top + 8,
+        paddingBottom: insets.bottom + 24,
+        gap: 13,
+      }}
     >
       <ListHeader
         title={current.name}
         subtitle={'Shared by ' + current.ownerName}
+        leading={<ListIcon icon={current.icon} color={current.color} size={38} shared />}
         action={
-          <IconAction label="List information" onPress={() => setInfoOpen(true)}>
-            <Info size={18} color={tokens.foregroundMuted} />
-          </IconAction>
+          <View style={{ flexDirection: 'row', gap: 5 }}>
+            <IconAction
+              label="List analytics"
+              onPress={() =>
+                router.push({
+                  pathname: '/list/shared/[token]/analytics',
+                  params: { token },
+                })
+              }
+            >
+              <ChartNoAxesCombined size={18} color={tokens.foreground} />
+            </IconAction>
+            <IconAction label="List information" onPress={() => setInfoOpen(true)}>
+              <Info size={18} color={tokens.foregroundMuted} />
+            </IconAction>
+          </View>
         }
       />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
-        <ListIcon icon={current.icon} color={current.color} size={48} shared />
-        <View style={{ flex: 1, gap: 2 }}>
-          <Typography variant="caption">Anyone with this link can view</Typography>
-          <Typography variant="caption">{current.items.length} transactions</Typography>
-        </View>
-      </View>
       {current.description ? <Typography variant="body">{current.description}</Typography> : null}
       <View
         style={{
@@ -1776,19 +1839,25 @@ export function PublicListScreen({ token }: { token: string }) {
           backgroundColor: tokens.surfaceRaised,
         }}
       >
-        <TransactionList items={current.items} showDateTime={current.showDateTime} canAdd={false} />
+        <ListTransactionSection
+          items={current.items}
+          showDateTime={current.showDateTime}
+          showCategory={current.showCategory}
+        />
       </View>
-      <Button
-        variant="outline"
-        onPress={() =>
-          router.push({
-            pathname: '/(auth)/sign-in',
-            params: { next: '/list/shared/' + token },
-          } as never)
-        }
-      >
-        Sign in to contribute if you have edit access
-      </Button>
+      {!auth.isAuthenticated && current.linkRole === 'editor' ? (
+        <Button
+          variant="outline"
+          onPress={() =>
+            router.push({
+              pathname: '/(auth)/sign-in',
+              params: { next: '/list/shared/' + token },
+            } as never)
+          }
+        >
+          Sign in to add transactions
+        </Button>
+      ) : null}
       <ListInfoSheet
         list={current}
         visible={infoOpen}

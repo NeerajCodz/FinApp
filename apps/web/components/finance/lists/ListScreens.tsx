@@ -17,6 +17,7 @@ import {
   Archive,
   ArrowLeft,
   ArrowUpRight,
+  ChartNoAxesCombined,
   Copy,
   Eye,
   Info,
@@ -48,12 +49,17 @@ import {
   useTheme,
 } from '@finapp/ui/web';
 import { EntityColorPicker, EntityIcon, EntityIconPicker } from '@finapp/ui/finance';
+import {
+  isListShared,
+  listRole,
+  listRoleLabel,
+  type ListRole as Role,
+} from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { clearPendingListLink, rememberPendingListLink } from '@/lib/authRoutes';
 import s from './ListScreens.module.css';
 
 type ListId = Id<'transactionLists'>;
-type Role = 'owner' | 'editor' | 'viewer';
 type LinkRole = 'editor' | 'viewer';
 type ListDetail = NonNullable<FunctionReturnType<typeof api.lists.queries.get>>;
 type ListItem = {
@@ -212,6 +218,12 @@ function MoreMenu({
   return (
     <div
       className={s.menuRoot}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          setOpen(false);
+          event.currentTarget.querySelector('button')?.focus();
+        }
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
       }}
@@ -267,6 +279,7 @@ function RowSelect({
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}
       className={s.selectControl}
+      style={{ minHeight: 36, padding: '6px 10px' }}
       aria-label={label}
       disabled={disabled}
     >
@@ -299,10 +312,6 @@ function EmptyState({
   );
 }
 
-function isListShared(list: { isShared?: boolean; role?: Role; shareMode?: string }) {
-  return list.isShared ?? (list.role !== 'owner' || list.shareMode !== 'private');
-}
-
 export function ListsIndexScreen() {
   const vars = useListVars();
   const router = useRouter();
@@ -320,7 +329,8 @@ export function ListsIndexScreen() {
     const rows = (lists ?? []).filter((list) => {
       const matchesSearch = list.name.toLowerCase().includes(search.trim().toLowerCase());
       const matchesFilter =
-        filter === 'all' || (filter === 'shared' ? list.role !== 'owner' : list.role === 'owner');
+        filter === 'all' ||
+        (filter === 'shared' ? listRole(list) !== 'owner' : listRole(list) === 'owner');
       return matchesSearch && matchesFilter;
     });
     return rows.sort((a, b) => {
@@ -398,7 +408,7 @@ export function ListsIndexScreen() {
         <div className={s.directory}>
           {visible.map((list) => {
             const shared = isListShared(list);
-            const owner = list.role === 'owner';
+            const owner = listRole(list) === 'owner';
             return (
               <div
                 className={s.listRow}
@@ -416,7 +426,7 @@ export function ListsIndexScreen() {
                       {list.transactionCount}{' '}
                       {list.transactionCount === 1 ? 'transaction' : 'transactions'}
                       {shared ? ' · Shared' : ''}
-                      {!owner ? ` · ${list.role}` : ''}
+                      {!owner ? ` · ${listRoleLabel[listRole(list)]}` : ''}
                     </small>
                   </span>
                   <ArrowUpRight size={17} className={s.rowArrow} />
@@ -523,7 +533,7 @@ export function ArchivedListsScreen() {
                 <span className={s.rowCopy}>
                   <strong className={s.rowName}>{list.name}</strong>
                   <small className={s.rowMeta}>
-                    {list.transactionCount} transactions · {list.role}
+                    {list.transactionCount} transactions · {listRoleLabel[listRole(list)]}
                   </small>
                 </span>
                 <ArrowUpRight size={17} className={s.rowArrow} />
@@ -587,7 +597,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!list || list.role !== 'owner' || list.id !== listId) return;
+    if (!list || listRole(list) !== 'owner' || list.id !== listId) return;
     setName(list.name);
     setDescription(list.description ?? '');
     setIcon(list.icon ?? 'phosphor:ListBullets');
@@ -664,7 +674,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         <section className={s.surface}>Loading list…</section>
       </main>
     );
-  if (id && (!list || list.role !== 'owner'))
+  if (id && (!list || listRole(list) !== 'owner'))
     return (
       <main className={s.page} style={vars}>
         <section className={s.surface}>This list can’t be edited from this account.</section>
@@ -854,7 +864,13 @@ function ShareDialog({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [copiedToken, setCopiedToken] = useState('');
-  const members = (list.members ?? []) as {
+  const members = (list.members ?? [
+    { displayName: list.ownerName, role: 'owner' as const, isSelf: true, isPrimaryOwner: true },
+    ...(list.recipients ?? []).map((member) => ({
+      ...member,
+      role: member.role ?? ('viewer' as const),
+    })),
+  ]) as {
     email?: string;
     username?: string;
     displayName?: string;
@@ -1277,7 +1293,7 @@ function InfoDialog({
 }) {
   const vars = useListVars();
   const updateList = useMutation(api.lists.mutations.update);
-  const owner = list.role === 'owner';
+  const owner = listRole(list) === 'owner';
   const [showCategory, setShowCategory] = useState(Boolean(list.showCategory));
   const [showDateTime, setShowDateTime] = useState(Boolean(list.showDateTime));
   const [pending, setPending] = useState(false);
@@ -1315,7 +1331,7 @@ function InfoDialog({
         <p className={s.muted} style={{ margin: 0 }}>
           {owner
             ? 'Choose which transaction details collaborators can see.'
-            : `You have ${list.role} access. Only the list owner can change visibility.`}
+            : `${listRoleLabel[listRole(list)]} access · Visibility is managed by the list owner.`}
         </p>
         <div className={s.settingsRow}>
           <div className={s.settingsCopy}>
@@ -1377,18 +1393,20 @@ function InfoDialog({
   );
 }
 
-function TransactionList({
+export function ListTransactionSection({
   items,
   listId,
   linkToken,
   showDateTime,
-  onRemoved,
+  showCategory,
+  action,
 }: {
   items: readonly ListItem[];
-  listId: ListId;
+  listId?: ListId;
   linkToken?: string;
-  showDateTime: boolean;
-  onRemoved: () => void;
+  showDateTime?: boolean;
+  showCategory?: boolean;
+  action?: ReactNode;
 }) {
   const { tokens } = useTheme();
   const removeItem = useMutation(api.lists.mutations.removeItem);
@@ -1405,7 +1423,7 @@ function TransactionList({
       const matchesType = typeFilter === 'all' || item.type === typeFilter;
       const matchesSearch =
         !term ||
-        `${item.title} ${item.type} ${item.categoryName ?? ''} ${item.currency}`
+        `${item.title} ${item.type} ${showCategory ? ((showCategory && item.categoryName) ?? '') : ''} ${item.currency}`
           .toLowerCase()
           .includes(term);
       return matchesType && matchesSearch;
@@ -1418,7 +1436,7 @@ function TransactionList({
       if (showDateTime && sort === 'date-desc') return (b.occurredAt ?? 0) - (a.occurredAt ?? 0);
       return a.title.localeCompare(b.title);
     });
-  }, [items, search, typeFilter, sort, showDateTime]);
+  }, [items, search, typeFilter, sort, showDateTime, showCategory]);
 
   return (
     <section className={s.surface}>
@@ -1429,9 +1447,12 @@ function TransactionList({
           </h2>
           <span className={s.muted}>{items.length}</span>
         </div>
-        <div className={s.actions}>
+        {action}
+      </div>
+      {items.length > 0 ? (
+        <div className={s.transactionFilters}>
           <SearchField
-            className={s.search}
+            className={s.compactSearch}
             label="Search transactions in this list"
             placeholder="Search this list"
             value={search}
@@ -1467,13 +1488,13 @@ function TransactionList({
             ]}
           />
         </div>
-      </div>
+      ) : null}
       {filtered.length ? (
         <div className={s.transactions}>
           {filtered.map((item) => (
             <div className={s.transactionRow} key={item.id}>
               <div className={s.transactionMain}>
-                {item.categoryName ? (
+                {showCategory && item.categoryName ? (
                   <span className={s.categoryIcon} aria-label={item.categoryName}>
                     <EntityIcon
                       value={item.categoryIcon ?? 'phosphor:Tag'}
@@ -1485,16 +1506,18 @@ function TransactionList({
                 <span className={s.transactionCopy}>
                   <strong className={s.transactionTitle}>{item.title}</strong>
                   <small className={s.transactionMeta}>
-                    {item.categoryName ? `${item.categoryName} · ` : ''}
+                    {showCategory && item.categoryName ? `${item.categoryName} · ` : ''}
                     {item.type}
-                    {item.occurredAt !== undefined ? ` · ${formatDate(item.occurredAt)}` : ''}
+                    {showDateTime && item.occurredAt !== undefined
+                      ? ` · ${formatDate(item.occurredAt)}`
+                      : ''}
                   </small>
                 </span>
               </div>
               <strong className={s.transactionAmount}>
                 {formatMinor(item.amountMinor, item.currency)}
               </strong>
-              {item.canRemove ? (
+              {listId && item.canRemove ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1508,7 +1531,6 @@ function TransactionList({
                         itemId: item.id as Id<'transactionListItems'>,
                         ...(linkToken ? { linkToken } : {}),
                       });
-                      onRemoved();
                     } catch {
                       window.alert('This transaction can no longer be removed from the list.');
                     } finally {
@@ -1525,11 +1547,14 @@ function TransactionList({
           ))}
         </div>
       ) : (
-        <p className={s.muted}>
-          {items.length
-            ? 'No transactions match these filters.'
-            : 'This list has no transactions yet.'}
-        </p>
+        <EmptyState
+          title={items.length ? 'No matching transactions' : 'No transactions yet'}
+          detail={
+            items.length
+              ? 'Try another search or filter.'
+              : 'Transactions added to this list will appear here.'
+          }
+        />
       )}
     </section>
   );
@@ -1685,11 +1710,13 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
       </main>
     );
 
-  const owner = list.role === 'owner';
-  const canEditList = owner;
+  const owner = listRole(list) === 'owner';
+  const role = listRole(list);
+  const canAdd = list.canAdd ?? (role === 'owner' || role === 'editor');
+  const analyticsHref = `/list/${encodeURIComponent(listId)}/analytics${linkToken ? `?linkToken=${encodeURIComponent(linkToken)}` : ''}`;
   const shared = isListShared(list);
   const canLeave = Boolean(
-    list.members?.some((member) => member.role === 'owner' && !member.isSelf),
+    list.members?.some((member) => member.role === 'owner' && member.userId && !member.isSelf),
   );
 
   async function ownerTrash() {
@@ -1754,8 +1781,11 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
           </div>
         </div>
         <div className={s.actions}>
+          <Button variant="outline" size="sm" onPress={() => router.push(analyticsHref)}>
+            <ChartNoAxesCombined size={16} /> Analytics
+          </Button>
           {owner ? (
-            <Button variant="outline" size="sm" onPress={() => setShareOpen(true)}>
+            <Button size="sm" onPress={() => setShareOpen(true)}>
               <Share2 size={15} /> Share
             </Button>
           ) : null}
@@ -1767,7 +1797,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
           >
             <Info size={17} />
           </Button>
-          {canEditList ? (
+          {owner ? (
             <Button
               variant="ghost"
               size="sm"
@@ -1834,25 +1864,23 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
           {error}
         </p>
       ) : null}
-      <div className={s.detailToolbar}>
-        <span className={s.muted}>
-          {list.items.length} {list.items.length === 1 ? 'transaction' : 'transactions'} ·{' '}
-          {list.role}
-        </span>
-        {list.canAdd ? (
-          <Button size="sm" disabled={pending} onPress={() => setAddOpen(true)}>
-            <Plus size={15} /> Add transactions
-          </Button>
-        ) : null}
-      </div>
-      <TransactionList
-        items={list.items as ListItem[]}
+      <ListTransactionSection
+        items={list.items}
         listId={id}
         linkToken={linkToken}
         showDateTime={list.showDateTime}
-        onRemoved={() => undefined}
+        showCategory={list.showCategory}
+        action={
+          canAdd ? (
+            <Button variant="outline" size="sm" disabled={pending} onPress={() => setAddOpen(true)}>
+              <Plus size={15} /> Add transactions
+            </Button>
+          ) : undefined
+        }
       />
-      <ShareDialog list={list} open={shareOpen} onClose={() => setShareOpen(false)} />
+      {owner && shareOpen ? (
+        <ShareDialog list={list} open onClose={() => setShareOpen(false)} />
+      ) : null}
       <InfoDialog list={list} open={infoOpen} onClose={() => setInfoOpen(false)} />
       <AddTransactionsDialog
         listId={id}
@@ -1935,6 +1963,13 @@ export function PublicListScreen({ token }: { token: string }) {
           >
             <Info size={17} />
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={() => router.push(`/list/shared/${encodeURIComponent(token)}/analytics`)}
+          >
+            <ChartNoAxesCombined size={16} /> Analytics
+          </Button>
           {isAuthenticated ? (
             <Button
               variant="outline"
@@ -1965,11 +2000,9 @@ export function PublicListScreen({ token }: { token: string }) {
         </div>
       </header>
       {list.description ? <p className={s.muted}>{list.description}</p> : null}
-      {!isAuthenticated ? (
+      {!isAuthenticated && list.linkRole === 'editor' ? (
         <div className={s.detailToolbar}>
-          <span className={s.muted}>
-            Anyone with this link can view. Editors need to sign in to add their own transactions.
-          </span>
+          <span className={s.muted}>Sign in to add your own transactions to this list.</span>
           <Button
             variant="outline"
             size="sm"
@@ -1992,13 +2025,11 @@ export function PublicListScreen({ token }: { token: string }) {
           {signInError}
         </p>
       ) : null}
-      <section className={s.surface}>
-        <div className={s.sectionLabel}>
-          <h2 className={s.sectionTitle}>Transactions</h2>
-          <span className={s.muted}>{list.items.length}</span>
-        </div>
-        <PublicTransactionRows items={list.items as ListItem[]} showDateTime={list.showDateTime} />
-      </section>
+      <ListTransactionSection
+        items={list.items}
+        showDateTime={list.showDateTime}
+        showCategory={list.showCategory}
+      />
       <PublicInfoDialog list={list} open={infoOpen} onClose={() => setInfoOpen(false)} />
     </main>
   );
@@ -2047,118 +2078,5 @@ function PublicInfoDialog({
         </div>
       </div>
     </Dialog>
-  );
-}
-
-function PublicTransactionRows({
-  items,
-  showDateTime,
-}: {
-  items: readonly ListItem[];
-  showDateTime: boolean;
-}) {
-  const { tokens } = useTheme();
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState('all');
-  const [sort, setSort] = useState(showDateTime ? 'date-desc' : 'name');
-  useEffect(() => {
-    if (!showDateTime && sort.startsWith('date-')) setSort('name');
-  }, [showDateTime, sort]);
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return items
-      .filter(
-        (item) =>
-          (type === 'all' || item.type === type) &&
-          (!term ||
-            `${item.title} ${item.type} ${item.categoryName ?? ''}`.toLowerCase().includes(term)),
-      )
-      .sort((a, b) => {
-        if (sort === 'amount-desc') return Number(b.amountMinor - a.amountMinor);
-        if (sort === 'amount-asc') return Number(a.amountMinor - b.amountMinor);
-        if (sort === 'name') return a.title.localeCompare(b.title);
-        if (showDateTime && sort === 'date-asc') return (a.occurredAt ?? 0) - (b.occurredAt ?? 0);
-        if (showDateTime && sort === 'date-desc') return (b.occurredAt ?? 0) - (a.occurredAt ?? 0);
-        return a.title.localeCompare(b.title);
-      });
-  }, [items, search, type, sort, showDateTime]);
-  return (
-    <>
-      <div className={s.detailToolbar}>
-        <SearchField
-          className={s.search}
-          label="Search shared transactions"
-          placeholder="Search transactions"
-          value={search}
-          onChangeText={setSearch}
-        />
-        <RowSelect
-          value={type}
-          label="Filter transaction type"
-          onChange={setType}
-          options={[
-            { value: 'all', label: 'All types' },
-            { value: 'expense', label: 'Expenses' },
-            { value: 'income', label: 'Income' },
-            { value: 'transfer', label: 'Transfers' },
-            { value: 'refund', label: 'Refunds' },
-            { value: 'adjustment', label: 'Adjustments' },
-          ]}
-        />
-        <RowSelect
-          value={sort}
-          label="Sort transactions"
-          onChange={setSort}
-          options={[
-            ...(showDateTime
-              ? [
-                  { value: 'date-desc', label: 'Newest first' },
-                  { value: 'date-asc', label: 'Oldest first' },
-                ]
-              : []),
-            { value: 'amount-desc', label: 'Amount · high to low' },
-            { value: 'amount-asc', label: 'Amount · low to high' },
-            { value: 'name', label: 'Name' },
-          ]}
-        />
-      </div>
-      {filtered.length ? (
-        <div className={s.transactions}>
-          {filtered.map((item) => (
-            <div className={s.transactionRow} key={item.id}>
-              <div className={s.transactionMain}>
-                {item.categoryName ? (
-                  <span className={s.categoryIcon}>
-                    <EntityIcon
-                      value={item.categoryIcon ?? 'phosphor:Tag'}
-                      size={16}
-                      color={tokens.foregroundMuted}
-                    />
-                  </span>
-                ) : null}
-                <span className={s.transactionCopy}>
-                  <strong className={s.transactionTitle}>{item.title}</strong>
-                  <small className={s.transactionMeta}>
-                    {item.categoryName ? `${item.categoryName} · ` : ''}
-                    {item.type}
-                    {item.occurredAt !== undefined ? ` · ${formatDate(item.occurredAt)}` : ''}
-                  </small>
-                </span>
-              </div>
-              <strong className={s.transactionAmount}>
-                {formatMinor(item.amountMinor, item.currency)}
-              </strong>
-              <span />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className={s.muted}>
-          {items.length
-            ? 'No transactions match these filters.'
-            : 'This list has no transactions yet.'}
-        </p>
-      )}
-    </>
   );
 }

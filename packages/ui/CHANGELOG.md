@@ -1,5 +1,9 @@
 # UI library (@finapp/ui)
 
+## 1.13.2
+
+- Share role display and list analytics logic between web and mobile.
+
 ## 1.13.0
 
 ### Minor Changes

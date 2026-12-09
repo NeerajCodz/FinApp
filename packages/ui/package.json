@@ -1,10 +1,11 @@
 {
   "name": "@finapp/ui",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "private": true,
   "exports": {
     "./native": "./src/native/index.tsx",
     "./web": "./src/web/index.tsx",
+    "./web/fonts": "./src/web/fonts/index.ts",
     "./web/styles.css": "./src/web/styles.css",
     "./tokens": "./src/tokens.ts",
     "./coin": "./src/coin/renderer.ts",
@@ -51,6 +52,9 @@
     "./illustrations/scenes": "./src/illustrations/scenes.ts",
     "./icons/native": "./src/icons/native.tsx",
     "./mcp": "./src/mcp/index.tsx",
+    "./finance/use-list-analytics": "./src/finance/useListAnalytics.ts",
+    "./finance/list-analytics": "./src/finance/listAnalytics.ts",
+    "./finance/list-access": "./src/finance/listAccess.ts",
     "./finance/money": "./src/finance/money.ts",
     "./finance/expense-draft": "./src/finance/groupExpenseDraft.ts",
     "./finance/expense-impact": "./src/finance/expenseImpact.ts",

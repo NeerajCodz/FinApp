@@ -81,16 +81,12 @@ export default nextConfig;`}
         <CodeBlock
           label="app/layout.tsx"
           code={`import '@finapp/ui/web/styles.css';
-import { Manrope, Source_Serif_4, Space_Grotesk } from 'next/font/google';
+import { manrope, sourceSerif, spaceGrotesk } from '@finapp/ui/web/fonts';
 import { ThemeProvider } from '@finapp/ui/web';
-
-const brand = Space_Grotesk({ subsets: ['latin'], variable: '--font-space-grotesk' });
-const sans = Manrope({ subsets: ['latin'], variable: '--font-manrope' });
-const ai = Source_Serif_4({ subsets: ['latin'], variable: '--font-source-serif' });
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={\`\${brand.variable} \${sans.variable} \${ai.variable}\`}>
+    <html lang="en" className={\`\${spaceGrotesk.variable} \${manrope.variable} \${sourceSerif.variable}\`}>
       <body>
         <ThemeProvider>{children}</ThemeProvider>
       </body>

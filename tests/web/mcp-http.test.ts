@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { getFunctionName } from 'convex/server';
 
-const authorization = vi.hoisted(() => ({ active: true }));
+const authorization = vi.hoisted(() => ({ active: true, upstreamError: false }));
 vi.mock('@finapp/mcp/oauth', () => ({
   mcpResourceUrl: () => 'https://finapp.test/mcp',
   verifyMcpAccessToken: async () => ({
@@ -15,6 +15,8 @@ vi.mock('@finapp/mcp/oauth', () => ({
     query: async (reference: Parameters<typeof getFunctionName>[0]) => {
       const name = getFunctionName(reference);
       if (name === 'mcpOAuth:currentUser') return { id: 'user-one', displayName: 'Test account' };
+      if (name === 'mcpOAuth:accessPolicy' && authorization.upstreamError)
+        throw new Error('[Request ID: eed6c0508788f306] Server Error: private detail');
       if (name === 'mcpOAuth:accessPolicy')
         return authorization.active
           ? {
@@ -37,6 +39,7 @@ import { POST } from '../../apps/web/app/mcp/route';
 
 beforeEach(() => {
   authorization.active = true;
+  authorization.upstreamError = false;
 });
 
 describe('MCP HTTP endpoint', () => {
@@ -77,6 +80,30 @@ describe('MCP HTTP endpoint', () => {
     expect(response.headers.get('WWW-Authenticate')).toContain(
       'resource_metadata="https://finapp.test/.well-known/oauth-protected-resource/mcp"',
     );
+  });
+
+  it('reports a backend failure with correlation IDs and no private error details', async () => {
+    authorization.upstreamError = true;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await POST(
+        new Request('https://finapp.test/mcp', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer fixture-token' },
+        }),
+      );
+      const body = await response.json();
+      expect(response.status).toBe(503);
+      expect(response.headers.get('WWW-Authenticate')).toBeNull();
+      expect(body).toEqual({ error: 'backend_unavailable', requestId: expect.any(String) });
+      expect(log).toHaveBeenCalledWith('MCP backend request failed', {
+        step: 'access_policy',
+        requestId: body.requestId,
+        convexRequestId: 'eed6c0508788f306',
+      });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('rejects a revoked grant before initializing an MCP connection', async () => {

@@ -191,7 +191,10 @@ describe('personal access tokens and the gateway', () => {
 
     const category = await call(token, 'POST', '/categories', { name: 'Coffee', kind: 'expense' });
     expect(category.status).toBe(201);
-    const now = Date.now();
+    // The upper bound is exclusive. Keep each page on the same date window.
+    const endAt = Date.now();
+    const newestAt = endAt - 1_000;
+    const transactionPath = `/transactions?limit=2&endAt=${endAt}`;
     for (let index = 0; index < 3; index += 1) {
       const created = await call(token, 'POST', '/transactions', {
         accountId,
@@ -200,26 +203,31 @@ describe('personal access tokens and the gateway', () => {
         currency: 'INR',
         title: `Coffee ${index}`,
         categoryId: category.json.data.id,
-        occurredAt: now - index * 1000,
+        occurredAt: newestAt - index * 1_000,
       });
       expect(created.status).toBe(201);
     }
-    const page1 = await call(token, 'GET', '/transactions?limit=2');
+    const page1 = await call(token, 'GET', transactionPath);
     expect(page1.status).toBe(200);
-    expect(page1.json.data).toHaveLength(2);
-    expect(page1.json.data[0].amountMinor).toBe('1000');
+    expect(page1.json.data.map((row: { amountMinor: string }) => row.amountMinor)).toEqual([
+      '1000',
+      '1001',
+    ]);
     expect(page1.json.hasMore).toBe(true);
     const page2 = await call(
       token,
       'GET',
-      `/transactions?limit=2&cursor=${encodeURIComponent(page1.json.nextCursor)}`,
+      `${transactionPath}&cursor=${encodeURIComponent(page1.json.nextCursor)}`,
     );
-    expect(page2.json.data).toHaveLength(1);
+    expect(page2.status).toBe(200);
+    expect(page2.json.data.map((row: { amountMinor: string }) => row.amountMinor)).toEqual([
+      '1002',
+    ]);
     expect(page2.json.hasMore).toBe(false);
     const foreign = await call(
       token,
       'GET',
-      `/transactions?limit=2&type=income&cursor=${encodeURIComponent(page1.json.nextCursor)}`,
+      `${transactionPath}&type=income&cursor=${encodeURIComponent(page1.json.nextCursor)}`,
     );
     expect(foreign.status).toBe(400);
     expect(foreign.json.error.code).toBe('invalid_cursor');

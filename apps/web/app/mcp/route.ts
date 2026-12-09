@@ -62,6 +62,26 @@ function configurationUnavailable() {
   );
 }
 
+function temporarilyUnavailable(
+  request: Request,
+  step: 'backend_client' | 'current_user' | 'access_policy',
+  error: unknown,
+) {
+  const requestId = crypto.randomUUID();
+  const convexRequestId =
+    error instanceof Error
+      ? /\[Request ID: ([a-f0-9]{16,32})\]/i.exec(error.message)?.[1]
+      : undefined;
+  console.error('MCP backend request failed', { step, requestId, convexRequestId });
+  return withCors(
+    Response.json(
+      { error: 'backend_unavailable', requestId },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    ),
+    request,
+  );
+}
+
 function isConfigured(): boolean {
   try {
     mcpResourceUrl();
@@ -90,14 +110,21 @@ export async function POST(request: Request) {
     return withCors(unauthorized(), request);
   }
 
-  const client = await mcpBackendClient(principal);
-  const profile = await client.query(api.mcpOAuth.currentUser, {}).catch(() => null);
-  if (!profile || profile.id !== principal.userId) return withCors(unauthorized(), request);
-  // The grant's current scopes and the user's access-control settings (both editable in
-  // Settings → AI → MCP connections) apply immediately, even to an older access token.
-  const policy = await client
-    .query(api.mcpOAuth.accessPolicy, { grantId: principal.grantId as never })
-    .catch(() => null);
+  let step: 'backend_client' | 'current_user' | 'access_policy' = 'backend_client';
+  let client: Awaited<ReturnType<typeof mcpBackendClient>>;
+  let policy;
+  try {
+    client = await mcpBackendClient(principal);
+    step = 'current_user';
+    const profile = await client.query(api.mcpOAuth.currentUser, {});
+    if (!profile || profile.id !== principal.userId) return withCors(unauthorized(), request);
+
+    // Current grant scopes and access settings apply even to an older access token.
+    step = 'access_policy';
+    policy = await client.query(api.mcpOAuth.accessPolicy, { grantId: principal.grantId as never });
+  } catch (error) {
+    return temporarilyUnavailable(request, step, error);
+  }
   if (!policy) return withCors(unauthorized(), request);
   const scopes = policy.scopes;
 

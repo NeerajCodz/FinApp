@@ -6,6 +6,13 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.13.2
+
+Web 1.13.2 · Mobile 1.13.2 · UI 1.13.2 · Backend 1.13.2 · API 1 · Schema 12
+
+- Restore owner sharing controls and correct access labels and shared badges on web and mobile.
+- Add list analytics with cash flow, transactions, categories, and contributor breakdowns for anyone with list access. Analytics follow the list's visibility settings and show currencies separately.
+
 ## 1.13.0
 
 Web 1.13.0 · Mobile 1.13.0 · UI 1.13.0 · Backend 1.13.0 · API 1 · Schema 11

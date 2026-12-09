@@ -1,5 +1,10 @@
 # Web app (@finapp/web)
 
+## 1.13.2
+
+- Restore the Share button and owner actions. Simplify search, filters, and empty states on list details.
+- Add analytics for signed-in lists and public share links.
+
 ## 1.13.0
 
 ### Minor Changes
