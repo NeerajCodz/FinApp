@@ -68,7 +68,6 @@ describe('home dashboard web/native parity', () => {
       'HomeRecent',
       'HomeGroupsBills',
       'HomeGoalsCategories',
-      'HomeLists',
     ]);
     expect(homeSectionOrder).toHaveLength(Object.keys(sectionFiles).length);
   });
@@ -107,6 +106,15 @@ describe('home dashboard web/native parity', () => {
   it('shows five overview metrics in a fixed order', () => {
     expect(homeMetricOrder).toEqual(['balance', 'spent', 'income', 'net', 'bills']);
     expect(homeCopy.metrics.bills.note(3)).toBe('3 due in the next 30 days');
+  });
+
+  it('routes the Lists shortcut to the directory on web and native', () => {
+    for (const platform of platforms) {
+      expect(read(`${platform}/HomeDashboard.tsx`)).toContain('onOpenLists={props.onSeeAllLists}');
+      expect(read(`${platform}/HomeMetrics.tsx`)).toMatch(
+        /label: 'Lists'[^}]*onPress: onOpenLists/,
+      );
+    }
   });
 
   it('routes cash flow to Analytics on native', () => {
