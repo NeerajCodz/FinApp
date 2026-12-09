@@ -160,13 +160,14 @@ export class ToolInputError extends Error {
 export function prepareItems(
   items: LineItemInput[] | undefined,
   amountMinor: bigint,
+  missingItemId?: (index: number) => string,
 ): LineItemPayload[] | undefined {
   if (!items) return undefined;
   if (items.length === 0) return [];
   const total = items.reduce((sum, item) => sum + item.amountMinor, 0n);
   if (total !== amountMinor) throw new ToolInputError('ITEMS_TOTAL_MISMATCH');
-  return items.map((item) => ({
-    id: item.id ?? crypto.randomUUID(),
+  return items.map((item, index) => ({
+    id: item.id ?? missingItemId?.(index) ?? crypto.randomUUID(),
     title: item.title,
     amountMinor: item.amountMinor,
     ...(item.quantity === undefined ? {} : { quantity: item.quantity }),

@@ -45,6 +45,14 @@ function countSummary(noun: string) {
     return Array.isArray(items) ? `${items.length} ${noun} on this page.` : undefined;
   };
 }
+function bulkSummary(data: unknown, action: string) {
+  const result = data as { succeeded?: number; failed?: number; blocked?: number } | null;
+  if (typeof result?.succeeded !== 'number') return undefined;
+  const summary = `${result.succeeded} transaction(s) ${action}.`;
+  return result.failed
+    ? `${summary} ${result.failed} row(s) were rejected; ${result.blocked ?? 0} row(s) were not applied.`
+    : summary;
+}
 
 export const financeTools: ToolFactory = (client) => [
   defineTool({
@@ -243,6 +251,154 @@ export const financeTools: ToolFactory = (client) => [
         transactionId: id<'transactions'>(args.transactionId),
         clientMutationId: idempotencyKey(args.clientMutationId),
       }),
+  }),
+  defineTool({
+    name: 'finapp.finance.transactions.bulk_add',
+    title: 'Add transactions in bulk',
+    description:
+      'Add 1–25 personal transactions as one atomic batch. If any row is invalid, none are added and the result identifies rejected rows. Reuse batchMutationId when retrying the same batch. Optional line items must sum to that row’s amountMinor.',
+    scope: 'finapp:write:finance',
+    idempotent: true,
+    widget: 'transactions.bulk',
+    input: {
+      batchMutationId: z
+        .string()
+        .uuid()
+        .describe('Stable UUID for this batch; reuse it on retries.'),
+      transactions: z
+        .array(
+          z.object({
+            accountId: docId('Account'),
+            type: transactionType,
+            amountMinor: minorUnits,
+            currency,
+            categoryId: docId('Category').optional(),
+            title: z.string().min(1).max(200),
+            merchant: z.string().max(200).optional(),
+            note: z.string().max(2000).optional(),
+            transferAccountId: docId('Destination account').optional(),
+            occurredAt: timestamp,
+            hasTime: z.boolean().optional(),
+            items: lineItems,
+          }),
+        )
+        .min(1)
+        .max(25),
+    },
+    run: (args) =>
+      client.mutation(api.transactions.mutations.bulkAdd, {
+        batchMutationId: args.batchMutationId,
+        transactions: args.transactions.map((row, rowIndex) => ({
+          accountId: id<'accounts'>(row.accountId),
+          type: row.type,
+          amountMinor: row.amountMinor,
+          currency: row.currency,
+          categoryId: id<'categories'>(row.categoryId),
+          title: row.title,
+          merchant: row.merchant,
+          note: row.note,
+          transferAccountId: id<'accounts'>(row.transferAccountId),
+          occurredAt: row.occurredAt,
+          hasTime: row.hasTime,
+          items: prepareItems(
+            row.items,
+            row.amountMinor,
+            (itemIndex) => `bulk:${args.batchMutationId}:${rowIndex}:${itemIndex}`,
+          ),
+        })),
+      }),
+    summarize: (data) => bulkSummary(data, 'added'),
+  }),
+  defineTool({
+    name: 'finapp.finance.transactions.bulk_edit',
+    title: 'Edit transactions in bulk',
+    description:
+      'Replace editable fields for 1–25 owned personal transactions as one atomic batch. Send every editable field for each row, plus expectedUpdatedAt from transactions.list/get to prevent overwriting newer edits. Group expenses are not editable through this tool. Reuse batchMutationId when retrying the same batch.',
+    scope: 'finapp:write:finance',
+    idempotent: true,
+    widget: 'transactions.bulk',
+    input: {
+      batchMutationId: z
+        .string()
+        .uuid()
+        .describe('Stable UUID for this batch; reuse it on retries.'),
+      transactions: z
+        .array(
+          z.object({
+            transactionId: docId('Transaction'),
+            expectedUpdatedAt: z
+              .number()
+              .int()
+              .positive()
+              .describe('updatedAt returned by list/get.'),
+            accountId: docId('Account'),
+            type: z.enum(['expense', 'income', 'transfer']),
+            amountMinor: minorUnits,
+            currency,
+            categoryId: docId('Category').optional(),
+            title: z.string().min(1).max(200),
+            merchant: z.string().max(200).optional(),
+            note: z.string().max(2000).optional(),
+            transferAccountId: docId('Destination account').optional(),
+            occurredAt: timestamp,
+            hasTime: z.boolean().optional(),
+            items: lineItems,
+          }),
+        )
+        .min(1)
+        .max(25),
+    },
+    run: (args) =>
+      client.mutation(api.transactions.mutations.bulkEdit, {
+        batchMutationId: args.batchMutationId,
+        transactions: args.transactions.map((row, rowIndex) => ({
+          transactionId: id<'transactions'>(row.transactionId),
+          expectedUpdatedAt: row.expectedUpdatedAt,
+          accountId: id<'accounts'>(row.accountId),
+          type: row.type,
+          amountMinor: row.amountMinor,
+          currency: row.currency,
+          categoryId: id<'categories'>(row.categoryId),
+          title: row.title,
+          merchant: row.merchant,
+          note: row.note,
+          transferAccountId: id<'accounts'>(row.transferAccountId),
+          occurredAt: row.occurredAt,
+          hasTime: row.hasTime,
+          items: prepareItems(
+            row.items,
+            row.amountMinor,
+            (itemIndex) => `bulk:${args.batchMutationId}:${rowIndex}:${itemIndex}`,
+          ),
+        })),
+      }),
+    summarize: (data) => bulkSummary(data, 'updated'),
+  }),
+  defineTool({
+    name: 'finapp.finance.transactions.bulk_trash',
+    title: 'Move transactions to Trash in bulk',
+    description:
+      'Move 1–25 owned personal transactions to recoverable Trash as one atomic batch. This cannot permanently delete anything. Requires confirm: true after explicit user confirmation. Reuse batchMutationId when retrying the same batch.',
+    scope: 'finapp:write:finance',
+    destructive: true,
+    idempotent: true,
+    widget: 'transactions.bulk',
+    input: {
+      batchMutationId: z
+        .string()
+        .uuid()
+        .describe('Stable UUID for this batch; reuse it on retries.'),
+      transactionIds: z.array(docId('Transaction')).min(1).max(25),
+      confirm: confirm('move these transactions to Trash'),
+    },
+    run: (args) =>
+      client.mutation(api.transactions.mutations.bulkTrash, {
+        batchMutationId: args.batchMutationId,
+        transactionIds: args.transactionIds.map((transactionId) =>
+          id<'transactions'>(transactionId),
+        ),
+      }),
+    summarize: (data) => bulkSummary(data, 'moved to Trash'),
   }),
 
   // ---------- Accounts ----------
@@ -844,65 +1000,6 @@ export const financeTools: ToolFactory = (client) => [
     },
     run: (args) => client.mutation(api.trash.restore, { kind: args.kind, id: args.id }),
   }),
-  defineTool({
-    name: 'finapp.finance.trash.purge',
-    title: 'Delete from Trash for good',
-    description:
-      'Permanently delete a Trash item after explicit user confirmation. Cannot be undone; an account takes its transactions with it, a goal its contributions, and a list removes only list/access relations, never its underlying transactions.',
-    scope: 'finapp:write:finance',
-    destructive: true,
-    input: {
-      kind: z.enum(['transaction', 'account', 'category', 'budget', 'goal', 'recurring', 'list']),
-      id: z.string().min(1).max(64),
-      confirm: confirm('permanently delete this item'),
-    },
-    run: (args) => client.mutation(api.trash.purge, { kind: args.kind, id: args.id }),
-  }),
-  defineTool({
-    name: 'finapp.finance.trash.empty',
-    title: 'Empty Trash',
-    description:
-      'Permanently delete everything in Trash after explicit user confirmation (up to 100 items per call; when `more` is true, ask before calling again). This includes trashed lists, but never deletes transactions referenced by a list. An `inProgress` result means a background account/category purge is still running; do not report Trash as empty. Cannot be undone. Group expenses are never in Trash.',
-    scope: 'finapp:write:finance',
-    destructive: true,
-    input: { confirm: confirm('permanently delete everything in Trash') },
-    run: () => client.mutation(api.trash.empty, {}),
-    summarize: (data) => {
-      const result = data as { purged?: number; more?: boolean; inProgress?: boolean } | null;
-      if (typeof result?.purged !== 'number') return undefined;
-      const status = result.inProgress
-        ? '; a background purge is still running; Trash is not empty yet'
-        : result.more
-          ? '; more remain in Trash'
-          : '';
-      return `Deleted ${result.purged} item(s) for good${status}.`;
-    },
-  }),
-  defineTool({
-    name: 'finapp.finance.trash.set_retention',
-    title: 'Set Trash retention',
-    description:
-      'How many days deleted items stay in Trash before being deleted for good (0 = keep until emptied). Read the current value from finapp.finance.trash.list (retentionDays).',
-    scope: 'finapp:write:finance',
-    idempotent: true,
-    input: {
-      days: z
-        .union([
-          z.literal(1),
-          z.literal(7),
-          z.literal(14),
-          z.literal(30),
-          z.literal(60),
-          z.literal(90),
-          z.literal(0),
-        ])
-        .describe('One of 1, 7, 14, 30, 60, 90, or 0 (never auto-delete).'),
-    },
-    run: async (args) => ({
-      retentionDays: await client.mutation(api.trash.setRetention, { days: args.days }),
-    }),
-  }),
-
   // ---------- Analytics ----------
   defineTool({
     name: 'finapp.finance.analytics.summary',
