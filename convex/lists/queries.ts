@@ -10,7 +10,8 @@ const pickerLimit = 300;
 type SafeListItem = {
   id: string;
   title: string;
-  type: string;
+  type: Doc<'transactions'>['type'];
+  contributor: string;
   amountMinor: bigint;
   currency: string;
   canRemove: boolean;
@@ -35,8 +36,9 @@ async function visibleItems(
     .withIndex('by_list_position', (q) => q.eq('listId', list._id))
     .collect();
   const ordered = rows.sort((left, right) => left.position - right.position);
-  const projected = await Promise.all(
-    ordered.map(async (row, index): Promise<SafeListItem | null> => {
+  // Assign labels in list order so no user IDs or profile details leave the server.
+  const visible = await Promise.all(
+    ordered.map(async (row, index) => {
       const transaction = await ctx.db.get(row.transactionId);
       if (!transaction || transaction.deletedAt !== undefined || transaction.status === 'voided')
         return null;
@@ -51,6 +53,7 @@ async function visibleItems(
       return {
         // An authorized remover gets the relation ID, never the underlying transaction ID.
         id: canRemove ? String(row._id) : `item-${index}`,
+        contributorId: row.addedById ?? transaction.ownerId,
         title: transaction.title,
         type: transaction.type,
         amountMinor: transaction.amountMinor,
@@ -61,7 +64,19 @@ async function visibleItems(
       };
     }),
   );
-  return projected.filter((item): item is SafeListItem => item !== null);
+  const contributors = new Map<Doc<'users'>['_id'], string>();
+  const projected: SafeListItem[] = [];
+  for (const row of visible) {
+    if (!row) continue;
+    const { contributorId, ...item } = row;
+    if (!contributors.has(contributorId))
+      contributors.set(contributorId, `Contributor ${contributors.size + 1}`);
+    projected.push({
+      ...item,
+      contributor: contributorId === user?._id ? 'You' : contributors.get(contributorId)!,
+    });
+  }
+  return projected;
 }
 
 function latestStateByList(states: Doc<'transactionListUserStates'>[]) {
