@@ -170,6 +170,108 @@ export const detail = defineWidget<Detail>({
   },
 });
 
+type BulkTransactions = {
+  ok: boolean;
+  operation: 'add' | 'edit' | 'trash' | string;
+  itemCount: number;
+  succeeded: number;
+  failed: number;
+  blocked: number;
+  results: Array<{
+    index: number;
+    status: string;
+    transactionId?: string;
+    title?: string;
+    amountFormatted?: string;
+    amountMinor?: Minor;
+    currency?: string;
+    changedFields?: string[];
+    code?: string;
+    replayed?: boolean;
+  }>;
+};
+
+export const bulk = defineWidget<BulkTransactions>({
+  domain: 'transactions',
+  name: 'bulk',
+  title: 'Bulk transaction changes',
+  description:
+    'A compact outcome summary for bulk transaction add, edit and move-to-Trash operations, including blocked rows and validation errors.',
+  invoking: 'Updating transactions…',
+  invoked: 'Transaction batch complete',
+  examples: [
+    {
+      ok: false,
+      operation: 'edit',
+      itemCount: 3,
+      succeeded: 0,
+      failed: 1,
+      blocked: 2,
+      results: [
+        { index: 0, status: 'not_applied', title: 'Groceries' },
+        { index: 1, status: 'rejected', title: 'Airport taxi', code: 'TRANSACTION_CHANGED' },
+        { index: 2, status: 'not_applied', title: 'Coffee' },
+      ],
+    },
+  ],
+  empty: {
+    ok: true,
+    operation: 'add',
+    itemCount: 0,
+    succeeded: 0,
+    failed: 0,
+    blocked: 0,
+    results: [],
+  },
+  render: (d, k) => {
+    const results = k.arr(d.results);
+    const verb =
+      d.operation === 'trash' ? 'Moved to Trash' : d.operation === 'edit' ? 'Edited' : 'Added';
+    const details = results.map((result) => {
+      const tone =
+        result.status === 'rejected'
+          ? 'expense'
+          : result.status === 'not_applied'
+            ? 'warn'
+            : 'income';
+      const status = result.status.replace(/_/g, ' ');
+      return k.row({
+        lead: k.glyph(result.title || 'Transaction', '🧾'),
+        title: result.title || 'Transaction ' + (result.index + 1),
+        sub:
+          [
+            result.changedFields?.length ? 'Changed: ' + result.changedFields.join(', ') : '',
+            result.code ? 'Error: ' + result.code : '',
+            result.transactionId ? 'ID ' + result.transactionId : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') ||
+          (result.replayed ? 'Already applied; batch retry returned its original result.' : ''),
+        value: result.amountFormatted,
+        badge: k.pill(status, tone),
+      });
+    });
+    const outcome = d.ok
+      ? k.note(
+          'The full batch was applied atomically. Retrying with the same batch ID returns the original result.',
+        )
+      : k.notice(
+          'No transactions were changed. Fix the rejected rows and submit a new batch ID.',
+          'warn',
+        );
+    return k.page(
+      k.header('Transaction batch', k.plural(d.itemCount, 'transaction')),
+      k.stats([
+        { label: verb, value: k.number(d.succeeded), tone: d.succeeded ? 'income' : null },
+        { label: 'Rejected', value: k.number(d.failed), tone: d.failed ? 'expense' : null },
+        { label: 'Not applied', value: k.number(d.blocked), tone: d.blocked ? 'warn' : null },
+      ]),
+      outcome,
+      details.length ? k.section('Rows', k.list(details)) : '',
+    );
+  },
+});
+
 type Receipt = {
   merchant: string;
   address?: string;
@@ -1030,6 +1132,7 @@ export const attachments = defineWidget<Attachments>({
 export const transactionWidgets = [
   search,
   detail,
+  bulk,
   receipt,
   lineItemTable,
   largest,
