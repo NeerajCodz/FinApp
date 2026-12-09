@@ -1,0 +1,226 @@
+import React from 'react';
+import { ScrollView, View } from 'react-native';
+import { router } from 'expo-router';
+import { useQuery } from 'convex/react';
+import { ArrowLeft, ChartNoAxesCombined } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { api } from '@convex/_generated/api';
+import type { Id } from '@convex/_generated/dataModel';
+import {
+  AnalyticsChartPanel,
+  AnalyticsSummary,
+  BreakdownDonut,
+  CashFlowChart,
+} from '@finapp/ui/analytics';
+import { ColumnChart } from '@finapp/ui/charts';
+import type { ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
+import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
+import { formatMinor } from '@finapp/ui/finance/money';
+import { Empty, FilterSheet, IconButton, Typography, useTheme } from '@finapp/ui/native';
+import { ListTransactionSection } from './ListCollaborationScreens';
+
+type ListAnalyticsRoute =
+  | { listId: string; linkToken?: string; token?: never }
+  | { listId?: never; linkToken?: never; token: string };
+
+export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsRoute) {
+  const insets = useSafeAreaInsets();
+  const { tokens } = useTheme();
+  const signedInList = useQuery(
+    api.lists.queries.get,
+    listId
+      ? { listId: listId as Id<'transactionLists'>, ...(linkToken ? { linkToken } : {}) }
+      : 'skip',
+  );
+  const publicList = useQuery(api.lists.queries.getPublic, token ? { token } : 'skip');
+  const list = token ? publicList : signedInList;
+
+  function goBack() {
+    if (router.canGoBack()) {
+      router.back();
+    } else if (token) {
+      router.replace({ pathname: '/list/shared/[token]', params: { token } });
+    } else if (listId) {
+      router.replace({
+        pathname: '/lists/[id]',
+        params: { id: listId, ...(linkToken ? { linkToken } : {}) },
+      });
+    }
+  }
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: tokens.background }}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 8,
+        paddingBottom: insets.bottom + 24,
+        gap: 14,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <IconButton label="Back to list" variant="ghost" onPress={goBack}>
+          <ArrowLeft size={20} color={tokens.foreground} />
+        </IconButton>
+        <View style={{ flex: 1 }}>
+          <Typography variant="title">List analytics</Typography>
+          {list ? <Typography variant="caption">{list.name}</Typography> : null}
+        </View>
+      </View>
+      {list === undefined ? (
+        <Typography variant="body" accessibilityLiveRegion="polite">
+          Loading analytics…
+        </Typography>
+      ) : list === null ? (
+        <Empty
+          title="List unavailable"
+          description="You need access to the list to see its analytics."
+        />
+      ) : (
+        <ListAnalyticsDashboard list={list} />
+      )}
+    </ScrollView>
+  );
+}
+
+function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
+  const { tokens } = useTheme();
+  const { currencies, currency, setCurrency, years, year, setYear, items, summary } =
+    useListAnalytics(list);
+  const money = (minor: bigint) => formatMinor(minor, currency);
+
+  if (!currencies.length) {
+    return (
+      <Empty
+        icon={<ChartNoAxesCombined size={24} color={tokens.foregroundMuted} />}
+        title="No transactions yet"
+        description="Analytics will appear when transactions are added to this list."
+      />
+    );
+  }
+
+  return (
+    <>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        {currencies.length > 1 ? (
+          <FilterSheet
+            label="Currency"
+            value={currency}
+            onChange={setCurrency}
+            options={currencies.map((value) => ({ label: value, value }))}
+          />
+        ) : (
+          <Typography variant="caption">{currency}</Typography>
+        )}
+        {years.length ? (
+          <FilterSheet
+            label="Period"
+            value={year}
+            onChange={setYear}
+            options={[
+              { label: 'All time', value: 'all' },
+              ...years.map((value) => ({ label: String(value), value: String(value) })),
+            ]}
+          />
+        ) : null}
+      </View>
+      <AnalyticsSummary
+        metrics={[
+          {
+            label: 'Income',
+            value: money(summary.incomeMinor),
+            icon: 'income',
+            color: tokens.income,
+          },
+          {
+            label: 'Expenses',
+            value: money(summary.expenseMinor),
+            icon: 'spent',
+            color: tokens.expense,
+          },
+          { label: 'Net', value: money(summary.netMinor), icon: 'net', color: tokens.foreground },
+          {
+            label: 'Transactions',
+            value: String(items.length),
+            icon: 'transactions',
+            color: tokens.primary,
+          },
+        ]}
+      />
+      {list.showDateTime ? (
+        <AnalyticsChartPanel
+          title="Cash flow"
+          description="Income includes refunds. Transfers and adjustments appear in transaction activity."
+        >
+          <CashFlowChart buckets={summary.buckets} currency={currency} />
+        </AnalyticsChartPanel>
+      ) : null}
+      <AnalyticsChartPanel title="Transaction mix" description="Number of transactions by type">
+        <ColumnChart
+          labels={summary.types.map(({ label }) => label)}
+          series={[
+            {
+              id: 'count',
+              label: 'Transactions',
+              color: tokens.primary,
+              values: summary.types.map(({ count }) => count),
+            },
+          ]}
+          caption="Transaction count by type"
+        />
+      </AnalyticsChartPanel>
+      {list.showCategory ? (
+        <AnalyticsChartPanel
+          title="Expenses by category"
+          description="Spending across the categories shown in this list"
+        >
+          {summary.categories.length ? (
+            <BreakdownDonut
+              items={summary.categories}
+              totalMinor={summary.expenseMinor}
+              currency={currency}
+            />
+          ) : (
+            <Typography variant="caption">No expenses in this period.</Typography>
+          )}
+        </AnalyticsChartPanel>
+      ) : null}
+      <AnalyticsChartPanel
+        title="People"
+        description="Transaction contributions with private names hidden"
+      >
+        {summary.people.length ? (
+          summary.people.map((person) => (
+            <View
+              key={person.label}
+              style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 8, gap: 2 }}
+            >
+              <Typography variant="body">{person.label}</Typography>
+              <Typography variant="caption">
+                {person.count} {person.count === 1 ? 'transaction' : 'transactions'} ·{' '}
+                {money(person.incomeMinor)} in · {money(person.expenseMinor)} out
+              </Typography>
+            </View>
+          ))
+        ) : (
+          <Typography variant="caption">No contributor details available.</Typography>
+        )}
+      </AnalyticsChartPanel>
+      <View
+        style={{
+          padding: 14,
+          borderColor: tokens.borderSubtle,
+          borderWidth: 1,
+          borderRadius: 14,
+          backgroundColor: tokens.card,
+        }}
+      >
+        <ListTransactionSection
+          items={items}
+          showDateTime={list.showDateTime}
+          showCategory={list.showCategory}
+        />
+      </View>
+    </>
+  );
+}
