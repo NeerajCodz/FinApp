@@ -36,7 +36,7 @@ export type McpWidgetPreview = {
   sample: unknown;
 };
 export type McpServerStatus = {
-  /** `degraded`: configured, but the backend could not be reached. */
+  /** `degraded`: configured, but the required backend could not be verified. */
   status: 'ok' | 'degraded' | 'not_configured';
   version: string;
   toolCount: number;

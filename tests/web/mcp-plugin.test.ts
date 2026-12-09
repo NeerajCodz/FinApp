@@ -8,6 +8,7 @@ type Call = { kind: 'query' | 'mutation'; name: string; args: Record<string, unk
 
 const backend = vi.hoisted(() => ({
   scopes: ['finapp:read'] as string[],
+  signerReady: false,
   access: { enabled: true, readOnly: false, allowDestructive: true, blockedTools: [] as string[] },
   calls: [] as Call[],
   queries: {} as Record<string, (args: Record<string, unknown>) => unknown>,
@@ -17,8 +18,9 @@ const backend = vi.hoisted(() => ({
 vi.mock('@finapp/mcp/oauth', () => ({
   mcpResourceUrl: () => 'https://finapp.test/mcp',
   mcpIssuer: () => 'https://finapp.test',
-  mcpConvexUrl: () => 'https://convex.invalid',
+  mcpConvexUrl: () => 'https://finapp-fixture.convex.cloud',
   prepareMcpAccessTokenSigner: async () => {
+    if (backend.signerReady) return () => Promise.resolve('fixture-token');
     throw new Error('MCP_SIGNING_PRIVATE_KEY and MCP_SIGNING_KEY_ID are required');
   },
   verifyMcpAccessToken: async () => ({
@@ -93,6 +95,7 @@ const expenseArgs = {
 
 beforeEach(() => {
   backend.scopes = ['finapp:read'];
+  backend.signerReady = false;
   backend.access = { enabled: true, readOnly: false, allowDestructive: true, blockedTools: [] };
   backend.calls = [];
   backend.queries = {};
@@ -100,6 +103,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe('money presentation', () => {
@@ -937,6 +941,10 @@ describe('MCP endpoint browser UX', () => {
 
   it('reports a data-free server status', async () => {
     vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.test');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ version: '1.13.2', schemaVersion: 12 })),
+    );
     const response = await statusGet();
     const body = (await response.json()) as Record<string, unknown>;
     expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -950,5 +958,24 @@ describe('MCP endpoint browser UX', () => {
     expect(response.status).toBe(503);
     expect(body.status).not.toBe('ok');
     expect(body.checks).toMatchObject({ endpoint: 'ok', issuer: 'ok', signing: 'missing' });
+  });
+  it('reports a reachable Convex deployment with an old app schema as degraded', async () => {
+    backend.signerReady = true;
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ version: '1.13.0', schemaVersion: 11 }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await statusGet();
+
+    expect(fetch).toHaveBeenCalledWith(
+      new URL('https://finapp-fixture.convex.site/version'),
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: 'degraded',
+      checks: { signing: 'ok', backend: 'outdated' },
+      backend: { version: '1.13.0', schemaVersion: 11, expectedSchemaVersion: 12 },
+    });
   });
 });

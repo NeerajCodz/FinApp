@@ -89,7 +89,7 @@ Use one canonical public HTTPS origin for the production MCP issuer and
 resource. Keep preview and production configuration separate. The issuer must
 match between the web app and Convex; the client-facing resource audience must
 remain distinct from the backend-only audience. A successful hosting build
-does not prove that OAuth or Convex functions are ready.
+does not prove that OAuth or Convex functions are ready. The live health check compares the deployed application schema with the web release. For self-hosted Convex, set `MCP_CONVEX_SITE_URL` on the web app to the HTTP actions origin if `CONVEX_SITE_URL` is unavailable.
 
 | Variable                  | Web deployment                                                                                   | Convex deployment                                                                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
@@ -506,6 +506,8 @@ production credentials or database records.
 | `503 server_not_configured` from `/mcp`    | Missing/invalid issuer or resource URL in the web environment; redeploy after fixing it.                                                   |
 | Metadata/JWKS request fails                | Web environment, matching PEM keys/key ID, and deployment protection; inspect provider logs without exposing secrets.                      |
 | MCP `POST` returns `401`                   | Token expiry, issuer/audience, required read scope, revoked grant, user deletion, Convex JWT configuration, and deployed functions/schema. |
+| `/mcp/status` reports an outdated backend  | Deploy the matching Convex schema and functions before retrying the connector.                                                             |
+| `503 backend_unavailable` from `/mcp`      | Match the response request ID to the Vercel log and follow any Convex request ID to the underlying error.                                  |
 | `403 Forbidden origin`                     | Exact browser origin and `MCP_ALLOWED_ORIGINS`; do not solve by disabling authentication.                                                  |
 | Opening `/mcp` gives `405`                 | Only non-HTML `GET`s get `405`; browsers are redirected to `/mcp/dashboard`.                                                               |
 | Widget shows only text                     | The client does not support MCP Apps; the text and `structuredContent` carry the same data.                                                |

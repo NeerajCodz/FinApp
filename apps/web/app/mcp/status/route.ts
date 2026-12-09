@@ -5,6 +5,7 @@ import {
   prepareMcpAccessTokenSigner,
   verifyMcpAccessToken,
 } from '@finapp/mcp/oauth';
+import { BACKEND_INFO } from '@convex/shared/version';
 import { MCP_SERVER_VERSION, toolCatalog } from '@finapp/mcp/server';
 import { listWidgets } from '@finapp/mcp/widgets';
 
@@ -22,16 +23,41 @@ async function check(run: () => unknown): Promise<Check> {
   }
 }
 
-/** A cheap unauthenticated request to the Convex deployment. */
-async function backendReachable(): Promise<Check> {
+type BackendStatus = {
+  status: Check | 'outdated';
+  version?: string;
+  schemaVersion?: number;
+};
+
+function backendSiteOrigin() {
+  const apiUrl = new URL(mcpConvexUrl());
+  // The .cloud /version reports the Convex runtime, not our app's deployed schema.
+  if (apiUrl.hostname.endsWith('.convex.cloud')) {
+    apiUrl.hostname = apiUrl.hostname.replace(/\.convex\.cloud$/, '.convex.site');
+    return apiUrl.origin;
+  }
+  return process.env.MCP_CONVEX_SITE_URL?.trim() || process.env.CONVEX_SITE_URL?.trim();
+}
+
+async function backendStatus(): Promise<BackendStatus> {
   try {
-    const response = await fetch(new URL('/version', mcpConvexUrl()), {
+    const origin = backendSiteOrigin();
+    if (!origin) return { status: 'missing' };
+    const response = await fetch(new URL('/version', origin), {
       signal: AbortSignal.timeout(3_000),
       cache: 'no-store',
     });
-    return response.ok ? 'ok' : 'unreachable';
+    if (!response.ok) return { status: 'unreachable' };
+    const { version, schemaVersion } = await response.json();
+    if (typeof version !== 'string' || !Number.isSafeInteger(schemaVersion))
+      return { status: 'unreachable' };
+    return {
+      status: schemaVersion < BACKEND_INFO.schemaVersion ? 'outdated' : 'ok',
+      version,
+      schemaVersion,
+    };
   } catch {
-    return 'unreachable';
+    return { status: 'unreachable' };
   }
 }
 
@@ -54,9 +80,14 @@ export async function GET() {
       const principal = await verifyMcpAccessToken(await sign('status-probe', 'status-probe', []));
       if (!principal) throw new Error('MCP_SIGNING_MISMATCH');
     }),
-    backendReachable(),
+    backendStatus(),
   ]);
-  const checks = { endpoint: endpoint ? 'ok' : 'missing', issuer, signing, backend } as const;
+  const checks = {
+    endpoint: endpoint ? 'ok' : 'missing',
+    issuer,
+    signing,
+    backend: backend.status,
+  } as const;
   const healthy = Object.values(checks).every((value) => value === 'ok');
   const configured = endpoint && issuer === 'ok' && signing === 'ok';
   const tools = toolCatalog();
@@ -64,6 +95,11 @@ export async function GET() {
     {
       status: healthy ? 'ok' : configured ? 'degraded' : 'not_configured',
       checks,
+      backend: {
+        version: backend.version,
+        schemaVersion: backend.schemaVersion,
+        expectedSchemaVersion: BACKEND_INFO.schemaVersion,
+      },
       name: 'finapp',
       version: MCP_SERVER_VERSION,
       transport: 'streamable-http',
