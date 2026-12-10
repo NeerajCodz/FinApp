@@ -32,15 +32,13 @@ describe('list transaction details', () => {
       }),
     );
     const makeAccount = (person: typeof owner) =>
-      t
-        .withIdentity(person)
-        .mutation(api.accounts.mutations.create, {
-          name: 'Bank',
-          type: 'bank',
-          currency: 'INR',
-          openingBalanceMinor: 0n,
-          isIncludedInTotal: true,
-        });
+      t.withIdentity(person).mutation(api.accounts.mutations.create, {
+        name: 'Bank',
+        type: 'bank',
+        currency: 'INR',
+        openingBalanceMinor: 0n,
+        isIncludedInTotal: true,
+      });
     const ownerAccount = await makeAccount(owner);
     const editorAccount = await makeAccount(editor);
     const token = 'a'.repeat(64);
