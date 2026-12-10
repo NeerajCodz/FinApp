@@ -11,7 +11,7 @@ import { listCashFlowAmounts, type ListAnalyticsData } from '@finapp/ui/finance/
 import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { Empty, Select, useTheme } from '@finapp/ui/web';
-import { ListTransactionSection } from './ListScreens';
+import { ListTransactionSection } from './SharedListScreen';
 import s from './ListScreens.module.css';
 
 type ListAnalyticsRoute =

@@ -2,6 +2,10 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## Unreleased
+
+- Reduce shared-list access and transaction projection queries.
+
 ## 1.13.4
 
 - Include a transaction's merchant and note in list details only for its authenticated owner.

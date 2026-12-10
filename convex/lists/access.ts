@@ -162,48 +162,41 @@ export async function getListAccess(
   const list = await getListById(ctx, listId);
   if (!isActiveList(list)) return null;
 
-  let directAccess: ResolvedListAccess | null = null;
-  let state: Awaited<ReturnType<typeof userStateForList>> | null = null;
-  if (user) {
-    // Directory flags can hide a membership but cannot demote the recorded owner or creator.
-    if (isIntrinsicListOwner(list, user._id)) return { list, user, role: 'owner', source: 'owner' };
-    state = await userStateForList(ctx, list._id, user._id);
-    if (state?.removedAt === undefined) {
-      const matches = await ctx.db
-        .query('transactionListShares')
-        .withIndex('by_user', (q) => q.eq('userId', user._id))
-        .collect();
+  // Directory flags can hide a membership but cannot demote the recorded owner or creator.
+  if (user && isIntrinsicListOwner(list, user._id))
+    return { list, user, role: 'owner', source: 'owner' };
+
+  const state = user ? await userStateForList(ctx, list._id, user._id) : null;
+  const [directAccess, link] = await Promise.all([
+    (async (): Promise<ResolvedListAccess | null> => {
+      if (!user || state?.removedAt !== undefined) return null;
       const email = normalizedEmail(user);
-      const emailMatches = email
-        ? await ctx.db
-            .query('transactionListShares')
-            .withIndex('by_email', (q) => q.eq('email', email))
-            .collect()
-        : [];
-      const grants = [...matches, ...emailMatches.filter((grant) => !grant.userId)].filter(
-        (grant) => grant.listId === list._id,
-      );
+      const grants = await ctx.db
+        .query('transactionListShares')
+        .withIndex('by_list', (q) => q.eq('listId', list._id))
+        .collect();
       const directRole = grants.reduce<ListRole | null>(
-        (role, grant) => strongerRole(role, grant.role ?? 'viewer'),
+        (role, grant) =>
+          grant.userId === user._id || (!grant.userId && email && grant.email === email)
+            ? strongerRole(role, grant.role ?? 'viewer')
+            : role,
         null,
       );
-      if (directRole) directAccess = { list, user, role: directRole, source: 'grant' };
-    }
-  }
-
-  let link: ActiveListLink | null = null;
-  if (presentedLink) {
-    link =
-      'token' in presentedLink
-        ? await activeLinkByToken(ctx, presentedLink.token, now)
-        : await activeLinkById(ctx, presentedLink.linkId, now);
-  } else if (user) {
-    if (state?.removedAt === undefined) {
-      if (state?.sourceLinkId) link = await activeLinkById(ctx, state.sourceLinkId, now);
-      else if (state?.sourceLinkToken)
-        link = await activeLinkByToken(ctx, state.sourceLinkToken, now);
-    }
-  }
+      return directRole ? { list, user, role: directRole, source: 'grant' } : null;
+    })(),
+    (async (): Promise<ActiveListLink | null> => {
+      if (presentedLink) {
+        return 'token' in presentedLink
+          ? activeLinkByToken(ctx, presentedLink.token, now)
+          : activeLinkById(ctx, presentedLink.linkId, now);
+      }
+      if (user && state?.removedAt === undefined) {
+        if (state?.sourceLinkId) return activeLinkById(ctx, state.sourceLinkId, now);
+        if (state?.sourceLinkToken) return activeLinkByToken(ctx, state.sourceLinkToken, now);
+      }
+      return null;
+    })(),
+  ]);
 
   if (!link || link.listId !== list._id) return directAccess;
 

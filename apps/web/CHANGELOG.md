@@ -1,5 +1,9 @@
 # Web app (@finapp/web)
 
+## Unreleased
+
+- Load public shared lists on the server before establishing the live subscription.
+
 ## 1.13.4
 
 - Fix responsive list analytics, sharing, and editing layouts.

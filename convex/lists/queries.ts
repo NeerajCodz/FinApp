@@ -37,18 +37,27 @@ async function visibleItems(
     .query('transactionListItems')
     .withIndex('by_list_position', (q) => q.eq('listId', list._id))
     .collect();
-  const ordered = rows.sort((left, right) => left.position - right.position);
+  const categories = new Map<string, Promise<Doc<'categories'> | null>>();
   // Assign labels in list order so no user IDs or profile details leave the server.
   const visible = await Promise.all(
-    ordered.map(async (row, index) => {
+    rows.map(async (row, index) => {
       const transaction = await ctx.db.get(row.transactionId);
       if (!transaction || transaction.deletedAt !== undefined || transaction.status === 'voided')
         return null;
 
-      const categoryId = transaction.categoryId
-        ? ctx.db.normalizeId('categories', transaction.categoryId)
-        : null;
-      const category = list.showCategory && categoryId ? await ctx.db.get(categoryId) : null;
+      const categoryId =
+        list.showCategory && transaction.categoryId
+          ? ctx.db.normalizeId('categories', transaction.categoryId)
+          : null;
+      let category = null;
+      if (categoryId) {
+        let categoryPromise = categories.get(categoryId);
+        if (!categoryPromise) {
+          categoryPromise = ctx.db.get(categoryId);
+          categories.set(categoryId, categoryPromise);
+        }
+        category = await categoryPromise;
+      }
       const canRemove = Boolean(
         user && (role === 'owner' || (role === 'editor' && transaction.ownerId === user._id)),
       );
