@@ -327,7 +327,7 @@ describe('BrowserSyncProvider incremental pulls', () => {
     failSecondPage = false;
     await sync.retryNow();
     expect(accountCalls).toEqual([null, 'next', null, 'next']);
-    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false);
+    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(true);
     expect(await repository.getLocalRecord(userId, 'account', 'account-1')).toMatchObject({
       name: 'Restored',
       includeInNetWorth: false,
@@ -346,8 +346,14 @@ describe('BrowserSyncProvider incremental pulls', () => {
         cloudRecord: expect.objectContaining({ name: 'Cloud edit' }),
       }),
     );
+    const conflict = (await repository.readConflicts(userId)).find(
+      (item) => item.recordId === 'account-2',
+    );
+    expect(conflict).toBeDefined();
+    await repository.resolveConflict(userId, conflict!.id, 'cloud');
     await sync.retryNow();
-    expect(accountCalls).toEqual([null, 'next', null, 'next']);
+    expect(accountCalls).toEqual([null, 'next', null, 'next', null, 'next']);
+    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false);
   });
 
   it('never replaces complete accounts with partial transaction bootstrap or range data', async () => {

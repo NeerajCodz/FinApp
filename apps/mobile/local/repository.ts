@@ -566,17 +566,19 @@ async function upsertCloudPageInternal(
           : null;
       const localId = mapping?.localId ?? String(record.clientId ?? record._id ?? cloudId);
       if (
-        type === 'account' &&
+        (type === 'account' || type === 'transaction') &&
         (db.getFirstSync(
-          `SELECT 1 FROM outbox WHERE userId = ? AND entityType = 'account' AND recordId = ?
+          `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
            AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
           userId,
+          type,
           localId,
         ) ||
           db.getFirstSync(
-            `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = 'account'
+            `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
              AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
             userId,
+            type,
             localId,
           ))
       ) {
@@ -1259,7 +1261,7 @@ export async function hasCompletedAccountSnapshotRepair(userId: string): Promise
     db.getFirstSync<{ value: string }>(
       "SELECT value FROM localMetadata WHERE userId = ? AND key = 'accountSnapshotVersion'",
       userId,
-    )?.value === '1'
+    )?.value === '2'
   );
 }
 
@@ -1280,8 +1282,8 @@ export async function markAccountSnapshotRepairCompleted(userId: string): Promis
     );
     if (dirty) return;
     db.runSync(
-      `INSERT INTO localMetadata (userId, key, value) VALUES (?, 'accountSnapshotVersion', '1')
-       ON CONFLICT(userId, key) DO UPDATE SET value = '1'`,
+      `INSERT INTO localMetadata (userId, key, value) VALUES (?, 'accountSnapshotVersion', '2')
+       ON CONFLICT(userId, key) DO UPDATE SET value = '2'`,
       userId,
     );
     completed = true;

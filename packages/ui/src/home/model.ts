@@ -100,6 +100,21 @@ function aliases(record: HomeRecord): string[] {
   );
 }
 
+function accountAliases(record: HomeRecord): string[] {
+  const clientId = typeof record.clientId === 'string' ? record.clientId : '';
+  return [...new Set([...aliases(record), ...(clientId ? [clientId] : [])])];
+}
+
+function isAnalyticsAccount(account: HomeRecord): boolean {
+  return (
+    account.isIncludedInTotal === true &&
+    (account.includeInAnalytics === undefined || account.includeInAnalytics === true) &&
+    account.archivedAt === undefined &&
+    account.trashedAt === undefined &&
+    account.purgingAt === undefined
+  );
+}
+
 function amount(value: unknown): bigint {
   if (typeof value === 'bigint') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return BigInt(Math.trunc(value));
@@ -143,32 +158,50 @@ function addCashFlowTransaction(bucket: HomeBucket | undefined, transaction: Hom
 }
 
 export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData {
-  const excludedAccountAliases = new Set(
-    input.accounts
-      .filter(
-        (account) =>
-          account.includeInAnalytics === false ||
-          account.isIncludedInTotal === false ||
-          account.archivedAt !== undefined,
-      )
-      .flatMap(aliases),
+  // A partial account must not be treated as included. Multiple local/cloud copies can
+  // overlap in their aliases, so an excluded or corrupt copy taints the whole identity.
+  const accountKeys = input.accounts.map(accountAliases);
+  const excludedAccountAliases = new Set<string>();
+  input.accounts.forEach((account, index) => {
+    if (!isAnalyticsAccount(account))
+      for (const key of accountKeys[index] ?? []) excludedAccountAliases.add(key);
+  });
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const keys of accountKeys) {
+      if (!keys.some((key) => excludedAccountAliases.has(key))) continue;
+      for (const key of keys) {
+        if (!excludedAccountAliases.has(key)) {
+          excludedAccountAliases.add(key);
+          changed = true;
+        }
+      }
+    }
+  }
+  const analyticsAccountAliases = new Set(
+    accountKeys.flat().filter((key) => !excludedAccountAliases.has(key)),
   );
+  const isKnownAnalyticsAccount = (id: unknown) =>
+    typeof id === 'string' && id.length > 0 && analyticsAccountAliases.has(id);
   const selectedAccounts = input.accounts.filter(
     (account) =>
       account.currency === input.currency &&
       account.archivedAt === undefined &&
+      account.trashedAt === undefined &&
+      account.purgingAt === undefined &&
+      account.isIncludedInTotal === true &&
       (input.accountId
-        ? account.includeInAnalytics !== false &&
-          account.isIncludedInTotal !== false &&
-          hasAlias(account, input.accountId)
-        : account.isIncludedInTotal !== false),
+        ? isAnalyticsAccount(account) &&
+          accountAliases(account).includes(input.accountId) &&
+          isKnownAnalyticsAccount(input.accountId)
+        : true),
   );
-  const selectedAccountAliases = new Set(selectedAccounts.flatMap(aliases));
+  const selectedAccountAliases = new Set(selectedAccounts.flatMap(accountAliases));
   const accountTransactions = input.transactions.filter(
     (transaction) =>
-      !excludedAccountAliases.has(String(transaction.accountId ?? '')) &&
-      (transaction.type !== 'transfer' ||
-        !excludedAccountAliases.has(String(transaction.transferAccountId ?? ''))) &&
+      isKnownAnalyticsAccount(transaction.accountId) &&
+      (transaction.type !== 'transfer' || isKnownAnalyticsAccount(transaction.transferAccountId)) &&
       (!input.accountId ||
         selectedAccountAliases.has(String(transaction.accountId ?? '')) ||
         (transaction.type === 'transfer' &&
@@ -322,7 +355,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
 
   const accountByAlias = new Map<string, HomeRecord>();
   for (const account of input.accounts)
-    for (const key of aliases(account)) accountByAlias.set(key, account);
+    for (const key of accountAliases(account)) accountByAlias.set(key, account);
   const upcomingRules = input.recurringRules
     .filter((rule) => {
       const template =
@@ -336,7 +369,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
         (template.currency ??
           accountByAlias.get(String(template.accountId ?? ''))?.currency ??
           input.currency) === input.currency &&
-        !excludedAccountAliases.has(String(template.accountId ?? '')) &&
+        (template.accountId === undefined || isKnownAnalyticsAccount(template.accountId)) &&
         (!input.accountId ||
           !template.accountId ||
           selectedAccountAliases.has(String(template.accountId)))

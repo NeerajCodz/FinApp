@@ -29,6 +29,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import console from 'node:console';
+import process from 'node:process';
 import prettier from 'prettier';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -218,6 +220,22 @@ function derivedOutputs(manifest) {
 
   const rootPackage = readJson('package.json');
   writeJson('package.json', { ...rootPackage, version: manifest.version }, outputs);
+  for (const file of [
+    'apps/admin/package.json',
+    'apps/docs/package.json',
+    'packages/mcp/package.json',
+    'packages/widgets/package.json',
+  ]) {
+    const pkg = readJson(file);
+    writeJson(file, { ...pkg, version: manifest.version }, outputs);
+  }
+  const chatgptPlugin = readJson('integrations/chatgpt/plugin.json');
+  writeJson(
+    'integrations/chatgpt/plugin.json',
+    { ...chatgptPlugin, version: manifest.version },
+    outputs,
+  );
+
   for (const [file, component] of [
     ['apps/web/package.json', 'web'],
     ['apps/mobile/package.json', 'mobile'],

@@ -102,4 +102,4 @@ bun run version:bump backend patch
 bun run version:check
 ```
 
-For the full release process, build numbers, generated files, and compatibility policy, see [Versioning](versioning.md). This repository is currently at product version 1.13.1.
+For the full release process, build numbers, generated files, and compatibility policy, see [Versioning](versioning.md). This repository is currently at product version 1.13.4.

@@ -1,5 +1,11 @@
 # @finapp/widgets
 
+## 1.13.4
+
+### Patch Changes
+
+- Align the package version with the product release.
+
 ## 1.11.2
 
 ### Patch Changes

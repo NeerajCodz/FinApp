@@ -135,11 +135,12 @@ async function upsert(
   userId: string,
   entityType: LocalEntity,
   records: readonly LocalRecord[] | undefined,
-): Promise<void> {
-  if (records?.length)
-    await upsertCloudPage(userId, entityType, records, {
-      preserveLocalWrites: entityType === 'account',
-    });
+): Promise<boolean> {
+  if (!records?.length) return true;
+  return upsertCloudPage(userId, entityType, records, {
+    preserveLocalWrites: entityType === 'account',
+    skipLocalWrites: entityType === 'transaction',
+  });
 }
 
 async function persistTransactionPage(
@@ -544,19 +545,21 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   const readAccountSnapshot = React.useCallback(
     async (targetUserId: string) => {
       let cursor: string | null = null;
+      let complete = true;
       while (true) {
         const page: SectionBootstrapPage = await convex.query(api.sync.queries.bootstrapSection, {
           section: 'accounts',
           paginationOpts: { numItems: 100, cursor },
         });
         if (page.section !== 'accounts') throw new Error('INVALID_ACCOUNT_SNAPSHOT');
-        await upsert(targetUserId, 'account', page.page as LocalRecord[]);
+        if (!(await upsert(targetUserId, 'account', page.page as LocalRecord[]))) complete = false;
         await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
         if (page.isDone) break;
         if (!page.continueCursor || page.continueCursor === cursor)
           throw new Error('INVALID_SYNC_CURSOR');
         cursor = page.continueCursor;
       }
+      return complete;
     },
     [convex],
   );
@@ -812,7 +815,6 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     async (targetUserId: string) => {
       const syncWindow = await getSyncWindow(targetUserId);
       await readSnapshot(targetUserId, syncWindow);
-      await markAccountSnapshotRefreshed(targetUserId);
       await markBootstrapCompleted(targetUserId);
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
     },
@@ -831,7 +833,6 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       });
       const syncWindow = await getSyncWindow(targetUserId);
       await readSnapshot(targetUserId, syncWindow);
-      await markAccountSnapshotRefreshed(targetUserId);
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
       await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
     },
@@ -870,8 +871,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         if (!(await hasCompletedBootstrap(userId))) await bootstrap(userId);
         else await resnapshotLegacyCursor(userId);
         if (await needsAccountSnapshotRefresh(userId)) {
-          await readAccountSnapshot(userId);
-          await markAccountSnapshotRefreshed(userId);
+          if (await readAccountSnapshot(userId)) await markAccountSnapshotRefreshed(userId);
         }
         if (await hasPendingSyncWindowBackfill(userId)) {
           const days = await getSyncWindow(userId);

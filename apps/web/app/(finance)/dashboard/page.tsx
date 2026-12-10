@@ -84,11 +84,13 @@ export default function DashboardPage() {
     (account) =>
       account.currency === currency &&
       account.archivedAt === undefined &&
-      account.includeInAnalytics !== false &&
-      account.isIncludedInTotal !== false,
+      account.trashedAt === undefined &&
+      account.purgingAt === undefined &&
+      (account.includeInAnalytics === undefined || account.includeInAnalytics === true) &&
+      account.isIncludedInTotal === true,
   );
   const activeAccountId = eligibleAccounts.some((account) =>
-    [account.id, account._id, account.cloudId].includes(selectedAccountId),
+    [account.id, account._id, account.cloudId, account.clientId].includes(selectedAccountId),
   )
     ? selectedAccountId
     : '';

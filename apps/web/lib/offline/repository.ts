@@ -112,7 +112,7 @@ type RangeCoverageRow = {
 
 const subscribers = new Map<string, Set<() => void>>();
 const retryDelays = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
-const accountSnapshotVersion = 1;
+const accountSnapshotVersion = 2;
 
 function requireUser(userId: string): void {
   if (!userId) throw new Error('AUTH_REQUIRED');
@@ -400,10 +400,10 @@ export async function upsertCloudPage(
   userId: string,
   entityType: LocalEntity,
   incoming: readonly LocalRecord[],
-  options?: { preserveLocalWrites?: boolean },
-): Promise<void> {
+  options?: { preserveLocalWrites?: boolean; skipLocalWrites?: boolean },
+): Promise<boolean> {
   requireUser(userId);
-  if (incoming.length === 0) return;
+  if (incoming.length === 0) return true;
   const db = await openWebDatabase();
   const transaction = db.transaction(['records', 'idMappings', 'conflicts', 'outbox'], 'readwrite');
   const done = transactionComplete(transaction);
@@ -411,6 +411,7 @@ export async function upsertCloudPage(
   const mappings = transaction.objectStore('idMappings');
   const conflicts = transaction.objectStore('conflicts');
   const outbox = transaction.objectStore('outbox');
+  let skipped = false;
   for (const raw of incoming) {
     const cloudId = String(raw._id ?? raw.id ?? '');
     if (!cloudId) throw new Error(`SYNC_RECORD_ID_REQUIRED:${entityType}`);
@@ -435,10 +436,15 @@ export async function upsertCloudPage(
       const existingRequest = rows.get(key);
       existingRequest.onsuccess = () => {
         const existing = existingRequest.result as RecordRow | undefined;
+        if (existing?.clientUpdatedAt !== undefined && options?.skipLocalWrites) {
+          skipped = true;
+          return;
+        }
         if (
           existing?.clientUpdatedAt !== undefined &&
           (options?.preserveLocalWrites || existing.clientUpdatedAt > updatedAt)
         ) {
+          skipped = true;
           conflicts.put({
             conflictId: `${entityType}:${localId}:${updatedAt}`,
             userId,
@@ -469,6 +475,7 @@ export async function upsertCloudPage(
   }
   await done;
   notify(userId);
+  return !skipped;
 }
 
 export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
@@ -818,7 +825,7 @@ export async function applyCloudChanges(
         };
         if (
           existing?.clientUpdatedAt !== undefined &&
-          existing.clientUpdatedAt > change.updatedAt
+          (change.entityType === 'account' || existing.clientUpdatedAt > change.updatedAt)
         ) {
           const conflictId = `${change.entityType}:${localId}:${revision}`;
           conflicts.put({
@@ -1179,12 +1186,25 @@ export async function needsAccountSnapshotRefresh(userId: string): Promise<boole
 export async function markAccountSnapshotRefreshed(userId: string): Promise<void> {
   requireUser(userId);
   const db = await openWebDatabase();
-  const transaction = db.transaction('syncState', 'readwrite');
+  const transaction = db.transaction(['syncState', 'outbox', 'conflicts'], 'readwrite');
   const done = transactionComplete(transaction);
   const store = transaction.objectStore('syncState');
-  const request = store.get(userId);
-  request.onsuccess = () => {
-    const state = request.result as SyncState | undefined;
+  const [state, entries, conflicts] = await Promise.all([
+    requestResultFor(store.get(userId)) as Promise<SyncState | undefined>,
+    requestResultFor(
+      transaction
+        .objectStore('outbox')
+        .index('by-user-created')
+        .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '\uffff'])),
+    ) as Promise<OutboxEntry[]>,
+    requestResultFor(
+      transaction.objectStore('conflicts').index('by-user').getAll(userId),
+    ) as Promise<ConflictRow[]>,
+  ]);
+  if (
+    !entries.some((entry) => entry.entityType === 'account' && entry.status !== 'synced') &&
+    !conflicts.some((conflict) => conflict.entityType === 'account' && conflict.resolvedAt === null)
+  ) {
     store.put({
       ...state,
       userId,
@@ -1194,7 +1214,7 @@ export async function markAccountSnapshotRefreshed(userId: string): Promise<void
       bootstrapComplete: state?.bootstrapComplete ?? false,
       accountSnapshotVersion,
     });
-  };
+  }
   await done;
 }
 

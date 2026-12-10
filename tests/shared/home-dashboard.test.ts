@@ -10,7 +10,15 @@ function dashboard(accountId?: string) {
     endAt: now + 1,
     currency: 'INR',
     ...(accountId ? { accountId } : {}),
-    accounts: [{ id: 'wallet', currency: 'INR', balanceMinor: 0n, openingBalanceMinor: 0n }],
+    accounts: [
+      {
+        id: 'wallet',
+        currency: 'INR',
+        balanceMinor: 0n,
+        openingBalanceMinor: 0n,
+        isIncludedInTotal: true,
+      },
+    ],
     transactions: [
       {
         id: 'shared-expense',
@@ -47,8 +55,14 @@ describe('home refund analytics', () => {
     endAt: now + 1,
     currency: 'INR',
     accounts: [
-      { id: 'wallet', cloudId: 'wallet-cloud', currency: 'INR', balanceMinor: 1000n },
-      { id: 'hidden', currency: 'INR', includeInAnalytics: false },
+      {
+        id: 'wallet',
+        cloudId: 'wallet-cloud',
+        currency: 'INR',
+        balanceMinor: 1000n,
+        isIncludedInTotal: true,
+      },
+      { id: 'hidden', currency: 'INR', isIncludedInTotal: true, includeInAnalytics: false },
     ],
     categories: [{ id: 'food', cloudId: 'food-cloud', name: 'Food', monthlyLimitMinor: 200n }],
     groups: [{ id: 'group', currency: 'INR' }],
@@ -141,7 +155,7 @@ describe('home refund analytics', () => {
 });
 
 describe('home analytics account exclusions', () => {
-  it('uses account aliases for analytics while retaining offline balance changes and unassigned transactions', () => {
+  it('uses account aliases for analytics while retaining offline balance changes and unassigned bills', () => {
     const input = {
       now,
       startAt: now - 86_400_000,
@@ -153,6 +167,7 @@ describe('home analytics account exclusions', () => {
           cloudId: 'private-cloud',
           currency: 'INR',
           balanceMinor: 1000n,
+          isIncludedInTotal: true,
           includeInAnalytics: false,
         },
         {
@@ -260,18 +275,113 @@ describe('home analytics account exclusions', () => {
     };
     const data = buildHomeDashboard(input);
     expect(data.balanceMinor).toBe(600n);
-    expect(data.spentMinor).toBe(50n);
+    expect(data.spentMinor).toBe(0n);
     expect(data.incomeMinor).toBe(0n);
-    expect(data.cashFlow[new Date(now).getMonth()]?.amountMinor).toBe(50n);
-    expect(data.categoryLimits[0]?.spentMinor).toBe(50n);
-    expect(data.categories[0]?.amountMinor).toBe(50n);
-    expect(data.groups[0]?.spentMinor).toBe(50n);
-    expect(data.transactions.map((transaction) => transaction.id)).toEqual(['unassigned']);
+    expect(data.cashFlow[new Date(now).getMonth()]?.amountMinor).toBe(0n);
+    expect(data.categoryLimits[0]?.spentMinor).toBe(0n);
+    expect(data.categories).toEqual([]);
+    expect(data.groups[0]?.spentMinor).toBe(0n);
+    expect(data.transactions).toEqual([]);
     expect(data.upcomingBillsMinor).toBe(20n);
     const selected = buildHomeDashboard({ ...input, accountId: 'visible-cloud' });
     expect(selected.balanceMinor).toBe(0n);
     expect(selected.spentMinor).toBe(0n);
     expect(buildHomeDashboard({ ...input, accountId: 'private-cloud' }).spentMinor).toBe(0n);
+  });
+
+  it('fails closed for partial, unresolved and conflicting account identities on every activity surface', () => {
+    const transaction = {
+      type: 'income',
+      status: 'posted',
+      currency: 'INR',
+      occurredAt: now,
+      amountMinor: 100n,
+    };
+    const data = buildHomeDashboard({
+      now,
+      startAt: now - 86_400_000,
+      endAt: now + 1,
+      currency: 'INR',
+      accounts: [
+        { id: 'partial', currency: 'INR' },
+        { id: 'bad-flag', currency: 'INR', isIncludedInTotal: true, includeInAnalytics: 'false' },
+        { id: 'old-local', cloudId: 'shared-cloud', isIncludedInTotal: true, currency: 'INR' },
+        {
+          id: 'new-local',
+          cloudId: 'shared-cloud',
+          clientId: 'original-local',
+          isIncludedInTotal: false,
+          currency: 'INR',
+        },
+        {
+          id: 'good-local',
+          cloudId: 'good-cloud',
+          clientId: 'good-client',
+          isIncludedInTotal: true,
+          currency: 'INR',
+        },
+      ],
+      transactions: [
+        { ...transaction, id: 'missing' },
+        { ...transaction, id: 'unknown', accountId: 'unknown' },
+        { ...transaction, id: 'partial', accountId: 'partial' },
+        { ...transaction, id: 'bad-flag', accountId: 'bad-flag' },
+        { ...transaction, id: 'stale-alias', accountId: 'old-local' },
+        { ...transaction, id: 'client-alias', accountId: 'original-local' },
+        { ...transaction, id: 'visible', accountId: 'good-client', amountMinor: 25n },
+        {
+          ...transaction,
+          id: 'bad-transfer',
+          type: 'transfer',
+          accountId: 'good-cloud',
+          transferAccountId: 'unknown',
+        },
+        {
+          ...transaction,
+          id: 'visible-expense',
+          accountId: 'good-cloud',
+          type: 'expense',
+          categoryId: 'food',
+          groupId: 'group',
+          amountMinor: 10n,
+        },
+        {
+          ...transaction,
+          id: 'partial-expense',
+          accountId: 'partial',
+          type: 'expense',
+          categoryId: 'food',
+          groupId: 'group',
+        },
+      ],
+      categories: [{ id: 'food', monthlyLimitMinor: 1000n }],
+      groups: [{ id: 'group', currency: 'INR' }],
+      groupMembers: [],
+      recurringRules: [
+        {
+          id: 'unknown-bill',
+          enabled: true,
+          nextOccurrence: now + 1,
+          template: { type: 'expense', accountId: 'unknown', amountMinor: 100n },
+        },
+        {
+          id: 'visible-bill',
+          enabled: true,
+          nextOccurrence: now + 1,
+          template: { type: 'expense', accountId: 'good-client', amountMinor: 15n },
+        },
+      ],
+      goals: [],
+      goalContributions: [],
+    });
+    expect(data.incomeMinor).toBe(25n);
+    expect(data.cashFlow[new Date(now).getMonth()]?.incomeMinor).toBe(25n);
+    expect(data.spentMinor).toBe(10n);
+    expect(data.categoryLimits[0]?.spentMinor).toBe(10n);
+    expect(data.categories[0]?.amountMinor).toBe(10n);
+    expect(data.groups[0]?.spentMinor).toBe(10n);
+    expect(data.upcomingBillsMinor).toBe(15n);
+    expect(data.transactions.map((item) => item.id)).toEqual(['visible', 'visible-expense']);
   });
 });
 

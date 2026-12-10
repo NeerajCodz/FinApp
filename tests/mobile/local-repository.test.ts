@@ -367,6 +367,30 @@ describe('local financial repository', () => {
     ]);
     expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
   });
+  it('keeps a pending transaction when a stale range page arrives', async () => {
+    const userId = 'user-range-pending-transaction';
+    const cloud = {
+      _id: 'range-transaction',
+      clientId: 'local-range-transaction',
+      accountId: 'visible',
+      occurredAt: 10,
+      amountMinor: 100n,
+      status: 'posted',
+    };
+    await repo.upsertCloudPage(userId, 'transaction', [cloud]);
+    const entry = createOutboxEntry('transaction.update', {}, 'range-pending-mutation');
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      { ...cloud, id: cloud.clientId, cloudId: cloud._id, accountId: 'excluded' },
+      entry,
+    );
+    await repo.upsertCloudPage(userId, 'transaction', [cloud]);
+    expect(await repo.readLocal(userId, 'transaction')).toMatchObject([
+      { id: cloud.clientId, accountId: 'excluded' },
+    ]);
+  });
+
   it('retries a colliding generated record UUID without replacing the existing record', async () => {
     const userId = 'user-id-collision';
     const collisionId = '00000000-0000-4000-8000-000000000010';

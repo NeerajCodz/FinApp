@@ -142,6 +142,57 @@ describe('browser offline repository', () => {
       await repository.getLocalRecord(userA, 'account', 'ffffffff-ffff-4fff-8fff-ffffffffffff'),
     ).toBeNull();
   });
+  it('reports skipped account snapshots and keeps newer cloud pages from replacing pending activity', async () => {
+    const userId = 'user-skipped-snapshot';
+    await repository.upsertCloudPage(userId, 'account', [
+      { _id: 'account', isIncludedInTotal: true, updatedAt: 1 },
+    ]);
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.update',
+      { id: 'account', isIncludedInTotal: false },
+      {},
+      { recordId: 'account', clientMutationId: 'pending-account-snapshot' },
+    );
+    expect(
+      await repository.upsertCloudPage(
+        userId,
+        'account',
+        [{ _id: 'account', isIncludedInTotal: true, updatedAt: Date.now() + 60_000 }],
+        { preserveLocalWrites: true },
+      ),
+    ).toBe(false);
+    await repository.markAccountSnapshotRefreshed(userId);
+    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(true);
+    expect(await repository.getLocalRecord(userId, 'account', 'account')).toMatchObject({
+      isIncludedInTotal: false,
+    });
+
+    await repository.upsertCloudPage(userId, 'transaction', [
+      { _id: 'transaction', accountId: 'visible', updatedAt: 1 },
+    ]);
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.update',
+      { id: 'transaction', accountId: 'excluded' },
+      {},
+      { recordId: 'transaction', clientMutationId: 'pending-transaction-range' },
+    );
+    expect(
+      await repository.upsertCloudPage(
+        userId,
+        'transaction',
+        [{ _id: 'transaction', accountId: 'visible', updatedAt: Date.now() + 60_000 }],
+        { skipLocalWrites: true },
+      ),
+    ).toBe(false);
+    expect(await repository.getLocalRecord(userId, 'transaction', 'transaction')).toMatchObject({
+      accountId: 'excluded',
+    });
+  });
+
   it('reconciles confirmed group splits with optimistic rows when the range is fetched again', async () => {
     const userId = 'user-split-reconciliation';
     const clientId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "finapp",
-  "version": "1.8.0",
+  "version": "1.13.4",
   "description": "Track spending, budgets, goals and shared group expenses in Finapp from ChatGPT.",
   "homepage": "https://fin.neeraj.fyi",
   "license": "UNLICENSED",
