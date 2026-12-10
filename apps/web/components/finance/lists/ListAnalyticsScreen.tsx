@@ -5,12 +5,7 @@ import { useQuery } from 'convex/react';
 import { ArrowLeft, ChartNoAxesCombined } from 'lucide-react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import {
-  AnalyticsChartPanel,
-  AnalyticsSummary,
-  BreakdownDonut,
-  CashFlowChart,
-} from '@finapp/ui/analytics';
+import { AnalyticsChartPanel, AnalyticsSummary, BreakdownDonut } from '@finapp/ui/analytics';
 import { ColumnChart, compactMoney, fullMoney } from '@finapp/ui/charts';
 import { listCashFlowAmounts, type ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
 import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
@@ -87,6 +82,16 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
     summary,
   } = useListAnalytics(list);
   const money = (minor: bigint) => formatMinor(minor, currency);
+  const bucketAmounts = summary.buckets.map((bucket) =>
+    listCashFlowAmounts(
+      {
+        incomeMinor: bucket.incomeMinor,
+        expenseMinor: bucket.amountMinor,
+        netMinor: bucket.incomeMinor - bucket.amountMinor,
+      },
+      currency,
+    ),
+  );
 
   if (!currencies.length) {
     return (
@@ -181,10 +186,35 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
       <div className={s.analyticsGrid}>
         <AnalyticsChartPanel
           title="Cash flow"
-          description="Income includes refunds. Transfers and adjustments appear in transaction activity."
+          description="Refunds reduce expenses. Transfers and adjustments appear in transaction activity."
         >
           {summary.buckets.length ? (
-            <CashFlowChart buckets={summary.buckets} currency={currency} />
+            <ColumnChart
+              labels={summary.buckets.map((bucket) => bucket.label)}
+              series={[
+                {
+                  id: 'income',
+                  label: 'Income',
+                  color: tokens.income,
+                  values: bucketAmounts.map((amounts) => amounts[0]!),
+                },
+                {
+                  id: 'expense',
+                  label: 'Net expenses',
+                  color: tokens.expense,
+                  values: bucketAmounts.map((amounts) => amounts[1]!),
+                },
+              ]}
+              line={{
+                id: 'net',
+                label: 'Net',
+                color: tokens.foreground,
+                values: bucketAmounts.map((amounts) => amounts[2]!),
+              }}
+              caption={`Income, net expenses and net cash flow in ${currency}`}
+              format={(value) => fullMoney(value, currency)}
+              axisFormat={(value) => compactMoney(value, currency)}
+            />
           ) : (
             <ColumnChart
               labels={['Income', 'Expenses', 'Net']}
@@ -220,16 +250,25 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
         {list.showCategory ? (
           <AnalyticsChartPanel
             title="Expenses by category"
-            description="Spending across the categories shown in this list"
+            description="Expenses less refunds in each category"
           >
-            {summary.categories.length ? (
+            {summary.categories.some((category) => category.amountMinor <= 0n) ? (
+              <dl className={s.peopleRows}>
+                {summary.categories.map((category) => (
+                  <div key={category.id}>
+                    <dt>{category.label}</dt>
+                    <dd>{money(category.amountMinor)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : summary.categories.length ? (
               <BreakdownDonut
                 items={summary.categories}
                 totalMinor={summary.expenseMinor}
                 currency={currency}
               />
             ) : (
-              <p className={s.muted}>No expenses in this period.</p>
+              <p className={s.muted}>No expenses or refunds in this period.</p>
             )}
           </AnalyticsChartPanel>
         ) : null}
@@ -246,8 +285,8 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
                 <dd>
                   {person.count} {person.count === 1 ? 'transaction' : 'transactions'}
                 </dd>
-                <dd>{money(person.incomeMinor)} in</dd>
-                <dd>{money(person.expenseMinor)} out</dd>
+                <dd>{money(person.incomeMinor)} income</dd>
+                <dd>{money(person.expenseMinor)} net expenses</dd>
               </div>
             ))}
           </dl>

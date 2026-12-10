@@ -520,7 +520,7 @@ export function ColumnChart({
             rows={[
               ...colored.map((s) => ({
                 label: s.label,
-                value: format(Math.abs(s.values[touch.index!] ?? 0), touch.index!),
+                value: format(s.values[touch.index!] ?? 0, touch.index!),
                 color: s.color,
               })),
               ...(line

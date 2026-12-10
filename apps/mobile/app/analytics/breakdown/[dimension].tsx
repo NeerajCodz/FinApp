@@ -121,7 +121,7 @@ export default function AnalyticsBreakdownScreen() {
         const transaction = ledgerTransaction(record);
         if (
           !transaction ||
-          transaction.type !== 'expense' ||
+          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
           transaction.status !== 'posted' ||
           transaction.deletedAt !== undefined ||
           transaction.currency !== currency ||
@@ -244,10 +244,10 @@ export default function AnalyticsBreakdownScreen() {
                   {formatMinor(result.item.amountMinor, currency)}
                 </Typography>
                 <Typography variant="caption">
-                  {result.totalMinor > 0n
-                    ? Number((result.item.amountMinor * 1000n) / result.totalMinor) / 10
-                    : 0}
-                  % of spending · {period}
+                  {result.totalMinor !== 0n
+                    ? `${Number((result.item.amountMinor * 1000n) / result.totalMinor) / 10}% of net spending`
+                    : 'Share unavailable when net spending is zero'}{' '}
+                  · {period}
                 </Typography>
                 {result.rows.length === 0 ? (
                   <FinanceEmptyState
@@ -255,7 +255,7 @@ export default function AnalyticsBreakdownScreen() {
                     title="No matching transactions"
                     description={
                       rangeState.covered
-                        ? 'No posted expenses match this breakdown.'
+                        ? 'No posted expenses or refunds match this breakdown.'
                         : 'No matching saved rows. Refresh to confirm the full period.'
                     }
                     compact

@@ -225,7 +225,7 @@ export default function AnalyticsBreakdownPage() {
     const rows = transactions
       .filter((transaction) => {
         if (
-          transaction.type !== 'expense' ||
+          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
           (transaction.status !== undefined && transaction.status !== 'posted') ||
           transaction.deletedAt !== undefined ||
           transaction.currency !== currency ||
@@ -272,9 +272,12 @@ export default function AnalyticsBreakdownPage() {
   const loading =
     query === null || profileLoading || categoryLoading || accountLoading || transactionLoading;
   const sharePercent =
-    result?.item && result.spentMinor > 0n
+    result?.item &&
+    result.item.amountMinor >= 0n &&
+    result.spentMinor > 0n &&
+    result.item.amountMinor <= result.spentMinor
       ? Number((result.item.amountMinor * 1000n) / result.spentMinor) / 10
-      : 0;
+      : null;
 
   if (!userId)
     return (
@@ -351,7 +354,8 @@ export default function AnalyticsBreakdownPage() {
                 {formatMinor(result.item.amountMinor, currency)}
               </Typography>
               <Typography variant="caption">
-                {sharePercent}% of spending · {query?.period}
+                {sharePercent === null ? 'Net spending' : `${sharePercent}% of spending`} ·{' '}
+                {query?.period}
               </Typography>
               {result.rows.length === 0 ? (
                 <FinanceEmptyState
@@ -360,7 +364,7 @@ export default function AnalyticsBreakdownPage() {
                   title="No matching transactions"
                   description={
                     serverRangeLoaded
-                      ? 'No posted expenses match this breakdown.'
+                      ? 'No posted expenses or refunds match this breakdown.'
                       : 'No matching saved rows. Refresh to confirm the full period.'
                   }
                 />
@@ -376,7 +380,11 @@ export default function AnalyticsBreakdownPage() {
                   return (
                     <TransactionRow
                       key={id}
-                      title={record.title ?? record.merchant ?? 'Expense'}
+                      title={
+                        record.title ??
+                        record.merchant ??
+                        (record.type === 'refund' ? 'Refund' : 'Expense')
+                      }
                       merchant={record.merchant}
                       category={category?.name}
                       categoryIcon={category?.icon}
@@ -393,8 +401,12 @@ export default function AnalyticsBreakdownPage() {
                       status={record.status}
                       amountMinor={asMinor(record.amountMinor)}
                       currency={currency}
-                      type="expense"
-                      semanticType={typeof record.groupId === 'string' ? 'split' : undefined}
+                      type={record.type === 'refund' ? 'refund' : 'expense'}
+                      semanticType={
+                        record.type === 'expense' && typeof record.groupId === 'string'
+                          ? 'split'
+                          : undefined
+                      }
                       onPress={() => router.push(`/transaction/${encodeURIComponent(id)}`)}
                     />
                   );

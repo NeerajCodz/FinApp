@@ -41,13 +41,15 @@ export const summary = query({
       )
         continue;
       if (transaction.type === 'income') incomeMinor += transaction.amountMinor;
-      if (transaction.type === 'expense') {
-        spentMinor += transaction.amountMinor;
+      if (transaction.type === 'expense' || transaction.type === 'refund') {
+        const spending =
+          transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor;
+        spentMinor += spending;
         const bucket = Math.min(
           7,
           Math.floor(((transaction.occurredAt - startAt) / (endAt - startAt)) * 8),
         );
-        chart[bucket] = (chart[bucket] ?? 0) + Number(transaction.amountMinor) / 100;
+        chart[bucket] = (chart[bucket] ?? 0) + Number(spending) / 100;
       }
     }
     return { currency, incomeMinor, spentMinor, chart, recent };
@@ -63,6 +65,20 @@ export const frequentPeople = query({
       .query('groupMembers')
       .withIndex('by_user', (q) => q.eq('userId', user._id))
       .collect();
+    const accounts = await ctx.db
+      .query('accounts')
+      .withIndex('by_owner', (q) => q.eq('ownerId', user._id))
+      .collect();
+    const excludedAccountIds = new Set(
+      accounts
+        .filter(
+          (account) => account.isIncludedInTotal === false || account.includeInAnalytics === false,
+        )
+        .flatMap((account) => [
+          String(account._id),
+          ...(account.clientId ? [account.clientId] : []),
+        ]),
+    );
     const people = new Map<string, { count: number; amountMinor: bigint }>();
     const since = Date.now() - 90 * 86_400_000;
     for (const membership of memberships) {
@@ -80,7 +96,9 @@ export const frequentPeople = query({
           transaction.type !== 'expense' ||
           transaction.status !== 'posted' ||
           transaction.deletedAt !== undefined ||
-          transaction.currency !== (user.defaultCurrency ?? 'INR')
+          transaction.currency !== (user.defaultCurrency ?? 'INR') ||
+          (transaction.ownerId === user._id &&
+            excludedAccountIds.has(String(transaction.accountId)))
         )
           continue;
         const participants = await ctx.db

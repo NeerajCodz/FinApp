@@ -16,7 +16,7 @@ export const homeCopy = {
   metrics: {
     label: 'Financial overview',
     balance: { label: 'Total balance', note: 'Across selected accounts' },
-    spent: { short: 'Spent', label: 'Spent this period', note: 'Posted expenses' },
+    spent: { short: 'Spent', label: 'Spent this period', note: 'Posted expenses minus refunds' },
     income: { short: 'Income', label: 'Income this period', note: 'Posted income' },
     net: { short: 'Net', label: 'Net cash flow', note: 'Income minus spending' },
     bills: {

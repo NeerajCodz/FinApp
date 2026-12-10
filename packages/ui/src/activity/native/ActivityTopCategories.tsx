@@ -26,13 +26,16 @@ export function ActivityTopCategories({
   const { tokens } = useTheme();
   return (
     <View style={activityCardStyle(tokens)}>
-      <ActivitySectionHeading title="Top categories" caption={`Posted expenses · ${rangeLabel}`} />
+      <ActivitySectionHeading
+        title="Top categories"
+        caption={`Expenses less refunds · ${rangeLabel}`}
+      />
       {items.length ? (
         items.map((item, index) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"
-            accessibilityLabel={`${item.name}, ${item.amount}, ${item.share}% of spending`}
+            accessibilityLabel={`${item.name}, ${item.amount}, ${Number.isFinite(item.share) ? `${item.share}% of net spending` : 'share unavailable'}`}
             onPress={() => onSelect(item.id)}
             style={({ pressed }) => ({
               gap: 7,
@@ -75,7 +78,7 @@ export function ActivityTopCategories({
             >
               <View
                 style={{
-                  width: `${Math.max(0, Math.min(100, item.share))}%`,
+                  width: `${Number.isFinite(item.share) ? Math.max(0, Math.min(100, item.share)) : 0}%`,
                   height: '100%',
                   borderRadius: 999,
                   backgroundColor: index === 0 ? tokens.primary : tokens.foregroundMuted,
@@ -86,7 +89,7 @@ export function ActivityTopCategories({
         ))
       ) : (
         <Text style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
-          No posted expenses in this range.
+          No posted expenses or refunds in this range.
         </Text>
       )}
     </View>

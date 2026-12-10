@@ -16,6 +16,8 @@ Web 1.13.4 · Mobile 1.13.4 · UI 1.13.4 · Backend 1.13.4 · API 1 · Schema 12
 - Add transaction details and gesture-based removal and selection in lists.
 - Exclude opted-out accounts from Home analytics and provide manual inclusion in Activity and Analytics.
 - Add list analytics filters and sorting across charts and transactions.
+- Treat refunds as reductions to spending, not income, across financial reports.
+- Repair synced account settings so excluded accounts stay out of Home.
 
 ## 1.13.3
 

@@ -357,7 +357,7 @@ export default function CategoryDetailScreen() {
   );
   const transactionKind = categoryTransactions.reduce(
     (types, transaction) => ({
-      expense: types.expense || transaction.type === 'expense',
+      expense: types.expense || transaction.type === 'expense' || transaction.type === 'refund',
       income: types.income || transaction.type === 'income',
     }),
     { expense: false, income: false },

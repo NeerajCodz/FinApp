@@ -46,14 +46,14 @@ export type LimitSpendTransaction = {
   amountMinor: bigint;
 };
 
-/** Posted, non-deleted expenses of one category in the limit's currency within the window. */
+/** Posted, non-deleted expenses net of refunds for one category and currency within the window. */
 export function categorySpending(
   transactions: readonly LimitSpendTransaction[],
   scope: { categoryIds: readonly string[]; currency: string; startAt: number; endAt: number },
 ): bigint {
   return transactions.reduce((total, transaction) => {
     if (
-      transaction.type !== 'expense' ||
+      (transaction.type !== 'expense' && transaction.type !== 'refund') ||
       transaction.status !== 'posted' ||
       transaction.deletedAt !== undefined ||
       transaction.currency !== scope.currency ||
@@ -63,7 +63,9 @@ export function categorySpending(
       !scope.categoryIds.includes(transaction.categoryId)
     )
       return total;
-    return total + transaction.amountMinor;
+    return (
+      total + (transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor)
+    );
   }, 0n);
 }
 

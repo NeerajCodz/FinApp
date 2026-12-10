@@ -113,7 +113,7 @@ describe('category limit domain', () => {
     expect(limitAlertFor(60n, 10n, 100n, 55)).toBe(55);
   });
 
-  it('counts posted expenses of the category in the limit currency and window', () => {
+  it('nets posted refunds of the category in the limit currency and window', () => {
     const base = {
       type: 'expense',
       status: 'posted',
@@ -126,6 +126,10 @@ describe('category limit domain', () => {
       base,
       { ...base, categoryId: 'food-client' },
       { ...base, type: 'income' },
+      { ...base, type: 'refund', amountMinor: 30n },
+      { ...base, type: 'refund', currency: 'USD' },
+      { ...base, type: 'refund', occurredAt: 99 },
+      { ...base, type: 'refund', categoryId: 'travel' },
       { ...base, status: 'pending' },
       { ...base, deletedAt: 1 },
       { ...base, currency: 'USD' },
@@ -139,7 +143,15 @@ describe('category limit domain', () => {
         startAt: 100,
         endAt: 200,
       }),
-    ).toBe(200n);
+    ).toBe(170n);
+    expect(
+      categorySpending([{ ...base, type: 'refund' }], {
+        categoryIds: ['food'],
+        currency: 'INR',
+        startAt: 100,
+        endAt: 200,
+      }),
+    ).toBe(-100n);
   });
 
   it('plans the budget migration', () => {
@@ -198,6 +210,68 @@ describe('category limit domain', () => {
 });
 
 describe('category limits', () => {
+  it('nets categorized refunds in limits, dashboard, and MCP summaries', async () => {
+    const { owner, accountId, food, travel, spend } = await setup();
+    const now = Date.now();
+    await owner.as.mutation(api.categories.mutations.setLimit, {
+      categoryId: food,
+      amountMinor: 10000n,
+    });
+    await spend(food, 10000n, now);
+    for (const [categoryId, amountMinor, clientMutationId] of [
+      [food, 3000n, 'refund-food'],
+      [travel, 2000n, 'refund-travel'],
+    ] as const) {
+      await owner.as.mutation(api.transactions.mutations.create, {
+        accountId,
+        categoryId,
+        type: 'refund',
+        amountMinor,
+        currency: 'INR',
+        title: 'Refund',
+        occurredAt: now,
+        clientMutationId,
+      });
+    }
+    await owner.as.mutation(api.transactions.mutations.create, {
+      accountId,
+      type: 'income',
+      amountMinor: 5000n,
+      currency: 'INR',
+      title: 'Income',
+      occurredAt: now,
+      clientMutationId: 'income',
+    });
+    expect(await owner.as.query(api.categories.queries.detail, { categoryId: food })).toMatchObject(
+      { monthSpentMinor: 7000n, monthReceivedMinor: 0n },
+    );
+    expect(
+      await owner.as.query(api.categories.queries.detail, { categoryId: travel }),
+    ).toMatchObject({ monthSpentMinor: -2000n, monthReceivedMinor: 0n });
+    expect(await owner.as.query(api.categories.queries.limits, {})).toMatchObject([
+      { categoryId: food, spentMinor: 7000n, remainingMinor: 3000n },
+    ]);
+    expect(
+      await owner.as.query(api.dashboard.queries.summary, { startAt: now - 1, endAt: now + 1 }),
+    ).toMatchObject({ spentMinor: 5000n, incomeMinor: 5000n });
+    const paginationOpts = { numItems: 100, cursor: null };
+    expect(
+      await owner.as.query(api.mcp.dashboardPreview, {
+        startAt: now - 1,
+        endAt: now + 1,
+        paginationOpts,
+      }),
+    ).toMatchObject({ spentMinor: 5000n, incomeMinor: 5000n });
+    expect(
+      await owner.as.query(api.mcp.analyticsPreview, {
+        previousStartAt: now - 2,
+        startAt: now - 1,
+        endAt: now + 1,
+        paginationOpts,
+      }),
+    ).toMatchObject({ currentSpentMinor: 5000n, currentIncomeMinor: 5000n });
+  });
+
   it('sets, edits and removes a limit with its alert level', async () => {
     const { t, owner, food } = await setup();
     await owner.as.mutation(api.categories.mutations.setLimit, {

@@ -13,8 +13,8 @@ import { formatMinor, shortDate } from './present';
 import { oneOf, requiredStr, s, str, ToolArgError } from './toolArgs';
 import { propose, type FinaiTool } from './toolContext';
 
-/** Compact stored row: [occurredAt, "i"|"e", amountMinor, title, categoryId?, merchant?, note?]. */
-type StoredRow = [number, 'i' | 'e', string, string, string?, string?, string?];
+/** Compact stored row: [occurredAt, "i"|"e"|"r", amountMinor, title, categoryId?, merchant?, note?]. */
+type StoredRow = [number, 'i' | 'e' | 'r', string, string, string?, string?, string?];
 
 const column = (description: string) => s.string(description);
 
@@ -155,11 +155,11 @@ export const importTools: FinaiTool[] = [
       const rows: StoredRow[] = result.rows.map((row) => {
         const categoryId = row.category ? byName.get(row.category.trim().toLowerCase()) : undefined;
         if (row.category && !categoryId) unmatched.add(row.category);
-        if (row.type === 'income') income += BigInt(row.amountMinor);
+        if (row.type === 'income' || row.type === 'refund') income += BigInt(row.amountMinor);
         else expense += BigInt(row.amountMinor);
         return [
           row.occurredAt,
-          row.type === 'income' ? 'i' : 'e',
+          row.type === 'income' ? 'i' : row.type === 'refund' ? 'r' : 'e',
           row.amountMinor,
           row.title,
           categoryId,
@@ -251,7 +251,7 @@ export async function executeImport(
     if (!/^\d{1,19}$/.test(String(amountMinor))) throw new Error('INVALID_ACTION_PAYLOAD');
     await ctx.runMutation(api.transactions.mutations.create, {
       accountId,
-      type: type === 'i' ? 'income' : 'expense',
+      type: type === 'i' ? 'income' : type === 'r' ? 'refund' : 'expense',
       amountMinor: BigInt(amountMinor),
       currency,
       title: String(title).slice(0, 120) || 'Imported transaction',

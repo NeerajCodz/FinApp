@@ -27,7 +27,7 @@ type ItemRow = {
 };
 
 const displayAmount = (item: ItemRow) =>
-  `${item.type === 'expense' ? '−' : item.type === 'income' ? '+' : ''}${formatMinor(item.amountMinor, item.currency)}`;
+  `${item.type === 'expense' ? '−' : item.type === 'income' || item.type === 'refund' ? '+' : ''}${formatMinor(item.amountMinor, item.currency)}`;
 
 function listItemView(item: ItemRow, timeZone: string) {
   const meta = [

@@ -24,6 +24,8 @@ import {
   getSyncState,
   getSyncWindow,
   hasPendingSyncWindowBackfill,
+  markAccountSnapshotRefreshed,
+  needsAccountSnapshotRefresh,
   markSyncWindowBackfillCompleted,
   setSyncWindow as persistSyncWindow,
   hasCompletedBootstrap,
@@ -134,7 +136,10 @@ async function upsert(
   entityType: LocalEntity,
   records: readonly LocalRecord[] | undefined,
 ): Promise<void> {
-  if (records?.length) await upsertCloudPage(userId, entityType, records);
+  if (records?.length)
+    await upsertCloudPage(userId, entityType, records, {
+      preserveLocalWrites: entityType === 'account',
+    });
 }
 
 async function persistTransactionPage(
@@ -152,13 +157,9 @@ async function persistTransactionPage(
     };
   },
 ): Promise<void> {
+  // Related accounts are public projections, not complete owned account snapshots.
   await Promise.all([
     upsert(userId, 'transaction', page.page),
-    upsert(
-      userId,
-      'account',
-      page.related.accounts.filter((record) => record.ownerId === userId),
-    ),
     upsert(
       userId,
       'category',
@@ -540,6 +541,26 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     setStoredUserId(null);
   }, [auth.isAuthenticated, auth.isLoading, isConnected]);
 
+  const readAccountSnapshot = React.useCallback(
+    async (targetUserId: string) => {
+      let cursor: string | null = null;
+      while (true) {
+        const page: SectionBootstrapPage = await convex.query(api.sync.queries.bootstrapSection, {
+          section: 'accounts',
+          paginationOpts: { numItems: 100, cursor },
+        });
+        if (page.section !== 'accounts') throw new Error('INVALID_ACCOUNT_SNAPSHOT');
+        await upsert(targetUserId, 'account', page.page as LocalRecord[]);
+        await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
+        if (page.isDone) break;
+        if (!page.continueCursor || page.continueCursor === cursor)
+          throw new Error('INVALID_SYNC_CURSOR');
+        cursor = page.continueCursor;
+      }
+    },
+    [convex],
+  );
+
   const pullChanges = React.useCallback(
     async (targetUserId: string) => {
       const start = pullStart(await getSyncCursor(targetUserId));
@@ -572,24 +593,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
         afterRevision = pulledThrough;
       }
-      if (accountSnapshotsStale) {
-        let accountCursor: string | null = null;
-        while (true) {
-          const page: SectionBootstrapPage = await convex.query(api.sync.queries.bootstrapSection, {
-            section: 'accounts',
-            paginationOpts: { numItems: 100, cursor: accountCursor },
-          });
-          if (page.section !== 'accounts') throw new Error('INVALID_ACCOUNT_SNAPSHOT');
-          await upsert(targetUserId, 'account', page.page as LocalRecord[]);
-          await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
-          if (page.isDone) break;
-          if (!page.continueCursor || page.continueCursor === accountCursor)
-            throw new Error('INVALID_SYNC_CURSOR');
-          accountCursor = page.continueCursor;
-        }
-      }
+      if (accountSnapshotsStale) await readAccountSnapshot(targetUserId);
     },
-    [convex],
+    [convex, readAccountSnapshot],
   );
 
   const fetchTransactionRange = React.useCallback(
@@ -655,13 +661,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           await persistGroup(page);
           await Promise.all([
             upsert(userId, 'transaction', page.transactions.page as LocalRecord[]),
-            upsert(
-              userId,
-              'account',
-              (page.related.accounts as LocalRecord[]).filter(
-                (record) => record.ownerId === userId,
-              ),
-            ),
+            // Related accounts are public projections, not complete account records.
             upsert(
               userId,
               'category',
@@ -812,6 +812,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     async (targetUserId: string) => {
       const syncWindow = await getSyncWindow(targetUserId);
       await readSnapshot(targetUserId, syncWindow);
+      await markAccountSnapshotRefreshed(targetUserId);
       await markBootstrapCompleted(targetUserId);
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
     },
@@ -830,6 +831,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       });
       const syncWindow = await getSyncWindow(targetUserId);
       await readSnapshot(targetUserId, syncWindow);
+      await markAccountSnapshotRefreshed(targetUserId);
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
       await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
     },
@@ -867,6 +869,10 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       try {
         if (!(await hasCompletedBootstrap(userId))) await bootstrap(userId);
         else await resnapshotLegacyCursor(userId);
+        if (await needsAccountSnapshotRefresh(userId)) {
+          await readAccountSnapshot(userId);
+          await markAccountSnapshotRefreshed(userId);
+        }
         if (await hasPendingSyncWindowBackfill(userId)) {
           const days = await getSyncWindow(userId);
           const { startAt, endAt } = syncWindowRange(days);
@@ -899,6 +905,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     fetchGroupHistoryRange,
     fetchTransactionRange,
     pullChanges,
+    readAccountSnapshot,
     resnapshotLegacyCursor,
     runOutboxEntry,
     userId,
@@ -971,8 +978,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     let active = true;
     void hasCompletedBootstrap(userId)
       .then(async (complete) => {
+        const needsRefresh = complete && (await needsAccountSnapshotRefresh(userId));
         if (!active) return;
-        if (!complete) {
+        if (!complete || needsRefresh) {
           void flush();
           return;
         }

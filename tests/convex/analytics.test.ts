@@ -12,7 +12,7 @@ import {
 const day = 86400000;
 
 describe('analytics domains', () => {
-  it('includes only owned-query posted non-deleted current-currency income and expenses in totals', () => {
+  it('includes posted current-currency expenses net of refunds and keeps income separate', () => {
     const result = aggregateAnalytics(
       [
         {
@@ -86,16 +86,73 @@ describe('analytics domains', () => {
       0,
       7 * day,
     );
-    expect(result.spentMinor).toBe(1200n);
+    expect(result.spentMinor).toBe(900n);
     expect(result.incomeMinor).toBe(5000n);
-    expect(result.buckets.reduce((sum, bucket) => sum + bucket.amountMinor, 0n)).toBe(1200n);
-    expect(result.categoryBreakdown).toEqual([{ id: 'food', label: 'Food', amountMinor: 1200n }]);
+    expect(result.buckets.reduce((sum, bucket) => sum + bucket.amountMinor, 0n)).toBe(900n);
+    expect(result.categoryBreakdown).toEqual([{ id: 'food', label: 'Food', amountMinor: 900n }]);
     expect(result.accountBreakdown).toEqual([
-      { id: '__unassigned_account__', label: 'Unassigned account', amountMinor: 1200n },
+      { id: '__unassigned_account__', label: 'Unassigned account', amountMinor: 900n },
     ]);
     expect(result.merchantBreakdown).toEqual([
-      { id: 'Unspecified merchant', label: 'Unspecified merchant', amountMinor: 1200n },
+      { id: 'Unspecified merchant', label: 'Unspecified merchant', amountMinor: 900n },
     ]);
+  });
+
+  it('attributes refund-only negative spending to its own period and dimensions', () => {
+    const result = aggregateAnalytics(
+      [
+        {
+          type: 'expense',
+          amountMinor: 10000n,
+          currency: 'USD',
+          categoryId: 'food',
+          accountId: 'cash',
+          merchant: 'Cafe',
+          occurredAt: -day,
+          status: 'posted',
+        },
+        {
+          type: 'refund',
+          amountMinor: 3000n,
+          currency: 'USD',
+          categoryId: 'food',
+          accountId: 'cash',
+          merchant: 'Cafe',
+          occurredAt: day,
+          status: 'posted',
+        },
+        { type: 'income', amountMinor: 5000n, currency: 'USD', occurredAt: day, status: 'posted' },
+        {
+          type: 'refund',
+          amountMinor: 900n,
+          currency: 'EUR',
+          categoryId: 'food',
+          occurredAt: day,
+          status: 'posted',
+        },
+        {
+          type: 'refund',
+          amountMinor: 900n,
+          currency: 'USD',
+          categoryId: 'food',
+          occurredAt: 7 * day,
+          status: 'posted',
+        },
+      ],
+      [{ id: 'food', name: 'Food' }],
+      'USD',
+      'week',
+      0,
+      7 * day,
+      'UTC',
+      [{ id: 'cash', name: 'Cash' }],
+    );
+    expect(result.spentMinor).toBe(-3000n);
+    expect(result.incomeMinor).toBe(5000n);
+    expect(result.buckets[1]?.amountMinor).toBe(-3000n);
+    expect(result.categoryBreakdown).toEqual([{ id: 'food', label: 'Food', amountMinor: -3000n }]);
+    expect(result.accountBreakdown).toEqual([{ id: 'cash', label: 'Cash', amountMinor: -3000n }]);
+    expect(result.merchantBreakdown).toEqual([{ id: 'Cafe', label: 'Cafe', amountMinor: -3000n }]);
   });
 
   it('splits calendar year totals into real monthly buckets', () => {

@@ -225,7 +225,11 @@ export default function ActivityPage() {
       });
     }
     const needle = query.trim().toLocaleLowerCase();
-    return filterActivity(activity, filter)
+    return (
+      filter === 'Expenses'
+        ? activity.filter((row) => row.kind === 'expense' || row.kind === 'refund')
+        : filterActivity(activity, filter)
+    )
       .filter((row) => {
         if (!needle) return true;
         const record = records.get(row.id);
@@ -270,6 +274,7 @@ export default function ActivityPage() {
           const amount = asMinor(record.amountMinor);
           if (record.type === 'income') sum.income += amount;
           if (record.type === 'expense') sum.expenses += amount;
+          if (record.type === 'refund') sum.expenses -= amount;
           if (record.type === 'transfer') sum.transfers += amount;
           sum.count += 1;
           return sum;
@@ -283,6 +288,7 @@ export default function ActivityPage() {
       .filter((record) => record.status !== 'pending' && record.status !== 'voided')
       .slice(0, 5)
       .reverse();
+    const hasRefund = recent.some((record) => record.type === 'refund');
     const valuesFor = (kind: 'spent' | 'income' | 'net' | 'count') => {
       const values = recent.map((record) => {
         const amount = asMinor(record.amountMinor);
@@ -302,9 +308,9 @@ export default function ActivityPage() {
       );
     };
     return {
-      spent: valuesFor('spent'),
+      spent: hasRefund ? [] : valuesFor('spent'),
       income: valuesFor('income'),
-      net: valuesFor('net'),
+      net: hasRefund ? [] : valuesFor('net'),
       count: valuesFor('count'),
     };
   }, [rows]);
@@ -312,21 +318,26 @@ export default function ActivityPage() {
   const topCategories = React.useMemo(() => {
     const totals = new Map<string, bigint>();
     for (const row of rows) {
-      if (row.type !== 'expense' || row.status === 'pending' || row.status === 'voided') continue;
-      const id = String(row.categoryId ?? '__uncategorized__');
-      totals.set(id, (totals.get(id) ?? 0n) + asMinor(row.amountMinor));
+      if (
+        (row.type !== 'expense' && row.type !== 'refund') ||
+        row.status === 'pending' ||
+        row.status === 'voided'
+      )
+        continue;
+      const category = categoryById.get(String(row.categoryId ?? ''));
+      const id = category
+        ? String(category.id ?? category._id ?? category.cloudId)
+        : '__uncategorized__';
+      const amount = asMinor(row.amountMinor);
+      totals.set(id, (totals.get(id) ?? 0n) + (row.type === 'refund' ? -amount : amount));
     }
     return [...totals]
       .map(([id, amount]) => ({ id, amount, category: categoryById.get(id) }))
-      .sort((a, b) => (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1))
-      .slice(0, 5);
+      .sort((a, b) => (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1));
   }, [categoryById, rows]);
-  const categoryTotal = rows.reduce(
-    (sum, row) =>
-      row.type === 'expense' && row.status !== 'pending' && row.status !== 'voided'
-        ? sum + asMinor(row.amountMinor)
-        : sum,
-    0n,
+  const categoryTotal = totals.expenses;
+  const hasNegativeCategory = topCategories.some(
+    (category) => category.amount < 0n || category.amount > categoryTotal,
   );
   const allError =
     transactionState.error ?? accountState.error ?? categoryState.error ?? profileState.error;
@@ -402,14 +413,17 @@ export default function ActivityPage() {
   );
   const categoryItems = React.useMemo<ActivityCategoryItem[]>(
     () =>
-      topCategories.map(({ id, amount, category }) => ({
+      topCategories.slice(0, 5).map(({ id, amount, category }) => ({
         id,
         name: category?.name ?? (id === '__uncategorized__' ? 'Uncategorized' : 'Category'),
         icon: typeof category?.icon === 'string' ? category.icon : '•',
         amount: formatMinor(amount, currency),
-        share: categoryTotal > 0n ? Number((amount * 1000n) / categoryTotal) / 10 : 0,
+        share:
+          !hasNegativeCategory && categoryTotal > 0n
+            ? Number((amount * 1000n) / categoryTotal) / 10
+            : 0,
       })),
-    [categoryTotal, currency, topCategories],
+    [categoryTotal, currency, hasNegativeCategory, topCategories],
   );
   if (!userId)
     return (

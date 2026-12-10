@@ -129,6 +129,121 @@ describe('list analytics selection', () => {
     expect(summarizeList(items).buckets).toEqual([]);
   });
 
+  it('nets refunds against spending in their own period, category and currency', () => {
+    const data: ListAnalyticsData = {
+      name: 'Refunds',
+      showDateTime: true,
+      showCategory: true,
+      items: [
+        {
+          id: 'expense',
+          title: 'Expense',
+          type: 'expense',
+          amountMinor: 10000n,
+          currency: 'USD',
+          canRemove: false,
+          occurredAt: Date.UTC(2025, 0, 1),
+          categoryName: 'Food',
+          contributor: 'Alex',
+        },
+        {
+          id: 'refund',
+          title: 'Refund',
+          type: 'refund',
+          amountMinor: 3000n,
+          currency: 'USD',
+          canRemove: false,
+          occurredAt: Date.UTC(2025, 0, 2),
+          categoryName: 'Food',
+          contributor: 'Alex',
+        },
+        {
+          id: 'income',
+          title: 'Income',
+          type: 'income',
+          amountMinor: 5000n,
+          currency: 'USD',
+          canRemove: false,
+          occurredAt: Date.UTC(2025, 0, 3),
+          categoryName: 'Work',
+          contributor: 'Alex',
+        },
+        {
+          id: 'later',
+          title: 'Later refund',
+          type: 'refund',
+          amountMinor: -4000n,
+          currency: 'USD',
+          canRemove: false,
+          occurredAt: Date.UTC(2025, 1, 1),
+          categoryName: 'Travel',
+          contributor: 'Blair',
+        },
+        {
+          id: 'transfer',
+          title: 'Transfer',
+          type: 'transfer',
+          amountMinor: 9000n,
+          currency: 'USD',
+          canRemove: false,
+          occurredAt: Date.UTC(2025, 1, 2),
+          categoryName: 'Travel',
+        },
+        {
+          id: 'euro',
+          title: 'Euro refund',
+          type: 'refund',
+          amountMinor: 8000n,
+          currency: 'EUR',
+          canRemove: false,
+          occurredAt: Date.UTC(2025, 0, 1),
+          categoryName: 'Food',
+        },
+      ],
+    };
+    const january = summarizeList(select({ period: '2025-01' }, data));
+    expect([january.expenseMinor, january.incomeMinor, january.netMinor]).toEqual([
+      7000n,
+      5000n,
+      -2000n,
+    ]);
+    expect(january.categories).toEqual([
+      { id: 'category:Food', label: 'Food', amountMinor: 7000n },
+    ]);
+    expect(january.people[0]).toMatchObject({
+      label: 'Alex',
+      incomeMinor: 5000n,
+      expenseMinor: 7000n,
+    });
+
+    const summary = summarizeList(select({}, data));
+    expect([summary.expenseMinor, summary.incomeMinor, summary.netMinor]).toEqual([
+      3000n,
+      5000n,
+      2000n,
+    ]);
+    expect(summary.buckets.map((bucket) => [bucket.amountMinor, bucket.incomeMinor])).toEqual([
+      [7000n, 5000n],
+      [-4000n, 0n],
+    ]);
+    expect(summary.categories).toEqual([
+      { id: 'category:Travel', label: 'Travel', amountMinor: -4000n },
+      { id: 'category:Food', label: 'Food', amountMinor: 7000n },
+    ]);
+    expect(summary.types).toContainEqual({ label: 'Refunds', count: 2 });
+    expect(summary.types).toContainEqual({ label: 'Transfers', count: 1 });
+    expect(
+      summarizeList(select({ period: '2025-02', categoryFilter: 'Travel' }, data)).expenseMinor,
+    ).toBe(-4000n);
+    expect(summarizeList(select({ currency: 'EUR' }, data)).expenseMinor).toBe(-8000n);
+
+    const hidden = summarizeList(select({}, { ...data, showCategory: false, showDateTime: false }));
+    expect(hidden.categories).toEqual([
+      { id: 'uncategorized', label: 'Uncategorized', amountMinor: 3000n },
+    ]);
+    expect(hidden.buckets).toEqual([]);
+  });
+
   it('sorts dates, amounts and names deterministically with missing dates last', () => {
     expect(select({ sort: 'date-asc' }).map((item) => item.id)).toEqual(['c', 'a', 'b', 'e']);
     expect(select({ sort: 'amount-desc' }).map((item) => item.id)).toEqual(['b', 'a', 'c', 'e']);

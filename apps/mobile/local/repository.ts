@@ -515,11 +515,11 @@ export async function applyLocalMutationAndEnqueue(
   notify(userId);
 }
 
-export async function upsertCloudPage(
+async function upsertCloudPageInternal(
   userId: string,
   type: LocalEntity,
   records: readonly LocalRecord[],
-): Promise<void> {
+): Promise<boolean> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
@@ -538,6 +538,7 @@ export async function upsertCloudPage(
     group: 'groups',
     transaction: 'transactions',
   };
+  let skipped = false;
   db.withTransactionSync(() => {
     for (const record of records) {
       const cloudId = String(record.cloudId ?? record._id ?? '');
@@ -563,6 +564,25 @@ export async function upsertCloudPage(
               cloudId,
             )
           : null;
+      const localId = mapping?.localId ?? String(record.clientId ?? record._id ?? cloudId);
+      if (
+        type === 'account' &&
+        (db.getFirstSync(
+          `SELECT 1 FROM outbox WHERE userId = ? AND entityType = 'account' AND recordId = ?
+           AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
+          userId,
+          localId,
+        ) ||
+          db.getFirstSync(
+            `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = 'account'
+             AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+            userId,
+            localId,
+          ))
+      ) {
+        skipped = true;
+        continue;
+      }
       if (mapping) {
         const recordId = entityId(record, type);
         const entityTable = mappedEntityTables[type];
@@ -592,6 +612,23 @@ export async function upsertCloudPage(
     }
   });
   await persistLocalDatabase();
+  if (type === 'account' && records.length) notify(userId);
+  return !skipped;
+}
+
+export async function upsertCloudPage(
+  userId: string,
+  type: LocalEntity,
+  records: readonly LocalRecord[],
+): Promise<void> {
+  await upsertCloudPageInternal(userId, type, records);
+}
+
+export async function upsertAccountSnapshotPage(
+  userId: string,
+  records: readonly LocalRecord[],
+): Promise<boolean> {
+  return upsertCloudPageInternal(userId, 'account', records);
 }
 
 export async function applyCloudChanges(
@@ -783,6 +820,32 @@ export async function applyCloudChanges(
               continue;
             }
           }
+        }
+        if (
+          change.entityType === 'account' &&
+          row &&
+          (db.getFirstSync(
+            `SELECT 1 FROM outbox WHERE userId = ? AND entityType = 'account' AND recordId = ?
+             AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
+            userId,
+            localId,
+          ) ||
+            db.getFirstSync(
+              `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = 'account'
+               AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+              userId,
+              localId,
+            ))
+        ) {
+          db.runSync(
+            `UPDATE recordVersions SET cloudUpdatedAt = MAX(COALESCE(cloudUpdatedAt, 0), ?), revision = ?
+             WHERE userId = ? AND entityType = 'account' AND recordId = ?`,
+            change.updatedAt,
+            String(change.revision),
+            userId,
+            localId,
+          );
+          continue;
         }
         putRecord(db, userId, change.entityType, {
           ...change.document,
@@ -1186,6 +1249,45 @@ export async function markBootstrapCompleted(userId: string): Promise<void> {
     userId,
   );
   await persistLocalDatabase();
+}
+
+export async function hasCompletedAccountSnapshotRepair(userId: string): Promise<boolean> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  return (
+    db.getFirstSync<{ value: string }>(
+      "SELECT value FROM localMetadata WHERE userId = ? AND key = 'accountSnapshotVersion'",
+      userId,
+    )?.value === '1'
+  );
+}
+
+export async function markAccountSnapshotRepairCompleted(userId: string): Promise<boolean> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  let completed = false;
+  db.withTransactionSync(() => {
+    const dirty = db.getFirstSync(
+      `SELECT 1 FROM outbox WHERE userId = ? AND entityType = 'account'
+       AND status IN ('pending', 'failed', 'syncing', 'conflict')
+       UNION ALL
+       SELECT 1 FROM conflicts WHERE userId = ? AND entityType = 'account'
+       AND resolvedAt IS NULL LIMIT 1`,
+      userId,
+      userId,
+    );
+    if (dirty) return;
+    db.runSync(
+      `INSERT INTO localMetadata (userId, key, value) VALUES (?, 'accountSnapshotVersion', '1')
+       ON CONFLICT(userId, key) DO UPDATE SET value = '1'`,
+      userId,
+    );
+    completed = true;
+  });
+  if (completed) await persistLocalDatabase();
+  return completed;
 }
 
 export async function getSyncRevision(userId: string): Promise<string> {

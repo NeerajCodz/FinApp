@@ -40,6 +40,106 @@ describe('home dashboard category limits', () => {
   });
 });
 
+describe('home refund analytics', () => {
+  const base = {
+    now,
+    startAt: now - 86_400_000,
+    endAt: now + 1,
+    currency: 'INR',
+    accounts: [
+      { id: 'wallet', cloudId: 'wallet-cloud', currency: 'INR', balanceMinor: 1000n },
+      { id: 'hidden', currency: 'INR', includeInAnalytics: false },
+    ],
+    categories: [{ id: 'food', cloudId: 'food-cloud', name: 'Food', monthlyLimitMinor: 200n }],
+    groups: [{ id: 'group', currency: 'INR' }],
+    groupMembers: [],
+    recurringRules: [],
+    goals: [],
+    goalContributions: [],
+  };
+  const transaction = {
+    accountId: 'wallet-cloud',
+    categoryId: 'food-cloud',
+    groupId: 'group',
+    status: 'posted',
+    currency: 'INR',
+    occurredAt: now,
+  };
+
+  it('subtracts refunds from spending, not income, while retaining balance inflows', () => {
+    const data = buildHomeDashboard({
+      ...base,
+      transactions: [
+        { ...transaction, id: 'expense', type: 'expense', amountMinor: 100n },
+        { ...transaction, id: 'refund', type: 'refund', amountMinor: 30n, clientUpdatedAt: now },
+        { ...transaction, id: 'income', type: 'income', amountMinor: 50n },
+        { ...transaction, id: 'transfer', type: 'transfer', amountMinor: 500n },
+        { ...transaction, id: 'hidden', accountId: 'hidden', type: 'refund', amountMinor: 99n },
+        { ...transaction, id: 'other-currency', currency: 'USD', type: 'refund', amountMinor: 99n },
+        { ...transaction, id: 'void', status: 'voided', type: 'refund', amountMinor: 99n },
+      ],
+    });
+    expect(data.balanceMinor).toBe(1030n);
+    expect(data.spentMinor).toBe(70n);
+    expect(data.incomeMinor).toBe(50n);
+    expect(data.netMinor).toBe(-20n);
+    expect(data.categories[0]?.amountMinor).toBe(70n);
+    expect(data.categoryLimits[0]?.spentMinor).toBe(70n);
+    expect(data.groups[0]?.spentMinor).toBe(70n);
+    for (const buckets of Object.values(data.cashFlowRanges)) {
+      const bucket = buckets.find((item) => item.startAt <= now && now < item.endAt);
+      expect(bucket?.amountMinor).toBe(70n);
+      expect(bucket?.incomeMinor).toBe(50n);
+    }
+  });
+
+  it('retains negative spending in a refund-only period, category, and cash-flow buckets', () => {
+    const data = buildHomeDashboard({
+      ...base,
+      transactions: [
+        {
+          ...transaction,
+          id: 'old-expense',
+          type: 'expense',
+          amountMinor: 100n,
+          occurredAt: now - 40 * 86_400_000,
+        },
+        { ...transaction, id: 'refund', type: 'refund', amountMinor: 30n },
+      ],
+    });
+    expect(data.spentMinor).toBe(-30n);
+    expect(data.incomeMinor).toBe(0n);
+    expect(data.netMinor).toBe(30n);
+    expect(data.categories[0]?.amountMinor).toBe(-30n);
+    expect(data.categoryLimits[0]?.spentMinor).toBe(-30n);
+    expect(data.groups[0]?.spentMinor).toBe(70n);
+    for (const buckets of Object.values(data.cashFlowRanges)) {
+      const bucket = buckets.find((item) => item.startAt <= now && now < item.endAt);
+      expect(bucket?.amountMinor).toBe(-30n);
+      expect(bucket?.incomeMinor).toBe(0n);
+    }
+  });
+
+  it('filters refunds by selected account and uses its share for category limits', () => {
+    const transactions = [
+      {
+        ...transaction,
+        id: 'expense',
+        type: 'expense',
+        amountMinor: 100n,
+        accountAmountMinor: 40n,
+      },
+      { ...transaction, id: 'refund', type: 'refund', amountMinor: 30n, accountAmountMinor: 10n },
+      { ...transaction, id: 'hidden', accountId: 'hidden', type: 'refund', amountMinor: 50n },
+    ];
+    expect(buildHomeDashboard({ ...base, transactions }).categoryLimits[0]?.spentMinor).toBe(70n);
+    const selected = buildHomeDashboard({ ...base, transactions, accountId: 'wallet' });
+    expect(selected.spentMinor).toBe(70n);
+    expect(selected.categoryLimits[0]?.spentMinor).toBe(30n);
+    expect(buildHomeDashboard({ ...base, transactions, accountId: 'hidden' }).spentMinor).toBe(0n);
+  });
+});
+
 describe('home analytics account exclusions', () => {
   it('uses account aliases for analytics while retaining offline balance changes and unassigned transactions', () => {
     const input = {
@@ -62,6 +162,7 @@ describe('home analytics account exclusions', () => {
           balanceMinor: 500n,
           isIncludedInTotal: false,
         },
+        { id: 'archived', currency: 'INR', balanceMinor: 500n, archivedAt: now },
       ],
       transactions: [
         {
@@ -86,6 +187,28 @@ describe('home analytics account exclusions', () => {
           currency: 'INR',
           occurredAt: now,
           amountMinor: 200n,
+        },
+        {
+          id: 'excluded-refund',
+          accountId: 'visible-local',
+          categoryId: 'food',
+          groupId: 'group',
+          type: 'refund',
+          status: 'posted',
+          currency: 'INR',
+          occurredAt: now,
+          amountMinor: 30n,
+        },
+        {
+          id: 'archived-expense',
+          accountId: 'archived',
+          categoryId: 'food',
+          groupId: 'group',
+          type: 'expense',
+          status: 'posted',
+          currency: 'INR',
+          occurredAt: now,
+          amountMinor: 30n,
         },
         {
           id: 'unassigned',
@@ -120,6 +243,12 @@ describe('home analytics account exclusions', () => {
           template: { type: 'expense', accountId: 'private-cloud', amountMinor: 10n },
         },
         {
+          id: 'excluded-bill',
+          enabled: true,
+          nextOccurrence: now + 1,
+          template: { type: 'expense', accountId: 'visible-local', amountMinor: 30n },
+        },
+        {
           id: 'unassigned-bill',
           enabled: true,
           nextOccurrence: now + 1,
@@ -131,18 +260,17 @@ describe('home analytics account exclusions', () => {
     };
     const data = buildHomeDashboard(input);
     expect(data.balanceMinor).toBe(600n);
-    expect(data.spentMinor).toBe(250n);
-    expect(data.cashFlow[new Date(now).getMonth()]?.amountMinor).toBe(250n);
-    expect(data.categoryLimits[0]?.spentMinor).toBe(250n);
-    expect(data.groups[0]?.spentMinor).toBe(250n);
-    expect(data.transactions.map((transaction) => transaction.id).sort()).toEqual([
-      'unassigned',
-      'visible',
-    ]);
+    expect(data.spentMinor).toBe(50n);
+    expect(data.incomeMinor).toBe(0n);
+    expect(data.cashFlow[new Date(now).getMonth()]?.amountMinor).toBe(50n);
+    expect(data.categoryLimits[0]?.spentMinor).toBe(50n);
+    expect(data.categories[0]?.amountMinor).toBe(50n);
+    expect(data.groups[0]?.spentMinor).toBe(50n);
+    expect(data.transactions.map((transaction) => transaction.id)).toEqual(['unassigned']);
     expect(data.upcomingBillsMinor).toBe(20n);
     const selected = buildHomeDashboard({ ...input, accountId: 'visible-cloud' });
-    expect(selected.balanceMinor).toBe(800n);
-    expect(selected.spentMinor).toBe(200n);
+    expect(selected.balanceMinor).toBe(0n);
+    expect(selected.spentMinor).toBe(0n);
     expect(buildHomeDashboard({ ...input, accountId: 'private-cloud' }).spentMinor).toBe(0n);
   });
 });

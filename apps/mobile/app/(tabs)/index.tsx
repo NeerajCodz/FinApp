@@ -118,7 +118,8 @@ export default function HomeScreen() {
     (account) =>
       account.currency === currency &&
       account.archivedAt === undefined &&
-      account.includeInAnalytics !== false,
+      account.includeInAnalytics !== false &&
+      account.isIncludedInTotal !== false,
   );
   const activeAccountId = eligibleAccounts.some((account) =>
     [account.id, account._id, account.cloudId].includes(selectedAccountId),

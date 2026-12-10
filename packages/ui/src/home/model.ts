@@ -138,19 +138,29 @@ function dailyCashFlowBuckets(start: Date, count: number, label: 'weekday' | 'da
 function addCashFlowTransaction(bucket: HomeBucket | undefined, transaction: HomeRecord) {
   if (!bucket) return;
   if (transaction.type === 'expense') bucket.amountMinor += amount(transaction.amountMinor);
+  if (transaction.type === 'refund') bucket.amountMinor -= amount(transaction.amountMinor);
   if (transaction.type === 'income') bucket.incomeMinor += amount(transaction.amountMinor);
 }
 
 export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData {
   const excludedAccountAliases = new Set(
-    input.accounts.filter((account) => account.includeInAnalytics === false).flatMap(aliases),
+    input.accounts
+      .filter(
+        (account) =>
+          account.includeInAnalytics === false ||
+          account.isIncludedInTotal === false ||
+          account.archivedAt !== undefined,
+      )
+      .flatMap(aliases),
   );
   const selectedAccounts = input.accounts.filter(
     (account) =>
       account.currency === input.currency &&
       account.archivedAt === undefined &&
       (input.accountId
-        ? account.includeInAnalytics !== false && hasAlias(account, input.accountId)
+        ? account.includeInAnalytics !== false &&
+          account.isIncludedInTotal !== false &&
+          hasAlias(account, input.accountId)
         : account.isIncludedInTotal !== false),
   );
   const selectedAccountAliases = new Set(selectedAccounts.flatMap(aliases));
@@ -210,8 +220,8 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
   let incomeMinor = 0n;
   const categoryTotals = new Map<string, { name: string; icon?: string; amountMinor: bigint }>();
   for (const transaction of periodTransactions) {
-    if (transaction.type === 'expense') {
-      const value = amount(transaction.amountMinor);
+    if (transaction.type === 'expense' || transaction.type === 'refund') {
+      const value = amount(transaction.amountMinor) * (transaction.type === 'refund' ? -1n : 1n);
       spentMinor += value;
       const category = categoryByAlias.get(String(transaction.categoryId ?? ''));
       const id = category ? recordId(category) : '__uncategorized__';
@@ -275,7 +285,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
         const occurredAt = Number(transaction.occurredAt ?? 0);
         if (
           !isPosted(transaction) ||
-          transaction.type !== 'expense' ||
+          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
           transaction.currency !== currency ||
           occurredAt < limitStart ||
           occurredAt >= limitEnd ||
@@ -288,7 +298,8 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
             input.accountId && transaction.accountAmountMinor !== undefined
               ? transaction.accountAmountMinor
               : transaction.amountMinor,
-          )
+          ) *
+            (transaction.type === 'refund' ? -1n : 1n)
         );
       }, 0n);
       return {
@@ -405,12 +416,12 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
         if (
           transaction.groupId == null ||
           !groupAliases.has(String(transaction.groupId)) ||
-          transaction.type !== 'expense' ||
+          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
           !isPosted(transaction) ||
           transaction.currency !== currency
         )
           return total;
-        return total + amount(transaction.amountMinor);
+        return total + amount(transaction.amountMinor) * (transaction.type === 'refund' ? -1n : 1n);
       }, 0n);
       return {
         id,

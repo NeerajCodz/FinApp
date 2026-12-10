@@ -4,6 +4,7 @@
 
 - Improve account balance, cash-flow, and detail layouts on web and mobile.
 - Add shared filtering and sorting for list analytics.
+- Show refunds as reductions to spending in home, category, and list analytics.
 
 ## 1.13.2
 

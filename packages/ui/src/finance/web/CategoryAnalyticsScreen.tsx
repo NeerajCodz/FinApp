@@ -149,7 +149,9 @@ export function CategoryAnalyticsScreen({
     return (
       transaction.status === 'posted' &&
       transaction.deletedAt === undefined &&
-      (transaction.type === 'expense' || transaction.type === 'income') &&
+      (transaction.type === 'expense' ||
+        transaction.type === 'refund' ||
+        transaction.type === 'income') &&
       transaction.occurredAt >= from &&
       transaction.occurredAt < until &&
       transaction.currency === currency &&
@@ -168,7 +170,7 @@ export function CategoryAnalyticsScreen({
       !category ||
       transaction.status !== 'posted' ||
       transaction.deletedAt !== undefined ||
-      transaction.type !== 'expense' ||
+      (transaction.type !== 'expense' && transaction.type !== 'refund') ||
       transaction.occurredAt < monthStart ||
       transaction.occurredAt >= monthEnd ||
       transaction.currency !== category.currency ||
@@ -177,13 +179,17 @@ export function CategoryAnalyticsScreen({
       continue;
     monthSpentByCategory.set(
       category.id,
-      (monthSpentByCategory.get(category.id) ?? 0n) + transaction.amountMinor,
+      (monthSpentByCategory.get(category.id) ?? 0n) +
+        (transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor),
     );
   }
   const stats = (rows: readonly AnalyticsTransaction[]) => {
     const spent = rows
-      .filter((item) => item.type === 'expense')
-      .reduce((sum, item) => sum + item.amountMinor, 0n);
+      .filter((item) => item.type === 'expense' || item.type === 'refund')
+      .reduce(
+        (sum, item) => sum + (item.type === 'refund' ? -item.amountMinor : item.amountMinor),
+        0n,
+      );
     const received = rows
       .filter((item) => item.type === 'income')
       .reduce((sum, item) => sum + item.amountMinor, 0n);
@@ -193,7 +199,8 @@ export function CategoryAnalyticsScreen({
       const total = perCategory.get(key) ?? { spent: 0n, received: 0n, count: 0 };
       total.count += 1;
       if (item.type === 'expense') total.spent += item.amountMinor;
-      else total.received += item.amountMinor;
+      else if (item.type === 'refund') total.spent -= item.amountMinor;
+      else if (item.type === 'income') total.received += item.amountMinor;
       perCategory.set(key, total);
     }
     return { spent, received, perCategory };
@@ -214,7 +221,7 @@ export function CategoryAnalyticsScreen({
     };
   });
   const expenseRows = categoryRows
-    .filter((item) => item.spent > 0n)
+    .filter((item) => item.spent !== 0n)
     .sort((a, b) =>
       a.spent === b.spent ? a.name.localeCompare(b.name) : a.spent > b.spent ? -1 : 1,
     );
@@ -231,9 +238,12 @@ export function CategoryAnalyticsScreen({
   ).length;
   const expenseCategoryCount = categoryRows.filter((item) => item.kind === 'expense').length;
   const average = expenseCategoryCount > 0 ? current.spent / BigInt(expenseCategoryCount) : 0n;
-  const donutTotal = expenseRows.reduce((sum, item) => sum + item.spent, 0n);
-  const donutLegendRows = expenseRows.slice(0, 8);
-  const donutOther = expenseRows.slice(8).reduce((sum, item) => sum + item.spent, 0n);
+  // A donut cannot represent negative slices. Its legend and total describe only
+  // positive net categories; the ranked list and performance table include refunds.
+  const donutRows = expenseRows.filter((item) => item.spent > 0n);
+  const donutTotal = donutRows.reduce((sum, item) => sum + item.spent, 0n);
+  const donutLegendRows = donutRows.slice(0, 8);
+  const donutOther = donutRows.slice(8).reduce((sum, item) => sum + item.spent, 0n);
   const monthlyBuckets = Array.from({ length: 6 }, (_, index) => {
     const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5 + index, 1);
     const monthEnd = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 4 + index, 1);
@@ -244,17 +254,20 @@ export function CategoryAnalyticsScreen({
             (item) =>
               item.status === 'posted' &&
               item.deletedAt === undefined &&
-              item.type === 'expense' &&
+              (item.type === 'expense' || item.type === 'refund') &&
               item.categoryId === category.id &&
               item.currency === currency &&
               accountAllowed(item) &&
               item.occurredAt >= monthStart &&
               item.occurredAt < monthEnd,
           )
-          .reduce((sum, item) => sum + item.amountMinor, 0n);
+          .reduce(
+            (sum, item) => sum + (item.type === 'refund' ? -item.amountMinor : item.amountMinor),
+            0n,
+          );
         return { category, value };
       })
-      .filter((item) => item.value > 0n);
+      .filter((item) => item.value !== 0n);
     return {
       key: monthStart,
       label: new Intl.DateTimeFormat(undefined, { month: 'short' }).format(monthStart),
@@ -271,7 +284,11 @@ export function CategoryAnalyticsScreen({
         0n,
       ),
     }))
-    .filter((item) => item.total > 0n)
+    .filter((item) =>
+      monthlyBuckets.some((bucket) =>
+        bucket.totals.some((total) => total.category.id === item.category.id),
+      ),
+    )
     .sort((a, b) =>
       a.total === b.total
         ? a.category.name.localeCompare(b.category.name)
@@ -434,13 +451,16 @@ export function CategoryAnalyticsScreen({
           </section>
           <section className={styles.chartGrid}>
             <article className={`${styles.panel} ${styles.donutPanel}`}>
-              <PanelHeading title="Expense distribution" note={`By category · ${periodName}`} />
-              {expenseRows.length === 0 ? (
+              <PanelHeading
+                title="Expense distribution"
+                note={`Positive net spending by category · ${periodName}`}
+              />
+              {donutRows.length === 0 ? (
                 <FinanceEmptyState
                   kind="analytics"
                   compact
-                  title="No posted expenses in this range"
-                  description="Expense distribution will appear when matching activity is recorded."
+                  title="No positive net spending in this range"
+                  description="Expense distribution shows categories with positive net spending."
                 />
               ) : (
                 <DonutChart
@@ -516,7 +536,7 @@ export function CategoryAnalyticsScreen({
                       ),
                     ),
                   })),
-                  ...(monthlyOtherValues.some((value) => value > 0n)
+                  ...(monthlyOtherValues.some((value) => value !== 0n)
                     ? [
                         {
                           id: 'other',

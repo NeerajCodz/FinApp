@@ -59,7 +59,7 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.overview',
     title: 'Financial overview',
     description:
-      'Dashboard snapshot: income, spending and net for a window (default last 30 days, in the default currency), every active account balance with per-currency totals, category limit usage this month and recent transactions. Renders an overview card in supporting clients.',
+      'Dashboard snapshot: income, net spending (expenses less refunds) and net for a window (default last 30 days, in the default currency), every active account balance with per-currency totals, category limit usage this month and recent transactions. Refunds are not income. Renders an overview card in supporting clients.',
     scope: 'finapp:read',
     input: optionalWindow,
     widget: 'overview',
@@ -1005,7 +1005,7 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.analytics.summary',
     title: 'Spending analytics',
     description:
-      'Spending and income for a week, month or year in the default currency, broken down by category and compared with the preceding period (previousStartAt..startAt). The window must match the period length.',
+      'Net spending (expenses less refunds) and income for a week, month or year in the default currency, broken down by category and compared with the preceding period (previousStartAt..startAt). Refunds are not income. The window must match the period length.',
     scope: 'finapp:read',
     input: {
       period: z.enum(['week', 'month', 'year']),
@@ -1019,7 +1019,7 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.dashboard.summary',
     title: 'Summarize one page of transactions',
     description:
-      'Totals for one bounded page of transactions in a date window. Prefer finapp.finance.overview; use this to aggregate very large windows page by page with nextCursor.',
+      'Totals for one bounded page of transactions in a date window. Spending is expenses less refunds; refunds are not income. Prefer finapp.finance.overview; use this to aggregate very large windows page by page with nextCursor.',
     scope: 'finapp:read',
     input: { startAt: timestamp, endAt: timestamp, limit, cursor },
     run: (args) =>

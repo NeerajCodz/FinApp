@@ -6,6 +6,7 @@
 - Improve shared-list loading and transaction row readability.
 - Add list transaction details, swipe removal, and multi-selection.
 - Exclude opted-out accounts from Home, Activity, and Analytics by default; select them in Activity or Analytics when needed.
+- Net refunds against spending rather than reporting them as income.
 
 ## 1.13.2
 

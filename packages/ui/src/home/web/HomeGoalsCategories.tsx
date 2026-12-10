@@ -97,7 +97,9 @@ export function HomeGoalsCategories({
         {data.categories.length ? (
           <div className="finance-home-category-list">
             {data.categories.map((category) => {
-              const percent = maxCategory ? (Number(category.amountMinor) / maxCategory) * 100 : 0;
+              const percent = maxCategory
+                ? Math.max(0, (Number(category.amountMinor) / maxCategory) * 100)
+                : 0;
               return (
                 <button
                   className="finance-home-category"

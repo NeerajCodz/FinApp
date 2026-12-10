@@ -241,7 +241,9 @@ export function aggregateAnalytics(
       transaction.currency !== currency ||
       transaction.occurredAt < startAt ||
       transaction.occurredAt >= endAt ||
-      (transaction.type !== 'expense' && transaction.type !== 'income')
+      (transaction.type !== 'expense' &&
+        transaction.type !== 'income' &&
+        transaction.type !== 'refund')
     )
       continue;
     // Binary search exact instant boundaries; local days may be 23 or 25 hours long.
@@ -259,8 +261,10 @@ export function aggregateAnalytics(
       bucket.incomeMinor += transaction.amountMinor;
       continue;
     }
-    spentMinor += transaction.amountMinor;
-    bucket.amountMinor += transaction.amountMinor;
+    const spending =
+      transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor;
+    spentMinor += spending;
+    bucket.amountMinor += spending;
     const category = categoryById.get(transaction.categoryId ?? '');
     const account = accountById.get(transaction.accountId ?? '');
     const merchant = transaction.merchant?.trim() || UNSPECIFIED_MERCHANT;
@@ -268,15 +272,15 @@ export function aggregateAnalytics(
       categoryTotals,
       category?.id ?? UNCATEGORIZED_ID,
       category?.name ?? 'Uncategorized',
-      transaction.amountMinor,
+      spending,
     );
     add(
       accountTotals,
       account?.id ?? UNASSIGNED_ACCOUNT_ID,
       account?.name ?? 'Unassigned account',
-      transaction.amountMinor,
+      spending,
     );
-    add(merchantTotals, merchant, merchant, transaction.amountMinor);
+    add(merchantTotals, merchant, merchant, spending);
   }
   return {
     spentMinor,

@@ -460,10 +460,10 @@ export default function AnalyticsPage() {
 
   const transactionCount = rangeRecords.length;
   const chartMax =
-    result?.buckets.reduce(
-      (maximum, bucket) => (bucket.amountMinor > maximum ? bucket.amountMinor : maximum),
-      0n,
-    ) ?? 0n;
+    result?.buckets.reduce((maximum, bucket) => {
+      const magnitude = bucket.amountMinor < 0n ? -bucket.amountMinor : bucket.amountMinor;
+      return magnitude > maximum ? magnitude : maximum;
+    }, 0n) ?? 0n;
   const chartValues =
     result?.buckets.map((bucket) =>
       chartMax > 0n ? Number((bucket.amountMinor * 10000n) / chartMax) / 100 : 0,
@@ -488,12 +488,15 @@ export default function AnalyticsPage() {
     result?.buckets.map((bucket) => chartDetailFormatter.format(bucket.startAt)) ?? [];
   const chartAmounts =
     result?.buckets.map((bucket) => formatMinor(bucket.amountMinor, currency)) ?? [];
+  const hasNegativeCategory =
+    result?.categoryBreakdown.some((item) => item.amountMinor < 0n) ?? false;
   const categoryAmounts =
     result?.categoryBreakdown.map((item) => formatMinor(item.amountMinor, currency)) ?? [];
   const categoryDetails = result
-    ? result.categoryBreakdown.map(
-        (item) =>
-          `${result.spentMinor > 0n ? Number((item.amountMinor * 1000n) / result.spentMinor) / 10 : 0}% of spending`,
+    ? result.categoryBreakdown.map((item) =>
+        !hasNegativeCategory && result.spentMinor > 0n
+          ? `${Number((item.amountMinor * 1000n) / result.spentMinor) / 10}% of spending`
+          : 'Net spending',
       )
     : [];
 
@@ -507,12 +510,19 @@ export default function AnalyticsPage() {
         ? result.spentMinor === 0n
           ? 'No spending in either period'
           : 'No spending in the previous period'
-        : `${result.spentMinor >= previous.spentMinor ? 'Up' : 'Down'} ${Number(((result.spentMinor >= previous.spentMinor ? result.spentMinor - previous.spentMinor : previous.spentMinor - result.spentMinor) * 100n) / previous.spentMinor)}% vs previous period`
+        : `${result.spentMinor >= previous.spentMinor ? 'Up' : 'Down'} ${Number(((result.spentMinor >= previous.spentMinor ? result.spentMinor - previous.spentMinor : previous.spentMinor - result.spentMinor) * 100n) / (previous.spentMinor < 0n ? -previous.spentMinor : previous.spentMinor))}% vs previous period`
       : '';
 
   const splitSpend = rangeRecords
-    .filter((record) => record.type === 'expense' && record.groupId)
-    .reduce((sum, item) => sum + amountAsBigInt(item.amountMinor), 0n);
+    .filter((record) => (record.type === 'expense' || record.type === 'refund') && record.groupId)
+    .reduce(
+      (sum, item) =>
+        sum +
+        (item.type === 'refund'
+          ? -amountAsBigInt(item.amountMinor)
+          : amountAsBigInt(item.amountMinor)),
+      0n,
+    );
   const settlementsInRange = settlementState.records.filter((item) => {
     const at = Number(item.occurredAt ?? 0);
     const groupId = String(item.groupId ?? '');
@@ -554,7 +564,7 @@ export default function AnalyticsPage() {
         const at = Number(record.occurredAt ?? 0);
         if (
           (record.status !== undefined && record.status !== 'posted') ||
-          record.type !== 'expense' ||
+          (record.type !== 'expense' && record.type !== 'refund') ||
           record.deletedAt !== undefined ||
           record.currency !== currency ||
           at < limitMonth.startAt ||
@@ -563,7 +573,12 @@ export default function AnalyticsPage() {
           !matchesAccount(record)
         )
           return sum;
-        return sum + amountAsBigInt(record.amountMinor);
+        return (
+          sum +
+          (record.type === 'refund'
+            ? -amountAsBigInt(record.amountMinor)
+            : amountAsBigInt(record.amountMinor))
+        );
       }, 0n);
       return {
         category,
@@ -875,12 +890,27 @@ export default function AnalyticsPage() {
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
               title="Spending by category"
-              description={`Posted expenses · ${currency}`}
+              description={`Posted expenses less refunds · ${currency}`}
               chartType={categoryChartType}
               chartTypes={categoryChartTypes}
               onChartTypeChange={(value) => setCategoryChartType(value as 'donut' | 'bars')}
             >
-              {categoryChartType === 'donut' ? (
+              {hasNegativeCategory ? (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {result.categoryBreakdown.map((item) => (
+                    <Link
+                      key={item.id}
+                      className="finance-inline-link"
+                      href={breakdownHref('category', item.id)}
+                    >
+                      {item.label}: {formatMinor(item.amountMinor, currency)}
+                    </Link>
+                  ))}
+                  <Typography variant="caption">
+                    Negative amounts indicate refunds exceeded expenses in that category.
+                  </Typography>
+                </div>
+              ) : categoryChartType === 'donut' ? (
                 <BreakdownDonut
                   items={result.categoryBreakdown}
                   totalMinor={result.spentMinor}
@@ -916,7 +946,7 @@ export default function AnalyticsPage() {
           <section className="analytics-secondary-grid">
             <AnalyticsChartPanel
               title="Daily spending"
-              description={`${period === 'year' ? 'Monthly totals' : 'Posted expense totals'} · ${currency}`}
+              description={`${period === 'year' ? 'Monthly totals' : 'Posted expenses less refunds'} · ${currency}`}
               chartType={dailyChartType}
               chartTypes={dailyChartTypes}
               onChartTypeChange={(value) => setDailyChartType(value as 'bars' | 'line')}
@@ -950,7 +980,7 @@ export default function AnalyticsPage() {
               <div>
                 <Typography variant="bodyLarge">Accounts & balances</Typography>
                 <Typography variant="caption">
-                  Current balances and expense share · {currency}
+                  Current balances and net spending · {currency}
                 </Typography>
               </div>
               {accountState.records.filter(
@@ -999,7 +1029,7 @@ export default function AnalyticsPage() {
                             : formatMinor(balance, currency)}
                         </Typography>
                         <Typography variant="caption">
-                          {balance === null ? 'Posted expenses' : 'Balance'}
+                          {balance === null ? 'Net spending' : 'Balance'}
                         </Typography>
                         <Typography variant="caption" style={{ textAlign: 'right' }}>
                           {formatMinor(expense, currency)} spent
@@ -1182,7 +1212,7 @@ export default function AnalyticsPage() {
                 />
               )}
               <Typography variant="caption">
-                Total shared expenses {formatMinor(splitSpend, currency)} · settlements{' '}
+                Net shared expenses {formatMinor(splitSpend, currency)} · settlements{' '}
                 {formatMinor(settledMinor, currency)}
               </Typography>
             </Card>
@@ -1238,7 +1268,7 @@ export default function AnalyticsPage() {
             <Card style={{ display: 'grid', alignContent: 'start', gap: 10, padding: 15 }}>
               <div>
                 <Typography variant="bodyLarge">Top merchants</Typography>
-                <Typography variant="caption">Posted expenses · {currency}</Typography>
+                <Typography variant="caption">Posted expenses less refunds · {currency}</Typography>
               </div>
               {result.merchantBreakdown.length ? (
                 result.merchantBreakdown.slice(0, 7).map((item) => (
@@ -1278,7 +1308,7 @@ export default function AnalyticsPage() {
                   {result.categoryBreakdown.map((item, index) => {
                     const count = categoryCounts.get(item.id) ?? 0;
                     const share =
-                      result.spentMinor > 0n
+                      !hasNegativeCategory && result.spentMinor > 0n
                         ? Number((item.amountMinor * 1000n) / result.spentMinor) / 10
                         : 0;
                     return (
@@ -1302,7 +1332,8 @@ export default function AnalyticsPage() {
                         <span>
                           <Typography variant="small">{item.label}</Typography>
                           <Typography variant="caption">
-                            {count} transactions · {share}%
+                            {count} expenses
+                            {!hasNegativeCategory && result.spentMinor > 0n ? ` · ${share}%` : ''}
                           </Typography>
                         </span>
                         <Typography variant="small">

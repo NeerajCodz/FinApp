@@ -585,7 +585,7 @@ export function ColumnChart({
             rows={[
               ...colored.map((s) => ({
                 label: s.label,
-                value: format(Math.abs(s.values[hover.index!] ?? 0), hover.index!),
+                value: format(s.values[hover.index!] ?? 0, hover.index!),
                 color: s.color,
               })),
               ...(line

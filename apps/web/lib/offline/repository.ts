@@ -87,6 +87,7 @@ type SyncState = {
   bootstrapComplete: boolean;
   syncWindow?: LocalSyncWindow;
   pendingSyncWindowBackfill?: boolean;
+  accountSnapshotVersion?: number;
 };
 type ConflictRow = {
   conflictId: string;
@@ -111,6 +112,7 @@ type RangeCoverageRow = {
 
 const subscribers = new Map<string, Set<() => void>>();
 const retryDelays = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
+const accountSnapshotVersion = 1;
 
 function requireUser(userId: string): void {
   if (!userId) throw new Error('AUTH_REQUIRED');
@@ -398,6 +400,7 @@ export async function upsertCloudPage(
   userId: string,
   entityType: LocalEntity,
   incoming: readonly LocalRecord[],
+  options?: { preserveLocalWrites?: boolean },
 ): Promise<void> {
   requireUser(userId);
   if (incoming.length === 0) return;
@@ -432,7 +435,10 @@ export async function upsertCloudPage(
       const existingRequest = rows.get(key);
       existingRequest.onsuccess = () => {
         const existing = existingRequest.result as RecordRow | undefined;
-        if (existing?.clientUpdatedAt !== undefined && existing.clientUpdatedAt > updatedAt) {
+        if (
+          existing?.clientUpdatedAt !== undefined &&
+          (options?.preserveLocalWrites || existing.clientUpdatedAt > updatedAt)
+        ) {
           conflicts.put({
             conflictId: `${entityType}:${localId}:${updatedAt}`,
             userId,
@@ -1157,6 +1163,39 @@ export async function markSyncWindowBackfillCompleted(
   };
   await done;
   notify(userId);
+}
+
+export async function needsAccountSnapshotRefresh(userId: string): Promise<boolean> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('syncState', 'readonly');
+  const done = transactionComplete(transaction);
+  const state = (await requestResultFor(transaction.objectStore('syncState').get(userId))) as
+    SyncState | undefined;
+  await done;
+  return (state?.accountSnapshotVersion ?? 0) < accountSnapshotVersion;
+}
+
+export async function markAccountSnapshotRefreshed(userId: string): Promise<void> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('syncState', 'readwrite');
+  const done = transactionComplete(transaction);
+  const store = transaction.objectStore('syncState');
+  const request = store.get(userId);
+  request.onsuccess = () => {
+    const state = request.result as SyncState | undefined;
+    store.put({
+      ...state,
+      userId,
+      cursor: state?.cursor ?? null,
+      revision: state?.revision ?? '0',
+      lastSyncedAt: state?.lastSyncedAt ?? null,
+      bootstrapComplete: state?.bootstrapComplete ?? false,
+      accountSnapshotVersion,
+    });
+  };
+  await done;
 }
 
 export async function hasCompletedBootstrap(userId: string): Promise<boolean> {

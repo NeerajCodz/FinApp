@@ -93,16 +93,19 @@ export default function CategoriesIndexScreen() {
       !owns(transaction) ||
       transaction.status !== 'posted' ||
       transaction.deletedAt !== undefined ||
-      (transaction.type !== 'expense' && transaction.type !== 'income')
+      (transaction.type !== 'expense' &&
+        transaction.type !== 'refund' &&
+        transaction.type !== 'income')
     )
       continue;
     const category = categoryByAlias.get(String(transaction.categoryId ?? ''));
     const currency = category?.limitCurrency ?? profile?.defaultCurrency;
     if (!category || !currency || transaction.currency !== currency) continue;
     const key = recordId(category);
-    if (occurredAt >= monthStart) {
+    if (occurredAt >= monthStart && occurredAt < monthEnd) {
       const value = monthly.get(key) ?? { spent: 0n, received: 0n, count: 0 };
       if (transaction.type === 'expense') value.spent += minor(transaction.amountMinor);
+      else if (transaction.type === 'refund') value.spent -= minor(transaction.amountMinor);
       else value.received += minor(transaction.amountMinor);
       value.count += 1;
       monthly.set(key, value);
@@ -110,6 +113,7 @@ export default function CategoriesIndexScreen() {
     if (occurredAt >= recentStart && occurredAt < recentEnd) {
       const value = recent.get(key) ?? { spent: 0n };
       if (transaction.type === 'expense') value.spent += minor(transaction.amountMinor);
+      else if (transaction.type === 'refund') value.spent -= minor(transaction.amountMinor);
       value.lastActivityAt = Math.max(value.lastActivityAt ?? 0, occurredAt);
       recent.set(key, value);
     }

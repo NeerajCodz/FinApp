@@ -99,7 +99,7 @@ export default function CategoryAnalyticsRoute() {
     const category = categoryByAlias.get(String(transaction.categoryId ?? ''));
     if (!category) continue;
     const current = activity.get(recordId(category)) ?? { expense: false, income: false };
-    if (transaction.type === 'expense') current.expense = true;
+    if (transaction.type === 'expense' || transaction.type === 'refund') current.expense = true;
     if (transaction.type === 'income') current.income = true;
     activity.set(recordId(category), current);
   }

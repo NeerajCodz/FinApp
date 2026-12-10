@@ -21,6 +21,7 @@ import {
   getLocalSyncStatus,
   getSyncCursor,
   getSyncWindow,
+  hasCompletedAccountSnapshotRepair,
   hasCompletedBootstrap,
   listOutbox,
   markBootstrapCompleted,
@@ -47,6 +48,8 @@ import {
 import { normalizeNotificationPreferences } from '@convex/notifications/domain';
 import { syncOutbox } from '@/local/sync/engine';
 import { pullStart, revisionCursor } from '@/local/sync/pull';
+import { refreshAccountSnapshots, repairAccountSnapshots } from '@/local/sync/accounts';
+import { transactionRelatedRecords } from '@/local/sync/transaction-page';
 import { nextPushReadRetryDelay, retryPushRead } from '@/local/push-read-retry';
 import {
   deleteGroupExpense,
@@ -167,21 +170,11 @@ async function persistTransactionPage(
   },
 ): Promise<void> {
   await upsert(userId, 'transaction', page.page);
-  await upsert(
-    userId,
-    'account',
-    page.related.accounts?.filter((record) => record.ownerId === userId),
-  );
-  await upsert(
-    userId,
-    'category',
-    page.related.categories?.filter((record) => record.ownerId === userId),
-  );
-  await upsert(userId, 'group', page.related.groups);
-  await upsert(userId, 'expensePayer', page.related.payers);
-  await upsert(userId, 'expenseParticipant', page.related.participants);
-  await upsert(userId, 'transactionTag', page.related.tags);
-  await upsert(userId, 'receiptMetadata', page.related.receipts);
+  for (const [entity, records] of Object.entries(
+    transactionRelatedRecords(userId, page.related),
+  ) as [LocalEntity, readonly LocalRecord[]][]) {
+    await upsert(userId, entity, records);
+  }
 }
 
 async function sendMutation(
@@ -619,19 +612,30 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     };
   }, [userId]);
 
+  const fetchAccountPage = React.useCallback(
+    async (cursor: string | null) =>
+      (await convex.query(api.sync.queries.bootstrapSection, {
+        section: 'accounts',
+        paginationOpts: { numItems: 100, cursor },
+      })) as unknown as Extract<SectionBootstrapPage, { section: 'accounts' }>,
+    [convex],
+  );
+
   const pullChanges = React.useCallback(
     async (targetUserId: string) => {
       const start = pullStart(await getSyncCursor(targetUserId));
       // flush() re-reads the snapshot before pulling when an older version left a cursor behind.
       if (start.kind === 'legacy') throw new Error('SYNC_SNAPSHOT_REQUIRED');
       let afterRevision = start.afterRevision;
-      let transactionsChanged = false;
+      let accountsChanged = false;
       while (true) {
         const page: ChangesPage = await convex.query(api.sync.queries.changes, {
           afterRevision,
           paginationOpts: { numItems: 100, cursor: null },
         });
-        transactionsChanged ||= page.page.some((change) => change.entityType === 'transactions');
+        accountsChanged ||= page.page.some(
+          (change) => change.entityType === 'transactions' || change.entityType === 'accounts',
+        );
         const changes = page.page.map((change) => {
           const entityType = cloudEntity[change.entityType];
           if (!entityType) throw new Error(`UNSUPPORTED_SYNC_ENTITY:${change.entityType}`);
@@ -651,26 +655,12 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
         afterRevision = pulledThrough;
       }
-      if (transactionsChanged) accountSnapshotsStale.current = true;
+      if (accountsChanged) accountSnapshotsStale.current = true;
       if (!accountSnapshotsStale.current) return;
-      let accountCursor: string | null = null;
-      while (true) {
-        const page = (await convex.query(api.sync.queries.bootstrapSection, {
-          section: 'accounts',
-          paginationOpts: { numItems: 100, cursor: accountCursor },
-        })) as unknown as Extract<SectionBootstrapPage, { section: 'accounts' }>;
-        await upsertCloudPage(targetUserId, 'account', page.page as LocalRecord[]);
-        await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
-        if (page.isDone) {
-          accountSnapshotsStale.current = false;
-          return;
-        }
-        if (!page.continueCursor || page.continueCursor === accountCursor)
-          throw new Error('INVALID_SYNC_CURSOR');
-        accountCursor = page.continueCursor;
-      }
+      await refreshAccountSnapshots(targetUserId, fetchAccountPage);
+      accountSnapshotsStale.current = false;
     },
-    [convex],
+    [convex, fetchAccountPage],
   );
 
   const bootstrapRange = React.useCallback(
@@ -875,13 +865,22 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       await pullChanges(userId);
       await syncOutbox(userId, await listOutbox(userId), (entry) => runOutboxEntry(userId, entry));
       await pullChanges(userId);
+      await repairAccountSnapshots(userId, fetchAccountPage);
     } catch (error) {
       setSyncError(error instanceof Error ? error.message : 'SYNC_FAILED');
     } finally {
       running.current = false;
       setIsSyncing(false);
     }
-  }, [bootstrap, pullChanges, resnapshotLegacyCursor, runOutboxEntry, userId, validatedOnline]);
+  }, [
+    bootstrap,
+    fetchAccountPage,
+    pullChanges,
+    resnapshotLegacyCursor,
+    runOutboxEntry,
+    userId,
+    validatedOnline,
+  ]);
 
   const retryNow = React.useCallback(async () => {
     if (!userId) return;
@@ -919,7 +918,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
 
   const fetchTransactionRange = React.useCallback<FetchCloudRangePage>(
     async ({ startAt, endAt, cursor }) => {
-      if (!validatedOnline) throw new Error('SYNC_OFFLINE');
+      if (!validatedOnline || !userId) throw new Error('SYNC_OFFLINE');
       const page: TransactionRangePage = await convex.query(api.sync.queries.transactionRange, {
         startAt,
         endAt,
@@ -927,13 +926,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       });
       const records: Partial<Record<LocalEntity, readonly LocalRecord[]>> = {
         transaction: page.page,
-        account: page.related.accounts.filter((record) => record.ownerId === userId),
-        category: page.related.categories.filter((record) => record.ownerId === userId),
-        group: page.related.groups,
-        expensePayer: page.related.payers,
-        expenseParticipant: page.related.participants,
-        transactionTag: page.related.tags,
-        receiptMetadata: page.related.receipts,
+        ...transactionRelatedRecords(userId, page.related),
       };
       return { records, cursor: page.continueCursor, isDone: page.isDone };
     },
@@ -942,13 +935,11 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
 
   const fetchGroupRange = React.useCallback<FetchCloudGroupRangePage>(
     async ({ groupId, startAt, endAt, transactionCursor, settlementCursor }) => {
-      const mappedGroupId = userId ? await getMappedCloudId(userId, 'group', groupId) : null;
-      if (!validatedOnline) throw new Error('SYNC_OFFLINE');
-      const localGroup = userId
-        ? (await readLocal<LocalRecord>(userId, 'group')).find((record) =>
-            [record.id, record._id, record.cloudId].includes(groupId),
-          )
-        : undefined;
+      if (!validatedOnline || !userId) throw new Error('SYNC_OFFLINE');
+      const mappedGroupId = await getMappedCloudId(userId, 'group', groupId);
+      const localGroup = (await readLocal<LocalRecord>(userId, 'group')).find((record) =>
+        [record.id, record._id, record.cloudId].includes(groupId),
+      );
       const cloudGroupId =
         mappedGroupId ??
         (typeof localGroup?.cloudId === 'string' ? localGroup.cloudId : localGroup?._id) ??
@@ -977,14 +968,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         groupMember: transactionPage.groupMembers,
         transaction: transactionPage.transactions.page,
         settlement: settlementPage.settlements.page,
-        account: transactionPage.related.accounts.filter((account) => account.ownerId === userId),
-        category: transactionPage.related.categories.filter(
-          (category) => category.ownerId === userId,
-        ),
-        expensePayer: transactionPage.related.payers,
-        expenseParticipant: transactionPage.related.participants,
-        transactionTag: transactionPage.related.tags,
-        receiptMetadata: transactionPage.related.receipts,
+        ...transactionRelatedRecords(userId, transactionPage.related),
       };
       return {
         records,
@@ -1019,6 +1003,10 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         if (!complete) {
           void flush();
+          return;
+        }
+        if (!(await hasCompletedAccountSnapshotRepair(userId))) {
+          if (active) void flush();
           return;
         }
         if (!remoteRevision) return;

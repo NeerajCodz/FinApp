@@ -38,8 +38,8 @@ function totals() {
 function cashFlow(item: ListAnalyticsItem): MoneyTotals {
   const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
   return {
-    incomeMinor: item.type === 'income' || item.type === 'refund' ? amount : 0n,
-    expenseMinor: item.type === 'expense' ? amount : 0n,
+    incomeMinor: item.type === 'income' ? amount : 0n,
+    expenseMinor: item.type === 'expense' ? amount : item.type === 'refund' ? -amount : 0n,
   };
 }
 
@@ -167,7 +167,7 @@ export function summarizeList(items: readonly ListAnalyticsItem[]) {
       addFlow(person, flow);
       people.set(item.contributor, person);
     }
-    if (flow.expenseMinor > 0n) {
+    if (item.type === 'expense' || item.type === 'refund') {
       const label = item.categoryName ?? 'Uncategorized';
       const id =
         item.categoryName === undefined ? 'uncategorized' : `category:${item.categoryName}`;

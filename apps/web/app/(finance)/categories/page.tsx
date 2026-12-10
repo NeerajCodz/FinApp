@@ -90,7 +90,9 @@ export default function CategoriesPage() {
       !belongsToUser(transaction, userId) ||
       transaction.status !== 'posted' ||
       transaction.deletedAt !== undefined ||
-      (transaction.type !== 'expense' && transaction.type !== 'income') ||
+      (transaction.type !== 'expense' &&
+        transaction.type !== 'refund' &&
+        transaction.type !== 'income') ||
       occurredAt < monthRange.fetchStartAt ||
       occurredAt >= monthRange.monthEndAt
     )
@@ -102,13 +104,15 @@ export default function CategoriesPage() {
     if (occurredAt >= monthRange.monthStartAt) {
       const total = monthly.get(key) ?? { spent: 0n, received: 0n, count: 0 };
       if (transaction.type === 'expense') total.spent += asMinor(transaction.amountMinor);
-      else total.received += asMinor(transaction.amountMinor);
+      else if (transaction.type === 'refund') total.spent -= asMinor(transaction.amountMinor);
+      else if (transaction.type === 'income') total.received += asMinor(transaction.amountMinor);
       total.count += 1;
       monthly.set(key, total);
     }
     if (occurredAt >= monthRange.recentStartAt && occurredAt < monthRange.recentEndAt) {
       const total = recent.get(key) ?? { spent: 0n };
       if (transaction.type === 'expense') total.spent += asMinor(transaction.amountMinor);
+      else if (transaction.type === 'refund') total.spent -= asMinor(transaction.amountMinor);
       total.lastActivityAt = Math.max(total.lastActivityAt ?? 0, occurredAt);
       recent.set(key, total);
     }

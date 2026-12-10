@@ -25,7 +25,7 @@ export const monthly = defineWidget<Monthly>({
     if (!months.length)
       return k.page(
         k.header('Cash flow', 'Monthly'),
-        k.empty('No cash flow yet', 'Income and expenses will be charted here by month.', 'trend'),
+        k.empty('No cash flow yet', 'Money in and out will be charted here by month.', 'trend'),
       );
     const net = months.map((m) => k.num(m.inMinor) - k.num(m.outMinor));
     const negative = net.filter((n) => n < 0).length;
@@ -123,7 +123,7 @@ export const periodSummary = defineWidget<Period>({
         { label: 'Spent', value: k.money(spent, d.currency), tone: 'expense' },
         d.pageCount !== undefined ? { label: 'Transactions', value: String(d.pageCount) } : null,
       ]),
-      income || spent
+      income > 0 && spent >= 0 && spent <= income
         ? k.card(
             k.segments({
               items: [
