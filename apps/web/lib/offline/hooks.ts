@@ -28,13 +28,16 @@ export function useLocalRecords<T extends LocalRecord = LocalRecord>(
       return;
     }
     let active = true;
+    let request = 0;
     const refresh = () => {
+      const current = ++request;
       void readLocal<T>(userId, entityType)
         .then((records) => {
-          if (active) setSnapshot({ userId, entityType, records, loading: false, error: null });
+          if (active && current === request)
+            setSnapshot({ userId, entityType, records, loading: false, error: null });
         })
         .catch((error: unknown) => {
-          if (active)
+          if (active && current === request)
             setSnapshot({
               userId,
               entityType,

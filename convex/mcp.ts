@@ -616,6 +616,7 @@ export const dashboardPreview = query({
       if (transaction.currency !== (user.defaultCurrency ?? 'INR')) continue;
       if (transaction.type === 'income') incomeMinor += transaction.amountMinor;
       if (transaction.type === 'expense') spentMinor += transaction.amountMinor;
+      if (transaction.type === 'refund') spentMinor -= transaction.amountMinor;
     }
     return {
       currency: user.defaultCurrency ?? 'INR',
@@ -740,9 +741,11 @@ export const analyticsPreview = query({
       if (transaction.type === 'income') {
         if (current) currentIncomeMinor += transaction.amountMinor;
         else previousIncomeMinor += transaction.amountMinor;
-      } else if (transaction.type === 'expense') {
-        if (current) currentSpentMinor += transaction.amountMinor;
-        else previousSpentMinor += transaction.amountMinor;
+      } else if (transaction.type === 'expense' || transaction.type === 'refund') {
+        const spending =
+          transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor;
+        if (current) currentSpentMinor += spending;
+        else previousSpentMinor += spending;
       }
     }
     return {

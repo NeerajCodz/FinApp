@@ -25,6 +25,7 @@ import { Meter } from '@finapp/ui/charts';
 import { FinanceEmptyState, TransactionRow } from '@finapp/ui/finance';
 import { Button, Empty, Text, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
+import { spendingContribution } from '@/lib/analytics-spending';
 import { exportCsv } from '@/lib/export/csv';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
@@ -209,9 +210,7 @@ function AnalyticsContent() {
       ...(accountState.data ?? [])
         .filter(
           (account) =>
-            account.includeInAnalytics !== false &&
-            account.archivedAt === undefined &&
-            (account.currency ?? defaultCurrency) === currency,
+            account.archivedAt === undefined && (account.currency ?? defaultCurrency) === currency,
         )
         .flatMap((account) => {
           const id = recordId(account);
@@ -239,13 +238,20 @@ function AnalyticsContent() {
     return rangeState.data.filter((record) => {
       const transaction = ledgerTransaction(record);
       if (!transaction) return false;
-      if (accounts.get(transaction.accountId ?? '')?.includeInAnalytics === false) return false;
-      if (typeFilter !== 'all' && transaction.type !== typeFilter) return false;
-      if (
-        accountFilter !== 'all' &&
-        recordId(accounts.get(transaction.accountId ?? '') ?? {}) !== accountFilter
-      )
+      const account = accounts.get(transaction.accountId ?? '');
+      const transferAccount =
+        transaction.type === 'transfer' && typeof record.transferAccountId === 'string'
+          ? accounts.get(record.transferAccountId)
+          : undefined;
+      if (accountFilter === 'all') {
+        if (account?.includeInAnalytics === false) return false;
+      } else if (
+        recordId(account ?? {}) !== accountFilter &&
+        recordId(transferAccount ?? {}) !== accountFilter
+      ) {
         return false;
+      }
+      if (typeFilter !== 'all' && transaction.type !== typeFilter) return false;
       if (
         categoryFilter !== 'all' &&
         recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
@@ -261,9 +267,7 @@ function AnalyticsContent() {
       return transaction ? [transaction] : [];
     });
     const categoriesForAnalytics = analyticsEntities(categoryState.data);
-    const accountsForAnalytics = analyticsEntities(
-      accountState.data.filter((account) => account.includeInAnalytics !== false),
-    );
+    const accountsForAnalytics = analyticsEntities(accountState.data);
     const current = aggregateAnalytics(
       transactions,
       categoriesForAnalytics,
@@ -435,16 +439,19 @@ function AnalyticsContent() {
           const transaction = ledgerTransaction(record);
           if (
             !transaction ||
-            transaction.type !== 'expense' ||
+            (transaction.type !== 'expense' && transaction.type !== 'refund') ||
             transaction.status !== 'posted' ||
             transaction.deletedAt !== undefined ||
             transaction.currency !== currency ||
+            (accountFilter === 'all'
+              ? accounts.get(transaction.accountId ?? '')?.includeInAnalytics === false
+              : recordId(accounts.get(transaction.accountId ?? '') ?? {}) !== accountFilter) ||
             transaction.occurredAt < startAt ||
             transaction.occurredAt >= endAt ||
             !keys.includes(transaction.categoryId ?? '')
           )
             return sum;
-          return sum + transaction.amountMinor;
+          return sum + spendingContribution(transaction.type, transaction.amountMinor);
         }, 0n);
         return {
           category,
@@ -461,7 +468,15 @@ function AnalyticsContent() {
           Number((right.spentMinor * 1000n) / right.limitMinor) -
           Number((left.spentMinor * 1000n) / left.limitMinor),
       );
-  }, [categoryState.data, currency, defaultCurrency, referenceAt, transactionState.data]);
+  }, [
+    categoryState.data,
+    currency,
+    defaultCurrency,
+    referenceAt,
+    transactionState.data,
+    accounts,
+    accountFilter,
+  ]);
   const recurringRules = (recurringState.data ?? [])
     .filter((rule) => rule.enabled === true && rule.deletedAt === undefined)
     .slice()
@@ -481,7 +496,7 @@ function AnalyticsContent() {
     const counts = new Map<string, number>();
     for (const record of postedCurrentRecords) {
       const transaction = ledgerTransaction(record);
-      if (transaction?.type !== 'expense') continue;
+      if (transaction?.type !== 'expense' && transaction?.type !== 'refund') continue;
       const category = categories.get(transaction.categoryId ?? '');
       const key = category ? recordId(category) : UNCATEGORIZED_ID;
       counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -520,6 +535,10 @@ function AnalyticsContent() {
         period,
         startAt: String(range.startAt),
         endAt: String(range.endAt),
+        account: accountFilter,
+        category: categoryFilter,
+        type: typeFilter,
+        currency,
       },
     });
   };
@@ -533,7 +552,9 @@ function AnalyticsContent() {
             ? analytics.spentMinor - analytics.previousSpentMinor
             : analytics.previousSpentMinor - analytics.spentMinor) *
             100n) /
-          analytics.previousSpentMinor
+          (analytics.previousSpentMinor < 0n
+            ? -analytics.previousSpentMinor
+            : analytics.previousSpentMinor)
         ).toString()}% vs previous period`
     : '';
   const savingsRate = analytics
@@ -560,9 +581,10 @@ function AnalyticsContent() {
   const categoryAmounts = (analytics?.categoryBreakdown ?? []).map((item) =>
     formatMinor(item.amountMinor, currency),
   );
-  const categoryDetails = (analytics?.categoryBreakdown ?? []).map(
-    (item) =>
-      `${analytics && analytics.spentMinor > 0n ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10 : 0}% of spending`,
+  const categoryDetails = (analytics?.categoryBreakdown ?? []).map((item) =>
+    analytics && analytics.spentMinor !== 0n
+      ? `${Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10}% of net spending`
+      : 'Share unavailable when net spending is zero',
   );
   const currentBucket = trendBuckets.findIndex(
     (bucket) => Date.now() >= bucket.startAt && Date.now() < bucket.endAt,
@@ -623,7 +645,9 @@ function AnalyticsContent() {
   const activeAccounts = (accountState.data ?? []).filter(
     (account) =>
       account.archivedAt === undefined &&
-      account.includeInAnalytics !== false &&
+      (accountFilter === 'all'
+        ? account.includeInAnalytics !== false
+        : recordId(account) === accountFilter) &&
       (account.currency ?? defaultCurrency) === currency,
   );
   const statusText = rangeState.refreshing
@@ -834,12 +858,34 @@ function AnalyticsContent() {
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
               title="Spending by category"
-              description={`Posted expenses · ${currency}`}
+              description={`Posted expenses less refunds · ${currency}`}
               chartType={categoryChartType}
               chartTypes={categoryChartTypes}
               onChartTypeChange={(value) => setCategoryChartType(value as 'donut' | 'bars')}
             >
-              {categoryChartType === 'donut' ? (
+              {analytics.categoryBreakdown.some((item) => item.amountMinor < 0n) ? (
+                <View style={{ gap: 8 }}>
+                  <Typography variant="caption">
+                    Net category spending includes refunds; negative amounts are shown below.
+                  </Typography>
+                  {analytics.categoryBreakdown.map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.label}, ${formatMinor(item.amountMinor, currency)}`}
+                      onPress={() => navigate('category', item)}
+                      style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}
+                    >
+                      <Typography variant="small" style={{ flex: 1 }}>
+                        {item.label}
+                      </Typography>
+                      <Typography variant="small">
+                        {formatMinor(item.amountMinor, currency)}
+                      </Typography>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : categoryChartType === 'donut' ? (
                 <BreakdownDonut
                   items={analytics.categoryBreakdown}
                   totalMinor={analytics.spentMinor}
@@ -873,12 +919,33 @@ function AnalyticsContent() {
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
               title="Daily spending"
-              description={`${period === 'year' ? 'Monthly totals' : 'Posted expense totals'} · ${currency}`}
+              description={`${period === 'year' ? 'Monthly' : 'Daily'} expenses less refunds · ${currency}`}
               chartType={dailyChartType}
               chartTypes={dailyChartTypes}
               onChartTypeChange={(value) => setDailyChartType(value as 'bars' | 'line')}
             >
-              {analytics.buckets.some((bucket) => bucket.amountMinor > 0n) ? (
+              {analytics.buckets.some((bucket) => bucket.amountMinor < 0n) ? (
+                <View style={{ gap: 8 }}>
+                  <Typography variant="caption">
+                    Net spending includes refunds; negative periods are shown below.
+                  </Typography>
+                  {analytics.buckets
+                    .filter((bucket) => bucket.amountMinor !== 0n)
+                    .map((bucket) => (
+                      <View
+                        key={bucket.startAt}
+                        style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}
+                      >
+                        <Typography variant="small">
+                          {trendDetailFormatter.format(bucket.startAt)}
+                        </Typography>
+                        <Typography variant="small">
+                          {formatMinor(bucket.amountMinor, currency)}
+                        </Typography>
+                      </View>
+                    ))}
+                </View>
+              ) : analytics.buckets.some((bucket) => bucket.amountMinor > 0n) ? (
                 dailyChartType === 'bars' ? (
                   <BarChart
                     values={chartValues(analytics.buckets.map((bucket) => bucket.amountMinor))}
@@ -955,7 +1022,7 @@ function AnalyticsContent() {
                               : 'Account'}
                           </Typography>
                           <Typography variant="caption">
-                            {balance === undefined ? 'Posted expenses' : 'Balance'}
+                            {balance === undefined ? 'Net spending' : 'Balance'}
                           </Typography>
                         </View>
                         <View style={{ alignItems: 'flex-end', gap: 3 }}>
@@ -1146,7 +1213,7 @@ function AnalyticsContent() {
                           >
                             {typeof group.name === 'string' ? group.name : 'Shared group'}
                           </Typography>
-                          <Typography variant="caption">Shared expenses</Typography>
+                          <Typography variant="caption">Gross shared expenses</Typography>
                         </View>
                         <View style={{ alignItems: 'flex-end', gap: 3 }}>
                           <Typography variant="small" style={{ color: tokens.foreground }}>
@@ -1169,8 +1236,8 @@ function AnalyticsContent() {
                 />
               )}
               <Typography variant="caption">
-                Total shared expenses {formatMinor(sharedExpenseMinor, currency)} · settlements{' '}
-                {formatMinor(settlementsMinor, currency)}
+                Total gross shared expenses {formatMinor(sharedExpenseMinor, currency)} ·
+                settlements {formatMinor(settlementsMinor, currency)}
               </Typography>
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
@@ -1204,7 +1271,7 @@ function AnalyticsContent() {
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
               title="Top merchants"
-              description={`Posted expenses · ${currency}`}
+              description={`Posted expenses less refunds · ${currency}`}
             >
               {analytics.merchantBreakdown.length ? (
                 <View style={{ gap: 4 }}>
@@ -1254,14 +1321,14 @@ function AnalyticsContent() {
                   {analytics.categoryBreakdown.map((item, index) => {
                     const count = categoryCounts.get(item.id) ?? 0;
                     const share =
-                      analytics.spentMinor > 0n
+                      analytics.spentMinor !== 0n
                         ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10
-                        : 0;
+                        : null;
                     return (
                       <TouchableOpacity
                         key={item.id}
                         accessibilityRole="button"
-                        accessibilityLabel={`Open ${item.label} category, ${formatMinor(item.amountMinor, currency)}, ${share}% of spending`}
+                        accessibilityLabel={`Open ${item.label} category, ${formatMinor(item.amountMinor, currency)}, ${share === null ? 'share unavailable' : `${share}% of net spending`}`}
                         onPress={() => navigate('category', item)}
                         activeOpacity={0.7}
                         style={{
@@ -1285,7 +1352,8 @@ function AnalyticsContent() {
                             {item.label}
                           </Typography>
                           <Typography variant="caption">
-                            {count} transactions · {share}%
+                            {count} transactions ·{' '}
+                            {share === null ? 'share unavailable' : `${share}%`}
                           </Typography>
                         </View>
                         <Typography variant="small" style={{ color: tokens.foreground }}>

@@ -34,7 +34,7 @@ export const byCategory = defineWidget<ByCategory>({
   examples: [{ currency: CUR, period: 'November', categories: CATS }],
   empty: emptyCats,
   render: (d, k) => {
-    const cats = k.arr(d.categories).filter((c) => k.num(c.amountMinor) > 0);
+    const cats = k.arr(d.categories).filter((c) => k.num(c.amountMinor) !== 0);
     if (!cats.length)
       return k.page(
         k.header('Spending', d.period),
@@ -46,20 +46,26 @@ export const byCategory = defineWidget<ByCategory>({
       );
     return k.page(
       k.header('Spending by category', d.period),
-      k.card(
-        k.donut({
-          items: cats.map((c) => ({
-            label: (c.icon ? c.icon + ' ' : '') + c.name,
-            value: k.num(c.amountMinor),
-          })),
-          currency: d.currency,
-          centerLabel: 'Spent',
-          centerValue: k.money(k.sum(cats.map((c) => c.amountMinor)), d.currency, {
-            compact: true,
-          }),
-          title: 'Spending by category',
-        }),
-      ),
+      cats.some((c) => k.num(c.amountMinor) < 0)
+        ? k.table(
+            [{ label: 'Category' }, { label: 'Net spent', align: 'right' }],
+            cats.map((c) => [k.esc(c.name), k.esc(k.money(c.amountMinor, d.currency))]),
+            'Net spending by category',
+          )
+        : k.card(
+            k.donut({
+              items: cats.map((c) => ({
+                label: (c.icon ? c.icon + ' ' : '') + c.name,
+                value: k.num(c.amountMinor),
+              })),
+              currency: d.currency,
+              centerLabel: 'Spent',
+              centerValue: k.money(k.sum(cats.map((c) => c.amountMinor)), d.currency, {
+                compact: true,
+              }),
+              title: 'Spending by category',
+            }),
+          ),
     );
   },
 });
@@ -73,7 +79,7 @@ export const categoryRanking = defineWidget<ByCategory>({
   examples: [{ currency: CUR, period: 'November', categories: CATS }],
   empty: emptyCats,
   render: (d, k) => {
-    const cats = k.arr(d.categories).filter((c) => k.num(c.amountMinor) > 0);
+    const cats = k.arr(d.categories).filter((c) => k.num(c.amountMinor) !== 0);
     if (!cats.length)
       return k.page(
         k.header('Top categories', d.period),
@@ -81,26 +87,35 @@ export const categoryRanking = defineWidget<ByCategory>({
       );
     return k.page(
       k.header('Top categories', d.period),
-      k.card(
-        k.barList({
-          items: cats.map((c) => ({
-            label: c.name,
-            value: k.num(c.amountMinor),
-            lead: k.glyph(c.name, c.icon),
-            sub: k.join([
-              c.count ? k.plural(c.count, 'transaction') : '',
-              c.changePct !== undefined
-                ? (c.count ? ' · ' : '') +
-                  (c.changePct > 0 ? '▲ ' : c.changePct < 0 ? '▼ ' : '') +
-                  k.percent(Math.abs(c.changePct)) +
-                  ' vs last'
-                : '',
-            ]),
-          })),
-          currency: d.currency,
-          title: 'Spending by category',
-        }),
-      ),
+      cats.some((c) => k.num(c.amountMinor) < 0)
+        ? k.table(
+            [{ label: 'Category' }, { label: 'Net spent', align: 'right' }],
+            cats
+              .slice()
+              .sort((a, b) => k.num(b.amountMinor) - k.num(a.amountMinor))
+              .map((c) => [k.esc(c.name), k.esc(k.money(c.amountMinor, d.currency))]),
+            'Net spending by category',
+          )
+        : k.card(
+            k.barList({
+              items: cats.map((c) => ({
+                label: c.name,
+                value: k.num(c.amountMinor),
+                lead: k.glyph(c.name, c.icon),
+                sub: k.join([
+                  c.count ? k.plural(c.count, 'transaction') : '',
+                  c.changePct !== undefined
+                    ? (c.count ? ' · ' : '') +
+                      (c.changePct > 0 ? '▲ ' : c.changePct < 0 ? '▼ ' : '') +
+                      k.percent(Math.abs(c.changePct)) +
+                      ' vs last'
+                    : '',
+                ]),
+              })),
+              currency: d.currency,
+              title: 'Spending by category',
+            }),
+          ),
     );
   },
 });
@@ -969,7 +984,7 @@ export const byAccount = defineWidget<ByAccount>({
   ],
   empty: { currency: CUR, period: 'This month', accounts: [] },
   render: (d, k) => {
-    const list = k.arr(d.accounts).filter((a) => k.num(a.spentMinor) > 0);
+    const list = k.arr(d.accounts).filter((a) => k.num(a.spentMinor) !== 0);
     if (!list.length)
       return k.page(
         k.header('Spending', 'By account'),
@@ -977,14 +992,20 @@ export const byAccount = defineWidget<ByAccount>({
       );
     return k.page(
       k.header('Spending by account', d.period),
-      k.card(
-        k.donut({
-          items: list.map((a) => ({ label: a.name, value: k.num(a.spentMinor) })),
-          currency: d.currency,
-          centerLabel: 'Spent',
-          title: 'Spending by account',
-        }),
-      ),
+      list.some((a) => k.num(a.spentMinor) < 0)
+        ? k.table(
+            [{ label: 'Account' }, { label: 'Net spent', align: 'right' }],
+            list.map((a) => [k.esc(a.name), k.esc(k.money(a.spentMinor, d.currency))]),
+            'Net spending by account',
+          )
+        : k.card(
+            k.donut({
+              items: list.map((a) => ({ label: a.name, value: k.num(a.spentMinor) })),
+              currency: d.currency,
+              centerLabel: 'Spent',
+              title: 'Spending by account',
+            }),
+          ),
     );
   },
 });

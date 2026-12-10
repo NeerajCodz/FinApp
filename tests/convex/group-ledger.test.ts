@@ -87,6 +87,45 @@ async function setupGroup() {
 }
 
 describe('group ledger integrity', () => {
+  it('excludes the viewer’s hidden accounts from Home people without hiding other owners’ activity', async () => {
+    const { t, ids, as, accounts, groupId, equal } = await setupGroup();
+    const hiddenTotal = await as('owner').mutation(api.accounts.mutations.create, {
+      name: 'Hidden from total',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: 0n,
+      isIncludedInTotal: false,
+    });
+    const hiddenAnalytics = await as('owner').mutation(api.accounts.mutations.create, {
+      name: 'Hidden from analytics',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: 0n,
+      isIncludedInTotal: true,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(hiddenAnalytics, { includeInAnalytics: false });
+      await ctx.db.patch(accounts.admin, { includeInAnalytics: false });
+    });
+    const add = (payer: 'owner' | 'admin', accountId: Id<'accounts'>, amountMinor: bigint) =>
+      as(payer).mutation(api.groups.mutations.addExpense, {
+        groupId,
+        accountId,
+        title: 'Shared',
+        amountMinor,
+        currency: 'INR',
+        occurredAt: Date.now(),
+        participants: equal(amountMinor, [ids.owner, ids.admin]),
+      });
+    await add('owner', accounts.owner, 200n);
+    await add('owner', hiddenTotal, 400n);
+    await add('owner', hiddenAnalytics, 600n);
+    await add('admin', accounts.admin, 800n);
+    expect(await as('owner').query(api.dashboard.queries.frequentPeople, {})).toMatchObject([
+      { id: String(ids.admin), transactionCount: 2, amountMinor: 500n },
+    ]);
+  });
+
   it('keeps settlements as payments when an expense is edited afterwards', async () => {
     const { t, ids, as, accounts, groupId, equal, addExpense } = await setupGroup();
     const expenseId = await addExpense('owner', 'Groceries', 3000n, [ids.owner, ids.member]);

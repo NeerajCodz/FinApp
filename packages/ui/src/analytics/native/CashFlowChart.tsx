@@ -5,7 +5,7 @@ import { ColumnChart, compactMoney, fullMoney } from '../../charts/native';
 import { useTheme } from '../../native/ThemeProvider';
 import { formatBucketAxisLabel, formatBucketDate, toMajor } from '../chart-utils';
 
-/** Income above zero, expenses below, net cash flow as a line — real amounts on one axis. */
+/** Income, net spending (expenses less refunds), and net cash flow on one axis. */
 export function CashFlowChart({
   buckets,
   currency,
@@ -24,13 +24,13 @@ export function CashFlowChart({
   const net = buckets.map((bucket) => toMajor(bucket.incomeMinor - bucket.amountMinor, currency));
   return (
     <ColumnChart
-      caption={`Cash flow in ${currency}: income above zero, expenses below, net as a line`}
-      mode="diverging"
+      caption={`Cash flow in ${currency}: income, net spending as an outflow, and net as a line`}
+      mode="grouped"
       labels={buckets.map((bucket) => formatBucketAxisLabel(bucket, timeZone))}
       titles={buckets.map((bucket) => formatBucketDate(bucket, timeZone))}
       series={[
         { id: 'income', label: 'Income', values: income, color: tokens.income },
-        { id: 'expense', label: 'Expenses', values: expense, color: tokens.expense },
+        { id: 'expense', label: 'Net spending outflow', values: expense, color: tokens.expense },
       ]}
       line={{ id: 'net', label: 'Net', values: net, color: tokens.foreground }}
       format={(value) => fullMoney(value, currency)}

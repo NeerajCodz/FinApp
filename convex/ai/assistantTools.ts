@@ -76,7 +76,7 @@ function transactionItem(
     id: String(row.id),
     title: row.title,
     subtitle: [shortDate(row.occurredAt, timeZone), row.merchant].filter(Boolean).join(' · '),
-    amount: `${row.type === 'expense' ? '−' : row.type === 'income' ? '+' : ''}${formatMinor(row.amountMinor, row.currency)}`,
+    amount: `${row.type === 'expense' ? '−' : row.type === 'income' || row.type === 'refund' ? '+' : ''}${formatMinor(row.amountMinor, row.currency)}`,
     tone: toneForType(row.type),
   };
 }

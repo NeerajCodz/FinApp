@@ -25,6 +25,8 @@ import { commitLocalWrite } from '../../apps/mobile/local/commands';
 import { createOutboxEntry } from '../../apps/mobile/local/outbox/queue';
 import { rejectedDefault, syncOutbox } from '../../apps/mobile/local/sync/engine';
 import { pullStart, revisionCursor } from '../../apps/mobile/local/sync/pull';
+import { repairAccountSnapshots } from '../../apps/mobile/local/sync/accounts';
+import { transactionRelatedRecords } from '../../apps/mobile/local/sync/transaction-page';
 import { deserializeLocalValue } from '../../apps/mobile/local/serialization';
 import { projectGroupBalances } from '../../convex/splits/domain';
 import {
@@ -93,6 +95,302 @@ vi.mock('expo-sqlite', async () => {
 });
 
 describe('local financial repository', () => {
+  it('does not store projected transaction accounts from bootstrap or range pulls', async () => {
+    const userId = 'user-related-account-projection';
+    await repo.upsertCloudPage(userId, 'account', [
+      {
+        _id: 'account-projection',
+        ownerId: userId,
+        name: 'Savings',
+        includeInAnalytics: false,
+        isIncludedInTotal: false,
+        balanceMinor: 451n,
+      },
+    ]);
+    const related = {
+      accounts: [
+        { _id: 'account-projection', ownerId: userId, name: 'Savings' },
+        { _id: 'foreign-account', ownerId: 'other-user', name: 'Private' },
+      ],
+      categories: [
+        { _id: 'own-category', ownerId: userId },
+        { _id: 'foreign-category', ownerId: 'other-user' },
+      ],
+      groups: [],
+      payers: [],
+      participants: [],
+      tags: [],
+      receipts: [],
+    };
+    const records = transactionRelatedRecords(userId, related);
+    expect(records.account).toBeUndefined();
+    expect(records.category).toEqual([related.categories[0]]);
+    for (const [entity, page] of Object.entries(records) as [
+      repo.LocalEntity,
+      repo.LocalRecord[],
+    ][]) {
+      await repo.upsertCloudPage(userId, entity, page);
+    }
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([
+      {
+        _id: 'account-projection',
+        includeInAnalytics: false,
+        isIncludedInTotal: false,
+        balanceMinor: 451n,
+      },
+    ]);
+  });
+
+  it('repairs old account caches once after all pages succeed, independently per user', async () => {
+    const userId = 'user-account-repair';
+    await repo.upsertCloudPage(userId, 'account', [
+      { _id: 'repair-account-1', ownerId: userId, name: 'Old projection' },
+      { _id: 'repair-account-2', ownerId: userId, name: 'Other projection' },
+    ]);
+    const fetchPage = vi.fn(async (cursor: string | null) =>
+      cursor === null
+        ? {
+            page: [
+              {
+                _id: 'repair-account-1',
+                ownerId: userId,
+                name: 'First',
+                balanceMinor: 99n,
+                includeInAnalytics: false,
+              },
+            ],
+            related: [],
+            isDone: false,
+            continueCursor: 'next',
+          }
+        : {
+            page: [
+              {
+                _id: 'repair-account-2',
+                ownerId: userId,
+                name: 'Second',
+                balanceMinor: 42n,
+                isIncludedInTotal: false,
+              },
+            ],
+            related: [],
+            isDone: true,
+            continueCursor: '',
+          },
+    );
+    await repairAccountSnapshots(userId, fetchPage);
+    expect(fetchPage.mock.calls).toEqual([[null], ['next']]);
+    expect(await repo.readLocal(userId, 'account')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          _id: 'repair-account-1',
+          balanceMinor: 99n,
+          includeInAnalytics: false,
+        }),
+        expect.objectContaining({
+          _id: 'repair-account-2',
+          balanceMinor: 42n,
+          isIncludedInTotal: false,
+        }),
+      ]),
+    );
+    await repairAccountSnapshots(userId, fetchPage);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(await repo.hasCompletedAccountSnapshotRepair('another-repair-user')).toBe(false);
+  });
+
+  it('retries interrupted repair and protects pending account edits until acknowledged', async () => {
+    const userId = 'user-account-repair-pending';
+    const account = {
+      _id: 'cloud-repair-pending',
+      clientId: 'local-repair-pending',
+      ownerId: userId,
+      name: 'Cloud',
+      balanceMinor: 100n,
+      includeInAnalytics: false,
+    };
+    await repo.upsertCloudPage(userId, 'account', [account]);
+    const entry = createOutboxEntry(
+      'account.rename',
+      { accountId: account._id, name: 'Local edit' },
+      'repair-pending-mutation',
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      {
+        ...account,
+        id: account.clientId,
+        cloudId: account._id,
+        name: 'Local edit',
+      },
+      entry,
+    );
+    const fetchPage = vi.fn(async () => ({
+      page: [account],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    await expect(
+      repairAccountSnapshots(userId, async () => {
+        throw new Error('offline');
+      }),
+    ).rejects.toThrow('offline');
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
+    await repairAccountSnapshots(userId, fetchPage);
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([{ name: 'Local edit' }]);
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
+    await repo.markSynced(userId, entry.localId, 'account', account.clientId, {
+      serverId: account._id,
+      revision: '1',
+      updatedAt: 10,
+    });
+    await repairAccountSnapshots(userId, async () => ({
+      page: [{ ...account, name: 'Local edit', balanceMinor: 125n }],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([
+      {
+        name: 'Local edit',
+        balanceMinor: 125n,
+        includeInAnalytics: false,
+      },
+    ]);
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
+  });
+
+  it('keeps an unresolved account conflict through change pulls and repair', async () => {
+    const userId = 'user-account-repair-conflict';
+    const cloud = { _id: 'conflict-account', ownerId: userId, name: 'Cloud', balanceMinor: 200n };
+    await repo.upsertCloudPage(userId, 'account', [cloud]);
+    const entry = createOutboxEntry(
+      'account.rename',
+      { accountId: cloud._id, name: 'Local' },
+      'repair-conflict-mutation',
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      {
+        ...cloud,
+        id: cloud._id,
+        name: 'Local',
+        includeInAnalytics: false,
+      },
+      entry,
+    );
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'account',
+          documentId: cloud._id,
+          revision: '1',
+          updatedAt: Number.MAX_SAFE_INTEGER,
+          document: { ...cloud, name: 'Remote' },
+        },
+      ],
+      'conflict-cursor',
+    );
+    const conflicts = await repo.readConflicts(userId);
+    expect(conflicts).toHaveLength(1);
+    await repairAccountSnapshots(userId, async () => ({
+      page: [{ ...cloud, name: 'Remote', balanceMinor: 250n }],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([
+      {
+        name: 'Local',
+        balanceMinor: 200n,
+        includeInAnalytics: false,
+      },
+    ]);
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
+    expect((await repo.readConflicts(userId))[0]?.resolvedAt).toBeNull();
+    await repo.resolveConflict(userId, conflicts[0]!.id, 'cloud');
+    await repairAccountSnapshots(userId, async () => ({
+      page: [{ ...cloud, name: 'Remote', balanceMinor: 250n }],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Remote', balanceMinor: 250n },
+    ]);
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
+  });
+
+  it('does not finish a repair if a skipped edit settles during pagination', async () => {
+    const userId = 'user-account-repair-race';
+    const account = { _id: 'race-account', ownerId: userId, name: 'Cloud', balanceMinor: 50n };
+    await repo.upsertCloudPage(userId, 'account', [account]);
+    const entry = createOutboxEntry('account.rename', { name: 'Local' }, 'repair-race-mutation');
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      {
+        ...account,
+        id: account._id,
+        name: 'Local',
+      },
+      entry,
+    );
+    await repairAccountSnapshots(userId, async (cursor) => {
+      if (cursor === null)
+        return {
+          page: [account],
+          related: [],
+          isDone: false,
+          continueCursor: 'next',
+        };
+      await repo.markSynced(userId, entry.localId, 'account', account._id, {
+        serverId: account._id,
+        revision: '1',
+        updatedAt: 10,
+      });
+      return { page: [], related: [], isDone: true, continueCursor: '' };
+    });
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
+    await repairAccountSnapshots(userId, async () => ({
+      page: [{ ...account, name: 'Local', balanceMinor: 75n }],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Local', balanceMinor: 75n },
+    ]);
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
+  });
+  it('keeps a pending transaction when a stale range page arrives', async () => {
+    const userId = 'user-range-pending-transaction';
+    const cloud = {
+      _id: 'range-transaction',
+      clientId: 'local-range-transaction',
+      accountId: 'visible',
+      occurredAt: 10,
+      amountMinor: 100n,
+      status: 'posted',
+    };
+    await repo.upsertCloudPage(userId, 'transaction', [cloud]);
+    const entry = createOutboxEntry('transaction.update', {}, 'range-pending-mutation');
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      { ...cloud, id: cloud.clientId, cloudId: cloud._id, accountId: 'excluded' },
+      entry,
+    );
+    await repo.upsertCloudPage(userId, 'transaction', [cloud]);
+    expect(await repo.readLocal(userId, 'transaction')).toMatchObject([
+      { id: cloud.clientId, accountId: 'excluded' },
+    ]);
+  });
+
   it('retries a colliding generated record UUID without replacing the existing record', async () => {
     const userId = 'user-id-collision';
     const collisionId = '00000000-0000-4000-8000-000000000010';

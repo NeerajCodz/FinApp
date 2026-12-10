@@ -80,6 +80,20 @@ export default function DashboardPage() {
   const peopleQuery = useQueries(peopleQueries).frequentPeople;
   const peopleQueryError = peopleQuery instanceof Error;
   const people = Array.isArray(peopleQuery) ? peopleQuery.filter((person) => person !== null) : [];
+  const eligibleAccounts = accounts.filter(
+    (account) =>
+      account.currency === currency &&
+      account.archivedAt === undefined &&
+      account.trashedAt === undefined &&
+      account.purgingAt === undefined &&
+      (account.includeInAnalytics === undefined || account.includeInAnalytics === true) &&
+      account.isIncludedInTotal === true,
+  );
+  const activeAccountId = eligibleAccounts.some((account) =>
+    [account.id, account._id, account.cloudId, account.clientId].includes(selectedAccountId),
+  )
+    ? selectedAccountId
+    : '';
   const data = React.useMemo(
     () =>
       buildHomeDashboard({
@@ -88,7 +102,7 @@ export default function DashboardPage() {
         endAt: range.endAt,
         currency,
         timeZone,
-        accountId: selectedAccountId,
+        accountId: activeAccountId,
         search,
         accounts,
         transactions,
@@ -113,12 +127,11 @@ export default function DashboardPage() {
       range.startAt,
       recurringRules,
       search,
-      selectedAccountId,
+      activeAccountId,
       transactions,
     ],
   );
-  const accountOptions = accounts
-    .filter((account) => account.currency === currency && account.archivedAt === undefined)
+  const accountOptions = eligibleAccounts
     .map((account) => ({
       id: String(account.id ?? account._id ?? account.cloudId ?? ''),
       name: typeof account.name === 'string' ? account.name : 'Account',
@@ -139,7 +152,7 @@ export default function DashboardPage() {
         peopleLoading={peopleLoading}
         peopleError={peopleQueryError}
         accounts={accountOptions}
-        selectedAccountId={selectedAccountId}
+        selectedAccountId={activeAccountId}
         search={search}
         dateLabel={dateLabel}
         currency={currency}

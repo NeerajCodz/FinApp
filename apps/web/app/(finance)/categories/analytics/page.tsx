@@ -94,7 +94,7 @@ export default function CategoryAnalyticsPage() {
     const category = categoryByAlias.get(String(transaction.categoryId ?? ''));
     if (!category || Number(transaction.occurredAt ?? 0) < range.startAt) continue;
     const activity = categoryActivity.get(idOf(category)) ?? { expense: false, income: false };
-    if (transaction.type === 'expense') activity.expense = true;
+    if (transaction.type === 'expense' || transaction.type === 'refund') activity.expense = true;
     if (transaction.type === 'income') activity.income = true;
     categoryActivity.set(idOf(category), activity);
   }

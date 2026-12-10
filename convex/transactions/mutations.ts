@@ -73,7 +73,7 @@ export function createTransaction(
       !category ||
       category.ownerId !== draft.ownerId ||
       category.archivedAt !== undefined ||
-      (draft.type !== 'expense' && draft.type !== 'income')
+      (draft.type !== 'expense' && draft.type !== 'income' && draft.type !== 'refund')
     )
       throw new Error('INVALID_CATEGORY');
   }
@@ -223,7 +223,12 @@ export const update = mutation({
   args: {
     transactionId: v.id('transactions'),
     accountId: v.id('accounts'),
-    type: v.union(v.literal('expense'), v.literal('income'), v.literal('transfer')),
+    type: v.union(
+      v.literal('expense'),
+      v.literal('income'),
+      v.literal('transfer'),
+      v.literal('refund'),
+    ),
     amountMinor: v.int64(),
     currency: v.string(),
     categoryId: v.optional(v.id('categories')),
@@ -277,7 +282,7 @@ export const update = mutation({
         !category ||
         category.ownerId !== user._id ||
         category.archivedAt !== undefined ||
-        (args.type !== 'expense' && args.type !== 'income')
+        (args.type !== 'expense' && args.type !== 'income' && args.type !== 'refund')
       )
         throw new Error('INVALID_CATEGORY');
     }
@@ -795,7 +800,12 @@ export const bulkEdit = mutation({
         transactionId: v.id('transactions'),
         expectedUpdatedAt: v.number(),
         accountId: v.id('accounts'),
-        type: v.union(v.literal('expense'), v.literal('income'), v.literal('transfer')),
+        type: v.union(
+          v.literal('expense'),
+          v.literal('income'),
+          v.literal('transfer'),
+          v.literal('refund'),
+        ),
         amountMinor: v.int64(),
         currency: v.string(),
         categoryId: v.optional(v.id('categories')),
@@ -898,7 +908,7 @@ export const bulkEdit = mutation({
             !category ||
             category.ownerId !== user._id ||
             category.archivedAt !== undefined ||
-            (row.type !== 'expense' && row.type !== 'income')
+            (row.type !== 'expense' && row.type !== 'income' && row.type !== 'refund')
           )
             throw new Error('INVALID_CATEGORY');
         }

@@ -1,6 +1,6 @@
 {
   "name": "@finapp/docs",
-  "version": "1.11.1",
+  "version": "1.13.4",
   "private": true,
   "description": "FinApp documentation site: product guide, MCP guide, developer docs and the public API reference.",
   "scripts": {

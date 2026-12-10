@@ -128,7 +128,9 @@ export function HomeGoalsCategories({
         />
         {data.categories.length ? (
           data.categories.map((category) => {
-            const percent = maxCategory ? (Number(category.amountMinor) / maxCategory) * 100 : 0;
+            const percent = maxCategory
+              ? Math.max(0, (Number(category.amountMinor) / maxCategory) * 100)
+              : 0;
             return (
               <TouchableOpacity
                 key={category.id}

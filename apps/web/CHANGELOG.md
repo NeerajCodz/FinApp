@@ -1,5 +1,13 @@
 # Web app (@finapp/web)
 
+## 1.13.4
+
+- Fix responsive list analytics, sharing, and editing layouts.
+- Improve shared-list loading and transaction row readability.
+- Add list transaction details, swipe removal, and multi-selection.
+- Exclude opted-out accounts from Home, Activity, and Analytics by default; select them in Activity or Analytics when needed.
+- Net refunds against spending rather than reporting them as income.
+
 ## 1.13.3
 
 - Capture MCP server-start and protocol failures without logging credentials or financial data.

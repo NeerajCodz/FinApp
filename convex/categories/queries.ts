@@ -60,6 +60,7 @@ export const detail = query({
         )
           return totals;
         if (transaction.type === 'expense') totals.spentMinor += transaction.amountMinor;
+        if (transaction.type === 'refund') totals.spentMinor -= transaction.amountMinor;
         if (transaction.type === 'income') totals.receivedMinor += transaction.amountMinor;
         return totals;
       },
@@ -99,7 +100,9 @@ async function monthOverview(ctx: QueryCtx, user: Doc<'users'>) {
       transaction.status !== 'posted' ||
       transaction.deletedAt !== undefined ||
       transaction.categoryId === undefined ||
-      (transaction.type !== 'expense' && transaction.type !== 'income')
+      (transaction.type !== 'expense' &&
+        transaction.type !== 'income' &&
+        transaction.type !== 'refund')
     )
       continue;
     const category = categoryByKey.get(transaction.categoryId);
@@ -107,6 +110,7 @@ async function monthOverview(ctx: QueryCtx, user: Doc<'users'>) {
       continue;
     const total = totals.get(category._id) ?? { spentMinor: 0n, receivedMinor: 0n };
     if (transaction.type === 'expense') total.spentMinor += transaction.amountMinor;
+    else if (transaction.type === 'refund') total.spentMinor -= transaction.amountMinor;
     else total.receivedMinor += transaction.amountMinor;
     totals.set(category._id, total);
   }

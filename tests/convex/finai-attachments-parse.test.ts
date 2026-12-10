@@ -248,6 +248,22 @@ describe('import parsing', () => {
       ).rows.map((row) => row.type),
     ).toEqual(['income', 'expense']);
 
+    const refunds = parseCsv(
+      'date,amount,credit,type\n2026-01-01,30,,Refund\n2026-01-02,,20,Refund\n',
+    );
+    expect(
+      mapImportRows(
+        refunds,
+        {
+          date: 'date',
+          amount: 'amount',
+          credit: 'credit',
+          type: 'type',
+        },
+        { currency: 'USD' },
+      ).rows.map((row) => row.type),
+    ).toEqual(['refund', 'refund']);
+
     const positives = parseCsv('d,a\n2026-01-01,5\n2026-01-02,7\n');
     expect(
       mapImportRows(positives, { date: 'd', amount: 'a' }, { currency: 'USD' }).rows.every(

@@ -59,7 +59,7 @@ export default function HomeScreen() {
   const settingsState = useLocalRecords<HomeRecord>(userId, 'settings');
   const listsQuery = useQuery(api.lists.queries.mine, userId && isConnected ? {} : 'skip');
   // Older periods may not be on this device yet: pull that window down when online.
-  const rangeState = useLocalTransactionRange<HomeRecord>(
+  useLocalTransactionRange<HomeRecord>(
     userId,
     range.startAt,
     range.endAt,
@@ -90,14 +90,9 @@ export default function HomeScreen() {
   const goals = goalsState.data ?? none;
   const goalContributions = goalContributionsState.data ?? none;
   const settings = settingsState.data ?? none;
-  const transactions = useMemo(() => {
-    const byId = new Map<string, HomeRecord>();
-    for (const transaction of [...(transactionsState.data ?? []), ...(rangeState.data ?? [])]) {
-      const id = recordKey(transaction);
-      if (id) byId.set(id, transaction);
-    }
-    return [...byId.values()];
-  }, [transactionsState.data, rangeState.data]);
+  // The range hook persists into the same store and notifies when coverage is recorded.
+  // Reading one snapshot avoids an older range result overwriting a pending local edit.
+  const transactions = transactionsState.data ?? none;
 
   const currency = resolveDefaultCurrency(profiles, settings) ?? 'INR';
   const timeZone = typeof profiles[0]?.timezone === 'string' ? profiles[0].timezone : undefined;
@@ -114,6 +109,20 @@ export default function HomeScreen() {
     ? (peopleQuery as (HomePerson | null)[]).filter((person): person is HomePerson => !!person)
     : [];
   const peopleLoading = Boolean(userId && isConnected) && peopleQuery === undefined;
+  const eligibleAccounts = accounts.filter(
+    (account) =>
+      account.currency === currency &&
+      account.archivedAt === undefined &&
+      account.trashedAt === undefined &&
+      account.purgingAt === undefined &&
+      (account.includeInAnalytics === undefined || account.includeInAnalytics === true) &&
+      account.isIncludedInTotal === true,
+  );
+  const activeAccountId = eligibleAccounts.some((account) =>
+    [account.id, account._id, account.cloudId, account.clientId].includes(selectedAccountId),
+  )
+    ? selectedAccountId
+    : '';
 
   const data = useMemo(
     () =>
@@ -123,7 +132,7 @@ export default function HomeScreen() {
         endAt: range.endAt,
         currency,
         timeZone,
-        accountId: selectedAccountId,
+        accountId: activeAccountId,
         search,
         accounts,
         transactions,
@@ -147,13 +156,12 @@ export default function HomeScreen() {
       range.startAt,
       recurringRules,
       search,
-      selectedAccountId,
+      activeAccountId,
       timeZone,
       transactions,
     ],
   );
-  const accountOptions = accounts
-    .filter((account) => account.currency === currency && account.archivedAt === undefined)
+  const accountOptions = eligibleAccounts
     .map((account) => ({
       id: recordKey(account),
       name: typeof account.name === 'string' ? account.name : 'Account',
@@ -194,7 +202,7 @@ export default function HomeScreen() {
             peopleLoading={peopleLoading}
             peopleError={peopleError}
             accounts={accountOptions}
-            selectedAccountId={selectedAccountId}
+            selectedAccountId={activeAccountId}
             search={search}
             dateLabel={formatHomeDateLabel(range.startAt, range.endAt)}
             currency={currency}

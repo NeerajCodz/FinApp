@@ -2,6 +2,11 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.13.4
+
+- Include a transaction's merchant and note in list details only for its authenticated owner.
+- Subtract refunds from spending in analytics, categories, budgets, dashboards, and MCP summaries.
+
 ## 1.13.2
 
 - Keep list ownership independent of a user's directory flags and validate ownership transfers against effective access.

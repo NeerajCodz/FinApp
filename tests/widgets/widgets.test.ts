@@ -89,6 +89,84 @@ function poison(value: unknown, key = ''): unknown {
   return value;
 }
 
+describe('refund-aware widget summaries', () => {
+  it('shows negative net category and account spending instead of omitting refunds', () => {
+    const categories = [
+      { name: 'Food', amountMinor: 7000 },
+      { name: 'Shopping', amountMinor: -3000 },
+    ];
+    for (const id of ['spending.byCategory', 'spending.categoryRanking']) {
+      const html = renderWidget(id, { currency: 'USD', period: 'This month', categories });
+      expect(html).toContain('Food');
+      expect(html).toContain('Shopping');
+      expect(html).toContain('−$30.00');
+      expect(html).not.toContain('class="donut"');
+      const client = clientViews(id);
+      expect(
+        client.VIEWS[id]!({ currency: 'USD', period: 'This month', categories }, client.KIT),
+      ).toBe(html);
+    }
+    const html = renderWidget('spending.byAccount', {
+      currency: 'USD',
+      period: 'This month',
+      accounts: [
+        { name: 'Card', type: 'card', spentMinor: 7000 },
+        { name: 'Bank', type: 'bank', spentMinor: -3000 },
+      ],
+    });
+    expect(html).toContain('Bank');
+    expect(html).toContain('−$30.00');
+    expect(html).not.toContain('class="donut"');
+  });
+
+  it('keeps negative spending in period totals without an invalid income split', () => {
+    const html = renderWidget('cashflow.periodSummary', {
+      currency: 'USD',
+      incomeMinor: 5000,
+      spentMinor: -3000,
+      startAt: 0,
+      endAt: 86400000,
+    });
+    expect(html).toContain('−$30.00');
+    expect(html).toContain('+$80.00');
+    expect(html).not.toContain('Income split');
+  });
+
+  it('keeps refunds as account inflows and expenses as gross outflows', () => {
+    const html = renderWidget('accounts.activity', {
+      account: { name: 'Bank', type: 'bank', currency: 'USD', balanceMinor: 0 },
+      transactions: [
+        {
+          id: '1',
+          title: 'Purchase',
+          type: 'expense',
+          amountMinor: 10000,
+          currency: 'USD',
+          occurredAt: 0,
+        },
+        {
+          id: '2',
+          title: 'Refund',
+          type: 'refund',
+          amountMinor: 3000,
+          currency: 'USD',
+          occurredAt: 0,
+        },
+        {
+          id: '3',
+          title: 'Pay',
+          type: 'income',
+          amountMinor: 5000,
+          currency: 'USD',
+          occurredAt: 0,
+        },
+      ],
+    });
+    expect(html).toContain('$80.00');
+    expect(html).toContain('$100.00');
+  });
+});
+
 describe('widget registry', () => {
   it('has at least 150 widgets with unique ids and URIs', () => {
     expect(widgets.length).toBeGreaterThanOrEqual(150);

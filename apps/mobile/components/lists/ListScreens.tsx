@@ -3,6 +3,7 @@ import { Alert, Share, ScrollView, Switch, TextInput, TouchableOpacity, View } f
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { ArrowLeft, ArrowUpRight, LockKeyhole, Share2, Trash2 } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
@@ -170,6 +171,7 @@ export function ListsIndexScreen() {
 
 export function ListFormScreen({ listId }: { listId?: string }) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const id = listId as ListId | undefined;
   const list = useQuery(api.lists.queries.get, id ? { listId: id } : 'skip');
   const transactions = useQuery(api.lists.queries.transactionsForPicker, {});
@@ -279,7 +281,12 @@ export function ListFormScreen({ listId }: { listId?: string }) {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 16 }}
+      contentContainerStyle={{
+        padding: 16,
+        paddingTop: insets.top + 8,
+        paddingBottom: insets.bottom + 36,
+        gap: 16,
+      }}
       keyboardShouldPersistTaps="handled"
     >
       <ListHeader
@@ -302,9 +309,9 @@ export function ListFormScreen({ listId }: { listId?: string }) {
           gap: 15,
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
           <ListIcon icon={icon} color={color} size={54} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
             <EntityIconPicker
               mode="phosphor"
               value={icon}
@@ -490,7 +497,6 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         ) : (
           <Typography variant="small">No transactions found.</Typography>
         )}
-        {error ? <Text style={{ color: tokens.destructive }}>{error}</Text> : null}
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>

@@ -144,7 +144,14 @@ describe('BrowserSyncProvider incremental pulls', () => {
     useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
     useQuery.mockReset();
     useQuery.mockReturnValueOnce({ _id: userId }).mockReturnValueOnce(undefined);
-    let sync: { retryNow: () => Promise<void>; syncError: string | null } | undefined;
+    let sync:
+      | {
+          retryNow: () => Promise<void>;
+          syncError: string | null;
+          fetchTransactionRange: (startAt: number, endAt: number) => Promise<void>;
+          fetchGroupRange: (groupId: string, startAt: number, endAt: number) => Promise<void>;
+        }
+      | undefined;
     function CaptureSync() {
       sync = useBrowserSync();
       return null;
@@ -167,6 +174,7 @@ describe('BrowserSyncProvider incremental pulls', () => {
 
   it('keeps pulling changes made elsewhere after it has caught up', async () => {
     await repository.markBootstrapCompleted(userId);
+    await repository.markAccountSnapshotRefreshed(userId);
     await repository.applyCloudChanges(userId, [], revisionCursor(3n));
     const pulls: unknown[] = [];
     let remote = [accountChange(4n, 'Archived on the web')];
@@ -257,5 +265,153 @@ describe('BrowserSyncProvider incremental pulls', () => {
     calls.length = 0;
     await sync.retryNow();
     expect(calls).toEqual(['changes:8', 'changes:8']);
+  });
+
+  it('repairs a previously corrupted account snapshot once, preserving local edits and retrying failures', async () => {
+    await repository.markBootstrapCompleted(userId);
+    await repository.applyCloudChanges(userId, [], revisionCursor(3n));
+    await repository.upsertCloudPage(userId, 'account', [
+      { _id: 'account-1', ownerId: userId, name: 'Corrupted' },
+      { _id: 'account-2', ownerId: userId, name: 'Pending' },
+    ]);
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.update',
+      { id: 'account-2', name: 'Local edit', includeInNetWorth: false },
+      {},
+      { recordId: 'account-2', clientMutationId: 'pending-account' },
+    );
+    let failSecondPage = true;
+    const accountCalls: unknown[] = [];
+    const sync = renderOnline((name, args) => {
+      if (name === 'sync/queries:changes')
+        return { page: [], isDone: true, continueCursor: '', latestRevision: 3n };
+      if (name !== 'sync/queries:bootstrapSection' || args.section !== 'accounts')
+        throw new Error(`UNEXPECTED_QUERY:${name}`);
+      const pagination = args.paginationOpts;
+      if (!pagination || typeof pagination !== 'object' || !('cursor' in pagination))
+        throw new Error('INVALID_PAGINATION');
+      const cursor = pagination.cursor;
+      accountCalls.push(cursor);
+      if (cursor && failSecondPage) throw new Error('NETWORK_ERROR');
+      return {
+        section: 'accounts',
+        page: cursor
+          ? [
+              {
+                _id: 'account-2',
+                ownerId: userId,
+                name: 'Cloud edit',
+                updatedAt: Date.now() + 60_000,
+              },
+            ]
+          : [
+              {
+                _id: 'account-1',
+                ownerId: userId,
+                name: 'Restored',
+                includeInNetWorth: false,
+                balanceMinor: 125n,
+                updatedAt: 1,
+              },
+            ],
+        related: [],
+        isDone: !!cursor,
+        continueCursor: cursor ? '' : 'next',
+      };
+    });
+
+    await sync.retryNow();
+    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(true);
+    failSecondPage = false;
+    await sync.retryNow();
+    expect(accountCalls).toEqual([null, 'next', null, 'next']);
+    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(true);
+    expect(await repository.getLocalRecord(userId, 'account', 'account-1')).toMatchObject({
+      name: 'Restored',
+      includeInNetWorth: false,
+      balanceMinor: 125n,
+    });
+    expect(await repository.getLocalRecord(userId, 'account', 'account-2')).toMatchObject({
+      name: 'Local edit',
+      includeInNetWorth: false,
+    });
+    expect(await repository.listOutbox(userId)).toContainEqual(
+      expect.objectContaining({ clientMutationId: 'pending-account', status: 'conflict' }),
+    );
+    expect(await repository.readConflicts(userId)).toContainEqual(
+      expect.objectContaining({
+        recordId: 'account-2',
+        cloudRecord: expect.objectContaining({ name: 'Cloud edit' }),
+      }),
+    );
+    const conflict = (await repository.readConflicts(userId)).find(
+      (item) => item.recordId === 'account-2',
+    );
+    expect(conflict).toBeDefined();
+    await repository.resolveConflict(userId, conflict!.id, 'cloud');
+    await sync.retryNow();
+    expect(accountCalls).toEqual([null, 'next', null, 'next', null, 'next']);
+    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false);
+  });
+
+  it('never replaces complete accounts with partial transaction bootstrap or range data', async () => {
+    const complete = {
+      _id: 'account-1',
+      ownerId: userId,
+      name: 'Private',
+      includeInNetWorth: false,
+      balanceMinor: 125n,
+      openingBalanceMinor: 100n,
+      updatedAt: 1,
+    };
+    const related = {
+      ...emptyRelated,
+      accounts: [
+        { _id: 'account-1', ownerId: userId, name: 'Partial' },
+        { _id: 'foreign-account', ownerId: 'another-user', name: 'Foreign' },
+      ],
+    };
+    const sync = renderOnline((name, args) => {
+      switch (name) {
+        case 'sync/queries:changes':
+          return { page: [], isDone: true, continueCursor: '', latestRevision: 0n };
+        case 'sync/queries:bootstrapIdentity':
+          return { profile: { _id: userId }, settings: null };
+        case 'sync/queries:bootstrapSection':
+          return {
+            section: args.section,
+            page: args.section === 'accounts' ? [complete] : [],
+            related:
+              args.section === 'groupMemberships'
+                ? { groups: [], members: [], invites: [], expenses: [], settlements: [] }
+                : [],
+            isDone: true,
+            continueCursor: '',
+          };
+        case 'sync/queries:bootstrapTransactions':
+        case 'sync/queries:transactionRange':
+          return { page: [], related, isDone: true, continueCursor: '' };
+        case 'sync/queries:groupTransactionRange':
+          return {
+            group: null,
+            groupMembers: [],
+            transactions: { page: [], isDone: true, continueCursor: '' },
+            related,
+          };
+        case 'sync/queries:groupSettlementRange':
+          return { settlements: { page: [], isDone: true, continueCursor: '' } };
+        default:
+          throw new Error(`UNEXPECTED_QUERY:${name}`);
+      }
+    });
+
+    await sync.retryNow();
+    await sync.fetchTransactionRange(10, 20);
+    await sync.fetchGroupRange('group-1', 10, 20);
+    expect(await repository.getLocalRecord(userId, 'account', 'account-1')).toMatchObject(complete);
+    expect(await repository.getLocalRecord(userId, 'account', 'foreign-account')).toBeNull();
+    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false);
   });
 });

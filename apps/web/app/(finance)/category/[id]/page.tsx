@@ -347,7 +347,7 @@ export default function PersonalCategoryDetailPage() {
   }));
   const activity = matching.reduce(
     (value, transaction) => ({
-      expense: value.expense || transaction.type === 'expense',
+      expense: value.expense || transaction.type === 'expense' || transaction.type === 'refund',
       income: value.income || transaction.type === 'income',
     }),
     { expense: false, income: false },

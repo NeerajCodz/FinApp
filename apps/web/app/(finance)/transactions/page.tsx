@@ -219,10 +219,19 @@ export default function TransactionsPage() {
       record.status === 'posted' &&
       String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
   );
-  const previousTotalExpense = previousExpenses?.reduce(
-    (sum, record) => sum + asMinor(record.amountMinor),
-    0n,
-  );
+  const previousTotalExpense = previousTransactions
+    ?.filter(
+      (record) =>
+        (record.type === 'expense' || record.type === 'refund') &&
+        record.status === 'posted' &&
+        String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
+    )
+    .reduce(
+      (sum, record) =>
+        sum +
+        (record.type === 'refund' ? -asMinor(record.amountMinor) : asMinor(record.amountMinor)),
+      0n,
+    );
   const previousTotalIncome = previousTransactions
     ?.filter(
       (record) =>
@@ -233,10 +242,11 @@ export default function TransactionsPage() {
     .reduce((sum, record) => sum + asMinor(record.amountMinor), 0n);
   const totalExpense = transactions.reduce(
     (sum, record) =>
-      record.type === 'expense' &&
+      (record.type === 'expense' || record.type === 'refund') &&
       record.status === 'posted' &&
       String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency
-        ? sum + asMinor(record.amountMinor)
+        ? sum +
+          (record.type === 'refund' ? -asMinor(record.amountMinor) : asMinor(record.amountMinor))
         : sum,
     0n,
   );

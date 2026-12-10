@@ -100,6 +100,21 @@ function aliases(record: HomeRecord): string[] {
   );
 }
 
+function accountAliases(record: HomeRecord): string[] {
+  const clientId = typeof record.clientId === 'string' ? record.clientId : '';
+  return [...new Set([...aliases(record), ...(clientId ? [clientId] : [])])];
+}
+
+function isAnalyticsAccount(account: HomeRecord): boolean {
+  return (
+    account.isIncludedInTotal === true &&
+    (account.includeInAnalytics === undefined || account.includeInAnalytics === true) &&
+    account.archivedAt === undefined &&
+    account.trashedAt === undefined &&
+    account.purgingAt === undefined
+  );
+}
+
 function amount(value: unknown): bigint {
   if (typeof value === 'bigint') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return BigInt(Math.trunc(value));
@@ -138,23 +153,59 @@ function dailyCashFlowBuckets(start: Date, count: number, label: 'weekday' | 'da
 function addCashFlowTransaction(bucket: HomeBucket | undefined, transaction: HomeRecord) {
   if (!bucket) return;
   if (transaction.type === 'expense') bucket.amountMinor += amount(transaction.amountMinor);
+  if (transaction.type === 'refund') bucket.amountMinor -= amount(transaction.amountMinor);
   if (transaction.type === 'income') bucket.incomeMinor += amount(transaction.amountMinor);
 }
 
 export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData {
+  // A partial account must not be treated as included. Multiple local/cloud copies can
+  // overlap in their aliases, so an excluded or corrupt copy taints the whole identity.
+  const accountKeys = input.accounts.map(accountAliases);
+  const excludedAccountAliases = new Set<string>();
+  input.accounts.forEach((account, index) => {
+    if (!isAnalyticsAccount(account))
+      for (const key of accountKeys[index] ?? []) excludedAccountAliases.add(key);
+  });
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const keys of accountKeys) {
+      if (!keys.some((key) => excludedAccountAliases.has(key))) continue;
+      for (const key of keys) {
+        if (!excludedAccountAliases.has(key)) {
+          excludedAccountAliases.add(key);
+          changed = true;
+        }
+      }
+    }
+  }
+  const analyticsAccountAliases = new Set(
+    accountKeys.flat().filter((key) => !excludedAccountAliases.has(key)),
+  );
+  const isKnownAnalyticsAccount = (id: unknown) =>
+    typeof id === 'string' && id.length > 0 && analyticsAccountAliases.has(id);
   const selectedAccounts = input.accounts.filter(
     (account) =>
       account.currency === input.currency &&
       account.archivedAt === undefined &&
-      (input.accountId ? hasAlias(account, input.accountId) : account.isIncludedInTotal !== false),
+      account.trashedAt === undefined &&
+      account.purgingAt === undefined &&
+      account.isIncludedInTotal === true &&
+      (input.accountId
+        ? isAnalyticsAccount(account) &&
+          accountAliases(account).includes(input.accountId) &&
+          isKnownAnalyticsAccount(input.accountId)
+        : true),
   );
-  const selectedAccountAliases = new Set(selectedAccounts.flatMap(aliases));
+  const selectedAccountAliases = new Set(selectedAccounts.flatMap(accountAliases));
   const accountTransactions = input.transactions.filter(
     (transaction) =>
-      !input.accountId ||
-      selectedAccountAliases.has(String(transaction.accountId ?? '')) ||
-      (transaction.type === 'transfer' &&
-        selectedAccountAliases.has(String(transaction.transferAccountId ?? ''))),
+      isKnownAnalyticsAccount(transaction.accountId) &&
+      (transaction.type !== 'transfer' || isKnownAnalyticsAccount(transaction.transferAccountId)) &&
+      (!input.accountId ||
+        selectedAccountAliases.has(String(transaction.accountId ?? '')) ||
+        (transaction.type === 'transfer' &&
+          selectedAccountAliases.has(String(transaction.transferAccountId ?? '')))),
   );
   const transactions = accountTransactions.filter(
     (transaction) => transaction.currency === input.currency,
@@ -171,8 +222,13 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
     (total, account) => total + amount(account.balanceMinor ?? account.openingBalanceMinor),
     0n,
   );
-  for (const transaction of transactions) {
-    if (typeof transaction.clientUpdatedAt !== 'number' || !isPosted(transaction)) continue;
+  for (const transaction of input.transactions) {
+    if (
+      transaction.currency !== input.currency ||
+      typeof transaction.clientUpdatedAt !== 'number' ||
+      !isPosted(transaction)
+    )
+      continue;
     const sourceSelected = selectedAccountAliases.has(String(transaction.accountId ?? ''));
     const destinationSelected =
       transaction.type === 'transfer' &&
@@ -197,8 +253,8 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
   let incomeMinor = 0n;
   const categoryTotals = new Map<string, { name: string; icon?: string; amountMinor: bigint }>();
   for (const transaction of periodTransactions) {
-    if (transaction.type === 'expense') {
-      const value = amount(transaction.amountMinor);
+    if (transaction.type === 'expense' || transaction.type === 'refund') {
+      const value = amount(transaction.amountMinor) * (transaction.type === 'refund' ? -1n : 1n);
       spentMinor += value;
       const category = categoryByAlias.get(String(transaction.categoryId ?? ''));
       const id = category ? recordId(category) : '__uncategorized__';
@@ -262,7 +318,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
         const occurredAt = Number(transaction.occurredAt ?? 0);
         if (
           !isPosted(transaction) ||
-          transaction.type !== 'expense' ||
+          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
           transaction.currency !== currency ||
           occurredAt < limitStart ||
           occurredAt >= limitEnd ||
@@ -275,7 +331,8 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
             input.accountId && transaction.accountAmountMinor !== undefined
               ? transaction.accountAmountMinor
               : transaction.amountMinor,
-          )
+          ) *
+            (transaction.type === 'refund' ? -1n : 1n)
         );
       }, 0n);
       return {
@@ -298,7 +355,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
 
   const accountByAlias = new Map<string, HomeRecord>();
   for (const account of input.accounts)
-    for (const key of aliases(account)) accountByAlias.set(key, account);
+    for (const key of accountAliases(account)) accountByAlias.set(key, account);
   const upcomingRules = input.recurringRules
     .filter((rule) => {
       const template =
@@ -312,6 +369,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
         (template.currency ??
           accountByAlias.get(String(template.accountId ?? ''))?.currency ??
           input.currency) === input.currency &&
+        (template.accountId === undefined || isKnownAnalyticsAccount(template.accountId)) &&
         (!input.accountId ||
           !template.accountId ||
           selectedAccountAliases.has(String(template.accountId)))
@@ -387,16 +445,16 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
       const id = recordId(group);
       const groupAliases = new Set(aliases(group));
       const currency = typeof group.currency === 'string' ? group.currency : input.currency;
-      const spentMinor = input.transactions.reduce((total, transaction) => {
+      const spentMinor = accountTransactions.reduce((total, transaction) => {
         if (
           transaction.groupId == null ||
           !groupAliases.has(String(transaction.groupId)) ||
-          transaction.type !== 'expense' ||
+          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
           !isPosted(transaction) ||
           transaction.currency !== currency
         )
           return total;
-        return total + amount(transaction.amountMinor);
+        return total + amount(transaction.amountMinor) * (transaction.type === 'refund' ? -1n : 1n);
       }, 0n);
       return {
         id,

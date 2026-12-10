@@ -6,12 +6,7 @@ import { ArrowLeft, ChartNoAxesCombined } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import {
-  AnalyticsChartPanel,
-  AnalyticsSummary,
-  BreakdownDonut,
-  CashFlowChart,
-} from '@finapp/ui/analytics';
+import { AnalyticsChartPanel, BreakdownDonut } from '@finapp/ui/analytics';
 import { ColumnChart, compactMoney, fullMoney } from '@finapp/ui/charts';
 import { listCashFlowAmounts, type ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
 import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
@@ -85,9 +80,38 @@ export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsR
 
 function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
   const { tokens } = useTheme();
-  const { currencies, currency, setCurrency, years, year, setYear, items, summary } =
-    useListAnalytics(list);
+  const {
+    currencies,
+    currency,
+    setCurrency,
+    periods,
+    period,
+    setPeriod,
+    types,
+    typeFilter,
+    setTypeFilter,
+    categories,
+    categoryFilter,
+    setCategoryFilter,
+    contributors,
+    contributorFilter,
+    setContributorFilter,
+    sort,
+    setSort,
+    items,
+    summary,
+  } = useListAnalytics(list);
   const money = (minor: bigint) => formatMinor(minor, currency);
+  const bucketAmounts = summary.buckets.map((bucket) =>
+    listCashFlowAmounts(
+      {
+        incomeMinor: bucket.incomeMinor,
+        expenseMinor: bucket.amountMinor,
+        netMinor: bucket.incomeMinor - bucket.amountMinor,
+      },
+      currency,
+    ),
+  );
 
   if (!currencies.length) {
     return (
@@ -112,47 +136,122 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
         ) : (
           <Typography variant="caption">{currency}</Typography>
         )}
-        {years.length ? (
+        {list.showDateTime && periods.length > 1 ? (
+          <FilterSheet label="Period" value={period} onChange={setPeriod} options={periods} />
+        ) : null}
+        <FilterSheet
+          label="Type"
+          value={typeFilter}
+          onChange={setTypeFilter}
+          options={[{ label: 'All types', value: 'all' }, ...types]}
+        />
+        {list.showCategory && categories.length ? (
           <FilterSheet
-            label="Period"
-            value={year}
-            onChange={setYear}
+            label="Category"
+            value={categoryFilter}
+            onChange={setCategoryFilter}
             options={[
-              { label: 'All time', value: 'all' },
-              ...years.map((value) => ({ label: String(value), value: String(value) })),
+              { label: 'All categories', value: 'all' },
+              ...categories.map((value) => ({ label: value, value })),
             ]}
           />
         ) : null}
+        {contributors.length ? (
+          <FilterSheet
+            label="Contributor"
+            value={contributorFilter}
+            onChange={setContributorFilter}
+            options={[
+              { label: 'All contributors', value: 'all' },
+              ...contributors.map((value) => ({ label: value, value })),
+            ]}
+          />
+        ) : null}
+        <FilterSheet
+          label="Sort"
+          value={sort}
+          onChange={setSort}
+          options={[
+            ...(list.showDateTime
+              ? [
+                  { label: 'Newest', value: 'date-desc' },
+                  { label: 'Oldest', value: 'date-asc' },
+                ]
+              : []),
+            { label: 'Highest amount', value: 'amount-desc' },
+            { label: 'Lowest amount', value: 'amount-asc' },
+            { label: 'Name', value: 'name' },
+          ]}
+        />
       </View>
-      <AnalyticsSummary
-        metrics={[
-          {
-            label: 'Income',
-            value: money(summary.incomeMinor),
-            icon: 'income',
-            color: tokens.income,
-          },
-          {
-            label: 'Expenses',
-            value: money(summary.expenseMinor),
-            icon: 'spent',
-            color: tokens.expense,
-          },
-          { label: 'Net', value: money(summary.netMinor), icon: 'net', color: tokens.foreground },
-          {
-            label: 'Transactions',
-            value: String(items.length),
-            icon: 'transactions',
-            color: tokens.primary,
-          },
-        ]}
-      />
+      <View accessibilityLabel="Analytics summary" style={{ gap: 8 }}>
+        {[
+          { label: 'Income', value: money(summary.incomeMinor), color: tokens.income },
+          { label: 'Expenses', value: money(summary.expenseMinor), color: tokens.expense },
+          { label: 'Net', value: money(summary.netMinor), color: tokens.foreground },
+          { label: 'Transactions', value: String(items.length), color: tokens.primary },
+        ].map((metric) => (
+          <View
+            key={metric.label}
+            accessible
+            accessibilityLabel={`${metric.label}, ${metric.value}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: 14,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: tokens.borderSubtle,
+              backgroundColor: tokens.surfaceSubtle,
+            }}
+          >
+            <Typography variant="caption" style={{ flexShrink: 0 }}>
+              {metric.label}
+            </Typography>
+            <Typography
+              variant="bodyLarge"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{ color: metric.color, flexShrink: 1, textAlign: 'right' }}
+            >
+              {metric.value}
+            </Typography>
+          </View>
+        ))}
+      </View>
       <AnalyticsChartPanel
         title="Cash flow"
-        description="Income includes refunds. Transfers and adjustments appear in transaction activity."
+        description="Refunds reduce expenses. Transfers and adjustments appear in transaction activity."
       >
         {summary.buckets.length ? (
-          <CashFlowChart buckets={summary.buckets} currency={currency} />
+          <ColumnChart
+            labels={summary.buckets.map((bucket) => bucket.label)}
+            series={[
+              {
+                id: 'income',
+                label: 'Income',
+                color: tokens.income,
+                values: bucketAmounts.map((amounts) => amounts[0]!),
+              },
+              {
+                id: 'expense',
+                label: 'Net expenses',
+                color: tokens.expense,
+                values: bucketAmounts.map((amounts) => amounts[1]!),
+              },
+            ]}
+            line={{
+              id: 'net',
+              label: 'Net',
+              color: tokens.foreground,
+              values: bucketAmounts.map((amounts) => amounts[2]!),
+            }}
+            caption={`Income, net expenses and net cash flow in ${currency}`}
+            format={(value) => fullMoney(value, currency)}
+            axisFormat={(value) => compactMoney(value, currency)}
+          />
         ) : (
           <ColumnChart
             labels={['Income', 'Expenses', 'Net']}
@@ -188,16 +287,26 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
       {list.showCategory ? (
         <AnalyticsChartPanel
           title="Expenses by category"
-          description="Spending across the categories shown in this list"
+          description="Expenses less refunds in each category"
         >
-          {summary.categories.length ? (
+          {summary.categories.some((category) => category.amountMinor <= 0n) ? (
+            summary.categories.map((category) => (
+              <View
+                key={category.id}
+                style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}
+              >
+                <Typography variant="caption">{category.label}</Typography>
+                <Typography variant="caption">{money(category.amountMinor)}</Typography>
+              </View>
+            ))
+          ) : summary.categories.length ? (
             <BreakdownDonut
               items={summary.categories}
               totalMinor={summary.expenseMinor}
               currency={currency}
             />
           ) : (
-            <Typography variant="caption">No expenses in this period.</Typography>
+            <Typography variant="caption">No expenses or refunds in this period.</Typography>
           )}
         </AnalyticsChartPanel>
       ) : null}
@@ -214,7 +323,7 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
               <Typography variant="body">{person.label}</Typography>
               <Typography variant="caption">
                 {person.count} {person.count === 1 ? 'transaction' : 'transactions'} ·{' '}
-                {money(person.incomeMinor)} in · {money(person.expenseMinor)} out
+                {money(person.incomeMinor)} income · {money(person.expenseMinor)} net expenses
               </Typography>
             </View>
           ))
@@ -235,6 +344,7 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
           items={items}
           showDateTime={list.showDateTime}
           showCategory={list.showCategory}
+          sort={sort}
         />
       </View>
     </>

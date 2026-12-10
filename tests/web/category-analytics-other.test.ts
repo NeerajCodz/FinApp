@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { CategoryAnalyticsScreen } from '@finapp/ui/finance';
+import { CategoryAnalyticsScreen, CategoryDetailScreen } from '@finapp/ui/finance';
 import { ThemeProvider } from '@finapp/ui/web';
 
 const categories = Array.from({ length: 7 }, (_, index) => ({
@@ -75,5 +75,90 @@ describe('monthly category chart', () => {
     expect(markup).toContain('Other');
     expect(markup).toContain('$0.10');
     expect(markup).toContain('$0.20');
+  });
+});
+
+describe('category refund spending', () => {
+  const occurredAt = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+  const base = {
+    categoryId: 'food',
+    currency: 'USD',
+    title: 'Food',
+    merchant: 'Market',
+    occurredAt,
+    status: 'posted',
+  };
+  const transactions = [
+    { ...base, id: 'expense', type: 'expense', amountMinor: 1000n },
+    { ...base, id: 'refund', type: 'refund', amountMinor: 1500n, title: 'Returned food' },
+    { ...base, id: 'income', type: 'income', amountMinor: 200n },
+    { ...base, id: 'pending', type: 'refund', amountMinor: 9000n, status: 'pending' },
+    { ...base, id: 'deleted', type: 'refund', amountMinor: 9000n, deletedAt: occurredAt },
+  ];
+
+  it('retains negative category and monthly spending without counting refunds as income', () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(
+        ThemeProvider,
+        null,
+        React.createElement(CategoryAnalyticsScreen, {
+          categories: [
+            {
+              id: 'food',
+              name: 'Food',
+              kind: 'expense',
+              currency: 'USD',
+              monthlyLimitMinor: 1000n,
+            },
+          ],
+          accounts: [],
+          transactions,
+          defaultCurrency: 'USD',
+          onOpenCategory: () => undefined,
+        }),
+      ),
+    );
+    expect(markup).toContain('Food: -$5');
+    expect(markup).toContain('-50%');
+    expect(markup).toContain('$2');
+    expect(markup).not.toContain('$90');
+    expect(markup).toContain('No positive net spending in this range');
+  });
+
+  it('nets refunds in category totals, chart and merchant breakdown while retaining the refund row', () => {
+    const noop = () => undefined;
+    const markup = renderToStaticMarkup(
+      React.createElement(
+        ThemeProvider,
+        null,
+        React.createElement(CategoryDetailScreen, {
+          category: { id: 'food', name: 'Food', kind: 'expense', monthlyLimitMinor: 1000n },
+          transactions,
+          currency: 'USD',
+          limitValue: '',
+          isDefaultExpense: false,
+          isDefaultIncome: false,
+          confirmingArchive: false,
+          onBack: noop,
+          onAddTransaction: noop,
+          onOpenTransaction: noop,
+          onEditName: noop,
+          onIconChange: noop,
+          onLimitChange: noop,
+          onSaveLimit: noop,
+          onClearLimit: noop,
+          onToggleDefault: noop,
+          onRequestArchive: noop,
+          onConfirmArchive: noop,
+          onCancelArchive: noop,
+        }),
+      ),
+    );
+    expect(markup).toContain('Returned food');
+    expect(markup).toContain('Market');
+    expect(markup).toContain('-$5');
+    expect(markup).toContain('$2');
+    expect(markup).toContain('$15');
+    expect(markup).not.toContain('$90');
   });
 });

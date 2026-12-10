@@ -155,15 +155,26 @@ export function CategoryDetailScreen({
     (row) => row.occurredAt >= monthStart && row.occurredAt < monthEnd && row.currency === currency,
   );
   const totalFor = (rows: readonly CategoryDetailTransaction[], type: 'expense' | 'income') =>
-    rows.filter((row) => row.type === type).reduce((sum, row) => sum + row.amountMinor, 0n);
+    rows.reduce(
+      (sum, row) =>
+        row.type === type
+          ? sum + row.amountMinor
+          : type === 'expense' && row.type === 'refund'
+            ? sum - row.amountMinor
+            : sum,
+      0n,
+    );
   const spent = totalFor(inPeriod, 'expense');
   const received = totalFor(inPeriod, 'income');
   const monthlySpent = totalFor(inMonth, 'expense');
   const monthlyIncome = totalFor(inMonth, 'income');
   const limit = category?.monthlyLimitMinor;
+  const monthlySpendingTransactions = inMonth.filter(
+    (row) => row.type === 'expense' || row.type === 'refund',
+  );
   const monthlyExpenseTransactions = inMonth.filter((row) => row.type === 'expense');
-  const averageExpense = monthlyExpenseTransactions.length
-    ? monthlySpent / BigInt(monthlyExpenseTransactions.length)
+  const averageExpense = monthlySpendingTransactions.length
+    ? monthlySpent / BigInt(monthlySpendingTransactions.length)
     : 0n;
   const biggestExpense = monthlyExpenseTransactions.reduce(
     (max, row) => (row.amountMinor > max ? row.amountMinor : max),
@@ -178,7 +189,7 @@ export function CategoryDetailScreen({
         : remaining === 0n
           ? 'Limit reached'
           : `${Number((remaining * 100n) / limit!)}% left`;
-  const limitUsed = limit && limit > 0n ? Math.min(100, Number((monthlySpent * 100n) / limit)) : 0;
+  const limitUsed = limit && limit > 0n ? Number((monthlySpent * 100n) / limit) : 0;
   const alertPercent = category?.limitAlertPercent ?? 80;
   const limitTone =
     limit !== undefined && monthlySpent > limit
@@ -193,11 +204,10 @@ export function CategoryDetailScreen({
       return {
         label: new Intl.DateTimeFormat(undefined, { month: 'short' }).format(from),
         key: from,
-        value: inPeriod
-          .filter(
-            (row) => row.occurredAt >= from && row.occurredAt < until && row.type === chartType,
-          )
-          .reduce((sum, row) => sum + row.amountMinor, 0n),
+        value: totalFor(
+          inPeriod.filter((row) => row.occurredAt >= from && row.occurredAt < until),
+          chartType,
+        ),
       };
     }
     if (period === 'week') {
@@ -206,11 +216,10 @@ export function CategoryDetailScreen({
       return {
         label: new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(from),
         key: from,
-        value: inPeriod
-          .filter(
-            (row) => row.occurredAt >= from && row.occurredAt < until && row.type === chartType,
-          )
-          .reduce((sum, row) => sum + row.amountMinor, 0n),
+        value: totalFor(
+          inPeriod.filter((row) => row.occurredAt >= from && row.occurredAt < until),
+          chartType,
+        ),
       };
     }
     const monthLength = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
@@ -221,22 +230,21 @@ export function CategoryDetailScreen({
     return {
       label: String(dayNumber),
       key: from,
-      value: inPeriod
-        .filter(
-          (row) =>
-            row.occurredAt >= from &&
-            row.occurredAt < Math.max(until, from + dayMs) &&
-            row.type === chartType,
-        )
-        .reduce((sum, row) => sum + row.amountMinor, 0n),
+      value: totalFor(
+        inPeriod.filter(
+          (row) => row.occurredAt >= from && row.occurredAt < Math.max(until, from + dayMs),
+        ),
+        chartType,
+      ),
     };
   });
   const merchantTotals = new Map<string, { amount: bigint; count: number }>();
   for (const transaction of inPeriod) {
-    if (transaction.type !== 'expense') continue;
+    if (transaction.type !== 'expense' && transaction.type !== 'refund') continue;
     const key = transaction.merchant?.trim() || transaction.title;
     const total = merchantTotals.get(key) ?? { amount: 0n, count: 0 };
-    total.amount += transaction.amountMinor;
+    total.amount +=
+      transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor;
     total.count += 1;
     merchantTotals.set(key, total);
   }
@@ -512,7 +520,7 @@ export function CategoryDetailScreen({
                   </View>
                 </View>
                 <Meter
-                  value={Number(monthlySpent)}
+                  value={Math.max(0, Number(monthlySpent))}
                   max={Number(limit)}
                   warnAt={alertPercent / 100}
                   label={`Alert at ${alertPercent}%`}
@@ -543,7 +551,7 @@ export function CategoryDetailScreen({
                 >
                   Total transactions
                 </Typography>
-                <Typography variant="caption">{monthlyExpenseTransactions.length}</Typography>
+                <Typography variant="caption">{monthlySpendingTransactions.length}</Typography>
               </View>
               <View style={styles.limitStat}>
                 <TrendingUp size={16} color={tokens.foregroundMuted} />

@@ -497,14 +497,15 @@ export const accountActivity = defineWidget<Activity>({
   domain: 'accounts',
   name: 'activity',
   title: 'Account activity',
-  description: 'Recent transactions in one account with its balance and this month’s in/out.',
+  description:
+    'Recent transactions in one account with its balance and money in and out for the displayed activity.',
   examples: [
     {
       account: ACCOUNTS[0]!,
       transactions: MERCHANTS.slice(0, 6).map((m, i) => ({
         id: 't' + i,
         title: m,
-        type: i === 3 ? 'income' : 'expense',
+        type: i === 3 ? 'refund' : 'expense',
         amountMinor: series(6, 120_000, 0.8, 41)[i]!,
         currency: CUR,
         occurredAt: daysAgo(i),

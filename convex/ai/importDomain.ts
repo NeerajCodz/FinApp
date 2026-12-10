@@ -38,7 +38,7 @@ export type ImportRow = {
   /** 1-based sheet row. */
   row: number;
   occurredAt: number;
-  type: 'income' | 'expense';
+  type: 'income' | 'expense' | 'refund';
   amountMinor: string;
   title: string;
   category?: string;
@@ -73,7 +73,7 @@ export function parseAmount(input: string, currency: string): ParsedAmount | nul
     negative = true;
     text = text.slice(1, -1);
   }
-  text = text.replace(/[A-Za-z]{3}|[^\d.,+\-]/g, '');
+  text = text.replace(/[A-Za-z]{3}|[^\d.,+-]/g, '');
   if (text.endsWith('-')) {
     negative = true;
     text = text.slice(0, -1);
@@ -182,10 +182,11 @@ export function parseDate(input: string, format: 'DMY' | 'MDY' | 'YMD'): number 
 
 // ---------- Rows ----------
 
-function typeFromText(value: string): 'income' | 'expense' | null {
+function typeFromText(value: string): 'income' | 'expense' | 'refund' | null {
   const text = value.trim().toLowerCase();
   if (!text) return null;
-  if (/^(income|credit|cr|deposit|in|received|refund|salary|inflow)\b/.test(text)) return 'income';
+  if (/^refund\b/.test(text)) return 'refund';
+  if (/^(income|credit|cr|deposit|in|received|salary|inflow)\b/.test(text)) return 'income';
   if (/^(expense|debit|dr|withdrawal|out|paid|payment|spent|outflow|purchase)\b/.test(text))
     return 'expense';
   return null;
@@ -267,13 +268,14 @@ export function mapImportRows(
       continue;
     }
     let amount: ParsedAmount | null = null;
-    let type: 'income' | 'expense' | null = null;
+    let type: 'income' | 'expense' | 'refund' | null = null;
     if (debitCol !== null || creditCol !== null) {
       const debit = parseAmount(cell(debitCol), options.currency);
       const credit = parseAmount(cell(creditCol), options.currency);
       if (debit && debit.minor > 0n) [amount, type] = [debit, 'expense'];
       else if (credit && credit.minor > 0n) [amount, type] = [credit, 'income'];
     }
+    if (amount && typeFromText(cell(typeCol)) === 'refund') type = 'refund';
     if (!amount && amountCol !== null) {
       amount = parseAmount(cell(amountCol), options.currency);
       if (amount) {

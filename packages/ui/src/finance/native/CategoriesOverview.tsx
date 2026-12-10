@@ -220,7 +220,7 @@ export function CategoriesOverview({
             {visible.map((item, index) => {
               const used =
                 item.monthlyLimitMinor && item.monthlyLimitMinor > 0n
-                  ? Math.min(100, Number((item.monthSpentMinor * 100n) / item.monthlyLimitMinor))
+                  ? Number((item.monthSpentMinor * 100n) / item.monthlyLimitMinor)
                   : 0;
               const isOver =
                 item.monthlyLimitMinor !== undefined &&
@@ -271,7 +271,7 @@ export function CategoriesOverview({
                       ) : (
                         <View style={{ gap: 3, maxWidth: 220 }}>
                           <Meter
-                            value={Number(item.monthSpentMinor)}
+                            value={Math.max(0, Number(item.monthSpentMinor))}
                             max={Number(item.monthlyLimitMinor)}
                             warnAt={(item.limitAlertPercent ?? 80) / 100}
                             thin

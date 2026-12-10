@@ -146,7 +146,7 @@ export function CategoryAnalyticsScreen({
   const isValid = (item: AnalyticsTransaction, from: number, until: number) =>
     item.status === 'posted' &&
     item.deletedAt === undefined &&
-    (item.type === 'expense' || item.type === 'income') &&
+    (item.type === 'expense' || item.type === 'refund' || item.type === 'income') &&
     item.occurredAt >= from &&
     item.occurredAt < until &&
     item.currency === currency &&
@@ -163,7 +163,7 @@ export function CategoryAnalyticsScreen({
       !category ||
       transaction.status !== 'posted' ||
       transaction.deletedAt !== undefined ||
-      transaction.type !== 'expense' ||
+      (transaction.type !== 'expense' && transaction.type !== 'refund') ||
       transaction.occurredAt < monthStart ||
       transaction.occurredAt >= monthEnd ||
       transaction.currency !== category.currency ||
@@ -172,7 +172,8 @@ export function CategoryAnalyticsScreen({
       continue;
     monthSpentByCategory.set(
       category.id,
-      (monthSpentByCategory.get(category.id) ?? 0n) + transaction.amountMinor,
+      (monthSpentByCategory.get(category.id) ?? 0n) +
+        (transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor),
     );
   }
   const summarize = (rows: readonly AnalyticsTransaction[]) => {
@@ -186,6 +187,9 @@ export function CategoryAnalyticsScreen({
       if (row.type === 'expense') {
         value.spent += row.amountMinor;
         spent += row.amountMinor;
+      } else if (row.type === 'refund') {
+        value.spent -= row.amountMinor;
+        spent -= row.amountMinor;
       } else {
         value.received += row.amountMinor;
         received += row.amountMinor;
@@ -209,7 +213,7 @@ export function CategoryAnalyticsScreen({
     };
   });
   const expenseRows = rows
-    .filter((item) => item.spent > 0n)
+    .filter((item) => item.spent !== 0n)
     .sort((a, b) =>
       a.spent === b.spent ? a.name.localeCompare(b.name) : a.spent > b.spent ? -1 : 1,
     );
@@ -224,8 +228,9 @@ export function CategoryAnalyticsScreen({
   ).length;
   const expenseCount = rows.filter((item) => item.kind === 'expense').length;
   const average = expenseCount > 0 ? current.spent / BigInt(expenseCount) : 0n;
-  const donutTotal = expenseRows.reduce((sum, item) => sum + item.spent, 0n);
-  const donutOther = expenseRows.slice(8).reduce((sum, item) => sum + item.spent, 0n);
+  const donutRows = expenseRows.filter((item) => item.spent > 0n);
+  const donutTotal = donutRows.reduce((sum, item) => sum + item.spent, 0n);
+  const donutOther = donutRows.slice(8).reduce((sum, item) => sum + item.spent, 0n);
   const monthly = Array.from({ length: 6 }, (_, index) => {
     const from = Date.UTC(y, m - 5 + index, 1);
     const until = Date.UTC(y, m - 4 + index, 1);
@@ -237,16 +242,19 @@ export function CategoryAnalyticsScreen({
             (item) =>
               item.status === 'posted' &&
               item.deletedAt === undefined &&
-              item.type === 'expense' &&
+              (item.type === 'expense' || item.type === 'refund') &&
               item.categoryId === category.id &&
               item.currency === currency &&
               matchesAccount(item) &&
               item.occurredAt >= from &&
               item.occurredAt < until,
           )
-          .reduce((sum, item) => sum + item.amountMinor, 0n),
+          .reduce(
+            (sum, item) => sum + (item.type === 'refund' ? -item.amountMinor : item.amountMinor),
+            0n,
+          ),
       }))
-      .filter((item) => item.amount > 0n);
+      .filter((item) => item.amount !== 0n);
     return {
       start: from,
       label: new Intl.DateTimeFormat(undefined, { month: 'short' }).format(from),
@@ -263,7 +271,7 @@ export function CategoryAnalyticsScreen({
         0n,
       ),
     }))
-    .filter((item) => item.total > 0n)
+    .filter((item) => item.total !== 0n)
     .sort((a, b) =>
       a.total === b.total
         ? a.category.name.localeCompare(b.category.name)
@@ -476,15 +484,18 @@ export function CategoryAnalyticsScreen({
               { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
             ]}
           >
-            <Section title="Expense distribution" note={`By category · ${periodLabel}`} />
-            {expenseRows.length ? (
+            <Section
+              title="Expense distribution"
+              note={`Positive net spending by category · ${periodLabel}`}
+            />
+            {donutRows.length ? (
               <DonutChart
                 caption={`Expense distribution totaling ${formatMinor(donutTotal, currency)}`}
                 centerValue={formatMinor(donutTotal, currency)}
-                centerLabel="Total expenses"
+                centerLabel="Positive spend"
                 size={180}
                 items={[
-                  ...expenseRows.slice(0, 8).map((item, index) => ({
+                  ...donutRows.slice(0, 8).map((item, index) => ({
                     id: item.id,
                     label: item.name,
                     value: toMajor(item.spent, currency),
@@ -508,8 +519,8 @@ export function CategoryAnalyticsScreen({
             ) : (
               <FinanceEmptyState
                 kind="analytics"
-                title="No posted expenses in this range"
-                description="Expense distribution will appear when matching activity is recorded."
+                title="No positive net spending in this range"
+                description="Categories with positive net spending will appear in the distribution."
                 compact
               />
             )}
@@ -570,7 +581,7 @@ export function CategoryAnalyticsScreen({
                     ),
                   ),
                 })),
-                ...(monthlyOtherValues.some((value) => value > 0n)
+                ...(monthlyOtherValues.some((value) => value !== 0n)
                   ? [
                       {
                         id: 'other',
@@ -615,7 +626,7 @@ export function CategoryAnalyticsScreen({
                         {item.name}
                       </Typography>
                       <Meter
-                        value={Number(item.monthSpent)}
+                        value={Math.max(0, Number(item.monthSpent))}
                         max={Number(item.limitMinor ?? 0n)}
                         warnAt={(item.limitAlertPercent ?? 80) / 100}
                         label={`${used}% of ${formatMinor(item.limitMinor!, item.currency)}`}
@@ -756,7 +767,7 @@ export function CategoryAnalyticsScreen({
                       </View>
                       {limitUse !== null && (
                         <Meter
-                          value={Number(item.monthSpent)}
+                          value={Math.max(0, Number(item.monthSpent))}
                           max={Number(item.limitMinor ?? 0n)}
                           warnAt={(item.limitAlertPercent ?? 80) / 100}
                           label={`${limitUse}% of ${formatMinor(item.limitMinor!, item.currency)}`}

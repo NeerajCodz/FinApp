@@ -92,8 +92,12 @@ function amountTotal(
   currency: string,
 ) {
   return rows
-    .filter((row) => row.type === type && row.currency === currency)
-    .reduce((sum, row) => sum + row.amountMinor, 0n);
+    .filter(
+      (row) =>
+        (row.type === type || (type === 'expense' && row.type === 'refund')) &&
+        row.currency === currency,
+    )
+    .reduce((sum, row) => sum + (row.type === 'refund' ? -row.amountMinor : row.amountMinor), 0n);
 }
 function dateText(value?: number) {
   return value
@@ -155,12 +159,14 @@ export function CategoryDetailScreen({
   const monthlySpent = amountTotal(thisMonth, 'expense', currency);
   const monthlyIncome = amountTotal(thisMonth, 'income', currency);
   const monthlyLimit = category?.monthlyLimitMinor;
-  const monthlyExpenseTransactions = thisMonth.filter((row) => row.type === 'expense');
+  const monthlyExpenseTransactions = thisMonth.filter(
+    (row) => row.type === 'expense' || row.type === 'refund',
+  );
   const averageExpense = monthlyExpenseTransactions.length
     ? monthlySpent / BigInt(monthlyExpenseTransactions.length)
     : 0n;
   const biggestExpense = monthlyExpenseTransactions.reduce(
-    (max, row) => (row.amountMinor > max ? row.amountMinor : max),
+    (max, row) => (row.type === 'expense' && row.amountMinor > max ? row.amountMinor : max),
     0n,
   );
   const remaining = monthlyLimit === undefined ? undefined : monthlyLimit - monthlySpent;
@@ -171,7 +177,9 @@ export function CategoryDetailScreen({
         ? 'Over monthly limit'
         : remaining === 0n
           ? 'Limit reached'
-          : `${Number((remaining * 100n) / monthlyLimit!)}% left`;
+          : monthlyLimit! > 0n
+            ? `${Number((remaining * 100n) / monthlyLimit!)}% left`
+            : 'No limit available';
   const limitUsed =
     monthlyLimit && monthlyLimit > 0n
       ? Math.min(100, Number((monthlySpent * 100n) / monthlyLimit))
@@ -187,9 +195,8 @@ export function CategoryDetailScreen({
     if (period === 'year') {
       const start = Date.UTC(now.getUTCFullYear(), index, 1);
       const end = Date.UTC(now.getUTCFullYear(), index + 1, 1);
-      const value = inPeriod
-        .filter((row) => row.occurredAt >= start && row.occurredAt < end && row.type === chartType)
-        .reduce((sum, row) => sum + row.amountMinor, 0n);
+      const rows = inPeriod.filter((row) => row.occurredAt >= start && row.occurredAt < end);
+      const value = amountTotal(rows, chartType, currency);
       return {
         label: new Intl.DateTimeFormat(undefined, { month: 'short' }).format(start),
         value,
@@ -199,9 +206,8 @@ export function CategoryDetailScreen({
     if (period === 'week') {
       const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6 + index);
       const end = start + dayMs;
-      const value = inPeriod
-        .filter((row) => row.occurredAt >= start && row.occurredAt < end && row.type === chartType)
-        .reduce((sum, row) => sum + row.amountMinor, 0n);
+      const rows = inPeriod.filter((row) => row.occurredAt >= start && row.occurredAt < end);
+      const value = amountTotal(rows, chartType, currency);
       return {
         label: new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(start),
         value,
@@ -215,22 +221,18 @@ export function CategoryDetailScreen({
     const toDay = Math.floor(((index + 1) * totalDays) / 12) + 1;
     const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), fromDay);
     const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), toDay);
-    const value = inPeriod
-      .filter(
-        (row) =>
-          row.occurredAt >= start &&
-          row.occurredAt < Math.max(end, start + dayMs) &&
-          row.type === chartType,
-      )
-      .reduce((sum, row) => sum + row.amountMinor, 0n);
+    const rows = inPeriod.filter(
+      (row) => row.occurredAt >= start && row.occurredAt < Math.max(end, start + dayMs),
+    );
+    const value = amountTotal(rows, chartType, currency);
     return { label: String(fromDay), value, key: start };
   });
   const merchants = new Map<string, { total: bigint; count: number }>();
   for (const row of inPeriod) {
-    if (row.type !== 'expense') continue;
+    if (row.type !== 'expense' && row.type !== 'refund') continue;
     const label = row.merchant?.trim() || row.title;
     const aggregate = merchants.get(label) ?? { total: 0n, count: 0 };
-    aggregate.total += row.amountMinor;
+    aggregate.total += row.type === 'refund' ? -row.amountMinor : row.amountMinor;
     aggregate.count += 1;
     merchants.set(label, aggregate);
   }

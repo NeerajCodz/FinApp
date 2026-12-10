@@ -25,6 +25,7 @@ import {
 } from '@convex/analytics/domain';
 import { filterActivity, type ActivityFilter, type ActivityKind } from '@convex/activity/domain';
 import { formatMinor } from '@/lib/money';
+import { spendingContribution } from '@/lib/analytics-spending';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
 import {
@@ -148,11 +149,19 @@ export default function ActivityScreen() {
         const transaction = record ? ledgerTransaction(record) : null;
         if (!record || !transaction) return false;
         if (transaction.currency !== currency) return false;
-        if (
-          accountFilter !== 'all' &&
-          recordId(accounts.get(transaction.accountId ?? '') ?? {}) !== accountFilter
-        )
+        const account = accounts.get(transaction.accountId ?? '');
+        const transferAccount =
+          transaction.type === 'transfer' && typeof record.transferAccountId === 'string'
+            ? accounts.get(record.transferAccountId)
+            : undefined;
+        if (accountFilter === 'all') {
+          if (account?.includeInAnalytics === false) return false;
+        } else if (
+          recordId(account ?? {}) !== accountFilter &&
+          recordId(transferAccount ?? {}) !== accountFilter
+        ) {
           return false;
+        }
         if (
           categoryFilter !== 'all' &&
           recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
@@ -205,7 +214,7 @@ export default function ActivityScreen() {
       posted.reduce(
         (sum, transaction) => {
           if (transaction.type === 'income') sum.income += transaction.amountMinor;
-          if (transaction.type === 'expense') sum.expenses += transaction.amountMinor;
+          sum.expenses += spendingContribution(transaction.type, transaction.amountMinor);
           sum.count += 1;
           return sum;
         },
@@ -218,9 +227,11 @@ export default function ActivityScreen() {
     const valuesFor = (kind: 'spent' | 'income' | 'net' | 'count') => {
       const values = recent.map((transaction) => {
         if (kind === 'count') return 1n;
-        if (kind === 'spent') return transaction.type === 'expense' ? transaction.amountMinor : 0n;
+        if (kind === 'spent')
+          return spendingContribution(transaction.type, transaction.amountMinor);
         if (kind === 'income') return transaction.type === 'income' ? transaction.amountMinor : 0n;
-        if (transaction.type === 'income') return transaction.amountMinor;
+        if (transaction.type === 'income' || transaction.type === 'refund')
+          return transaction.amountMinor;
         if (transaction.type === 'expense') return -transaction.amountMinor;
         return 0n;
       });
@@ -245,10 +256,11 @@ export default function ActivityScreen() {
     const byCategory = new Map<string, bigint>();
     let total = 0n;
     for (const transaction of posted) {
-      if (transaction.type !== 'expense') continue;
+      if (transaction.type !== 'expense' && transaction.type !== 'refund') continue;
       const id = transaction.categoryId ?? '__uncategorized__';
-      byCategory.set(id, (byCategory.get(id) ?? 0n) + transaction.amountMinor);
-      total += transaction.amountMinor;
+      const spending = spendingContribution(transaction.type, transaction.amountMinor);
+      byCategory.set(id, (byCategory.get(id) ?? 0n) + spending);
+      total += spending;
     }
     return [...byCategory]
       .sort(([, a], [, b]) => (a === b ? 0 : a > b ? -1 : 1))
@@ -265,7 +277,7 @@ export default function ActivityScreen() {
                 : 'Category',
           icon: typeof category?.icon === 'string' ? category.icon : '•',
           amount: formatMinor(amount, currency),
-          share: total > 0n ? Number((amount * 1000n) / total) / 10 : 0,
+          share: total !== 0n ? Number((amount * 1000n) / total) / 10 : NaN,
         };
       });
   }, [posted, categories, currency]);

@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
   detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   detailPanel: { gap: 13, borderWidth: 1, borderRadius: 16, padding: 15 },
   balancePanel: { gap: 7, borderWidth: 1, borderRadius: 16, padding: 16 },
-  flowMetrics: { flexDirection: 'row', gap: 7, marginTop: 7 },
+  flowMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 7 },
   chart: { height: 124, flexDirection: 'row', alignItems: 'stretch', gap: 2 },
   chartColumn: { flex: 1, position: 'relative', minWidth: 2 },
   chartZero: { position: 'absolute', top: '50%', right: 0, left: 0, height: 1 },
@@ -203,6 +203,7 @@ const styles = StyleSheet.create({
   },
   activityHeading: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
@@ -763,7 +764,7 @@ export function AccountDetailView({
               )}
             </View>
             <View style={styles.detailTitle}>
-              <Typography variant="heading" numberOfLines={1}>
+              <Typography variant="heading" numberOfLines={2}>
                 {account.name}
               </Typography>
               <View style={styles.detailMeta}>
@@ -820,7 +821,7 @@ export function AccountDetailView({
             <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
               Current balance
             </Typography>
-            <Money amountMinor={account.balanceMinor} currency={account.currency} size="hero" />
+            <Money amountMinor={account.balanceMinor} currency={account.currency} size="display" />
             <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
               {accountKind} · {account.currency}
             </Typography>
@@ -1026,7 +1027,7 @@ export function AccountDetailView({
           ]}
         >
           <View style={styles.activityHeading}>
-            <View style={{ gap: 3 }}>
+            <View style={{ flex: 1, minWidth: 160, gap: 3 }}>
               <Typography variant="title">Recent activity</Typography>
               <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
                 Last 30 days · {flowActivity.length} posted transactions
@@ -1143,7 +1144,8 @@ function FlowMetric({
   return (
     <View
       style={{
-        flex: 1,
+        flexGrow: 1,
+        flexBasis: 140,
         minWidth: 0,
         gap: 5,
         borderRadius: 11,
@@ -1159,7 +1161,9 @@ function FlowMetric({
         {signed ? (
           <Text style={{ color: tint, fontWeight: '600' }}>{amountMinor >= 0n ? '+' : '−'}</Text>
         ) : null}
-        <Money amountMinor={absolute} currency={currency} size="body" />
+        <View style={{ flexShrink: 1 }}>
+          <Money amountMinor={absolute} currency={currency} size="body" />
+        </View>
       </View>
     </View>
   );
@@ -1169,7 +1173,14 @@ function Property({ icon, title, value }: { icon: React.ReactNode; title: string
   const { tokens } = useTheme();
   return (
     <View
-      style={{ width: '47%', minWidth: 130, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+      style={{
+        flexGrow: 1,
+        flexBasis: 130,
+        minWidth: 0,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+      }}
     >
       <View
         style={{

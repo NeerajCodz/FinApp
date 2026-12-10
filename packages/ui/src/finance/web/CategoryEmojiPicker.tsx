@@ -1,3 +1,4 @@
+import React from 'react';
 import { EntityIconPicker } from './EntityIconPicker';
 
 export function CategoryEmojiPicker({

@@ -12,11 +12,9 @@ import {
 } from '@finapp/ui/finance';
 import {
   aggregateAnalytics,
-  getAnalyticsRange,
   UNCATEGORIZED_ID,
   UNASSIGNED_ACCOUNT_ID,
   UNSPECIFIED_MERCHANT,
-  validateAnalyticsRange,
   type AnalyticsPeriod,
   type AnalyticsTransaction,
 } from '@convex/analytics/domain';
@@ -41,7 +39,16 @@ type Transaction = LocalRecord & {
   status?: string;
   deletedAt?: number;
 };
-type Query = { key: string; period: string; startAt: string; endAt: string };
+type Query = {
+  key: string;
+  period: string;
+  startAt: string;
+  endAt: string;
+  currency: string;
+  account: string;
+  category: string;
+  type: string;
+};
 
 export default function AnalyticsBreakdownPage() {
   const router = useRouter();
@@ -79,28 +86,25 @@ export default function AnalyticsBreakdownPage() {
       period: search.get('period') ?? '',
       startAt: search.get('startAt') ?? '',
       endAt: search.get('endAt') ?? '',
+      currency: search.get('currency') ?? '',
+      account: search.get('account') ?? 'all',
+      category: search.get('category') ?? 'all',
+      type: search.get('type') ?? 'all',
     });
   }, []);
   const profile = profileRecords[0];
   const timeZone = profile?.timezone ?? 'UTC';
-  const currency = profile?.defaultCurrency ?? 'INR';
+  const currency = query?.currency || profile?.defaultCurrency || 'INR';
   const startAt = query && /^\d+$/.test(query.startAt) ? Number(query.startAt) : NaN;
   const endAt = query && /^\d+$/.test(query.endAt) ? Number(query.endAt) : NaN;
-  let valid =
+  const valid =
     !!query?.key &&
     (dimension === 'category' || dimension === 'account' || dimension === 'merchant') &&
     (query.period === 'week' || query.period === 'month' || query.period === 'year') &&
     Number.isSafeInteger(startAt) &&
-    Number.isSafeInteger(endAt);
-  if (valid && query) {
-    try {
-      validateAnalyticsRange(query.period as AnalyticsPeriod, startAt, endAt);
-      const canonical = getAnalyticsRange(query.period as AnalyticsPeriod, startAt + 1, timeZone);
-      valid = canonical.startAt === startAt && canonical.endAt === endAt;
-    } catch {
-      valid = false;
-    }
-  }
+    Number.isSafeInteger(endAt) &&
+    startAt >= 0 &&
+    endAt > startAt;
   React.useEffect(() => {
     if (!userId || !valid || !isConnected) return;
     let live = true;
@@ -130,13 +134,35 @@ export default function AnalyticsBreakdownPage() {
   }, [endAt, fetchTransactionRange, isConnected, startAt, userId, valid]);
   const categories = categoryRecords.filter((item) => userId && belongsToUser(item, userId));
   const accounts = accountRecords.filter((item) => userId && belongsToUser(item, userId));
+  const selectedAccount = accounts.find((account) =>
+    aliasesOf(account).includes(query?.account ?? ''),
+  );
+  const selectedAccountIds = selectedAccount
+    ? aliasesOf(selectedAccount)
+    : [query?.account ?? 'all'];
+  const selectedCategory = categories.find((category) =>
+    aliasesOf(category).includes(query?.category ?? ''),
+  );
+  const selectedCategoryIds = selectedCategory
+    ? aliasesOf(selectedCategory)
+    : [query?.category ?? 'all'];
   const excludedAccounts = new Set(
     accounts.filter((account) => account.includeInAnalytics === false).flatMap(aliasesOf),
   );
-  const transactions = transactionRecords.filter(
-    (item) =>
-      userId && belongsToUser(item, userId) && !excludedAccounts.has(String(item.accountId ?? '')),
-  );
+  const transactions = transactionRecords.filter((item) => {
+    if (!userId || !belongsToUser(item, userId)) return false;
+    if (query?.account && query.account !== 'all') {
+      if (!selectedAccountIds.includes(String(item.accountId ?? ''))) return false;
+    } else if (excludedAccounts.has(String(item.accountId ?? ''))) return false;
+    if (
+      query?.category &&
+      query.category !== 'all' &&
+      !selectedCategoryIds.includes(String(item.categoryId ?? ''))
+    )
+      return false;
+    if (query?.type && query.type !== 'all' && item.type !== query.type) return false;
+    return true;
+  });
   const categoryIcon =
     dimension === 'category'
       ? categories.find((item) => query?.key && aliasesOf(item).includes(query.key))?.icon
@@ -199,7 +225,7 @@ export default function AnalyticsBreakdownPage() {
     const rows = transactions
       .filter((transaction) => {
         if (
-          transaction.type !== 'expense' ||
+          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
           (transaction.status !== undefined && transaction.status !== 'posted') ||
           transaction.deletedAt !== undefined ||
           transaction.currency !== currency ||
@@ -246,9 +272,12 @@ export default function AnalyticsBreakdownPage() {
   const loading =
     query === null || profileLoading || categoryLoading || accountLoading || transactionLoading;
   const sharePercent =
-    result?.item && result.spentMinor > 0n
+    result?.item &&
+    result.item.amountMinor >= 0n &&
+    result.spentMinor > 0n &&
+    result.item.amountMinor <= result.spentMinor
       ? Number((result.item.amountMinor * 1000n) / result.spentMinor) / 10
-      : 0;
+      : null;
 
   if (!userId)
     return (
@@ -325,7 +354,8 @@ export default function AnalyticsBreakdownPage() {
                 {formatMinor(result.item.amountMinor, currency)}
               </Typography>
               <Typography variant="caption">
-                {sharePercent}% of spending · {query?.period}
+                {sharePercent === null ? 'Net spending' : `${sharePercent}% of spending`} ·{' '}
+                {query?.period}
               </Typography>
               {result.rows.length === 0 ? (
                 <FinanceEmptyState
@@ -334,7 +364,7 @@ export default function AnalyticsBreakdownPage() {
                   title="No matching transactions"
                   description={
                     serverRangeLoaded
-                      ? 'No posted expenses match this breakdown.'
+                      ? 'No posted expenses or refunds match this breakdown.'
                       : 'No matching saved rows. Refresh to confirm the full period.'
                   }
                 />
@@ -350,7 +380,11 @@ export default function AnalyticsBreakdownPage() {
                   return (
                     <TransactionRow
                       key={id}
-                      title={record.title ?? record.merchant ?? 'Expense'}
+                      title={
+                        record.title ??
+                        record.merchant ??
+                        (record.type === 'refund' ? 'Refund' : 'Expense')
+                      }
                       merchant={record.merchant}
                       category={category?.name}
                       categoryIcon={category?.icon}
@@ -367,8 +401,12 @@ export default function AnalyticsBreakdownPage() {
                       status={record.status}
                       amountMinor={asMinor(record.amountMinor)}
                       currency={currency}
-                      type="expense"
-                      semanticType={typeof record.groupId === 'string' ? 'split' : undefined}
+                      type={record.type === 'refund' ? 'refund' : 'expense'}
+                      semanticType={
+                        record.type === 'expense' && typeof record.groupId === 'string'
+                          ? 'split'
+                          : undefined
+                      }
                       onPress={() => router.push(`/transaction/${encodeURIComponent(id)}`)}
                     />
                   );

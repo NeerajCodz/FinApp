@@ -1,5 +1,13 @@
 # Mobile app (@finapp/mobile)
 
+## 1.13.4
+
+- Improve list analytics, sharing, and editing layouts on mobile.
+- Improve shared-list loading and transaction row readability.
+- Add list transaction details, swipe removal, and multi-selection.
+- Exclude opted-out accounts from Home, Activity, and Analytics by default; select them in Activity or Analytics when needed.
+- Net refunds against spending rather than reporting them as income.
+
 ## 1.13.2
 
 - Restore owner actions and correct shared badges and access labels.

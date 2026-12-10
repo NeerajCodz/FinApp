@@ -6,6 +6,19 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.13.4
+
+Web 1.13.4 · Mobile 1.13.4 · UI 1.13.4 · Backend 1.13.4 · API 1 · Schema 12
+
+- Improve list analytics, sharing, editing, and shared-list loading on web and mobile.
+- Clarify list transactions with category icons, dates, and directional amounts.
+- Improve account detail layouts and align list transaction titles when categories are absent.
+- Add transaction details and gesture-based removal and selection in lists.
+- Exclude opted-out accounts from Home analytics and provide manual inclusion in Activity and Analytics.
+- Add list analytics filters and sorting across charts and transactions.
+- Treat refunds as reductions to spending, not income, across financial reports.
+- Repair synced account settings so excluded accounts stay out of Home.
+
 ## 1.13.3
 
 Web 1.13.3 · Mobile 1.13.2 · UI 1.13.2 · Backend 1.13.2 · API 1 · Schema 12

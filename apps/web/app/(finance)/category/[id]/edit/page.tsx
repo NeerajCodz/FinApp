@@ -85,12 +85,15 @@ export default function EditCategoryPage() {
         aliases.includes(row.categoryId as string) &&
         row.status === 'posted' &&
         row.deletedAt === undefined &&
-        row.type === 'expense' &&
+        (row.type === 'expense' || row.type === 'refund') &&
         row.currency === currency &&
         Number(row.occurredAt) >= monthStart &&
         Number(row.occurredAt) < monthEnd,
     )
-    .reduce((sum, row) => sum + BigInt(String(row.amountMinor ?? 0)), 0n);
+    .reduce((sum, row) => {
+      const amount = BigInt(String(row.amountMinor ?? 0));
+      return sum + (row.type === 'refund' ? -amount : amount);
+    }, 0n);
   const defaultField = kind === 'expense' ? 'defaultExpenseCategoryId' : 'defaultIncomeCategoryId';
   async function save() {
     if (!userId || !category || pending || !name.trim()) return;

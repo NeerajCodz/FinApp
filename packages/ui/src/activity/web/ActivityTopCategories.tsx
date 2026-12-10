@@ -24,7 +24,7 @@ export function ActivityTopCategories({
       <div className="activity-section-heading">
         <div>
           <Typography variant="bodyLarge">Top categories</Typography>
-          <Typography variant="caption">Posted expenses · {rangeLabel}</Typography>
+          <Typography variant="caption">Posted expenses less refunds · {rangeLabel}</Typography>
         </div>
       </div>
       {items.length ? (
@@ -42,13 +42,15 @@ export function ActivityTopCategories({
               <span className="activity-category-name">{item.name}</span>
               <span className="activity-category-amount">{item.amount}</span>
             </span>
-            <span className="activity-category-track">
-              <span style={{ width: `${item.share}%` }} data-leading={index === 0 || undefined} />
-            </span>
+            {item.share > 0 && (
+              <span className="activity-category-track">
+                <span style={{ width: `${item.share}%` }} data-leading={index === 0 || undefined} />
+              </span>
+            )}
           </button>
         ))
       ) : (
-        <Typography variant="caption">No posted expenses in this range.</Typography>
+        <Typography variant="caption">No posted expenses or refunds in this range.</Typography>
       )}
     </Card>
   );

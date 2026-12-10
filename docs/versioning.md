@@ -14,7 +14,9 @@ components that shipped together.
 `version.json` is the **only** file edited by hand (or by the scripts). Everything else is
 generated and checked in CI (`bun run version:check`):
 
-- root and package `package.json` versions
+- root, admin, docs, MCP, and widgets package versions and the ChatGPT plugin version use the
+  product version; web, mobile, UI, and UI showcase package versions use their respective
+  component versions
 - `apps/mobile/app.json` version, `android.versionCode`, `ios.buildNumber` (and `app.config.js`
   reads `version.json` directly at build time)
 - `convex/shared/version.ts` — `PRODUCT_VERSION`, `COMPONENT_VERSIONS`, `BUILD_NUMBERS`,

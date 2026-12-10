@@ -47,6 +47,9 @@ export default function TransactionsRoute() {
     income = records.filter(
       (r) => r.type === 'income' && r.status === 'posted' && r.currency === currency,
     );
+  const refunds = records.filter(
+    (r) => r.type === 'refund' && r.status === 'posted' && r.currency === currency,
+  );
   const previousRecords = previousRange.covered
     ? (previousRange.data ?? []).filter(
         (record) => record.deletedAt === undefined && record.status !== 'voided',
@@ -58,10 +61,18 @@ export default function TransactionsRoute() {
       record.status === 'posted' &&
       String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
   );
-  const previousTotalExpense = previousExpenses?.reduce(
-    (sum, record) => sum + BigInt(String(record.amountMinor ?? 0)),
-    0n,
-  );
+  const previousTotalExpense = previousRecords
+    ?.filter(
+      (record) =>
+        (record.type === 'expense' || record.type === 'refund') &&
+        record.status === 'posted' &&
+        String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
+    )
+    .reduce(
+      (sum, record) =>
+        sum + (record.type === 'refund' ? -1n : 1n) * BigInt(String(record.amountMinor ?? 0)),
+      0n,
+    );
   const previousTotalIncome = previousRecords
     ?.filter(
       (record) =>
@@ -148,7 +159,10 @@ export default function TransactionsRoute() {
       month={month}
       typeFilter={typeFilter}
       currency={currency}
-      totalExpense={expenses.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)}
+      totalExpense={
+        expenses.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n) -
+        refunds.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)
+      }
       totalIncome={income.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)}
       previousTotalExpense={previousTotalExpense}
       previousTotalIncome={previousTotalIncome}

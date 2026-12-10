@@ -45,6 +45,7 @@ type Account = LocalRecord & {
   currency?: string;
   currentBalance?: bigint | number | string;
   archivedAt?: number;
+  includeInAnalytics?: boolean;
 };
 type Transaction = LocalRecord & {
   type?: string;
@@ -52,6 +53,7 @@ type Transaction = LocalRecord & {
   currency?: string;
   categoryId?: string;
   accountId?: string;
+  transferAccountId?: string;
   groupId?: string;
   merchant?: string;
   title?: string;
@@ -310,7 +312,6 @@ export default function AnalyticsPage() {
   const accountEntities = React.useMemo(
     () =>
       accountState.records.flatMap((account) => {
-        if (account.includeInAnalytics === false) return [];
         const aliases = idAliases(account);
         const id = aliases[0];
         return id ? [{ id, name: String(account.name ?? 'Account'), aliases }] : [];
@@ -319,32 +320,39 @@ export default function AnalyticsPage() {
   );
   const analyticsTransactions = React.useMemo(
     () =>
-      transactionState.records.flatMap((record): AnalyticsTransaction[] => {
-        const type = record.type;
-        if (
-          type !== 'expense' &&
-          type !== 'income' &&
-          type !== 'transfer' &&
-          type !== 'refund' &&
-          type !== 'adjustment'
-        )
-          return [];
-        return [
-          {
-            type,
-            amountMinor: amountAsBigInt(record.amountMinor),
-            currency: String(record.currency ?? profile?.defaultCurrency ?? 'INR'),
-            ...(typeof record.categoryId === 'string' ? { categoryId: record.categoryId } : {}),
-            ...(typeof record.accountId === 'string' ? { accountId: record.accountId } : {}),
-            ...(typeof record.merchant === 'string' ? { merchant: record.merchant } : {}),
-            ...(typeof record.title === 'string' ? { title: record.title } : {}),
-            occurredAt: Number(record.occurredAt ?? 0),
-            status:
-              record.status === 'pending' || record.status === 'voided' ? record.status : 'posted',
-            ...(typeof record.deletedAt === 'number' ? { deletedAt: record.deletedAt } : {}),
-          },
-        ];
-      }),
+      transactionState.records.flatMap(
+        (record): (AnalyticsTransaction & { transferAccountId?: string })[] => {
+          const type = record.type;
+          if (
+            type !== 'expense' &&
+            type !== 'income' &&
+            type !== 'transfer' &&
+            type !== 'refund' &&
+            type !== 'adjustment'
+          )
+            return [];
+          return [
+            {
+              type,
+              amountMinor: amountAsBigInt(record.amountMinor),
+              currency: String(record.currency ?? profile?.defaultCurrency ?? 'INR'),
+              ...(typeof record.categoryId === 'string' ? { categoryId: record.categoryId } : {}),
+              ...(typeof record.accountId === 'string' ? { accountId: record.accountId } : {}),
+              ...(typeof record.transferAccountId === 'string'
+                ? { transferAccountId: record.transferAccountId }
+                : {}),
+              ...(typeof record.merchant === 'string' ? { merchant: record.merchant } : {}),
+              ...(typeof record.title === 'string' ? { title: record.title } : {}),
+              occurredAt: Number(record.occurredAt ?? 0),
+              status:
+                record.status === 'pending' || record.status === 'voided'
+                  ? record.status
+                  : 'posted',
+              ...(typeof record.deletedAt === 'number' ? { deletedAt: record.deletedAt } : {}),
+            },
+          ];
+        },
+      ),
     [profile?.defaultCurrency, transactionState.records],
   );
 
@@ -353,18 +361,27 @@ export default function AnalyticsPage() {
     [categoryState.records],
   );
   const accountById = React.useMemo(() => aliasMap(accountState.records), [accountState.records]);
+  const matchesAccount = React.useCallback(
+    (record: { accountId?: string; transferAccountId?: string; type?: string }) => {
+      const sourceId = record.accountId ?? '';
+      const destinationId = record.type === 'transfer' ? (record.transferAccountId ?? '') : '';
+      if (accountFilter === 'all') {
+        return (
+          accountById.get(sourceId)?.includeInAnalytics !== false ||
+          Boolean(destinationId && accountById.get(destinationId)?.includeInAnalytics !== false)
+        );
+      }
+      const account = accountById.get(accountFilter);
+      const ids = account ? idAliases(account) : [accountFilter];
+      return ids.includes(sourceId) || Boolean(destinationId && ids.includes(destinationId));
+    },
+    [accountById, accountFilter],
+  );
   const filteredTransactions = React.useMemo(
     () =>
       analyticsTransactions.filter((transaction) => {
-        if (accountById.get(transaction.accountId ?? '')?.includeInAnalytics === false)
-          return false;
-        const account = accountById.get(accountFilter);
+        if (!matchesAccount(transaction)) return false;
         const category = categoryById.get(categoryFilter);
-        if (
-          accountFilter !== 'all' &&
-          !(account ? idAliases(account) : [accountFilter]).includes(transaction.accountId ?? '')
-        )
-          return false;
         if (
           categoryFilter !== 'all' &&
           !(category ? idAliases(category) : [categoryFilter]).includes(
@@ -375,7 +392,7 @@ export default function AnalyticsPage() {
         if (typeFilter !== 'all' && transaction.type !== typeFilter) return false;
         return true;
       }),
-    [accountById, accountFilter, analyticsTransactions, categoryById, categoryFilter, typeFilter],
+    [analyticsTransactions, categoryById, categoryFilter, matchesAccount, typeFilter],
   );
 
   const result = React.useMemo(() => {
@@ -407,10 +424,8 @@ export default function AnalyticsPage() {
   const rangeRecords = React.useMemo(() => {
     if (!range) return [];
     return transactionState.records.filter((record) => {
-      if (accountById.get(String(record.accountId ?? ''))?.includeInAnalytics === false)
-        return false;
+      if (!matchesAccount(record)) return false;
       const occurredAt = Number(record.occurredAt ?? 0);
-      const account = accountById.get(accountFilter);
       const category = categoryById.get(categoryFilter);
       const validType =
         record.type === 'expense' ||
@@ -426,10 +441,6 @@ export default function AnalyticsPage() {
         occurredAt >= range.startAt &&
         occurredAt < range.endAt &&
         (typeFilter === 'all' || record.type === typeFilter) &&
-        (accountFilter === 'all' ||
-          (account ? idAliases(account) : [accountFilter]).includes(
-            String(record.accountId ?? ''),
-          )) &&
         (categoryFilter === 'all' ||
           (category ? idAliases(category) : [categoryFilter]).includes(
             String(record.categoryId ?? ''),
@@ -437,8 +448,7 @@ export default function AnalyticsPage() {
       );
     });
   }, [
-    accountById,
-    accountFilter,
+    matchesAccount,
     categoryById,
     categoryFilter,
     currency,
@@ -450,10 +460,10 @@ export default function AnalyticsPage() {
 
   const transactionCount = rangeRecords.length;
   const chartMax =
-    result?.buckets.reduce(
-      (maximum, bucket) => (bucket.amountMinor > maximum ? bucket.amountMinor : maximum),
-      0n,
-    ) ?? 0n;
+    result?.buckets.reduce((maximum, bucket) => {
+      const magnitude = bucket.amountMinor < 0n ? -bucket.amountMinor : bucket.amountMinor;
+      return magnitude > maximum ? magnitude : maximum;
+    }, 0n) ?? 0n;
   const chartValues =
     result?.buckets.map((bucket) =>
       chartMax > 0n ? Number((bucket.amountMinor * 10000n) / chartMax) / 100 : 0,
@@ -478,12 +488,15 @@ export default function AnalyticsPage() {
     result?.buckets.map((bucket) => chartDetailFormatter.format(bucket.startAt)) ?? [];
   const chartAmounts =
     result?.buckets.map((bucket) => formatMinor(bucket.amountMinor, currency)) ?? [];
+  const hasNegativeCategory =
+    result?.categoryBreakdown.some((item) => item.amountMinor < 0n) ?? false;
   const categoryAmounts =
     result?.categoryBreakdown.map((item) => formatMinor(item.amountMinor, currency)) ?? [];
   const categoryDetails = result
-    ? result.categoryBreakdown.map(
-        (item) =>
-          `${result.spentMinor > 0n ? Number((item.amountMinor * 1000n) / result.spentMinor) / 10 : 0}% of spending`,
+    ? result.categoryBreakdown.map((item) =>
+        !hasNegativeCategory && result.spentMinor > 0n
+          ? `${Number((item.amountMinor * 1000n) / result.spentMinor) / 10}% of spending`
+          : 'Net spending',
       )
     : [];
 
@@ -497,12 +510,19 @@ export default function AnalyticsPage() {
         ? result.spentMinor === 0n
           ? 'No spending in either period'
           : 'No spending in the previous period'
-        : `${result.spentMinor >= previous.spentMinor ? 'Up' : 'Down'} ${Number(((result.spentMinor >= previous.spentMinor ? result.spentMinor - previous.spentMinor : previous.spentMinor - result.spentMinor) * 100n) / previous.spentMinor)}% vs previous period`
+        : `${result.spentMinor >= previous.spentMinor ? 'Up' : 'Down'} ${Number(((result.spentMinor >= previous.spentMinor ? result.spentMinor - previous.spentMinor : previous.spentMinor - result.spentMinor) * 100n) / (previous.spentMinor < 0n ? -previous.spentMinor : previous.spentMinor))}% vs previous period`
       : '';
 
   const splitSpend = rangeRecords
-    .filter((record) => record.type === 'expense' && record.groupId)
-    .reduce((sum, item) => sum + amountAsBigInt(item.amountMinor), 0n);
+    .filter((record) => (record.type === 'expense' || record.type === 'refund') && record.groupId)
+    .reduce(
+      (sum, item) =>
+        sum +
+        (item.type === 'refund'
+          ? -amountAsBigInt(item.amountMinor)
+          : amountAsBigInt(item.amountMinor)),
+      0n,
+    );
   const settlementsInRange = settlementState.records.filter((item) => {
     const at = Number(item.occurredAt ?? 0);
     const groupId = String(item.groupId ?? '');
@@ -544,28 +564,20 @@ export default function AnalyticsPage() {
         const at = Number(record.occurredAt ?? 0);
         if (
           (record.status !== undefined && record.status !== 'posted') ||
-          record.type !== 'expense' ||
+          (record.type !== 'expense' && record.type !== 'refund') ||
           record.deletedAt !== undefined ||
           record.currency !== currency ||
           at < limitMonth.startAt ||
           at >= limitMonth.endAt ||
           !keys.includes(String(record.categoryId ?? '')) ||
-          accountById.get(String(record.accountId ?? ''))?.includeInAnalytics === false ||
-          (accountFilter !== 'all' &&
-            !(
-              accountById.get(accountFilter)
-                ? idAliases(accountById.get(accountFilter)!)
-                : [accountFilter]
-            ).includes(String(record.accountId ?? '')))
+          !matchesAccount(record)
         )
           return sum;
         return (
           sum +
-          amountAsBigInt(
-            accountFilter !== 'all' && record.accountAmountMinor !== undefined
-              ? record.accountAmountMinor
-              : record.amountMinor,
-          )
+          (record.type === 'refund'
+            ? -amountAsBigInt(record.amountMinor)
+            : amountAsBigInt(record.amountMinor))
         );
       }, 0n);
       return {
@@ -588,7 +600,8 @@ export default function AnalyticsPage() {
         (rule.template?.currency ??
           accountById.get(String(rule.template?.accountId ?? ''))?.currency ??
           profile?.defaultCurrency ??
-          'INR') === currency,
+          'INR') === currency &&
+        matchesAccount({ accountId: rule.template?.accountId }),
     )
     .slice(0, 4);
   const largestExpenses = rangeRecords
@@ -613,7 +626,7 @@ export default function AnalyticsPage() {
   }, [categoryById, rangeRecords]);
   const breakdownHref = (dimension: 'category' | 'account' | 'merchant', key: string) => {
     if (!range) return '/analytics';
-    return `/analytics/breakdown/${dimension}?${new URLSearchParams({ key, period, startAt: String(range.startAt), endAt: String(range.endAt) }).toString()}`;
+    return `/analytics/breakdown/${dimension}?${new URLSearchParams({ key, period, startAt: String(range.startAt), endAt: String(range.endAt), currency, account: accountFilter, category: categoryFilter, type: typeFilter }).toString()}`;
   };
   const coreError =
     transactionState.error ?? categoryState.error ?? accountState.error ?? profileState.error;
@@ -877,12 +890,27 @@ export default function AnalyticsPage() {
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
               title="Spending by category"
-              description={`Posted expenses · ${currency}`}
+              description={`Posted expenses less refunds · ${currency}`}
               chartType={categoryChartType}
               chartTypes={categoryChartTypes}
               onChartTypeChange={(value) => setCategoryChartType(value as 'donut' | 'bars')}
             >
-              {categoryChartType === 'donut' ? (
+              {hasNegativeCategory ? (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {result.categoryBreakdown.map((item) => (
+                    <Link
+                      key={item.id}
+                      className="finance-inline-link"
+                      href={breakdownHref('category', item.id)}
+                    >
+                      {item.label}: {formatMinor(item.amountMinor, currency)}
+                    </Link>
+                  ))}
+                  <Typography variant="caption">
+                    Negative amounts indicate refunds exceeded expenses in that category.
+                  </Typography>
+                </div>
+              ) : categoryChartType === 'donut' ? (
                 <BreakdownDonut
                   items={result.categoryBreakdown}
                   totalMinor={result.spentMinor}
@@ -918,7 +946,7 @@ export default function AnalyticsPage() {
           <section className="analytics-secondary-grid">
             <AnalyticsChartPanel
               title="Daily spending"
-              description={`${period === 'year' ? 'Monthly totals' : 'Posted expense totals'} · ${currency}`}
+              description={`${period === 'year' ? 'Monthly totals' : 'Posted expenses less refunds'} · ${currency}`}
               chartType={dailyChartType}
               chartTypes={dailyChartTypes}
               onChartTypeChange={(value) => setDailyChartType(value as 'bars' | 'line')}
@@ -952,20 +980,20 @@ export default function AnalyticsPage() {
               <div>
                 <Typography variant="bodyLarge">Accounts & balances</Typography>
                 <Typography variant="caption">
-                  Current balances and expense share · {currency}
+                  Current balances and net spending · {currency}
                 </Typography>
               </div>
               {accountState.records.filter(
                 (account) =>
                   !account.archivedAt &&
-                  account.includeInAnalytics !== false &&
+                  matchesAccount({ accountId: idOf(account) }) &&
                   (account.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
               ).length ? (
                 accountState.records
                   .filter(
                     (account) =>
                       !account.archivedAt &&
-                      account.includeInAnalytics !== false &&
+                      matchesAccount({ accountId: idOf(account) }) &&
                       (account.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
                   )
                   .map((account) => {
@@ -1001,7 +1029,7 @@ export default function AnalyticsPage() {
                             : formatMinor(balance, currency)}
                         </Typography>
                         <Typography variant="caption">
-                          {balance === null ? 'Posted expenses' : 'Balance'}
+                          {balance === null ? 'Net spending' : 'Balance'}
                         </Typography>
                         <Typography variant="caption" style={{ textAlign: 'right' }}>
                           {formatMinor(expense, currency)} spent
@@ -1184,7 +1212,7 @@ export default function AnalyticsPage() {
                 />
               )}
               <Typography variant="caption">
-                Total shared expenses {formatMinor(splitSpend, currency)} · settlements{' '}
+                Net shared expenses {formatMinor(splitSpend, currency)} · settlements{' '}
                 {formatMinor(settledMinor, currency)}
               </Typography>
             </Card>
@@ -1240,7 +1268,7 @@ export default function AnalyticsPage() {
             <Card style={{ display: 'grid', alignContent: 'start', gap: 10, padding: 15 }}>
               <div>
                 <Typography variant="bodyLarge">Top merchants</Typography>
-                <Typography variant="caption">Posted expenses · {currency}</Typography>
+                <Typography variant="caption">Posted expenses less refunds · {currency}</Typography>
               </div>
               {result.merchantBreakdown.length ? (
                 result.merchantBreakdown.slice(0, 7).map((item) => (
@@ -1280,7 +1308,7 @@ export default function AnalyticsPage() {
                   {result.categoryBreakdown.map((item, index) => {
                     const count = categoryCounts.get(item.id) ?? 0;
                     const share =
-                      result.spentMinor > 0n
+                      !hasNegativeCategory && result.spentMinor > 0n
                         ? Number((item.amountMinor * 1000n) / result.spentMinor) / 10
                         : 0;
                     return (
@@ -1304,7 +1332,8 @@ export default function AnalyticsPage() {
                         <span>
                           <Typography variant="small">{item.label}</Typography>
                           <Typography variant="caption">
-                            {count} transactions · {share}%
+                            {count} expenses
+                            {!hasNegativeCategory && result.spentMinor > 0n ? ` · ${share}%` : ''}
                           </Typography>
                         </span>
                         <Typography variant="small">
