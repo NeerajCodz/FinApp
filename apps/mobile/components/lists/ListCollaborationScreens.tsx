@@ -1193,7 +1193,14 @@ function AddTransactionsSheet({
   onAdded: () => void;
 }) {
   const { tokens } = useTheme();
-  const transactions = useQuery(api.lists.queries.transactionsForPicker, {});
+  const [hasOpened, setHasOpened] = React.useState(false);
+  const transactions = useQuery(
+    api.lists.queries.transactionsForPicker,
+    visible || hasOpened ? {} : 'skip',
+  );
+  React.useEffect(() => {
+    if (visible) setHasOpened(true);
+  }, [visible]);
   const addItems = useMutation(api.lists.mutations.addItems);
   const [search, setSearch] = React.useState('');
   const [selected, setSelected] = React.useState<string[]>([]);

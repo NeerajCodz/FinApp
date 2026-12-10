@@ -1,5 +1,9 @@
 # Mobile app (@finapp/mobile)
 
+## Unreleased
+
+- Defer loading the transaction picker until it is opened.
+
 ## 1.13.4
 
 - Improve list analytics, sharing, and editing layouts on mobile.
