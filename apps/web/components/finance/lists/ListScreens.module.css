@@ -246,6 +246,13 @@
 }
 
 .transactionAmount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: min(45vw, 230px);
+  min-width: 0;
+  overflow-x: auto;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -430,9 +437,11 @@
 .categoryIcon {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 11px;
+  background: var(--finapp-surface-subtle);
   color: var(--list-muted);
 }
 
@@ -441,6 +450,10 @@
   grid-template-columns: minmax(260px, 0.85fr) minmax(320px, 1.15fr);
   align-items: start;
   gap: 12px;
+}
+
+.editGrid {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .fieldGroup {
@@ -482,6 +495,36 @@
 
 .shareDialog {
   width: min(100%, 43rem);
+}
+
+.shareContent {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  color: var(--list-fg);
+}
+
+.shareDialog {
+  max-width: calc(100vw - 2.5rem);
+  max-height: min(90dvh, 52rem);
+}
+
+.linkCreation {
+  grid-template-columns: minmax(150px, 1fr) minmax(190px, 1.3fr) auto;
+}
+
+.loadingPage {
+  display: grid;
+  min-height: 70vh;
+  place-items: center;
+}
+
+.loadingState {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+  color: var(--list-muted);
 }
 
 .footerActions {
@@ -611,6 +654,28 @@
   min-width: 0;
 }
 
+.analyticsSummary > section {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.analyticsSummary article {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.analyticsSummary article > span,
+.analyticsSummary article > p {
+  grid-column: 1;
+  grid-row: auto;
+}
+
+.analyticsSummary article > p:nth-of-type(2) {
+  font-size: clamp(17px, 1.7vw, 24px);
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
 .peopleRows {
   margin: 0;
 }
@@ -628,6 +693,26 @@
 .peopleRows dd {
   margin: 0;
   color: var(--list-muted);
+}
+
+.peopleRows dd {
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+@media (max-width: 760px) {
+  .analyticsSummary > section {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .linkCreation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .linkCreation .selectControl {
+    grid-column: auto;
+    grid-row: auto;
+  }
 }
 
 @media (max-width: 520px) {

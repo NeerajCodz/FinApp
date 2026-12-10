@@ -1,5 +1,10 @@
 # Web app (@finapp/web)
 
+## 1.13.4
+
+- Fix responsive list analytics, sharing, and editing layouts.
+- Improve shared-list loading and transaction row readability.
+
 ## 1.13.3
 
 - Capture MCP server-start and protocol failures without logging credentials or financial data.

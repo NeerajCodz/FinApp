@@ -15,6 +15,7 @@ import {
 } from 'react';
 import {
   Archive,
+  ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
   ChartNoAxesCombined,
@@ -48,6 +49,7 @@ import {
   Textarea,
   useTheme,
 } from '@finapp/ui/web';
+import { Illustration } from '@finapp/ui/illustrations';
 import { EntityColorPicker, EntityIcon, EntityIconPicker } from '@finapp/ui/finance';
 import {
   isListShared,
@@ -103,6 +105,12 @@ function formatDate(value: number | undefined) {
     new Date(value),
   );
 }
+
+const transactionDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
 
 function localDateInput(value?: number) {
   if (value === undefined) return '';
@@ -604,7 +612,6 @@ export function ListFormScreen({ listId }: { listId?: string }) {
     setColor(list.color ?? '#8CCF32');
     setShowCategory(list.showCategory);
     setShowDateTime(list.showDateTime);
-    setSelectedIds(list.items.map((item) => item.id));
   }, [list, listId]);
 
   const filteredTransactions = useMemo(() => {
@@ -634,7 +641,6 @@ export function ListFormScreen({ listId }: { listId?: string }) {
           color,
           showCategory,
           showDateTime,
-          transactionIds: selectedIds,
         });
         router.push(`/lists/${encodeURIComponent(id)}`);
       } else {
@@ -697,7 +703,11 @@ export function ListFormScreen({ listId }: { listId?: string }) {
           </Button>
         }
       />
-      <form id="list-form" onSubmit={(event) => void save(event)} className={s.formGrid}>
+      <form
+        id="list-form"
+        onSubmit={(event) => void save(event)}
+        className={`${s.formGrid} ${id ? s.editGrid : ''}`}
+      >
         <section className={`${s.surface} ${s.formFields}`}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <IconTile icon={icon} color={color} size={52} />
@@ -826,13 +836,6 @@ export function ListFormScreen({ listId }: { listId?: string }) {
           </section>
         ) : null}
       </form>
-      <style jsx>{`
-        @media (max-width: 760px) {
-          form {
-            grid-template-columns: 1fr !important;
-          }
-        }
-      `}</style>
     </main>
   );
 }
@@ -939,7 +942,7 @@ function ShareDialog({
 
   return (
     <Dialog visible={open} onClose={onClose} title="Share list" className={s.shareDialog}>
-      <div className={s.page} style={{ ...vars, width: '100%', padding: 0 }}>
+      <div className={s.shareContent} style={vars}>
         <div className={s.detailTitleRow}>
           <IconTile icon={list.icon} color={list.color} shared={isListShared(list)} size={40} />
           <div className={s.rowCopy}>
@@ -1076,7 +1079,7 @@ function ShareDialog({
             <h3 className={s.sectionTitle}>General access</h3>
             <span className={s.muted}>Anyone with a link</span>
           </div>
-          <div className={s.addPerson}>
+          <div className={`${s.addPerson} ${s.linkCreation}`}>
             <RowSelect
               value={linkRole}
               label="Link permission"
@@ -1491,60 +1494,74 @@ export function ListTransactionSection({
       ) : null}
       {filtered.length ? (
         <div className={s.transactions}>
-          {filtered.map((item) => (
-            <div className={s.transactionRow} key={item.id}>
-              <div className={s.transactionMain}>
-                {showCategory && item.categoryName ? (
-                  <span className={s.categoryIcon} aria-label={item.categoryName}>
-                    <EntityIcon
-                      value={item.categoryIcon ?? 'phosphor:Tag'}
-                      size={16}
-                      color={tokens.foregroundMuted}
-                    />
+          {filtered.map((item) => {
+            const positive =
+              item.type === 'income' ||
+              item.type === 'refund' ||
+              (item.type !== 'expense' && item.amountMinor >= 0n);
+            const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
+            const Direction = positive ? ArrowDownLeft : ArrowUpRight;
+            return (
+              <div className={s.transactionRow} key={item.id}>
+                <div className={s.transactionMain}>
+                  {showCategory && (item.categoryName || item.categoryIcon) ? (
+                    <span className={s.categoryIcon} aria-hidden="true">
+                      <EntityIcon
+                        value={item.categoryIcon ?? 'phosphor:Tag'}
+                        size={19}
+                        color={tokens.foregroundMuted}
+                      />
+                    </span>
+                  ) : null}
+                  <span className={s.transactionCopy}>
+                    <strong className={s.transactionTitle}>{item.title}</strong>
+                    <small className={s.transactionMeta}>
+                      {showCategory && item.categoryName ? item.categoryName : item.type}
+                      {showDateTime && item.occurredAt !== undefined
+                        ? ` · ${transactionDateFormatter.format(new Date(item.occurredAt))}`
+                        : ''}
+                    </small>
                   </span>
-                ) : null}
-                <span className={s.transactionCopy}>
-                  <strong className={s.transactionTitle}>{item.title}</strong>
-                  <small className={s.transactionMeta}>
-                    {showCategory && item.categoryName ? `${item.categoryName} · ` : ''}
-                    {item.type}
-                    {showDateTime && item.occurredAt !== undefined
-                      ? ` · ${formatDate(item.occurredAt)}`
-                      : ''}
-                  </small>
-                </span>
-              </div>
-              <strong className={s.transactionAmount}>
-                {formatMinor(item.amountMinor, item.currency)}
-              </strong>
-              {listId && item.canRemove ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Remove ${item.title} from this list`}
-                  disabled={pending === item.id}
-                  onPress={async () => {
-                    setPending(item.id);
-                    try {
-                      await removeItem({
-                        listId,
-                        itemId: item.id as Id<'transactionListItems'>,
-                        ...(linkToken ? { linkToken } : {}),
-                      });
-                    } catch {
-                      window.alert('This transaction can no longer be removed from the list.');
-                    } finally {
-                      setPending('');
-                    }
-                  }}
+                </div>
+                <strong
+                  className={s.transactionAmount}
+                  style={{ color: positive ? tokens.income : tokens.expense }}
                 >
-                  <X size={15} />
-                </Button>
-              ) : (
-                <span />
-              )}
-            </div>
-          ))}
+                  <Direction size={15} aria-hidden="true" />
+                  <span>
+                    {positive ? '+' : '−'}
+                    {formatMinor(amount, item.currency)}
+                  </span>
+                </strong>
+                {listId && item.canRemove ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove ${item.title} from this list`}
+                    disabled={pending === item.id}
+                    onPress={async () => {
+                      setPending(item.id);
+                      try {
+                        await removeItem({
+                          listId,
+                          itemId: item.id as Id<'transactionListItems'>,
+                          ...(linkToken ? { linkToken } : {}),
+                        });
+                      } catch {
+                        window.alert('This transaction can no longer be removed from the list.');
+                      } finally {
+                        setPending('');
+                      }
+                    }}
+                  >
+                    <X size={15} />
+                  </Button>
+                ) : (
+                  <span />
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : (
         <EmptyState
@@ -1697,9 +1714,10 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
 
   if (list === undefined)
     return (
-      <main className={s.page} style={vars}>
-        <section className={s.surface} role="status">
-          Loading list…
+      <main className={`${s.page} ${s.loadingPage}`} style={vars}>
+        <section className={s.loadingState} role="status">
+          <Illustration scene="invitation" size={180} />
+          <strong>{linkToken ? 'Opening shared list…' : 'Loading list…'}</strong>
         </section>
       </main>
     );
@@ -1926,9 +1944,10 @@ export function PublicListScreen({ token }: { token: string }) {
 
   if (list === undefined)
     return (
-      <main className={s.page} style={vars}>
-        <section className={s.surface} role="status">
-          Opening shared list…
+      <main className={`${s.page} ${s.loadingPage}`} style={vars}>
+        <section className={s.loadingState} role="status">
+          <Illustration scene="invitation" size={180} />
+          <strong>Opening shared list…</strong>
         </section>
       </main>
     );

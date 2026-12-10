@@ -6,12 +6,7 @@ import { ArrowLeft, ChartNoAxesCombined } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import {
-  AnalyticsChartPanel,
-  AnalyticsSummary,
-  BreakdownDonut,
-  CashFlowChart,
-} from '@finapp/ui/analytics';
+import { AnalyticsChartPanel, BreakdownDonut, CashFlowChart } from '@finapp/ui/analytics';
 import { ColumnChart, compactMoney, fullMoney } from '@finapp/ui/charts';
 import { listCashFlowAmounts, type ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
 import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
@@ -124,29 +119,43 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
           />
         ) : null}
       </View>
-      <AnalyticsSummary
-        metrics={[
-          {
-            label: 'Income',
-            value: money(summary.incomeMinor),
-            icon: 'income',
-            color: tokens.income,
-          },
-          {
-            label: 'Expenses',
-            value: money(summary.expenseMinor),
-            icon: 'spent',
-            color: tokens.expense,
-          },
-          { label: 'Net', value: money(summary.netMinor), icon: 'net', color: tokens.foreground },
-          {
-            label: 'Transactions',
-            value: String(items.length),
-            icon: 'transactions',
-            color: tokens.primary,
-          },
-        ]}
-      />
+      <View accessibilityLabel="Analytics summary" style={{ gap: 8 }}>
+        {[
+          { label: 'Income', value: money(summary.incomeMinor), color: tokens.income },
+          { label: 'Expenses', value: money(summary.expenseMinor), color: tokens.expense },
+          { label: 'Net', value: money(summary.netMinor), color: tokens.foreground },
+          { label: 'Transactions', value: String(items.length), color: tokens.primary },
+        ].map((metric) => (
+          <View
+            key={metric.label}
+            accessible
+            accessibilityLabel={`${metric.label}, ${metric.value}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: 14,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: tokens.borderSubtle,
+              backgroundColor: tokens.surfaceSubtle,
+            }}
+          >
+            <Typography variant="caption" style={{ flexShrink: 0 }}>
+              {metric.label}
+            </Typography>
+            <Typography
+              variant="bodyLarge"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{ color: metric.color, flexShrink: 1, textAlign: 'right' }}
+            >
+              {metric.value}
+            </Typography>
+          </View>
+        ))}
+      </View>
       <AnalyticsChartPanel
         title="Cash flow"
         description="Income includes refunds. Transfers and adjustments appear in transaction activity."

@@ -104,29 +104,31 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
           />
         ) : null}
       </div>
-      <AnalyticsSummary
-        metrics={[
-          {
-            label: 'Income',
-            value: money(summary.incomeMinor),
-            icon: 'income',
-            color: tokens.income,
-          },
-          {
-            label: 'Expenses',
-            value: money(summary.expenseMinor),
-            icon: 'spent',
-            color: tokens.expense,
-          },
-          { label: 'Net', value: money(summary.netMinor), icon: 'net', color: tokens.foreground },
-          {
-            label: 'Transactions',
-            value: String(items.length),
-            icon: 'transactions',
-            color: tokens.primary,
-          },
-        ]}
-      />
+      <div className={s.analyticsSummary}>
+        <AnalyticsSummary
+          metrics={[
+            {
+              label: 'Income',
+              value: money(summary.incomeMinor),
+              icon: 'income',
+              color: tokens.income,
+            },
+            {
+              label: 'Expenses',
+              value: money(summary.expenseMinor),
+              icon: 'spent',
+              color: tokens.expense,
+            },
+            { label: 'Net', value: money(summary.netMinor), icon: 'net', color: tokens.foreground },
+            {
+              label: 'Transactions',
+              value: String(items.length),
+              icon: 'transactions',
+              color: tokens.primary,
+            },
+          ]}
+        />
+      </div>
       <div className={s.analyticsGrid}>
         <AnalyticsChartPanel
           title="Cash flow"

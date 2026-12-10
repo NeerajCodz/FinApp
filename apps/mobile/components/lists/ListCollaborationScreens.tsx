@@ -7,6 +7,7 @@ import {
   Switch,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -15,6 +16,7 @@ import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import {
   Archive,
   ArrowLeft,
+  ArrowDownLeft,
   ArrowUpRight,
   ChartNoAxesCombined,
   Pencil,
@@ -40,6 +42,7 @@ import {
   useTheme,
 } from '@finapp/ui/native';
 import { EntityIcon } from '@finapp/ui/finance';
+import { Illustration } from '@finapp/ui/illustrations';
 import {
   isListShared,
   listRole,
@@ -696,6 +699,7 @@ function ListShareSheet({
   onClose: () => void;
 }) {
   const { tokens } = useTheme();
+  const { height } = useWindowDimensions();
   const setMember = useMutation(api.lists.mutations.setMember);
   const removeMember = useMutation(api.lists.mutations.removeMember);
   const createLink = useMutation(api.lists.mutations.createLink);
@@ -801,7 +805,7 @@ function ListShareSheet({
   return (
     <Sheet visible={visible} onClose={onClose} title="Share list">
       <ScrollView
-        style={{ maxHeight: 650 }}
+        style={{ maxHeight: Math.max(180, height - 160) }}
         contentContainerStyle={{ gap: 17, paddingBottom: 8 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -824,7 +828,13 @@ function ListShareSheet({
               return (
                 <View
                   key={recipientValue || name}
-                  style={{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 9 }}
+                  style={{
+                    minHeight: 58,
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 9,
+                  }}
                 >
                   {member.avatarUrl ? (
                     <Image
@@ -845,7 +855,7 @@ function ListShareSheet({
                       <UserRound size={17} color={tokens.foregroundMuted} />
                     </View>
                   )}
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flexGrow: 1, flexBasis: '55%', minWidth: 0, gap: 2 }}>
                     <Typography variant="small" numberOfLines={1}>
                       {name}
                     </Typography>
@@ -900,8 +910,8 @@ function ListShareSheet({
           ) : (
             <Typography variant="caption">No one else has direct access yet.</Typography>
           )}
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-            <View style={{ flex: 1, gap: 5 }}>
+          <View style={{ gap: 8 }}>
+            <View style={{ gap: 5 }}>
               <Typography variant="caption">Add a person</Typography>
               <TextInput
                 value={recipient}
@@ -923,25 +933,27 @@ function ListShareSheet({
                 }}
               />
             </View>
-            <NativeSelect
-              label="New person access"
-              hideLabel
-              value={memberRole}
-              onChange={(value) => setMemberRole(value as ListRole)}
-              options={[
-                { label: 'Viewer', value: 'viewer' },
-                { label: 'Editor', value: 'editor' },
-                { label: 'Owner', value: 'owner' },
-              ]}
-              style={{ width: 126 }}
-            />
-            <Button
-              size="sm"
-              disabled={!recipient.trim() || busy.length > 0}
-              onPress={() => void addPerson()}
-            >
-              Add
-            </Button>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+              <NativeSelect
+                label="New person access"
+                hideLabel
+                value={memberRole}
+                onChange={(value) => setMemberRole(value as ListRole)}
+                options={[
+                  { label: 'Viewer', value: 'viewer' },
+                  { label: 'Editor', value: 'editor' },
+                  { label: 'Owner', value: 'owner' },
+                ]}
+                style={{ flex: 1 }}
+              />
+              <Button
+                size="sm"
+                disabled={!recipient.trim() || busy.length > 0}
+                onPress={() => void addPerson()}
+              >
+                Add
+              </Button>
+            </View>
           </View>
           <View
             style={{
@@ -982,7 +994,7 @@ function ListShareSheet({
               <Typography variant="caption">Anyone with the URL can open this list</Typography>
             </View>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ gap: 8 }}>
             <NativeSelect
               label="Link access"
               hideLabel
@@ -992,7 +1004,7 @@ function ListShareSheet({
                 { label: 'Viewer', value: 'viewer' },
                 { label: 'Editor', value: 'editor' },
               ]}
-              style={{ flex: 1 }}
+              style={{ width: '100%' }}
             />
             <NativeSelect
               label="Link expiration"
@@ -1005,7 +1017,7 @@ function ListShareSheet({
                 { label: '7 days', value: '7d' },
                 { label: '30 days', value: '30d' },
               ]}
-              style={{ flex: 1 }}
+              style={{ width: '100%' }}
             />
           </View>
           <Button
@@ -1028,13 +1040,12 @@ function ListShareSheet({
             >
               <View
                 style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
                   gap: 8,
                 }}
               >
-                <View style={{ flex: 1 }}>
+                <View style={{ alignSelf: 'stretch' }}>
                   <Typography variant="small">Legacy view link</Typography>
                   <Typography variant="caption">Anyone with the link can view</Typography>
                 </View>
@@ -1084,13 +1095,13 @@ function ListShareSheet({
               >
                 <View
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
                     justifyContent: 'space-between',
                     gap: 8,
                   }}
                 >
-                  <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ alignSelf: 'stretch', gap: 2 }}>
                     <Typography variant="small">
                       Anyone with the link · {link.role === 'viewer' ? 'Viewer' : 'Editor'}
                     </Typography>
@@ -1111,7 +1122,14 @@ function ListShareSheet({
                     Copy or share
                   </Button>
                 </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'flex-start',
+                    gap: 7,
+                  }}
+                >
                   <NativeSelect
                     label="Link permission"
                     hideLabel
@@ -1121,7 +1139,7 @@ function ListShareSheet({
                       { label: 'Viewer', value: 'viewer' },
                       { label: 'Editor', value: 'editor' },
                     ]}
-                    style={{ flex: 1 }}
+                    style={{ minWidth: 126, flexGrow: 1 }}
                   />
                   <Button
                     size="sm"
@@ -1397,9 +1415,8 @@ export function ListTransactionSection({
                 ]}
               />
             ) : null}
-            <NativeSelect
-              label="Sort transactions"
-              hideLabel
+            <FilterSheet
+              label="Sort"
               value={sort}
               onChange={setSort}
               options={[
@@ -1418,55 +1435,91 @@ export function ListTransactionSection({
         </>
       ) : null}
       {rows.length ? (
-        rows.map((item) => (
-          <View
-            key={item.id}
-            style={{
-              minHeight: 60,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              borderBottomWidth: 1,
-              borderBottomColor: tokens.borderSubtle,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Typography variant="bodyLarge" numberOfLines={1}>
-                {item.title}
-              </Typography>
-              {showCategory && item.categoryName ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  {item.categoryIcon ? (
-                    <EntityIcon
-                      value={item.categoryIcon}
-                      size={14}
-                      color={tokens.foregroundMuted}
-                    />
-                  ) : null}
-                  <Typography variant="caption" numberOfLines={1}>
-                    {item.categoryName}
-                  </Typography>
+        rows.map((item) => {
+          const incoming = item.type === 'income' || item.type === 'refund';
+          const outgoing = item.type === 'expense';
+          const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
+          const amountColor = incoming
+            ? tokens.income
+            : outgoing
+              ? tokens.expense
+              : tokens.transfer;
+          return (
+            <View
+              key={item.id}
+              style={{
+                minHeight: 60,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                borderBottomWidth: 1,
+                borderBottomColor: tokens.borderSubtle,
+              }}
+            >
+              {showCategory && item.categoryIcon ? (
+                <View
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: tokens.surfaceSubtle,
+                  }}
+                >
+                  <EntityIcon value={item.categoryIcon} size={20} color={tokens.foregroundMuted} />
                 </View>
               ) : null}
-              {showDateTime && item.occurredAt ? (
-                <Typography variant="caption">
-                  {new Date(item.occurredAt).toLocaleString()}
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Typography variant="bodyLarge" numberOfLines={1}>
+                  {item.title}
                 </Typography>
+                {showCategory && item.categoryName ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Typography variant="caption" numberOfLines={1}>
+                      {item.categoryName}
+                    </Typography>
+                  </View>
+                ) : null}
+                {showDateTime && item.occurredAt ? (
+                  <Typography variant="caption">
+                    {new Date(item.occurredAt).toLocaleDateString('en-GB', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </Typography>
+                ) : null}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 3 }}>
+                {incoming ? (
+                  <ArrowDownLeft size={14} color={amountColor} />
+                ) : outgoing ? (
+                  <ArrowUpRight size={14} color={amountColor} />
+                ) : null}
+                <Typography
+                  variant="small"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={{ color: amountColor, flexShrink: 1 }}
+                >
+                  {incoming ? '+' : outgoing ? '−' : item.amountMinor < 0n ? '−' : ''}
+                  {formatMinor(amount, item.currency)}
+                </Typography>
+              </View>
+              {item.canRemove && onRemove ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove transaction from list"
+                  onPress={() => onRemove(item.id)}
+                  style={{ padding: 7 }}
+                >
+                  <X size={16} color={tokens.foregroundMuted} />
+                </TouchableOpacity>
               ) : null}
             </View>
-            <Typography variant="small">{formatMinor(item.amountMinor, item.currency)}</Typography>
-            {item.canRemove && onRemove ? (
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Remove transaction from list"
-                onPress={() => onRemove(item.id)}
-                style={{ padding: 7 }}
-              >
-                <X size={16} color={tokens.foregroundMuted} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        ))
+          );
+        })
       ) : (
         <Typography variant="caption">
           {items.length
@@ -1772,7 +1825,10 @@ export function PublicListScreen({ token }: { token: string }) {
           backgroundColor: tokens.background,
         }}
       >
-        <Typography variant="small">Loading shared list…</Typography>
+        <Illustration scene="invitation" size={156} />
+        <Typography variant="small" accessibilityLiveRegion="polite">
+          Loading shared list…
+        </Typography>
       </View>
     );
   if (!list)

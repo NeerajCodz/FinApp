@@ -1,5 +1,10 @@
 # Mobile app (@finapp/mobile)
 
+## 1.13.4
+
+- Improve list analytics, sharing, and editing layouts on mobile.
+- Improve shared-list loading and transaction row readability.
+
 ## 1.13.2
 
 - Restore owner actions and correct shared badges and access labels.
