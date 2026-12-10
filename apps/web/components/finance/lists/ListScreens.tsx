@@ -1598,6 +1598,7 @@ export function ListTransactionSection({
   linkToken,
   showDateTime,
   showCategory,
+  sort: controlledSort,
   action,
 }: {
   items: readonly ListItem[];
@@ -1605,21 +1606,23 @@ export function ListTransactionSection({
   linkToken?: string;
   showDateTime?: boolean;
   showCategory?: boolean;
+  sort?: string;
   action?: ReactNode;
 }) {
   const vars = useListVars();
   const removeItem = useMutation(api.lists.mutations.removeItem);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [sort, setSort] = useState(showDateTime ? 'date-desc' : 'name');
+  const [localSort, setSort] = useState(showDateTime ? 'date-desc' : 'name');
+  const sort = controlledSort ?? localSort;
   const [pending, setPending] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!showDateTime && sort.startsWith('date-')) setSort('name');
-  }, [showDateTime, sort]);
+    if (!showDateTime && localSort.startsWith('date-')) setSort('name');
+  }, [showDateTime, localSort]);
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     const rows = items.filter((item) => {
@@ -1631,6 +1634,7 @@ export function ListTransactionSection({
           .includes(term);
       return matchesType && matchesSearch;
     });
+    if (controlledSort !== undefined) return rows;
     return rows.sort((a, b) => {
       if (showDateTime && sort === 'date-asc') return (a.occurredAt ?? 0) - (b.occurredAt ?? 0);
       if (sort === 'amount-desc') return Number(b.amountMinor - a.amountMinor);
@@ -1639,7 +1643,7 @@ export function ListTransactionSection({
       if (showDateTime && sort === 'date-desc') return (b.occurredAt ?? 0) - (a.occurredAt ?? 0);
       return a.title.localeCompare(b.title);
     });
-  }, [items, search, typeFilter, sort, showDateTime, showCategory]);
+  }, [items, search, typeFilter, sort, controlledSort, showDateTime, showCategory]);
   const detail = items.find((item) => item.id === detailId);
   const removableSelected = items.filter((item) => item.canRemove && selected.includes(item.id));
 
@@ -1730,7 +1734,7 @@ export function ListTransactionSection({
           {error}
         </p>
       ) : null}
-      {items.length > 0 ? (
+      {items.length > 0 && controlledSort === undefined ? (
         <div className={s.transactionFilters}>
           <SearchField
             className={s.compactSearch}
@@ -1789,9 +1793,13 @@ export function ListTransactionSection({
         </div>
       ) : (
         <EmptyState
-          title={items.length ? 'No matching transactions' : 'No transactions yet'}
+          title={
+            items.length || controlledSort !== undefined
+              ? 'No matching transactions'
+              : 'No transactions yet'
+          }
           detail={
-            items.length
+            items.length || controlledSort !== undefined
               ? 'Try another search or filter.'
               : 'Transactions added to this list will appear here.'
           }

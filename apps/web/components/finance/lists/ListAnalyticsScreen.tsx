@@ -65,8 +65,27 @@ export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsR
 
 function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
   const { tokens } = useTheme();
-  const { currencies, currency, setCurrency, years, year, setYear, items, summary } =
-    useListAnalytics(list);
+  const {
+    currencies,
+    currency,
+    setCurrency,
+    periods,
+    period,
+    setPeriod,
+    types,
+    typeFilter,
+    setTypeFilter,
+    categories,
+    categoryFilter,
+    setCategoryFilter,
+    contributors,
+    contributorFilter,
+    setContributorFilter,
+    sort,
+    setSort,
+    items,
+    summary,
+  } = useListAnalytics(list);
   const money = (minor: bigint) => formatMinor(minor, currency);
 
   if (!currencies.length) {
@@ -82,27 +101,57 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
   return (
     <>
       <div className={s.analyticsFilters}>
-        {currencies.length > 1 ? (
+        <Select
+          label="Currency"
+          value={currency}
+          onChange={setCurrency}
+          options={currencies.map((value) => ({ label: value, value }))}
+        />
+        {list.showDateTime ? (
+          <Select label="Period" value={period} onChange={setPeriod} options={periods} />
+        ) : null}
+        <Select
+          label="Type"
+          value={typeFilter}
+          onChange={setTypeFilter}
+          options={[{ value: 'all', label: 'All types' }, ...types]}
+        />
+        {list.showCategory ? (
           <Select
-            label="Currency"
-            value={currency}
-            onChange={setCurrency}
-            options={currencies.map((value) => ({ label: value, value }))}
-          />
-        ) : (
-          <span className={s.muted}>{currency}</span>
-        )}
-        {years.length ? (
-          <Select
-            label="Period"
-            value={year}
-            onChange={setYear}
+            label="Category"
+            value={categoryFilter}
+            onChange={setCategoryFilter}
             options={[
-              { label: 'All time', value: 'all' },
-              ...years.map((value) => ({ label: String(value), value: String(value) })),
+              { value: 'all', label: 'All categories' },
+              ...categories.map((value) => ({ value, label: value })),
             ]}
           />
         ) : null}
+        <Select
+          label="Contributor"
+          value={contributorFilter}
+          onChange={setContributorFilter}
+          options={[
+            { value: 'all', label: 'All contributors' },
+            ...contributors.map((value) => ({ value, label: value })),
+          ]}
+        />
+        <Select
+          label="Sort"
+          value={sort}
+          onChange={setSort}
+          options={[
+            ...(list.showDateTime
+              ? [
+                  { value: 'date-desc', label: 'Newest first' },
+                  { value: 'date-asc', label: 'Oldest first' },
+                ]
+              : []),
+            { value: 'amount-desc', label: 'Amount · high to low' },
+            { value: 'amount-asc', label: 'Amount · low to high' },
+            { value: 'name', label: 'Name' },
+          ]}
+        />
       </div>
       <div className={s.analyticsSummary}>
         <AnalyticsSummary
@@ -208,6 +257,7 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
       </AnalyticsChartPanel>
       <ListTransactionSection
         items={items}
+        sort={sort}
         showDateTime={list.showDateTime}
         showCategory={list.showCategory}
       />

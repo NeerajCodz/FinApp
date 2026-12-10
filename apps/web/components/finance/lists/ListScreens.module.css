@@ -832,16 +832,22 @@
   gap: 16px;
 }
 
-.analyticsHeader,
-.analyticsFilters {
+.analyticsHeader {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }
 
+.analyticsFilters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+
 .analyticsFilters > div {
-  min-width: 140px;
+  min-width: 0;
 }
 
 .backLink {
@@ -884,9 +890,8 @@
 
 .analyticsSummary article > p:nth-of-type(2) {
   font-size: clamp(17px, 1.7vw, 24px);
-  white-space: nowrap;
-  overflow-x: auto;
-  overflow-wrap: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .peopleRows {
@@ -909,8 +914,7 @@
 }
 
 .peopleRows dd {
-  white-space: nowrap;
-  overflow-x: auto;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {

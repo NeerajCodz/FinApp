@@ -3,6 +3,7 @@
 ## 1.13.4
 
 - Improve account balance, cash-flow, and detail layouts on web and mobile.
+- Add shared filtering and sorting for list analytics.
 
 ## 1.13.2
 

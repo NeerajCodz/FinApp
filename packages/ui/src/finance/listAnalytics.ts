@@ -48,33 +48,96 @@ function addFlow(target: MoneyTotals, flow: MoneyTotals) {
   target.expenseMinor += flow.expenseMinor;
 }
 
-export function selectListAnalyticsItems(list: ListAnalyticsData, currency: string, year: string) {
-  return list.items
-    .filter(
-      (item) =>
+export type ListAnalyticsSort = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc' | 'name';
+
+export type ListAnalyticsFilters = {
+  currency: string;
+  period: string;
+  typeFilter: string;
+  categoryFilter: string;
+  contributorFilter: string;
+  sort: ListAnalyticsSort;
+};
+
+function dateParts(timestamp: number | undefined) {
+  if (timestamp === undefined || !Number.isFinite(timestamp)) return undefined;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return undefined;
+  const year = String(date.getUTCFullYear());
+  return { year, month: `${year}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`, date };
+}
+
+export function listAnalyticsOptions(list: ListAnalyticsData, currency: string) {
+  const items = list.items.filter((item) => item.currency === currency);
+  const dates = list.showDateTime
+    ? items.map((item) => dateParts(item.occurredAt)).filter((date) => date !== undefined)
+    : [];
+  const years = [...new Set(dates.map((date) => date.year))].sort().reverse();
+  const months = [...new Set(dates.map((date) => date.month))].sort().reverse();
+  const formatter = new Intl.DateTimeFormat(undefined, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  return {
+    periods: [
+      { value: 'all', label: 'All time' },
+      ...years.map((year) => ({ value: year, label: year })),
+      ...months.map((month) => ({
+        value: month,
+        label: formatter.format(dates.find((date) => date.month === month)!.date),
+      })),
+    ],
+    types: [...new Set(items.map((item) => item.type))].sort().map((value) => ({
+      value,
+      label: typeLabels[value] ?? value,
+    })),
+    categories: list.showCategory
+      ? [...new Set(items.flatMap((item) => (item.categoryName ? [item.categoryName] : [])))].sort()
+      : [],
+    contributors: [
+      ...new Set(items.flatMap((item) => (item.contributor ? [item.contributor] : []))),
+    ].sort(),
+  };
+}
+
+export function selectListAnalyticsItems(list: ListAnalyticsData, filters: ListAnalyticsFilters) {
+  const { currency, period, typeFilter, categoryFilter, contributorFilter, sort } = filters;
+  const items = list.items
+    .filter((item) => {
+      const date = list.showDateTime ? dateParts(item.occurredAt) : undefined;
+      return (
         item.currency === currency &&
-        (year === 'all' ||
-          (list.showDateTime &&
-            item.occurredAt !== undefined &&
-            String(new Date(item.occurredAt).getUTCFullYear()) === year)),
-    )
+        (period === 'all' ||
+          !list.showDateTime ||
+          date?.year === period ||
+          date?.month === period) &&
+        (typeFilter === 'all' || item.type === typeFilter) &&
+        (categoryFilter === 'all' || !list.showCategory || item.categoryName === categoryFilter) &&
+        (contributorFilter === 'all' || item.contributor === contributorFilter)
+      );
+    })
     .map(({ occurredAt, categoryName, categoryIcon, ...item }) => ({
       ...item,
-      occurredAt: list.showDateTime ? occurredAt : undefined,
+      occurredAt: list.showDateTime && dateParts(occurredAt) ? occurredAt : undefined,
       categoryName: list.showCategory ? categoryName : undefined,
       categoryIcon: list.showCategory ? categoryIcon : undefined,
     }));
-}
-
-export function listAnalyticsYears(list: ListAnalyticsData, currency: string) {
-  if (!list.showDateTime) return [];
-  return [
-    ...new Set(
-      list.items
-        .filter((item) => item.currency === currency && item.occurredAt !== undefined)
-        .map((item) => new Date(item.occurredAt!).getUTCFullYear()),
-    ),
-  ].sort((left, right) => right - left);
+  const effectiveSort = !list.showDateTime && sort.startsWith('date-') ? 'name' : sort;
+  items.sort((left, right) => {
+    if (effectiveSort === 'name') return left.title.localeCompare(right.title);
+    if (effectiveSort === 'amount-asc' || effectiveSort === 'amount-desc') {
+      const comparison =
+        left.amountMinor < right.amountMinor ? -1 : left.amountMinor > right.amountMinor ? 1 : 0;
+      return effectiveSort === 'amount-asc' ? comparison : -comparison;
+    }
+    if (left.occurredAt === undefined) return right.occurredAt === undefined ? 0 : 1;
+    if (right.occurredAt === undefined) return -1;
+    return effectiveSort === 'date-asc'
+      ? left.occurredAt - right.occurredAt
+      : right.occurredAt - left.occurredAt;
+  });
+  return items;
 }
 
 export function summarizeList(items: readonly ListAnalyticsItem[]) {

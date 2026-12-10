@@ -1397,6 +1397,7 @@ export function ListTransactionSection({
   canAdd = false,
   onAdd,
   onRemove,
+  sort: controlledSort,
 }: {
   items: readonly ListItem[];
   showDateTime?: boolean;
@@ -1404,12 +1405,14 @@ export function ListTransactionSection({
   canAdd?: boolean;
   onAdd?: () => void;
   onRemove?: (id: string) => void;
+  sort?: string;
 }) {
   const { tokens } = useTheme();
   const [search, setSearch] = React.useState('');
   const [kind, setKind] = React.useState('all');
   const [categoryFilter, setCategoryFilter] = React.useState('all');
-  const [sort, setSort] = React.useState('title');
+  const [localSort, setLocalSort] = React.useState('title');
+  const sort = controlledSort ?? localSort;
   const [selecting, setSelecting] = React.useState(false);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [detailId, setDetailId] = React.useState<string | null>(null);
@@ -1524,48 +1527,50 @@ export function ListTransactionSection({
       {items.length > 0 ? (
         <>
           <SearchField value={search} onChangeText={setSearch} placeholder="Search transactions" />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
-            <FilterSheet
-              label="Type"
-              value={kind}
-              onChange={setKind}
-              options={[
-                { label: 'All', value: 'all' },
-                { label: 'Expenses', value: 'expense' },
-                { label: 'Income', value: 'income' },
-                { label: 'Transfers', value: 'transfer' },
-                { label: 'Refunds', value: 'refund' },
-                { label: 'Adjustments', value: 'adjustment' },
-              ]}
-            />
-            {categories.length ? (
+          {controlledSort === undefined ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
               <FilterSheet
-                label="Category"
-                value={categoryFilter}
-                onChange={setCategoryFilter}
+                label="Type"
+                value={kind}
+                onChange={setKind}
                 options={[
                   { label: 'All', value: 'all' },
-                  ...categories.map((value) => ({ label: value, value })),
+                  { label: 'Expenses', value: 'expense' },
+                  { label: 'Income', value: 'income' },
+                  { label: 'Transfers', value: 'transfer' },
+                  { label: 'Refunds', value: 'refund' },
+                  { label: 'Adjustments', value: 'adjustment' },
                 ]}
               />
-            ) : null}
-            <FilterSheet
-              label="Sort"
-              value={sort}
-              onChange={setSort}
-              options={[
-                ...(showDateTime
-                  ? [
-                      { label: 'Newest', value: 'date-desc' },
-                      { label: 'Oldest', value: 'date-asc' },
-                    ]
-                  : []),
-                { label: 'Name', value: 'title' },
-                { label: 'Highest amount', value: 'amount-desc' },
-                { label: 'Lowest amount', value: 'amount-asc' },
-              ]}
-            />
-          </View>
+              {categories.length ? (
+                <FilterSheet
+                  label="Category"
+                  value={categoryFilter}
+                  onChange={setCategoryFilter}
+                  options={[
+                    { label: 'All', value: 'all' },
+                    ...categories.map((value) => ({ label: value, value })),
+                  ]}
+                />
+              ) : null}
+              <FilterSheet
+                label="Sort"
+                value={sort}
+                onChange={setLocalSort}
+                options={[
+                  ...(showDateTime
+                    ? [
+                        { label: 'Newest', value: 'date-desc' },
+                        { label: 'Oldest', value: 'date-asc' },
+                      ]
+                    : []),
+                  { label: 'Name', value: 'title' },
+                  { label: 'Highest amount', value: 'amount-desc' },
+                  { label: 'Lowest amount', value: 'amount-asc' },
+                ]}
+              />
+            </View>
+          ) : null}
         </>
       ) : null}
       {rows.length ? (
@@ -1664,7 +1669,7 @@ export function ListTransactionSection({
         })
       ) : (
         <Typography variant="caption">
-          {items.length
+          {items.length || controlledSort !== undefined
             ? 'No transactions match these filters.'
             : 'This list has no transactions yet.'}
         </Typography>
