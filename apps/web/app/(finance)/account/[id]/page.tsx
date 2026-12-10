@@ -346,7 +346,7 @@ export default function PersonalAccountDetailPage() {
   }, 0n);
 
   return (
-    <div className="finance-page finance-page--narrow">
+    <div className="finance-page finance-page--wide">
       <AccountDetailView
         account={{
           id: idOf(account),

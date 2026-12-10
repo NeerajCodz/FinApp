@@ -11,7 +11,7 @@ export const RELEASE_CHANNEL = 'stable';
 export const COMPONENT_VERSIONS = {
   web: '1.13.4',
   mobile: '1.13.4',
-  ui: '1.13.2',
+  ui: '1.13.4',
   backend: '1.13.2',
 } as const;
 

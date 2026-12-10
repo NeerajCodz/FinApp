@@ -8,10 +8,11 @@ its manifest as `version.json`
 
 ## 1.13.4
 
-Web 1.13.4 · Mobile 1.13.4 · UI 1.13.2 · Backend 1.13.2 · API 1 · Schema 12
+Web 1.13.4 · Mobile 1.13.4 · UI 1.13.4 · Backend 1.13.2 · API 1 · Schema 12
 
 - Improve list analytics, sharing, editing, and shared-list loading on web and mobile.
 - Clarify list transactions with category icons, dates, and directional amounts.
+- Improve account detail layouts and align list transaction titles when categories are absent.
 
 ## 1.13.3
 

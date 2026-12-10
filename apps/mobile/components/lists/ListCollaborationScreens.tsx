@@ -1456,20 +1456,21 @@ export function ListTransactionSection({
                 borderBottomColor: tokens.borderSubtle,
               }}
             >
-              {showCategory && item.categoryIcon ? (
-                <View
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: tokens.surfaceSubtle,
-                  }}
-                >
+              <View
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor:
+                    showCategory && item.categoryIcon ? tokens.surfaceSubtle : 'transparent',
+                }}
+              >
+                {showCategory && item.categoryIcon ? (
                   <EntityIcon value={item.categoryIcon} size={20} color={tokens.foregroundMuted} />
-                </View>
-              ) : null}
+                ) : null}
+              </View>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                 <Typography variant="bodyLarge" numberOfLines={1}>
                   {item.title}

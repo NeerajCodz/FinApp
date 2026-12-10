@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { formatMinor } from '@convex/shared/money';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -558,7 +559,7 @@ export function AccountDetailView({
           <div
             className={styles.chart}
             role="img"
-            aria-label={`Daily net cash flow across the last 30 days. Net change ${net >= 0n ? 'positive' : 'negative'}.`}
+            aria-label={`Daily net cash flow over the last 30 days. Net change: ${formatMinor(net, account.currency)}. Daily values follow the chart.`}
           >
             <div className={styles.chartGrid} aria-hidden="true">
               <span>High</span>
@@ -569,7 +570,8 @@ export function AccountDetailView({
               <div className={styles.zeroLine} />
               {chartDays.map(({ date, amount }, index) => {
                 const magnitude = amount < 0n ? -amount : amount;
-                const height = maxBar === 0n ? 0 : Math.max(4, Number((magnitude * 44n) / maxBar));
+                const height =
+                  magnitude === 0n ? 0 : Math.max(4, Number((magnitude * 44n) / maxBar));
                 return (
                   <span
                     key={date.toISOString()}
@@ -579,7 +581,7 @@ export function AccountDetailView({
                       top: amount >= 0n ? `${48 - height}%` : '48%',
                       height: `${height}%`,
                     }}
-                    title={`${date.toLocaleDateString()}: ${amount >= 0n ? '+' : '−'}${amount >= 0n ? amount : -amount} minor units`}
+                    title={`${date.toLocaleDateString()}: ${formatMinor(amount, account.currency)}`}
                   />
                 );
               })}
@@ -612,6 +614,13 @@ export function AccountDetailView({
               <span>Today</span>
             </div>
           </div>
+          <ol className={styles.visuallyHidden} aria-label="Daily net cash flow">
+            {chartDays.map(({ date, amount }) => (
+              <li key={date.toISOString()}>
+                {date.toLocaleDateString()}: {formatMinor(amount, account.currency)}
+              </li>
+            ))}
+          </ol>
           <div className={styles.chartLegend}>
             <span>
               <i className={styles.legendIncome} /> Money in

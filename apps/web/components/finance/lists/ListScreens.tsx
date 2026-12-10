@@ -1504,15 +1504,22 @@ export function ListTransactionSection({
             return (
               <div className={s.transactionRow} key={item.id}>
                 <div className={s.transactionMain}>
-                  {showCategory && (item.categoryName || item.categoryIcon) ? (
-                    <span className={s.categoryIcon} aria-hidden="true">
+                  <span
+                    className={
+                      showCategory && (item.categoryName || item.categoryIcon)
+                        ? s.categoryIcon
+                        : s.categoryPlaceholder
+                    }
+                    aria-hidden="true"
+                  >
+                    {showCategory && (item.categoryName || item.categoryIcon) ? (
                       <EntityIcon
                         value={item.categoryIcon ?? 'phosphor:Tag'}
                         size={19}
                         color={tokens.foregroundMuted}
                       />
-                    </span>
-                  ) : null}
+                    ) : null}
+                  </span>
                   <span className={s.transactionCopy}>
                     <strong className={s.transactionTitle}>{item.title}</strong>
                     <small className={s.transactionMeta}>

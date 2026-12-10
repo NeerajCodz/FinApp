@@ -1,5 +1,9 @@
 # UI library (@finapp/ui)
 
+## 1.13.4
+
+- Improve account balance, cash-flow, and detail layouts on web and mobile.
+
 ## 1.13.2
 
 - Share role display and list analytics logic between web and mobile.
