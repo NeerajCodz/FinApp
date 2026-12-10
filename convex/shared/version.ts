@@ -12,7 +12,7 @@ export const COMPONENT_VERSIONS = {
   web: '1.13.4',
   mobile: '1.13.4',
   ui: '1.13.4',
-  backend: '1.13.2',
+  backend: '1.13.4',
 } as const;
 
 /** Store build numbers for the current mobile version. */
@@ -23,7 +23,7 @@ export const BUILD_NUMBERS = { android: 28, ios: 28 } as const;
  * ask to update (mobile) or reload (web) when they are older.
  */
 export const BACKEND_INFO = {
-  version: '1.13.2',
+  version: '1.13.4',
   apiVersion: 1,
   schemaVersion: 12,
   minimumMobileVersion: '1.11.0',

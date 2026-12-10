@@ -5,11 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from '@finapp/ui/icons/native';
 import {
   aggregateAnalytics,
-  getAnalyticsRange,
   UNCATEGORIZED_ID,
   UNASSIGNED_ACCOUNT_ID,
   UNSPECIFIED_MERCHANT,
-  validateAnalyticsRange,
   type AnalyticsPeriod,
 } from '@convex/analytics/domain';
 import { CategoryIcon, TransactionRow } from '@finapp/ui/finance';
@@ -37,12 +35,19 @@ export default function AnalyticsBreakdownScreen() {
     period: string | string[];
     startAt: string | string[];
     endAt: string | string[];
+    account?: string | string[];
+    category?: string | string[];
+    type?: string | string[];
+    currency?: string | string[];
   }>();
   const dimension = scalar(params.dimension);
   const key = scalar(params.key);
   const period = scalar(params.period);
   const startRaw = scalar(params.startAt);
   const endRaw = scalar(params.endAt);
+  const accountFilter = scalar(params.account) ?? 'all';
+  const categoryFilter = scalar(params.category) ?? 'all';
+  const typeFilter = scalar(params.type) ?? 'all';
   const startAt = startRaw && /^\d+$/.test(startRaw) ? Number(startRaw) : NaN;
   const endAt = endRaw && /^\d+$/.test(endRaw) ? Number(endRaw) : NaN;
   const { tokens } = useTheme();
@@ -53,22 +58,16 @@ export default function AnalyticsBreakdownScreen() {
   const accountState = useLocalRecords<LocalRecord>(userId, 'account');
   const profile = profileState.data?.[0];
   const timeZone = typeof profile?.timezone === 'string' ? profile.timezone : 'UTC';
-  const currency = typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR';
-  let valid =
+  const currency =
+    scalar(params.currency) ||
+    (typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR');
+  const valid =
     !!key &&
     (dimension === 'category' || dimension === 'account' || dimension === 'merchant') &&
     (period === 'week' || period === 'month' || period === 'year') &&
     Number.isSafeInteger(startAt) &&
-    Number.isSafeInteger(endAt);
-  if (valid) {
-    try {
-      validateAnalyticsRange(period as AnalyticsPeriod, startAt, endAt);
-      const canonical = getAnalyticsRange(period as AnalyticsPeriod, startAt + 1, timeZone);
-      valid = canonical.startAt === startAt && canonical.endAt === endAt;
-    } catch {
-      valid = false;
-    }
-  }
+    Number.isSafeInteger(endAt) &&
+    endAt > startAt;
   const rangeState = useLocalTransactionRange<LocalRecord>(
     valid ? userId : null,
     valid ? startAt : 0,
@@ -80,11 +79,25 @@ export default function AnalyticsBreakdownScreen() {
   const categoryIcon = categories.get(key ?? '')?.icon;
   const result = useMemo(() => {
     if (!valid || !rangeState.data || !accountState.data || !categoryState.data) return null;
-    const source = rangeState.data.flatMap((record) => {
+    const filtered = rangeState.data.filter((record) => {
       const transaction = ledgerTransaction(record);
-      return transaction && accounts.get(transaction.accountId ?? '')?.includeInAnalytics !== false
-        ? [transaction]
-        : [];
+      if (!transaction) return false;
+      const account = accounts.get(transaction.accountId ?? '');
+      if (accountFilter === 'all') {
+        if (account?.includeInAnalytics === false) return false;
+      } else if (recordId(account ?? {}) !== accountFilter) {
+        return false;
+      }
+      if (
+        categoryFilter !== 'all' &&
+        recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
+      )
+        return false;
+      return typeFilter === 'all' || transaction.type === typeFilter;
+    });
+    const source = filtered.flatMap((record) => {
+      const transaction = ledgerTransaction(record);
+      return transaction ? [transaction] : [];
     });
     const summary = aggregateAnalytics(
       source,
@@ -103,7 +116,7 @@ export default function AnalyticsBreakdownScreen() {
           ? summary.accountBreakdown
           : summary.merchantBreakdown;
     const item = items.find((entry) => entry.id === key);
-    const rows = rangeState.data
+    const rows = filtered
       .filter((record) => {
         const transaction = ledgerTransaction(record);
         if (
@@ -111,7 +124,6 @@ export default function AnalyticsBreakdownScreen() {
           transaction.type !== 'expense' ||
           transaction.status !== 'posted' ||
           transaction.deletedAt !== undefined ||
-          accounts.get(transaction.accountId ?? '')?.includeInAnalytics === false ||
           transaction.currency !== currency ||
           transaction.occurredAt < startAt ||
           transaction.occurredAt >= endAt
@@ -145,6 +157,9 @@ export default function AnalyticsBreakdownScreen() {
     key,
     accounts,
     categories,
+    accountFilter,
+    categoryFilter,
+    typeFilter,
   ]);
   const error = profileState.error || categoryState.error || accountState.error || rangeState.error;
   const recover = (

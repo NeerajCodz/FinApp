@@ -142,19 +142,27 @@ function addCashFlowTransaction(bucket: HomeBucket | undefined, transaction: Hom
 }
 
 export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData {
+  const excludedAccountAliases = new Set(
+    input.accounts.filter((account) => account.includeInAnalytics === false).flatMap(aliases),
+  );
   const selectedAccounts = input.accounts.filter(
     (account) =>
       account.currency === input.currency &&
       account.archivedAt === undefined &&
-      (input.accountId ? hasAlias(account, input.accountId) : account.isIncludedInTotal !== false),
+      (input.accountId
+        ? account.includeInAnalytics !== false && hasAlias(account, input.accountId)
+        : account.isIncludedInTotal !== false),
   );
   const selectedAccountAliases = new Set(selectedAccounts.flatMap(aliases));
   const accountTransactions = input.transactions.filter(
     (transaction) =>
-      !input.accountId ||
-      selectedAccountAliases.has(String(transaction.accountId ?? '')) ||
-      (transaction.type === 'transfer' &&
-        selectedAccountAliases.has(String(transaction.transferAccountId ?? ''))),
+      !excludedAccountAliases.has(String(transaction.accountId ?? '')) &&
+      (transaction.type !== 'transfer' ||
+        !excludedAccountAliases.has(String(transaction.transferAccountId ?? ''))) &&
+      (!input.accountId ||
+        selectedAccountAliases.has(String(transaction.accountId ?? '')) ||
+        (transaction.type === 'transfer' &&
+          selectedAccountAliases.has(String(transaction.transferAccountId ?? '')))),
   );
   const transactions = accountTransactions.filter(
     (transaction) => transaction.currency === input.currency,
@@ -171,8 +179,13 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
     (total, account) => total + amount(account.balanceMinor ?? account.openingBalanceMinor),
     0n,
   );
-  for (const transaction of transactions) {
-    if (typeof transaction.clientUpdatedAt !== 'number' || !isPosted(transaction)) continue;
+  for (const transaction of input.transactions) {
+    if (
+      transaction.currency !== input.currency ||
+      typeof transaction.clientUpdatedAt !== 'number' ||
+      !isPosted(transaction)
+    )
+      continue;
     const sourceSelected = selectedAccountAliases.has(String(transaction.accountId ?? ''));
     const destinationSelected =
       transaction.type === 'transfer' &&
@@ -312,6 +325,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
         (template.currency ??
           accountByAlias.get(String(template.accountId ?? ''))?.currency ??
           input.currency) === input.currency &&
+        !excludedAccountAliases.has(String(template.accountId ?? '')) &&
         (!input.accountId ||
           !template.accountId ||
           selectedAccountAliases.has(String(template.accountId)))
@@ -387,7 +401,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
       const id = recordId(group);
       const groupAliases = new Set(aliases(group));
       const currency = typeof group.currency === 'string' ? group.currency : input.currency;
-      const spentMinor = input.transactions.reduce((total, transaction) => {
+      const spentMinor = accountTransactions.reduce((total, transaction) => {
         if (
           transaction.groupId == null ||
           !groupAliases.has(String(transaction.groupId)) ||

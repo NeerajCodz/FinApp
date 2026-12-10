@@ -18,12 +18,14 @@ type SafeListItem = {
   occurredAt?: number;
   categoryName?: string;
   categoryIcon?: string;
+  privateDetails?: { merchant?: string; note?: string };
 };
 
 /**
- * Shared list projections intentionally contain no transaction ID, merchant, account, note,
- * attachment, or category ID. `id` is the list-item ID only when the authenticated actor may
- * remove that item; otherwise it is a position-based display key for existing clients.
+ * Shared list projections contain no transaction ID, account, attachment, or category ID.
+ * Merchant and note are returned only to the authenticated owner of the underlying transaction.
+ * `id` is the list-item ID only when the authenticated actor may remove that item;
+ * otherwise it is a position-based display key for existing clients.
  */
 async function visibleItems(
   ctx: QueryCtx,
@@ -61,6 +63,14 @@ async function visibleItems(
         canRemove,
         ...(list.showDateTime ? { occurredAt: transaction.occurredAt } : {}),
         ...(category ? { categoryName: category.name, categoryIcon: category.icon } : {}),
+        ...(user && transaction.ownerId === user._id && (transaction.merchant || transaction.note)
+          ? {
+              privateDetails: {
+                ...(transaction.merchant ? { merchant: transaction.merchant } : {}),
+                ...(transaction.note ? { note: transaction.note } : {}),
+              },
+            }
+          : {}),
       };
     }),
   );

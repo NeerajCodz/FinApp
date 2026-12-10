@@ -71,6 +71,8 @@ type ListItem = {
   amountMinor: bigint;
   currency: string;
   canRemove: boolean;
+  contributor?: string;
+  privateDetails?: { merchant?: string; note?: string };
   occurredAt?: number;
   categoryName?: string;
   categoryIcon?: string;
@@ -1396,6 +1398,200 @@ function InfoDialog({
   );
 }
 
+function TransactionRow({
+  item,
+  showCategory,
+  showDateTime,
+  selecting,
+  selected,
+  removable,
+  onOpen,
+  onSelect,
+  onRemove,
+}: {
+  item: ListItem;
+  showCategory?: boolean;
+  showDateTime?: boolean;
+  selecting: boolean;
+  selected: boolean;
+  removable: boolean;
+  onOpen: () => void;
+  onSelect: () => void;
+  onRemove: () => void;
+}) {
+  const { tokens } = useTheme();
+  const gesture = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    moved: boolean;
+    axis: 'horizontal' | 'vertical' | null;
+    held: boolean;
+    timer: number | undefined;
+  } | null>(null);
+  const suppressClick = useRef(false);
+  const [offset, setOffset] = useState(0);
+  useEffect(
+    () => () => {
+      clearTimeout(gesture.current?.timer);
+    },
+    [],
+  );
+  const positive =
+    item.type === 'income' ||
+    item.type === 'refund' ||
+    (item.type !== 'expense' && item.amountMinor >= 0n);
+  const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
+  const Direction = positive ? ArrowDownLeft : ArrowUpRight;
+
+  return (
+    <div className={s.transactionRow}>
+      {removable && !selecting ? (
+        <span className={s.swipeHint} aria-hidden="true">
+          Remove
+        </span>
+      ) : null}
+      <button
+        type="button"
+        className={s.transactionButton}
+        style={{ transform: offset ? `translateX(${offset}px)` : undefined }}
+        aria-pressed={selecting && removable ? selected : undefined}
+        aria-label={
+          selecting && removable
+            ? `Select ${item.title} for removal`
+            : removable
+              ? `View ${item.title} details. Press Shift and Space to select for removal.`
+              : `View ${item.title} details`
+        }
+        aria-keyshortcuts={removable && !selecting ? 'Shift+Space' : undefined}
+        onPointerDown={(event) => {
+          suppressClick.current = false;
+          if (!removable || selecting || !event.isPrimary || event.button !== 0) return;
+          if (event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId);
+          const current = {
+            pointerId: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            moved: false,
+            axis: null as 'horizontal' | 'vertical' | null,
+            held: false,
+            timer: undefined as number | undefined,
+          };
+          gesture.current = current;
+          current.timer = window.setTimeout(() => {
+            if (gesture.current !== current || current.moved) return;
+            current.held = true;
+            suppressClick.current = true;
+            onSelect();
+          }, 500);
+        }}
+        onPointerMove={(event) => {
+          const current = gesture.current;
+          if (!current || current.pointerId !== event.pointerId || current.held) return;
+          const dx = event.clientX - current.x;
+          const dy = event.clientY - current.y;
+          if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+            current.moved = true;
+            clearTimeout(current.timer);
+            current.axis ??= dx > 0 && Math.abs(dx) > Math.abs(dy) ? 'horizontal' : 'vertical';
+          }
+          if (current.axis === 'horizontal' && dx > 0) setOffset(Math.min(dx, 120));
+          else setOffset(0);
+        }}
+        onPointerUp={(event) => {
+          const current = gesture.current;
+          if (!current || current.pointerId !== event.pointerId) return;
+          clearTimeout(current.timer);
+          const dx = event.clientX - current.x;
+          const dy = event.clientY - current.y;
+          if (
+            !current.held &&
+            current.axis === 'horizontal' &&
+            dx >= 80 &&
+            dx > Math.abs(dy) * 1.5
+          ) {
+            suppressClick.current = true;
+            onRemove();
+          } else if (current.moved || current.held) {
+            suppressClick.current = true;
+          }
+          gesture.current = null;
+          setOffset(0);
+        }}
+        onPointerCancel={() => {
+          clearTimeout(gesture.current?.timer);
+          gesture.current = null;
+          suppressClick.current = true;
+          setOffset(0);
+        }}
+        onContextMenu={(event) => {
+          if (gesture.current) event.preventDefault();
+        }}
+        onKeyDown={(event) => {
+          if (removable && !selecting && event.shiftKey && event.key === ' ' && !event.repeat) {
+            event.preventDefault();
+            suppressClick.current = false;
+            onSelect();
+            return;
+          }
+          if (event.key === 'Enter' || event.key === ' ') suppressClick.current = false;
+        }}
+        onClick={() => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            return;
+          }
+          if (selecting && removable) onSelect();
+          else onOpen();
+        }}
+      >
+        {selecting && removable ? (
+          <span className={s.selectionMark} aria-hidden="true">
+            {selected ? '✓' : ''}
+          </span>
+        ) : null}
+        <span className={s.transactionMain}>
+          <span
+            className={
+              showCategory && (item.categoryName || item.categoryIcon)
+                ? s.categoryIcon
+                : s.categoryPlaceholder
+            }
+            aria-hidden="true"
+          >
+            {showCategory && (item.categoryName || item.categoryIcon) ? (
+              <EntityIcon
+                value={item.categoryIcon ?? 'phosphor:Tag'}
+                size={19}
+                color={tokens.foregroundMuted}
+              />
+            ) : null}
+          </span>
+          <span className={s.transactionCopy}>
+            <strong className={s.transactionTitle}>{item.title}</strong>
+            <small className={s.transactionMeta}>
+              {showCategory && item.categoryName ? item.categoryName : item.type}
+              {showDateTime && item.occurredAt !== undefined
+                ? ` · ${transactionDateFormatter.format(new Date(item.occurredAt))}`
+                : ''}
+            </small>
+          </span>
+        </span>
+        <strong
+          className={s.transactionAmount}
+          style={{ color: positive ? tokens.income : tokens.expense }}
+        >
+          <Direction size={15} aria-hidden="true" />
+          <span>
+            {positive ? '+' : '−'}
+            {formatMinor(amount, item.currency)}
+          </span>
+        </strong>
+      </button>
+    </div>
+  );
+}
+
 export function ListTransactionSection({
   items,
   listId,
@@ -1411,12 +1607,16 @@ export function ListTransactionSection({
   showCategory?: boolean;
   action?: ReactNode;
 }) {
-  const { tokens } = useTheme();
+  const vars = useListVars();
   const removeItem = useMutation(api.lists.mutations.removeItem);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [sort, setSort] = useState(showDateTime ? 'date-desc' : 'name');
-  const [pending, setPending] = useState('');
+  const [pending, setPending] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [error, setError] = useState('');
   useEffect(() => {
     if (!showDateTime && sort.startsWith('date-')) setSort('name');
   }, [showDateTime, sort]);
@@ -1440,6 +1640,52 @@ export function ListTransactionSection({
       return a.title.localeCompare(b.title);
     });
   }, [items, search, typeFilter, sort, showDateTime, showCategory]);
+  const detail = items.find((item) => item.id === detailId);
+  const removableSelected = items.filter((item) => item.canRemove && selected.includes(item.id));
+
+  function toggleSelection(id: string) {
+    if (pending) return;
+    setSelecting(true);
+    setSelected((current) =>
+      current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
+    );
+  }
+
+  async function removeFromList(targets: readonly ListItem[]) {
+    if (!listId || pending) return;
+    const allowed = targets.filter(
+      (item) => item.canRemove && items.some((row) => row.id === item.id && row.canRemove),
+    );
+    if (!allowed.length) return;
+    if (
+      !window.confirm(
+        `Remove ${allowed.length === 1 ? `“${allowed[0].title}”` : `${allowed.length} transactions`} from this list? The underlying transactions will not be deleted.`,
+      )
+    )
+      return;
+    setPending(true);
+    setError('');
+    const results = await Promise.allSettled(
+      allowed.map((item) =>
+        removeItem({
+          listId,
+          itemId: item.id as Id<'transactionListItems'>,
+          ...(linkToken ? { linkToken } : {}),
+        }),
+      ),
+    );
+    const removed = new Set(
+      allowed.filter((_, index) => results[index].status === 'fulfilled').map((item) => item.id),
+    );
+    setSelected((current) => current.filter((id) => !removed.has(id)));
+    if (results.some((result) => result.status === 'rejected')) {
+      setError('Some transactions could not be removed. They may no longer be removable.');
+    } else {
+      setSelecting(false);
+      setSelected([]);
+    }
+    setPending(false);
+  }
 
   return (
     <section className={s.surface}>
@@ -1452,6 +1698,38 @@ export function ListTransactionSection({
         </div>
         {action}
       </div>
+      {selecting ? (
+        <div className={s.selectionToolbar}>
+          <span role="status" className={s.muted}>
+            {removableSelected.length} selected
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onPress={() => {
+              setSelecting(false);
+              setSelected([]);
+              setError('');
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending || !removableSelected.length}
+            onPress={() => void removeFromList(removableSelected)}
+          >
+            {pending ? 'Removing…' : 'Remove selected'}
+          </Button>
+        </div>
+      ) : null}
+      {error ? (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      ) : null}
       {items.length > 0 ? (
         <div className={s.transactionFilters}>
           <SearchField
@@ -1494,81 +1772,20 @@ export function ListTransactionSection({
       ) : null}
       {filtered.length ? (
         <div className={s.transactions}>
-          {filtered.map((item) => {
-            const positive =
-              item.type === 'income' ||
-              item.type === 'refund' ||
-              (item.type !== 'expense' && item.amountMinor >= 0n);
-            const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
-            const Direction = positive ? ArrowDownLeft : ArrowUpRight;
-            return (
-              <div className={s.transactionRow} key={item.id}>
-                <div className={s.transactionMain}>
-                  <span
-                    className={
-                      showCategory && (item.categoryName || item.categoryIcon)
-                        ? s.categoryIcon
-                        : s.categoryPlaceholder
-                    }
-                    aria-hidden="true"
-                  >
-                    {showCategory && (item.categoryName || item.categoryIcon) ? (
-                      <EntityIcon
-                        value={item.categoryIcon ?? 'phosphor:Tag'}
-                        size={19}
-                        color={tokens.foregroundMuted}
-                      />
-                    ) : null}
-                  </span>
-                  <span className={s.transactionCopy}>
-                    <strong className={s.transactionTitle}>{item.title}</strong>
-                    <small className={s.transactionMeta}>
-                      {showCategory && item.categoryName ? item.categoryName : item.type}
-                      {showDateTime && item.occurredAt !== undefined
-                        ? ` · ${transactionDateFormatter.format(new Date(item.occurredAt))}`
-                        : ''}
-                    </small>
-                  </span>
-                </div>
-                <strong
-                  className={s.transactionAmount}
-                  style={{ color: positive ? tokens.income : tokens.expense }}
-                >
-                  <Direction size={15} aria-hidden="true" />
-                  <span>
-                    {positive ? '+' : '−'}
-                    {formatMinor(amount, item.currency)}
-                  </span>
-                </strong>
-                {listId && item.canRemove ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Remove ${item.title} from this list`}
-                    disabled={pending === item.id}
-                    onPress={async () => {
-                      setPending(item.id);
-                      try {
-                        await removeItem({
-                          listId,
-                          itemId: item.id as Id<'transactionListItems'>,
-                          ...(linkToken ? { linkToken } : {}),
-                        });
-                      } catch {
-                        window.alert('This transaction can no longer be removed from the list.');
-                      } finally {
-                        setPending('');
-                      }
-                    }}
-                  >
-                    <X size={15} />
-                  </Button>
-                ) : (
-                  <span />
-                )}
-              </div>
-            );
-          })}
+          {filtered.map((item) => (
+            <TransactionRow
+              key={item.id}
+              item={item}
+              showCategory={showCategory}
+              showDateTime={showDateTime}
+              selecting={selecting}
+              selected={selected.includes(item.id)}
+              removable={Boolean(listId && item.canRemove && !pending)}
+              onOpen={() => setDetailId(item.id)}
+              onSelect={() => toggleSelection(item.id)}
+              onRemove={() => void removeFromList([item])}
+            />
+          ))}
         </div>
       ) : (
         <EmptyState
@@ -1580,6 +1797,82 @@ export function ListTransactionSection({
           }
         />
       )}
+      <Dialog
+        visible={Boolean(detail)}
+        onClose={() => setDetailId(null)}
+        title="Transaction details"
+      >
+        {detail ? (
+          <div className={s.transactionDetail} style={vars}>
+            <div className={s.transactionDetailHero}>
+              <div className={s.transactionDetailIdentity}>
+                <span className={s.transactionDetailIcon} aria-hidden="true">
+                  {showCategory && (detail.categoryName || detail.categoryIcon) ? (
+                    <EntityIcon value={detail.categoryIcon ?? 'phosphor:Tag'} size={25} />
+                  ) : (
+                    <ArrowUpRight size={24} strokeWidth={1.5} />
+                  )}
+                </span>
+                <div className={s.transactionDetailHeading}>
+                  <span className={s.transactionDetailEyebrow}>Transaction</span>
+                  <h3>{detail.title}</h3>
+                </div>
+              </div>
+              <div className={s.transactionDetailAmount}>
+                <div>
+                  <span>Amount</span>
+                  <strong>{formatMinor(detail.amountMinor, detail.currency)}</strong>
+                </div>
+                <Illustration
+                  scene="transaction"
+                  size={92}
+                  backdrop={false}
+                  className={s.transactionDetailArt}
+                />
+              </div>
+            </div>
+            <div className={s.transactionDetailBody}>
+              <h4>Details</h4>
+              <dl className={s.detailList}>
+                <div>
+                  <dt>Type</dt>
+                  <dd className={s.transactionDetailType}>{detail.type}</dd>
+                </div>
+                {detail.contributor ? (
+                  <div>
+                    <dt>Contributor</dt>
+                    <dd>{detail.contributor}</dd>
+                  </div>
+                ) : null}
+                {showDateTime && detail.occurredAt !== undefined ? (
+                  <div>
+                    <dt>Date and time</dt>
+                    <dd>{transactionDateFormatter.format(new Date(detail.occurredAt))}</dd>
+                  </div>
+                ) : null}
+                {showCategory && detail.categoryName ? (
+                  <div>
+                    <dt>Category</dt>
+                    <dd>{detail.categoryName}</dd>
+                  </div>
+                ) : null}
+                {detail.privateDetails?.merchant ? (
+                  <div>
+                    <dt>Merchant</dt>
+                    <dd>{detail.privateDetails.merchant}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              {detail.privateDetails?.note ? (
+                <div className={s.transactionDetailNote}>
+                  <span>Private note</span>
+                  <p>{detail.privateDetails.note}</p>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
     </section>
   );
 }
@@ -1805,7 +2098,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
             )}
           </div>
         </div>
-        <div className={s.actions}>
+        <div className={`${s.actions} ${s.detailActions}`}>
           <Button variant="outline" size="sm" onPress={() => router.push(analyticsHref)}>
             <ChartNoAxesCombined size={16} /> Analytics
           </Button>

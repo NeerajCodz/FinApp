@@ -148,11 +148,19 @@ export default function ActivityScreen() {
         const transaction = record ? ledgerTransaction(record) : null;
         if (!record || !transaction) return false;
         if (transaction.currency !== currency) return false;
-        if (
-          accountFilter !== 'all' &&
-          recordId(accounts.get(transaction.accountId ?? '') ?? {}) !== accountFilter
-        )
+        const account = accounts.get(transaction.accountId ?? '');
+        const transferAccount =
+          transaction.type === 'transfer' && typeof record.transferAccountId === 'string'
+            ? accounts.get(record.transferAccountId)
+            : undefined;
+        if (accountFilter === 'all') {
+          if (account?.includeInAnalytics === false) return false;
+        } else if (
+          recordId(account ?? {}) !== accountFilter &&
+          recordId(transferAccount ?? {}) !== accountFilter
+        ) {
           return false;
+        }
         if (
           categoryFilter !== 'all' &&
           recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter

@@ -6,7 +6,7 @@
     "web": "1.13.4",
     "mobile": "1.13.4",
     "ui": "1.13.4",
-    "backend": "1.13.2"
+    "backend": "1.13.4"
   },
   "build": {
     "android": 28,

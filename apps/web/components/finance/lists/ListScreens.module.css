@@ -168,6 +168,9 @@
 }
 
 .detailHeading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   margin-bottom: 14px;
 }
 
@@ -176,6 +179,15 @@
   align-items: center;
   min-width: 0;
   gap: 12px;
+}
+
+.detailTitleRow > button {
+  flex: 0 0 auto;
+}
+
+.detailActions {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
 }
 
 .detailTitle {
@@ -191,6 +203,7 @@
   margin: 4px 0 0;
   color: var(--list-muted);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .detailToolbar {
@@ -203,13 +216,196 @@
 }
 
 .transactionRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
+  position: relative;
+  overflow: hidden;
   border-bottom: 1px solid var(--list-border);
+}
+
+.transactionButton {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  border: 0;
   padding: 7px 2px;
+  background: var(--list-background);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.transactionButton:focus-visible {
+  outline: 2px solid var(--list-accent);
+  outline-offset: -2px;
+}
+
+.swipeHint {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  color: var(--list-danger);
+  font-size: 12px;
+}
+
+.selectionToolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.selectionMark {
+  display: grid;
+  flex: 0 0 18px;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--list-muted);
+  border-radius: 4px;
+  color: var(--list-accent);
+}
+
+.transactionDetail {
+  display: grid;
+  gap: 20px;
+  color: var(--list-fg);
+}
+
+.transactionDetailHero {
+  display: grid;
+  gap: 24px;
+  border-radius: 18px;
+  padding: 20px;
+  background: color-mix(in srgb, var(--list-accent) 8%, var(--list-background));
+}
+
+.transactionDetailIdentity {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+.transactionDetailIcon {
+  display: grid;
+  flex: 0 0 48px;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: var(--list-background);
+  color: var(--list-accent);
+}
+
+.transactionDetailHeading {
+  min-width: 0;
+}
+
+.transactionDetailEyebrow,
+.transactionDetailAmount > div > span,
+.transactionDetailNote > span {
+  color: var(--list-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.transactionDetailHeading h3 {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.transactionDetailAmount {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.transactionDetailAmount > div {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.transactionDetailArt {
+  display: block;
+  flex: 0 1 92px;
+  width: min(92px, 28%);
+  height: auto;
+}
+
+.transactionDetailAmount strong {
+  overflow-wrap: anywhere;
+  font-size: clamp(27px, 6vw, 36px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+.transactionDetailBody {
+  padding: 0 3px 3px;
+}
+
+.transactionDetailBody h4 {
+  margin: 0 0 5px;
+  font-size: 13px;
+}
+
+.detailList {
+  margin: 0;
+}
+
+.detailList > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--list-border) 65%, transparent);
+}
+
+.detailList dt {
+  flex: 0 0 auto;
+  color: var(--list-muted);
+  font-size: 12px;
+}
+
+.detailList dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.transactionDetailType {
+  text-transform: capitalize;
+}
+
+.transactionDetailNote {
+  margin-top: 18px;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--list-surface) 75%, var(--list-background));
+}
+
+.transactionDetailNote p {
+  margin: 7px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 .transactionRow:last-child {
@@ -540,6 +736,18 @@
   margin-top: 4px;
 }
 
+@media (max-width: 900px) {
+  .detailHeading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .detailActions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 760px) {
   .page {
     padding: 20px 14px 40px;
@@ -567,8 +775,7 @@
     width: 100%;
   }
 
-  .transactionRow {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+  .transactionButton {
     gap: 7px;
   }
 

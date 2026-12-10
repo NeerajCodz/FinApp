@@ -209,9 +209,7 @@ function AnalyticsContent() {
       ...(accountState.data ?? [])
         .filter(
           (account) =>
-            account.includeInAnalytics !== false &&
-            account.archivedAt === undefined &&
-            (account.currency ?? defaultCurrency) === currency,
+            account.archivedAt === undefined && (account.currency ?? defaultCurrency) === currency,
         )
         .flatMap((account) => {
           const id = recordId(account);
@@ -239,13 +237,20 @@ function AnalyticsContent() {
     return rangeState.data.filter((record) => {
       const transaction = ledgerTransaction(record);
       if (!transaction) return false;
-      if (accounts.get(transaction.accountId ?? '')?.includeInAnalytics === false) return false;
-      if (typeFilter !== 'all' && transaction.type !== typeFilter) return false;
-      if (
-        accountFilter !== 'all' &&
-        recordId(accounts.get(transaction.accountId ?? '') ?? {}) !== accountFilter
-      )
+      const account = accounts.get(transaction.accountId ?? '');
+      const transferAccount =
+        transaction.type === 'transfer' && typeof record.transferAccountId === 'string'
+          ? accounts.get(record.transferAccountId)
+          : undefined;
+      if (accountFilter === 'all') {
+        if (account?.includeInAnalytics === false) return false;
+      } else if (
+        recordId(account ?? {}) !== accountFilter &&
+        recordId(transferAccount ?? {}) !== accountFilter
+      ) {
         return false;
+      }
+      if (typeFilter !== 'all' && transaction.type !== typeFilter) return false;
       if (
         categoryFilter !== 'all' &&
         recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
@@ -261,9 +266,7 @@ function AnalyticsContent() {
       return transaction ? [transaction] : [];
     });
     const categoriesForAnalytics = analyticsEntities(categoryState.data);
-    const accountsForAnalytics = analyticsEntities(
-      accountState.data.filter((account) => account.includeInAnalytics !== false),
-    );
+    const accountsForAnalytics = analyticsEntities(accountState.data);
     const current = aggregateAnalytics(
       transactions,
       categoriesForAnalytics,
@@ -439,6 +442,9 @@ function AnalyticsContent() {
             transaction.status !== 'posted' ||
             transaction.deletedAt !== undefined ||
             transaction.currency !== currency ||
+            (accountFilter === 'all'
+              ? accounts.get(transaction.accountId ?? '')?.includeInAnalytics === false
+              : recordId(accounts.get(transaction.accountId ?? '') ?? {}) !== accountFilter) ||
             transaction.occurredAt < startAt ||
             transaction.occurredAt >= endAt ||
             !keys.includes(transaction.categoryId ?? '')
@@ -461,7 +467,15 @@ function AnalyticsContent() {
           Number((right.spentMinor * 1000n) / right.limitMinor) -
           Number((left.spentMinor * 1000n) / left.limitMinor),
       );
-  }, [categoryState.data, currency, defaultCurrency, referenceAt, transactionState.data]);
+  }, [
+    categoryState.data,
+    currency,
+    defaultCurrency,
+    referenceAt,
+    transactionState.data,
+    accounts,
+    accountFilter,
+  ]);
   const recurringRules = (recurringState.data ?? [])
     .filter((rule) => rule.enabled === true && rule.deletedAt === undefined)
     .slice()
@@ -520,6 +534,10 @@ function AnalyticsContent() {
         period,
         startAt: String(range.startAt),
         endAt: String(range.endAt),
+        account: accountFilter,
+        category: categoryFilter,
+        type: typeFilter,
+        currency,
       },
     });
   };
@@ -623,7 +641,9 @@ function AnalyticsContent() {
   const activeAccounts = (accountState.data ?? []).filter(
     (account) =>
       account.archivedAt === undefined &&
-      account.includeInAnalytics !== false &&
+      (accountFilter === 'all'
+        ? account.includeInAnalytics !== false
+        : recordId(account) === accountFilter) &&
       (account.currency ?? defaultCurrency) === currency,
   );
   const statusText = rangeState.refreshing

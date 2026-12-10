@@ -37,6 +37,7 @@ type Transaction = LocalRecord & {
   amountMinor?: bigint | number | string;
   currency?: string;
   accountId?: string;
+  transferAccountId?: string;
   categoryId?: string;
   groupId?: string;
   title?: string;
@@ -46,7 +47,12 @@ type Transaction = LocalRecord & {
   status?: string;
   deletedAt?: number;
 };
-type NamedRecord = LocalRecord & { name?: string; icon?: string; archivedAt?: number };
+type NamedRecord = LocalRecord & {
+  name?: string;
+  icon?: string;
+  archivedAt?: number;
+  includeInAnalytics?: boolean;
+};
 type Profile = LocalRecord & { defaultCurrency?: string; timezone?: string };
 type Range = { startAt: number; endAt: number; label: string };
 type ActivityPeriod = AnalyticsPeriod | 'all';
@@ -185,12 +191,20 @@ export default function ActivityPage() {
         !['expense', 'income', 'transfer', 'refund', 'adjustment'].includes(record.type ?? '')
       )
         continue;
-      const account = accountById.get(accountFilter);
-      if (
-        accountFilter !== 'all' &&
-        !(account ? aliases(account) : [accountFilter]).includes(String(record.accountId ?? ''))
-      )
+      const selectedAccount = accountById.get(accountFilter);
+      const accountIds = selectedAccount ? aliases(selectedAccount) : [accountFilter];
+      const sourceId = String(record.accountId ?? '');
+      const destinationId =
+        record.type === 'transfer' ? String(record.transferAccountId ?? '') : '';
+      if (accountFilter === 'all') {
+        if (
+          accountById.get(sourceId)?.includeInAnalytics === false &&
+          (!destinationId || accountById.get(destinationId)?.includeInAnalytics === false)
+        )
+          continue;
+      } else if (!accountIds.includes(sourceId) && !accountIds.includes(destinationId)) {
         continue;
+      }
       const category = categoryById.get(categoryFilter);
       if (
         categoryFilter !== 'all' &&

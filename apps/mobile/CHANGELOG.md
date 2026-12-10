@@ -4,6 +4,8 @@
 
 - Improve list analytics, sharing, and editing layouts on mobile.
 - Improve shared-list loading and transaction row readability.
+- Add list transaction details, swipe removal, and multi-selection.
+- Exclude opted-out accounts from Home, Activity, and Analytics by default; select them in Activity or Analytics when needed.
 
 ## 1.13.2
 

@@ -45,6 +45,7 @@ type Account = LocalRecord & {
   currency?: string;
   currentBalance?: bigint | number | string;
   archivedAt?: number;
+  includeInAnalytics?: boolean;
 };
 type Transaction = LocalRecord & {
   type?: string;
@@ -52,6 +53,7 @@ type Transaction = LocalRecord & {
   currency?: string;
   categoryId?: string;
   accountId?: string;
+  transferAccountId?: string;
   groupId?: string;
   merchant?: string;
   title?: string;
@@ -310,7 +312,6 @@ export default function AnalyticsPage() {
   const accountEntities = React.useMemo(
     () =>
       accountState.records.flatMap((account) => {
-        if (account.includeInAnalytics === false) return [];
         const aliases = idAliases(account);
         const id = aliases[0];
         return id ? [{ id, name: String(account.name ?? 'Account'), aliases }] : [];
@@ -319,32 +320,39 @@ export default function AnalyticsPage() {
   );
   const analyticsTransactions = React.useMemo(
     () =>
-      transactionState.records.flatMap((record): AnalyticsTransaction[] => {
-        const type = record.type;
-        if (
-          type !== 'expense' &&
-          type !== 'income' &&
-          type !== 'transfer' &&
-          type !== 'refund' &&
-          type !== 'adjustment'
-        )
-          return [];
-        return [
-          {
-            type,
-            amountMinor: amountAsBigInt(record.amountMinor),
-            currency: String(record.currency ?? profile?.defaultCurrency ?? 'INR'),
-            ...(typeof record.categoryId === 'string' ? { categoryId: record.categoryId } : {}),
-            ...(typeof record.accountId === 'string' ? { accountId: record.accountId } : {}),
-            ...(typeof record.merchant === 'string' ? { merchant: record.merchant } : {}),
-            ...(typeof record.title === 'string' ? { title: record.title } : {}),
-            occurredAt: Number(record.occurredAt ?? 0),
-            status:
-              record.status === 'pending' || record.status === 'voided' ? record.status : 'posted',
-            ...(typeof record.deletedAt === 'number' ? { deletedAt: record.deletedAt } : {}),
-          },
-        ];
-      }),
+      transactionState.records.flatMap(
+        (record): (AnalyticsTransaction & { transferAccountId?: string })[] => {
+          const type = record.type;
+          if (
+            type !== 'expense' &&
+            type !== 'income' &&
+            type !== 'transfer' &&
+            type !== 'refund' &&
+            type !== 'adjustment'
+          )
+            return [];
+          return [
+            {
+              type,
+              amountMinor: amountAsBigInt(record.amountMinor),
+              currency: String(record.currency ?? profile?.defaultCurrency ?? 'INR'),
+              ...(typeof record.categoryId === 'string' ? { categoryId: record.categoryId } : {}),
+              ...(typeof record.accountId === 'string' ? { accountId: record.accountId } : {}),
+              ...(typeof record.transferAccountId === 'string'
+                ? { transferAccountId: record.transferAccountId }
+                : {}),
+              ...(typeof record.merchant === 'string' ? { merchant: record.merchant } : {}),
+              ...(typeof record.title === 'string' ? { title: record.title } : {}),
+              occurredAt: Number(record.occurredAt ?? 0),
+              status:
+                record.status === 'pending' || record.status === 'voided'
+                  ? record.status
+                  : 'posted',
+              ...(typeof record.deletedAt === 'number' ? { deletedAt: record.deletedAt } : {}),
+            },
+          ];
+        },
+      ),
     [profile?.defaultCurrency, transactionState.records],
   );
 
@@ -353,18 +361,27 @@ export default function AnalyticsPage() {
     [categoryState.records],
   );
   const accountById = React.useMemo(() => aliasMap(accountState.records), [accountState.records]);
+  const matchesAccount = React.useCallback(
+    (record: { accountId?: string; transferAccountId?: string; type?: string }) => {
+      const sourceId = record.accountId ?? '';
+      const destinationId = record.type === 'transfer' ? (record.transferAccountId ?? '') : '';
+      if (accountFilter === 'all') {
+        return (
+          accountById.get(sourceId)?.includeInAnalytics !== false ||
+          Boolean(destinationId && accountById.get(destinationId)?.includeInAnalytics !== false)
+        );
+      }
+      const account = accountById.get(accountFilter);
+      const ids = account ? idAliases(account) : [accountFilter];
+      return ids.includes(sourceId) || Boolean(destinationId && ids.includes(destinationId));
+    },
+    [accountById, accountFilter],
+  );
   const filteredTransactions = React.useMemo(
     () =>
       analyticsTransactions.filter((transaction) => {
-        if (accountById.get(transaction.accountId ?? '')?.includeInAnalytics === false)
-          return false;
-        const account = accountById.get(accountFilter);
+        if (!matchesAccount(transaction)) return false;
         const category = categoryById.get(categoryFilter);
-        if (
-          accountFilter !== 'all' &&
-          !(account ? idAliases(account) : [accountFilter]).includes(transaction.accountId ?? '')
-        )
-          return false;
         if (
           categoryFilter !== 'all' &&
           !(category ? idAliases(category) : [categoryFilter]).includes(
@@ -375,7 +392,7 @@ export default function AnalyticsPage() {
         if (typeFilter !== 'all' && transaction.type !== typeFilter) return false;
         return true;
       }),
-    [accountById, accountFilter, analyticsTransactions, categoryById, categoryFilter, typeFilter],
+    [analyticsTransactions, categoryById, categoryFilter, matchesAccount, typeFilter],
   );
 
   const result = React.useMemo(() => {
@@ -407,10 +424,8 @@ export default function AnalyticsPage() {
   const rangeRecords = React.useMemo(() => {
     if (!range) return [];
     return transactionState.records.filter((record) => {
-      if (accountById.get(String(record.accountId ?? ''))?.includeInAnalytics === false)
-        return false;
+      if (!matchesAccount(record)) return false;
       const occurredAt = Number(record.occurredAt ?? 0);
-      const account = accountById.get(accountFilter);
       const category = categoryById.get(categoryFilter);
       const validType =
         record.type === 'expense' ||
@@ -426,10 +441,6 @@ export default function AnalyticsPage() {
         occurredAt >= range.startAt &&
         occurredAt < range.endAt &&
         (typeFilter === 'all' || record.type === typeFilter) &&
-        (accountFilter === 'all' ||
-          (account ? idAliases(account) : [accountFilter]).includes(
-            String(record.accountId ?? ''),
-          )) &&
         (categoryFilter === 'all' ||
           (category ? idAliases(category) : [categoryFilter]).includes(
             String(record.categoryId ?? ''),
@@ -437,8 +448,7 @@ export default function AnalyticsPage() {
       );
     });
   }, [
-    accountById,
-    accountFilter,
+    matchesAccount,
     categoryById,
     categoryFilter,
     currency,
@@ -550,23 +560,10 @@ export default function AnalyticsPage() {
           at < limitMonth.startAt ||
           at >= limitMonth.endAt ||
           !keys.includes(String(record.categoryId ?? '')) ||
-          accountById.get(String(record.accountId ?? ''))?.includeInAnalytics === false ||
-          (accountFilter !== 'all' &&
-            !(
-              accountById.get(accountFilter)
-                ? idAliases(accountById.get(accountFilter)!)
-                : [accountFilter]
-            ).includes(String(record.accountId ?? '')))
+          !matchesAccount(record)
         )
           return sum;
-        return (
-          sum +
-          amountAsBigInt(
-            accountFilter !== 'all' && record.accountAmountMinor !== undefined
-              ? record.accountAmountMinor
-              : record.amountMinor,
-          )
-        );
+        return sum + amountAsBigInt(record.amountMinor);
       }, 0n);
       return {
         category,
@@ -588,7 +585,8 @@ export default function AnalyticsPage() {
         (rule.template?.currency ??
           accountById.get(String(rule.template?.accountId ?? ''))?.currency ??
           profile?.defaultCurrency ??
-          'INR') === currency,
+          'INR') === currency &&
+        matchesAccount({ accountId: rule.template?.accountId }),
     )
     .slice(0, 4);
   const largestExpenses = rangeRecords
@@ -613,7 +611,7 @@ export default function AnalyticsPage() {
   }, [categoryById, rangeRecords]);
   const breakdownHref = (dimension: 'category' | 'account' | 'merchant', key: string) => {
     if (!range) return '/analytics';
-    return `/analytics/breakdown/${dimension}?${new URLSearchParams({ key, period, startAt: String(range.startAt), endAt: String(range.endAt) }).toString()}`;
+    return `/analytics/breakdown/${dimension}?${new URLSearchParams({ key, period, startAt: String(range.startAt), endAt: String(range.endAt), currency, account: accountFilter, category: categoryFilter, type: typeFilter }).toString()}`;
   };
   const coreError =
     transactionState.error ?? categoryState.error ?? accountState.error ?? profileState.error;
@@ -958,14 +956,14 @@ export default function AnalyticsPage() {
               {accountState.records.filter(
                 (account) =>
                   !account.archivedAt &&
-                  account.includeInAnalytics !== false &&
+                  matchesAccount({ accountId: idOf(account) }) &&
                   (account.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
               ).length ? (
                 accountState.records
                   .filter(
                     (account) =>
                       !account.archivedAt &&
-                      account.includeInAnalytics !== false &&
+                      matchesAccount({ accountId: idOf(account) }) &&
                       (account.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
                   )
                   .map((account) => {

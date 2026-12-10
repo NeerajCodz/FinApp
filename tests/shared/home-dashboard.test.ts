@@ -40,6 +40,113 @@ describe('home dashboard category limits', () => {
   });
 });
 
+describe('home analytics account exclusions', () => {
+  it('uses account aliases for analytics while retaining offline balance changes and unassigned transactions', () => {
+    const input = {
+      now,
+      startAt: now - 86_400_000,
+      endAt: now + 1,
+      currency: 'INR',
+      accounts: [
+        {
+          id: 'private-local',
+          cloudId: 'private-cloud',
+          currency: 'INR',
+          balanceMinor: 1000n,
+          includeInAnalytics: false,
+        },
+        {
+          id: 'visible-local',
+          cloudId: 'visible-cloud',
+          currency: 'INR',
+          balanceMinor: 500n,
+          isIncludedInTotal: false,
+        },
+      ],
+      transactions: [
+        {
+          id: 'private',
+          accountId: 'private-cloud',
+          categoryId: 'food',
+          groupId: 'group',
+          type: 'expense',
+          status: 'posted',
+          currency: 'INR',
+          occurredAt: now,
+          amountMinor: 100n,
+          clientUpdatedAt: now,
+        },
+        {
+          id: 'visible',
+          accountId: 'visible-cloud',
+          categoryId: 'food',
+          groupId: 'group',
+          type: 'expense',
+          status: 'posted',
+          currency: 'INR',
+          occurredAt: now,
+          amountMinor: 200n,
+        },
+        {
+          id: 'unassigned',
+          categoryId: 'food',
+          groupId: 'group',
+          type: 'expense',
+          status: 'posted',
+          currency: 'INR',
+          occurredAt: now,
+          amountMinor: 50n,
+        },
+        {
+          id: 'transfer',
+          accountId: 'private-cloud',
+          transferAccountId: 'visible-cloud',
+          type: 'transfer',
+          status: 'posted',
+          currency: 'INR',
+          occurredAt: now,
+          amountMinor: 300n,
+          clientUpdatedAt: now,
+        },
+      ],
+      categories: [{ id: 'food', monthlyLimitMinor: 1000n, limitCurrency: 'INR' }],
+      groups: [{ id: 'group', currency: 'INR' }],
+      groupMembers: [],
+      recurringRules: [
+        {
+          id: 'private-bill',
+          enabled: true,
+          nextOccurrence: now + 1,
+          template: { type: 'expense', accountId: 'private-cloud', amountMinor: 10n },
+        },
+        {
+          id: 'unassigned-bill',
+          enabled: true,
+          nextOccurrence: now + 1,
+          template: { type: 'expense', amountMinor: 20n },
+        },
+      ],
+      goals: [],
+      goalContributions: [],
+    };
+    const data = buildHomeDashboard(input);
+    expect(data.balanceMinor).toBe(600n);
+    expect(data.spentMinor).toBe(250n);
+    expect(data.cashFlow[new Date(now).getMonth()]?.amountMinor).toBe(250n);
+    expect(data.categoryLimits[0]?.spentMinor).toBe(250n);
+    expect(data.groups[0]?.spentMinor).toBe(250n);
+    expect(data.transactions.map((transaction) => transaction.id).sort()).toEqual([
+      'unassigned',
+      'visible',
+    ]);
+    expect(data.upcomingBillsMinor).toBe(20n);
+    const selected = buildHomeDashboard({ ...input, accountId: 'visible-cloud' });
+    expect(selected.balanceMinor).toBe(800n);
+    expect(selected.spentMinor).toBe(200n);
+    expect(buildHomeDashboard({ ...input, accountId: 'private-cloud' }).spentMinor).toBe(0n);
+  });
+});
+
 describe('home dashboard with no or partial local data', () => {
   const empty = {
     now,
