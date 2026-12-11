@@ -1,9 +1,16 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   createTokens,
-  typeScale,
   withAlpha,
   type AccentValue,
   type ThemeMode,
@@ -21,7 +28,12 @@ type ThemeContextValue = {
 };
 
 const APPEARANCE_KEY = 'finapp.appearance.mode.v1';
+const THEME_COLORS: Record<ThemeMode, string> = {
+  dark: '#000000',
+  light: '#FFFFFF',
+};
 const ThemeContext = createContext<ThemeContextValue | null>(null);
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 function readSavedAppearance(): Appearance {
   if (typeof window === 'undefined') return 'dark';
@@ -33,95 +45,63 @@ function readSavedAppearance(): Appearance {
   }
 }
 
-function tokenVariables(tokens: ThemeTokens): React.CSSProperties {
+function updateThemeColorMeta(color: string) {
+  if (typeof document === 'undefined') return;
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length > 0) {
+    metas.forEach((meta) => meta.setAttribute('content', color));
+    return;
+  }
+  if (!document.head) return;
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  meta.content = color;
+  document.head.appendChild(meta);
+}
+
+/**
+ * Only emit dynamic accent overrides inline; base light and dark mode tokens come from CSS
+ * selectors (`:root[data-theme='...']` and `.finapp-ui-root[data-theme='...']`) so pre-paint
+ * theme styles apply before hydration without inline dark-palette overrides.
+ */
+function accentVariables(
+  tokens: ThemeTokens,
+  accent: AccentValue,
+): React.CSSProperties | undefined {
+  if (accent === 'volt') return undefined;
   return {
-    '--finapp-background': tokens.background,
-    '--finapp-foreground': tokens.foreground,
-    '--finapp-foreground-strong': tokens.foregroundStrong,
-    '--finapp-foreground-muted': tokens.foregroundMuted,
-    '--finapp-foreground-subtle': tokens.foregroundSubtle,
-    '--finapp-foreground-disabled': tokens.foregroundDisabled,
-    '--finapp-card': tokens.card,
-    '--finapp-card-foreground': tokens.cardForeground,
-    '--finapp-popover': tokens.popover,
-    '--finapp-popover-foreground': tokens.popoverForeground,
     '--finapp-primary': tokens.primary,
     '--finapp-primary-foreground': tokens.primaryForeground,
-    '--finapp-control-disabled-background': tokens.controlDisabledBackground,
-    '--finapp-control-disabled-foreground': tokens.controlDisabledForeground,
-    '--finapp-secondary': tokens.secondary,
-    '--finapp-secondary-foreground': tokens.secondaryForeground,
-    '--finapp-muted': tokens.muted,
-    '--finapp-muted-foreground': tokens.mutedForeground,
     '--finapp-accent': tokens.accent,
     '--finapp-accent-foreground': tokens.accentForeground,
-    '--finapp-destructive': tokens.destructive,
-    '--finapp-destructive-foreground': tokens.destructiveForeground,
-    '--finapp-border': tokens.border,
-    '--finapp-border-subtle': tokens.borderSubtle,
-    '--finapp-input': tokens.input,
     '--finapp-ring': tokens.ring,
-    '--finapp-surface-raised': tokens.surfaceRaised,
-    '--finapp-surface-subtle': tokens.surfaceSubtle,
-    '--finapp-overlay': tokens.overlay,
-    '--finapp-income': tokens.income,
-    '--finapp-expense': tokens.expense,
-    '--finapp-positive': tokens.positive,
-    '--finapp-warning': tokens.warning,
-    '--finapp-transfer': tokens.transfer,
-    '--finapp-split': tokens.split,
-    '--finapp-settlement': tokens.settlement,
-    '--finapp-font-brand': "var(--font-space-grotesk, 'Space Grotesk', 'Avenir Next', sans-serif)",
-    '--finapp-font-sans': "var(--font-manrope, 'Manrope', system-ui, sans-serif)",
-    '--finapp-font-ai': "var(--font-source-serif, 'Source Serif 4', Georgia, serif)",
-    // Tinted surfaces for icon tiles, pills and illustration fills.
-    ...Object.fromEntries(
-      (
-        [
-          'primary',
-          'income',
-          'expense',
-          'positive',
-          'warning',
-          'split',
-          'settlement',
-          'destructive',
-        ] as const
-      ).map((name) => [`--finapp-${name}-soft`, withAlpha(tokens[name], 0.14)]),
-    ),
-    ...Object.fromEntries(
-      Object.entries(tokens.chart).map(([name, color]) => [`--finapp-chart-${name}`, color]),
-    ),
-    ...Object.fromEntries(
-      Object.entries(typeScale).flatMap(([variant, type]) => [
-        [`--finapp-type-${variant}-size`, `${type.fontSize}px`],
-        [`--finapp-type-${variant}-line`, `${type.lineHeight}px`],
-        [`--finapp-type-${variant}-weight`, type.fontWeight],
-        [`--finapp-type-${variant}-tracking`, `${type.letterSpacing ?? 0}px`],
-      ]),
-    ),
+    '--finapp-primary-soft': withAlpha(tokens.primary, 0.14),
   } as React.CSSProperties;
 }
 
 export function ThemeProvider({
   children,
   forcedMode,
+  syncDocumentRoot = false,
 }: {
   children: React.ReactNode;
   forcedMode?: ThemeMode;
+  syncDocumentRoot?: boolean;
 }) {
   // Keep the server and first client render identical; storage is read after hydration.
   const [appearance, updateAppearance] = useState<Appearance>('dark');
   const [accent, updateAccent] = useState<AccentValue>('volt');
   const [systemIsDark, setSystemIsDark] = useState(true);
+  const [hydrated, setHydrated] = useState(false);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     updateAppearance(readSavedAppearance());
     const media =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(prefers-color-scheme: dark)')
         : null;
     setSystemIsDark(media?.matches ?? true);
+    setHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -158,19 +138,36 @@ export function ThemeProvider({
     : appearance === 'system'
       ? systemIsDark
       : appearance === 'dark';
-  const tokens = useMemo(() => createTokens(isDark ? 'dark' : 'light', accent), [accent, isDark]);
+  const mode: ThemeMode = isDark ? 'dark' : 'light';
+
+  useIsomorphicLayoutEffect(() => {
+    if (!syncDocumentRoot || typeof document === 'undefined') return;
+    if (!forcedMode && !hydrated) return;
+    const root = document.documentElement;
+    root.setAttribute('data-theme', mode);
+    root.setAttribute('data-appearance', forcedMode ?? appearance);
+    root.style.colorScheme = mode;
+    updateThemeColorMeta(THEME_COLORS[mode]);
+  }, [syncDocumentRoot, forcedMode, hydrated, mode, appearance]);
+
+  const tokens = useMemo(() => createTokens(mode, accent), [accent, mode]);
+  const style = useMemo(() => accentVariables(tokens, accent), [tokens, accent]);
   const contextValue = useMemo(
     () => ({ appearance, setAppearance, accent, setAccent, tokens, isDark }),
     [appearance, setAppearance, accent, setAccent, tokens, isDark],
   );
+  // When syncing document root without a forced mode, omit data-theme/data-appearance until
+  // hydrated so SSR and first client render match and inherit pre-paint :root[data-theme].
+  const rootTheme = forcedMode ?? (syncDocumentRoot && !hydrated ? undefined : mode);
+  const rootAppearance = forcedMode ?? (syncDocumentRoot && !hydrated ? undefined : appearance);
 
   return (
     <ThemeContext.Provider value={contextValue}>
       <div
         className="finapp-ui-root"
-        data-theme={isDark ? 'dark' : 'light'}
-        data-appearance={appearance}
-        style={tokenVariables(tokens)}
+        data-theme={rootTheme}
+        data-appearance={rootAppearance}
+        style={style}
       >
         {children}
       </div>
