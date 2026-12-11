@@ -406,6 +406,53 @@ export default function GroupHomePage() {
     isConnected,
   });
 
+  const recordsLoading =
+    transactionsLoading || payersLoading || participantsLoading || settlementsLoading;
+  const rangeComplete =
+    rangeStatus === 'loaded' &&
+    coveredScope === ledgerScope &&
+    completeLedger?.scope === ledgerScope &&
+    !recordsLoading;
+  const baseLedgerError =
+    transactionsError ||
+    payersError ||
+    participantsError ||
+    settlementsError ||
+    (completeLedger?.scope === ledgerScope ? completeLedger.error : '') ||
+    '';
+  const ledgerProjection = React.useMemo(() => {
+    if (!group || !rangeComplete || !completeLedger || baseLedgerError) {
+      return {
+        balanceByUser: {} as Record<string, bigint>,
+        totalSpendMinor: 0n,
+        error: baseLedgerError,
+      };
+    }
+    try {
+      const projected = projectGroupBalances(
+        group,
+        completeLedger.transactions,
+        completeLedger.payers,
+        completeLedger.participants,
+        completeLedger.settlements,
+      );
+      return {
+        balanceByUser: projected.balances,
+        totalSpendMinor: projected.expenses.reduce(
+          (sum, expense) => sum + asMinor(expense.amountMinor),
+          0n,
+        ),
+        error: '',
+      };
+    } catch (cause) {
+      return {
+        balanceByUser: {} as Record<string, bigint>,
+        totalSpendMinor: 0n,
+        error: cause instanceof Error ? cause.message : 'The group balance is incomplete.',
+      };
+    }
+  }, [group, completeLedger, rangeComplete, baseLedgerError]);
+
   if (!userId)
     return (
       <section className="finance-welcome">
@@ -464,40 +511,7 @@ export default function GroupHomePage() {
     const transactionIds = recordIds(expense);
     return transactionIds.length > 0;
   });
-  const recordsLoading =
-    transactionsLoading || payersLoading || participantsLoading || settlementsLoading;
-  const rangeComplete =
-    rangeStatus === 'loaded' &&
-    coveredScope === ledgerScope &&
-    completeLedger?.scope === ledgerScope &&
-    !recordsLoading;
-  let balanceByUser: Record<string, bigint> = {};
-  let ledgerError =
-    transactionsError ||
-    payersError ||
-    participantsError ||
-    settlementsError ||
-    (completeLedger?.scope === ledgerScope ? completeLedger.error : '') ||
-    '';
-  let totalSpendMinor = 0n;
-  if (rangeComplete && completeLedger && !ledgerError) {
-    try {
-      const projected = projectGroupBalances(
-        group,
-        completeLedger.transactions,
-        completeLedger.payers,
-        completeLedger.participants,
-        completeLedger.settlements,
-      );
-      balanceByUser = projected.balances;
-      totalSpendMinor = projected.expenses.reduce(
-        (sum, expense) => sum + asMinor(expense.amountMinor),
-        0n,
-      );
-    } catch (cause) {
-      ledgerError = cause instanceof Error ? cause.message : 'The group balance is incomplete.';
-    }
-  }
+  const { balanceByUser, totalSpendMinor, error: ledgerError } = ledgerProjection;
   const ledgerUnavailable = !rangeComplete || Boolean(ledgerError);
   const myBalance = ledgerUnavailable ? 0n : userId ? (balanceByUser[userId] ?? 0n) : 0n;
   const recent = [...activeExpenses]

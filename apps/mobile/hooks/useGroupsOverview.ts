@@ -1,5 +1,5 @@
 import React from 'react';
-import { projectGroupBalances } from '@convex/splits/domain';
+import { buildGroupLedgerIndex, projectGroupBalancesFromIndex } from '@convex/splits/domain';
 import { formatMinor } from '@convex/shared/money';
 import {
   formatTransactionDate,
@@ -173,7 +173,13 @@ export function useGroupsOverview() {
   const { groups, summaries, activities } = React.useMemo(() => {
     const members = membersState.data ?? [];
     const transactions = transactionsState.data ?? [];
+    const payers = payersState.data ?? [];
+    const participants = participantsState.data ?? [];
     const settlements = settlementsState.data ?? [];
+    const ledgerIndex =
+      !recordsLoading && !recordsError
+        ? buildGroupLedgerIndex(transactions, payers, participants, settlements)
+        : null;
     const summaryByCurrency = new Map<string, { owed: bigint; owing: bigint }>();
     const overviewGroups: GroupOverviewItem[] = activeGroups.map((group) => {
       const id = recordId(group);
@@ -220,15 +226,9 @@ export function useGroupsOverview() {
       let balance = status === 'loading' ? 'Loading…' : 'Unavailable';
       let balanceMeaning =
         status === 'loading' ? 'Loading complete balance' : 'Complete balance unavailable';
-      if (status === 'loaded' && currency && !recordsLoading && !recordsError) {
+      if (status === 'loaded' && currency && ledgerIndex) {
         try {
-          const projected = projectGroupBalances(
-            group,
-            transactions,
-            payersState.data ?? [],
-            participantsState.data ?? [],
-            settlements,
-          );
+          const projected = projectGroupBalancesFromIndex(group, ledgerIndex);
           const net = userId ? (projected.balances[userId] ?? 0n) : 0n;
           balance = formatMinor(net < 0n ? -net : net, currency);
           balanceMeaning = net > 0n ? 'Owed to you' : net < 0n ? 'You owe' : 'Settled up';
