@@ -289,6 +289,84 @@ function putRecord(
   );
 }
 
+const idKeyTables: Partial<Record<LocalEntity, string>> = {
+  account: 'accounts',
+  category: 'categories',
+  transaction: 'transactions',
+  group: 'groups',
+  groupInvite: 'groupInvites',
+  settlement: 'settlements',
+  budget: 'budgets',
+  goal: 'goals',
+  goalContribution: 'goalContributions',
+  recurringRule: 'recurringRules',
+  notification: 'notifications',
+  receiptMetadata: 'receiptMetadata',
+};
+
+function lastCloudKey(entityType: LocalEntity, recordId: string): string {
+  return `lastCloudRecord:${entityType}:${recordId}`;
+}
+
+function readRecordPayload(
+  db: SQLiteDatabase,
+  userId: string,
+  type: LocalEntity,
+  id: string,
+): string | null {
+  if (type === 'profile') {
+    return (
+      db.getFirstSync<{ payload: string }>(
+        'SELECT payload FROM appProfile WHERE userId = ?',
+        userId,
+      )?.payload ?? null
+    );
+  }
+  if (type === 'settings') {
+    return (
+      db.getFirstSync<{ payload: string }>(
+        "SELECT payload FROM appSettings WHERE userId = ? AND key = 'cloud'",
+        userId,
+      )?.payload ?? null
+    );
+  }
+  const table = idKeyTables[type];
+  if (!table) return null;
+  return (
+    db.getFirstSync<{ payload: string }>(
+      `SELECT payload FROM ${table} WHERE userId = ? AND id = ?`,
+      userId,
+      id,
+    )?.payload ?? null
+  );
+}
+
+function deleteRecordById(db: SQLiteDatabase, userId: string, type: LocalEntity, id: string): void {
+  if (type === 'profile') {
+    db.runSync('DELETE FROM appProfile WHERE userId = ?', userId);
+    return;
+  }
+  if (type === 'settings') {
+    db.runSync("DELETE FROM appSettings WHERE userId = ? AND key = 'cloud'", userId);
+    return;
+  }
+  const table = idKeyTables[type];
+  if (!table) return;
+  db.runSync(`DELETE FROM ${table} WHERE userId = ? AND id = ?`, userId, id);
+}
+
+export async function getLocalRecord<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  type: LocalEntity,
+  id: string,
+): Promise<T | null> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const payload = readRecordPayload(db, userId, type, id);
+  return payload ? decode<T>(payload) : null;
+}
+
 export async function readLocal<T extends LocalRecord>(
   userId: string,
   type: LocalEntity,
@@ -477,6 +555,32 @@ export async function applyLocalMutationAndEnqueue(
         throw new Error('LOCAL_RECORD_ID_COLLISION');
       }
     }
+    const id = entityId(record, type);
+    const existingPayload = readRecordPayload(db, userId, type, id);
+    if (existingPayload) {
+      const existingRecord = decode<LocalRecord>(existingPayload);
+      const versionRow = db.getFirstSync<{
+        cloudUpdatedAt: number | null;
+        clientUpdatedAt: number;
+      }>(
+        'SELECT cloudUpdatedAt, clientUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+        userId,
+        type,
+        id,
+      );
+      const hasCloudOrigin =
+        typeof existingRecord.cloudId === 'string' ||
+        typeof existingRecord._id === 'string' ||
+        (versionRow?.cloudUpdatedAt !== null && versionRow?.cloudUpdatedAt !== undefined);
+      if (hasCloudOrigin && (versionRow?.clientUpdatedAt ?? 0) === 0) {
+        db.runSync(
+          'INSERT OR IGNORE INTO localMetadata (userId, key, value) VALUES (?, ?, ?)',
+          userId,
+          lastCloudKey(type, id),
+          existingPayload,
+        );
+      }
+    }
     for (const removed of removedRecords)
       removeSplitRow(db, userId, removed.entityType, removed.record);
     for (const related of relatedRecords) putRecord(db, userId, related.entityType, related.record);
@@ -491,7 +595,7 @@ export async function applyLocalMutationAndEnqueue(
       entry.payload,
       entry.clientMutationId,
       type,
-      entityId(record, type),
+      id,
       entry.createdAt,
       entry.clientUpdatedAt ?? entry.createdAt,
       entry.baseUpdatedAt ?? null,
@@ -500,7 +604,6 @@ export async function applyLocalMutationAndEnqueue(
       entry.retryCount,
       entry.status,
     );
-    const id = entityId(record, type);
     db.runSync(
       `INSERT INTO recordVersions (userId, entityType, recordId, clientUpdatedAt)
        VALUES (?, ?, ?, ?) ON CONFLICT(userId, entityType, recordId)
@@ -1077,6 +1180,11 @@ export async function markSynced(
       receipt.updatedAt,
     );
     db.runSync(
+      'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
+      userId,
+      lastCloudKey(entityType, localEntityId),
+    );
+    db.runSync(
       'UPDATE outbox SET status = ?, lastError = NULL, nextRetryAt = NULL WHERE userId = ? AND localId = ?',
       'synced',
       userId,
@@ -1213,6 +1321,207 @@ export async function recoverInterruptedSync(userId: string): Promise<void> {
     "UPDATE outbox SET status = 'pending', nextRetryAt = NULL WHERE userId = ? AND status = 'syncing'",
     userId,
   );
+  await persistLocalDatabase();
+  notify(userId);
+}
+
+export async function recordOutboxConflict(
+  userId: string,
+  entry: OutboxEntry,
+  options: {
+    localRecord?: LocalRecord | null;
+    cloudRecord?: LocalRecord | null;
+    retryCount?: number;
+    lastError?: string;
+  } = {},
+): Promise<void> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  db.withTransactionSync(() => {
+    db.runSync(
+      `UPDATE outbox
+       SET status = 'conflict', retryCount = ?, nextRetryAt = NULL, lastError = ?
+       WHERE userId = ? AND localId = ?`,
+      options.retryCount ?? entry.retryCount,
+      options.lastError ?? entry.lastError ?? null,
+      userId,
+      entry.localId,
+    );
+    if (!entry.entityType || !entry.recordId) return;
+    const entityType = entry.entityType as LocalEntity;
+    const recordId = entry.recordId;
+    const openConflict = db.getFirstSync<{
+      id: string;
+      cloudPayload: string;
+      cloudUpdatedAt: number;
+    }>(
+      `SELECT id, cloudPayload, cloudUpdatedAt FROM conflicts
+       WHERE userId = ? AND entityType = ? AND recordId = ? AND resolvedAt IS NULL
+       ORDER BY createdAt DESC LIMIT 1`,
+      userId,
+      entityType,
+      recordId,
+    );
+    const now = Date.now();
+    const currentPayload = readRecordPayload(db, userId, entityType, recordId);
+    const currentRecord = currentPayload ? decode<LocalRecord>(currentPayload) : null;
+    const savedCloudPayload = db.getFirstSync<{ value: string }>(
+      'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
+      userId,
+      lastCloudKey(entityType, recordId),
+    )?.value;
+    const savedCloudRecord = savedCloudPayload ? decode<LocalRecord>(savedCloudPayload) : null;
+
+    let decodedEntryPayload: Record<string, unknown>;
+    try {
+      decodedEntryPayload = decode<Record<string, unknown>>(entry.payload);
+    } catch {
+      decodedEntryPayload = {};
+    }
+    const localSnapshot: LocalRecord = options.localRecord ??
+      currentRecord ?? { ...decodedEntryPayload, id: recordId };
+    const cloudSnapshot: LocalRecord = options.cloudRecord ??
+      (openConflict ? decode<LocalRecord>(openConflict.cloudPayload) : null) ??
+      savedCloudRecord ??
+      currentRecord ?? { id: recordId };
+    const localUpdatedAt =
+      entry.clientUpdatedAt ??
+      (typeof localSnapshot.updatedAt === 'number' ? localSnapshot.updatedAt : now);
+    const cloudUpdatedAt =
+      typeof cloudSnapshot.updatedAt === 'number'
+        ? cloudSnapshot.updatedAt
+        : (openConflict?.cloudUpdatedAt ?? now);
+
+    if (openConflict) {
+      if (options.cloudRecord) {
+        db.runSync(
+          'UPDATE conflicts SET cloudPayload = ?, cloudUpdatedAt = ? WHERE userId = ? AND id = ?',
+          encode(cloudSnapshot),
+          cloudUpdatedAt,
+          userId,
+          openConflict.id,
+        );
+      }
+    } else {
+      db.runSync(
+        `INSERT OR REPLACE INTO conflicts
+         (id, userId, entityType, recordId, localPayload, cloudPayload, localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        `${entityType}:${recordId}:outbox:${entry.localId}`,
+        userId,
+        entityType,
+        recordId,
+        encode(localSnapshot),
+        encode(cloudSnapshot),
+        localUpdatedAt,
+        cloudUpdatedAt,
+        now,
+      );
+    }
+  });
+  await persistLocalDatabase();
+  notify(userId);
+}
+
+export async function discardFailedEntry(
+  userId: string,
+  localId: string,
+  cloudRecord?: LocalRecord | null,
+): Promise<void> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  db.withTransactionSync(() => {
+    const entry = db.getFirstSync<{
+      entityType: string | null;
+      recordId: string | null;
+      operation: string;
+      status: string;
+    }>(
+      'SELECT entityType, recordId, operation, status FROM outbox WHERE userId = ? AND localId = ?',
+      userId,
+      localId,
+    );
+    if (!entry || entry.status !== 'failed') return;
+    db.runSync('DELETE FROM outbox WHERE userId = ? AND localId = ?', userId, localId);
+    if (!entry.entityType || !entry.recordId) return;
+    const entityType = entry.entityType as LocalEntity;
+    const recordId = entry.recordId;
+    const stillQueued = db.getFirstSync<{ localId: string }>(
+      `SELECT localId FROM outbox
+       WHERE userId = ? AND entityType = ? AND recordId = ?
+         AND status IN ('pending', 'failed', 'syncing', 'conflict')
+       LIMIT 1`,
+      userId,
+      entityType,
+      recordId,
+    );
+    if (stillQueued) return;
+
+    const savedCloudPayload = db.getFirstSync<{ value: string }>(
+      'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
+      userId,
+      lastCloudKey(entityType, recordId),
+    )?.value;
+    const restored =
+      cloudRecord ?? (savedCloudPayload ? decode<LocalRecord>(savedCloudPayload) : null);
+
+    if (restored) {
+      const cleanRecord: LocalRecord = { ...restored, id: recordId };
+      delete cleanRecord.clientUpdatedAt;
+      putRecord(db, userId, entityType, cleanRecord);
+      db.runSync(
+        'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
+        userId,
+        lastCloudKey(entityType, recordId),
+      );
+      db.runSync(
+        'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
+        userId,
+        entityType,
+        recordId,
+      );
+      return;
+    }
+
+    const mapping = db.getFirstSync<{ cloudId: string }>(
+      'SELECT cloudId FROM idMappings WHERE userId = ? AND entityType = ? AND localId = ?',
+      userId,
+      entityType,
+      recordId,
+    );
+    const currentPayload = readRecordPayload(db, userId, entityType, recordId);
+    const currentRecord = currentPayload ? decode<LocalRecord>(currentPayload) : null;
+    const versionRow = db.getFirstSync<{ cloudUpdatedAt: number | null }>(
+      'SELECT cloudUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+      userId,
+      entityType,
+      recordId,
+    );
+    const hasCloudRecord =
+      Boolean(mapping?.cloudId) ||
+      typeof currentRecord?.cloudId === 'string' ||
+      (versionRow?.cloudUpdatedAt !== null && versionRow?.cloudUpdatedAt !== undefined);
+
+    if (!hasCloudRecord) {
+      deleteRecordById(db, userId, entityType, recordId);
+      db.runSync(
+        'DELETE FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+        userId,
+        entityType,
+        recordId,
+      );
+      return;
+    }
+
+    db.runSync(
+      'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
+      userId,
+      entityType,
+      recordId,
+    );
+  });
   await persistLocalDatabase();
   notify(userId);
 }
@@ -1501,13 +1810,43 @@ export async function resolveConflict(
     const chosen = decode<LocalRecord>(
       winner === 'local' ? conflict.localPayload : conflict.cloudPayload,
     );
+    const cloudRecord = decode<LocalRecord>(conflict.cloudPayload);
     putRecord(db, userId, conflict.entityType, { ...chosen, id: conflict.recordId });
+    db.runSync(
+      'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
+      userId,
+      lastCloudKey(conflict.entityType, conflict.recordId),
+    );
     db.runSync(
       'UPDATE conflicts SET resolvedAt = ? WHERE userId = ? AND id = ?',
       Date.now(),
       userId,
       conflictId,
     );
+    if (winner === 'local' && typeof cloudRecord.version === 'number') {
+      const conflictEntries = db.getAllSync<{ localId: string; payload: string }>(
+        `SELECT localId, payload FROM outbox
+         WHERE userId = ? AND entityType = ? AND recordId = ? AND status = 'conflict'`,
+        userId,
+        conflict.entityType,
+        conflict.recordId,
+      );
+      for (const entry of conflictEntries) {
+        try {
+          const parsed = decode<Record<string, unknown>>(entry.payload);
+          if (typeof parsed.expectedVersion === 'number') {
+            db.runSync(
+              'UPDATE outbox SET payload = ? WHERE userId = ? AND localId = ?',
+              encode({ ...parsed, expectedVersion: cloudRecord.version }),
+              userId,
+              entry.localId,
+            );
+          }
+        } catch {
+          /* Leave non-object payloads untouched. */
+        }
+      }
+    }
     db.runSync(
       `UPDATE outbox SET status = ?, lastError = NULL, nextRetryAt = NULL
        WHERE userId = ? AND entityType = ? AND recordId = ? AND status = 'conflict'`,

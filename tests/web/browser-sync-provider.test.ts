@@ -414,4 +414,72 @@ describe('BrowserSyncProvider incremental pulls', () => {
     expect(await repository.getLocalRecord(userId, 'account', 'foreign-account')).toBeNull();
     expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false);
   });
+
+  it('recovers interrupted syncing outbox entries when flush starts', async () => {
+    await repository.markBootstrapCompleted(userId);
+    await repository.markAccountSnapshotRefreshed(userId);
+    await repository.applyCloudChanges(userId, [], revisionCursor(3n));
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.create',
+      {
+        title: 'Interrupted taxi',
+        accountId: 'account-1',
+        amountMinor: 1500n,
+        occurredAt: 10,
+        status: 'posted',
+      },
+      { title: 'Interrupted taxi', accountId: 'account-1', amountMinor: 1500n, occurredAt: 10 },
+      { recordId: 'tx-interrupted', clientMutationId: 'mut-interrupted' },
+    );
+    const outbox = (await repository.listOutbox(userId)).find(
+      (entry) => entry.clientMutationId === 'mut-interrupted',
+    )!;
+    await repository.updateOutboxStatus(userId, outbox.localId, 'syncing', 0);
+
+    const mutation = vi.fn(async () => 'cloud-tx-1');
+    useConvex.mockReturnValue({
+      query: vi.fn((reference: never) => {
+        if (getFunctionName(reference) === 'sync/queries:mutationReceipt') {
+          return Promise.resolve({ serverId: 'cloud-tx-1', revision: '4', updatedAt: 20 });
+        }
+        return Promise.resolve({
+          page: [],
+          isDone: true,
+          continueCursor: '_end_cursor',
+          latestRevision: 3n,
+        });
+      }),
+      mutation,
+    });
+    useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+    useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
+    useQuery.mockReset();
+    useQuery.mockReturnValueOnce({ _id: userId }).mockReturnValueOnce(undefined);
+
+    let sync: { retryNow: () => Promise<void> } | undefined;
+    function CaptureSync() {
+      sync = useBrowserSync();
+      return null;
+    }
+    const originalUseState = React.useState;
+    let stateCalls = 0;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+      stateCalls += 1;
+      return originalUseState(stateCalls === 3 ? true : (initial as never));
+    }) as typeof React.useState);
+    try {
+      renderToStaticMarkup(
+        React.createElement(BrowserSyncProvider, null, React.createElement(CaptureSync)),
+      );
+    } finally {
+      useStateSpy.mockRestore();
+    }
+
+    await sync!.retryNow();
+    expect(mutation).toHaveBeenCalledOnce();
+    const outboxAfter = await repository.listOutbox(userId);
+    expect(outboxAfter.find((entry) => entry.localId === outbox.localId)?.status).toBe('synced');
+  });
 });

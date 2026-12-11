@@ -59,6 +59,7 @@
     "./finance/expense-draft": "./src/finance/groupExpenseDraft.ts",
     "./finance/expense-impact": "./src/finance/expenseImpact.ts",
     "./finance/sync-errors": "./src/finance/syncErrors.ts",
+    "./finance/sync-display": "./src/finance/syncDisplay.ts",
     "./finance/sync-cursor": "./src/finance/syncCursor.ts",
     "./finance/expense-outbox": "./src/finance/groupExpenseOutbox.ts",
     "./finance/line-items": "./src/finance/lineItems.ts",

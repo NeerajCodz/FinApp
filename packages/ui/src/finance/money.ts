@@ -1,5 +1,5 @@
 import { parseMinor } from '@convex/shared/money';
-export { formatMinor, parseMinor } from '@convex/shared/money';
+export { formatMinor, minorDigits, parseMinor } from '@convex/shared/money';
 
 export function signedMinor(
   amount: bigint,

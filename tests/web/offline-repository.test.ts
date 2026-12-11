@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { openWebDatabase, WEB_DATABASE_NAME } from '../../apps/web/lib/offline/database';
 import * as repository from '../../apps/web/lib/offline/repository';
 import type { OutboxEntry } from '../../apps/web/lib/offline/repository';
-import { syncOutbox } from '../../apps/web/lib/offline/sync';
+import { MAX_TRANSIENT_RETRIES, syncOutbox } from '../../apps/web/lib/offline/sync';
 import { projectGroupBalances } from '../../convex/splits/domain';
 import {
   planExpenseDelete,
@@ -945,5 +945,217 @@ describe('browser offline repository', () => {
     expect(profile?.defaultAccountId).toBe('newer');
     // The newer default is still queued, so the profile keeps its local edit time.
     expect(profile?.clientUpdatedAt).toEqual(expect.any(Number));
+  });
+
+  it('keeps transient failures pending with backoff, succeeds on next eligible flush, and fails at retry cap', async () => {
+    let now = 2_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+    await repository.commitLocalWrite(
+      userA,
+      'transaction',
+      'transaction.create',
+      { title: 'Transient coffee', amountMinor: 500n, occurredAt: now },
+      { title: 'Transient coffee', amountMinor: 500n, occurredAt: now },
+      { recordId: 'tx-transient', clientMutationId: 'mut-transient' },
+    );
+    const transientId = await outboxIdFor(userA, 'mut-transient');
+
+    await syncOutbox(userA, async () => {
+      throw new Error('503 Service Unavailable');
+    });
+    const afterFirst = (await repository.listOutbox(userA)).find(
+      (entry) => entry.localId === transientId,
+    );
+    expect(afterFirst?.status).toBe('pending');
+    expect(afterFirst?.retryCount).toBe(1);
+    expect(afterFirst?.nextRetryAt).toBeGreaterThan(now);
+
+    // Before nextRetryAt, flush skips the entry.
+    let attempts = 0;
+    await syncOutbox(userA, async () => {
+      attempts += 1;
+      return { serverId: 'cloud-tx-transient', revision: '1', updatedAt: now };
+    });
+    expect(attempts).toBe(0);
+
+    // Once eligible, it succeeds automatically without manual retry.
+    now = (afterFirst?.nextRetryAt ?? now) + 1;
+    await syncOutbox(userA, async () => {
+      attempts += 1;
+      return { serverId: 'cloud-tx-transient', revision: '1', updatedAt: now };
+    });
+    expect(attempts).toBe(1);
+    expect(
+      (await repository.listOutbox(userA)).find((entry) => entry.localId === transientId)?.status,
+    ).toBe('synced');
+
+    // Exhausting MAX_TRANSIENT_RETRIES transitions the entry to failed.
+    await repository.commitLocalWrite(
+      userA,
+      'transaction',
+      'transaction.create',
+      { title: 'Always failing', amountMinor: 900n, occurredAt: now },
+      { title: 'Always failing', amountMinor: 900n, occurredAt: now },
+      { recordId: 'tx-capped', clientMutationId: 'mut-capped' },
+    );
+    const cappedId = await outboxIdFor(userA, 'mut-capped');
+    for (let attempt = 1; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
+      await syncOutbox(userA, async () => {
+        throw new Error('Network request failed');
+      });
+      const state = (await repository.listOutbox(userA)).find(
+        (entry) => entry.localId === cappedId,
+      );
+      if (attempt < MAX_TRANSIENT_RETRIES) {
+        expect(state?.status).toBe('pending');
+        now = (state?.nextRetryAt ?? now) + 1;
+      } else {
+        expect(state?.status).toBe('failed');
+        expect(state?.nextRetryAt).toBeUndefined();
+      }
+    }
+  });
+
+  it('recovers interrupted syncing entries back to pending', async () => {
+    await repository.commitLocalWrite(
+      userA,
+      'transaction',
+      'transaction.create',
+      { title: 'Interrupted', amountMinor: 100n, occurredAt: 10 },
+      { title: 'Interrupted', amountMinor: 100n, occurredAt: 10 },
+      { recordId: 'tx-stuck', clientMutationId: 'mut-stuck' },
+    );
+    const stuckId = await outboxIdFor(userA, 'mut-stuck');
+    await repository.updateOutboxStatus(userA, stuckId, 'syncing', 0);
+    await repository.recoverInterruptedSync(userA);
+    const recovered = (await repository.listOutbox(userA)).find(
+      (entry) => entry.localId === stuckId,
+    );
+    expect(recovered?.status).toBe('pending');
+    expect(recovered?.nextRetryAt).toBeUndefined();
+  });
+
+  it('materializes a conflict row on TRANSACTION_CHANGED and resolves with local or cloud', async () => {
+    await repository.upsertCloudPage(userA, 'transaction', [
+      {
+        _id: 'cloud-tx-conflict',
+        title: 'Airport taxi',
+        amountMinor: 4000n,
+        occurredAt: 100,
+        version: 1,
+        updatedAt: 100,
+      },
+    ]);
+    await repository.commitLocalWrite(
+      userA,
+      'transaction',
+      'transaction.update',
+      {
+        _id: 'cloud-tx-conflict',
+        title: 'Airport taxi',
+        amountMinor: 4850n,
+        occurredAt: 100,
+        version: 1,
+      },
+      { id: 'cloud-tx-conflict', amountMinor: 4850n, expectedVersion: 1 },
+      { recordId: 'cloud-tx-conflict', clientMutationId: 'mut-conflict-1' },
+    );
+
+    await syncOutbox(
+      userA,
+      async () => {
+        throw Object.assign(new Error('TRANSACTION_CHANGED'), {
+          data: { code: 'TRANSACTION_CHANGED' },
+        });
+      },
+      {
+        resolveConflictRecord: async () => ({
+          _id: 'cloud-tx-conflict',
+          title: 'Airport taxi',
+          amountMinor: 4500n,
+          occurredAt: 100,
+          version: 2,
+          updatedAt: 200,
+        }),
+      },
+    );
+
+    const status = await repository.getLocalSyncStatus(userA);
+    const conflicts = await repository.readConflicts(userA);
+    expect(status.conflicts).toBe(1);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({
+      entityType: 'transaction',
+      recordId: 'cloud-tx-conflict',
+      localRecord: expect.objectContaining({ amountMinor: 4850n }),
+      cloudRecord: expect.objectContaining({ amountMinor: 4500n, version: 2 }),
+    });
+
+    // Resolving with 'local' bumps expectedVersion and re-queues as pending.
+    await repository.resolveConflict(userA, conflicts[0]!.id, 'local');
+    expect(await repository.readConflicts(userA)).toEqual([]);
+    const requeued = (await repository.listOutbox(userA)).find(
+      (entry) => entry.clientMutationId === 'mut-conflict-1',
+    );
+    expect(requeued?.status).toBe('pending');
+    expect(requeued?.payload.expectedVersion).toBe(2);
+  });
+
+  it('discards failed edits by restoring cloud state and discards failed creates by deleting local record', async () => {
+    // 1. Failed edit restores last synced cloud state
+    await repository.upsertCloudPage(userA, 'transaction', [
+      {
+        _id: 'cloud-tx-edit',
+        title: 'Original cloud title',
+        amountMinor: 2500n,
+        occurredAt: 50,
+        updatedAt: 50,
+      },
+    ]);
+    await repository.commitLocalWrite(
+      userA,
+      'transaction',
+      'transaction.update',
+      {
+        _id: 'cloud-tx-edit',
+        title: 'Broken local edit',
+        amountMinor: 9900n,
+        occurredAt: 50,
+      },
+      { id: 'cloud-tx-edit', title: 'Broken local edit', amountMinor: 9900n },
+      { recordId: 'cloud-tx-edit', clientMutationId: 'mut-failed-edit' },
+    );
+    const editOutboxId = await outboxIdFor(userA, 'mut-failed-edit');
+    await syncOutbox(userA, async () => {
+      throw Object.assign(new Error('INVALID_ACCOUNT'), { data: { code: 'INVALID_ACCOUNT' } });
+    });
+    expect((await repository.getLocalSyncStatus(userA)).failed).toBe(1);
+
+    await repository.discardFailedEntry(userA, editOutboxId);
+    expect((await repository.getLocalSyncStatus(userA)).failed).toBe(0);
+    expect(await repository.getLocalRecord(userA, 'transaction', 'cloud-tx-edit')).toMatchObject({
+      title: 'Original cloud title',
+      amountMinor: 2500n,
+    });
+
+    // 2. Failed create removes unsynced local-only record
+    await repository.commitLocalWrite(
+      userA,
+      'transaction',
+      'transaction.create',
+      { title: 'Unsynced local tx', amountMinor: 1200n, occurredAt: 60 },
+      { title: 'Unsynced local tx', amountMinor: 1200n, occurredAt: 60 },
+      { recordId: 'local-only-tx', clientMutationId: 'mut-failed-create' },
+    );
+    const createOutboxId = await outboxIdFor(userA, 'mut-failed-create');
+    await syncOutbox(userA, async () => {
+      throw Object.assign(new Error('INVALID_AMOUNT'), { data: { code: 'INVALID_AMOUNT' } });
+    });
+    expect((await repository.getLocalSyncStatus(userA)).failed).toBe(1);
+
+    await repository.discardFailedEntry(userA, createOutboxId);
+    expect((await repository.getLocalSyncStatus(userA)).failed).toBe(0);
+    expect(await repository.getLocalRecord(userA, 'transaction', 'local-only-tx')).toBeNull();
   });
 });
