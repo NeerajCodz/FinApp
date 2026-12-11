@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Button } from './button';
+import { useRovingMenu } from './focus-hooks';
 import { Popover } from './overlay';
 
 export type FilterOptionPopoverOption = { label: string; value: string };
+
+const CHECKED_MENU_ITEM_SELECTOR = '[role="menuitemradio"][aria-checked="true"]:not([disabled])';
 
 export function FilterOptionPopover({
   label,
@@ -22,31 +25,21 @@ export function FilterOptionPopover({
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const selected = options.find((option) => option.value === value);
   const currentLabel = displayValue ?? selected?.label ?? value;
 
-  useEffect(() => {
-    if (!open) return;
-    const closeOnOutsidePress = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      rootRef.current?.querySelector('button')?.focus();
-    };
-    document.addEventListener('pointerdown', closeOnOutsidePress);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePress);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [open]);
+  const { onKeyDown: onMenuKeyDown } = useRovingMenu({
+    open,
+    menuRef,
+    initialFocusSelector: CHECKED_MENU_ITEM_SELECTOR,
+  });
 
   return (
-    <div className="finapp-filter-option-popover" ref={rootRef}>
+    <div className="finapp-filter-option-popover">
       <Button
+        ref={triggerRef}
         accessibilityLabel={`${label}: ${currentLabel}. Change ${label.toLowerCase()}`}
         accessibilityRole="button"
         aria-haspopup="menu"
@@ -58,20 +51,32 @@ export function FilterOptionPopover({
       >
         {label}: {currentLabel}
       </Button>
-      <Popover visible={open} className="finapp-filter-option-popover__menu">
-        <div role="menu" aria-label={title} className="finapp-filter-option-popover__options">
+      <Popover
+        visible={open}
+        onClose={() => setOpen(false)}
+        triggerRef={triggerRef}
+        role="menu"
+        ariaLabel={title}
+        className="finapp-filter-option-popover__menu"
+      >
+        <div
+          ref={menuRef}
+          className="finapp-filter-option-popover__options"
+          onKeyDown={onMenuKeyDown}
+        >
           {options.map((option) => (
             <Button
               key={option.value}
               role="menuitemradio"
               aria-checked={option.value === value}
+              tabIndex={option.value === value ? 0 : -1}
               variant={option.value === value ? 'secondary' : 'ghost'}
               size="sm"
               className="finapp-filter-option-popover__option"
               onPress={() => {
                 onChange(option.value);
-                rootRef.current?.querySelector('button')?.focus();
                 setOpen(false);
+                triggerRef.current?.focus();
               }}
             >
               {option.label}

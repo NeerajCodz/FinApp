@@ -18,22 +18,25 @@ export type ButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'o
   accessibilityHint?: string;
 };
 
-export function Button({
-  children,
-  variant = 'primary',
-  size = 'default',
-  type = 'button',
-  className,
-  onPress,
-  onClick,
-  accessibilityLabel,
-  accessibilityRole,
-  accessibilityHint,
-  'aria-label': ariaLabel,
-  role,
-  'aria-description': ariaDescription,
-  ...props
-}: ButtonProps) {
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    children,
+    variant = 'primary',
+    size = 'default',
+    type = 'button',
+    className,
+    onPress,
+    onClick,
+    accessibilityLabel,
+    accessibilityRole,
+    accessibilityHint,
+    'aria-label': ariaLabel,
+    role,
+    'aria-description': ariaDescription,
+    ...props
+  },
+  ref,
+) {
   const [pending, setPending] = React.useState(false);
   const pendingRef = React.useRef(false);
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -53,6 +56,7 @@ export function Button({
   };
   return (
     <button
+      ref={ref}
       {...props}
       type={type}
       disabled={pending || props.disabled}
@@ -73,16 +77,15 @@ export function Button({
       )}
     </button>
   );
-}
+});
 
-export function IconButton({
-  children,
-  label,
-  variant = 'outline',
-  ...props
-}: Omit<ButtonProps, 'children'> & { children: React.ReactNode; label: string }) {
+export const IconButton = React.forwardRef<
+  HTMLButtonElement,
+  Omit<ButtonProps, 'children'> & { children: React.ReactNode; label: string }
+>(function IconButton({ children, label, variant = 'outline', ...props }, ref) {
   return (
     <Button
+      ref={ref}
       aria-label={label}
       variant={variant}
       size="icon"
@@ -92,4 +95,4 @@ export function IconButton({
       {children}
     </Button>
   );
-}
+});

@@ -606,7 +606,12 @@
   animation: finapp-panel-in 180ms ease-out both;
 }
 
-.finapp-overlay__panel:focus {
+.finapp-overlay__panel:focus-visible {
+  outline: 2px solid var(--finapp-ring);
+  outline-offset: 3px;
+}
+
+.finapp-overlay__panel:focus:not(:focus-visible) {
   outline: none;
 }
 

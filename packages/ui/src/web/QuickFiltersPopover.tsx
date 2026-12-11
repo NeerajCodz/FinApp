@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
 import { Popover } from './overlay';
 import type { QuickFilterGroup } from '../quickFilters';
@@ -8,25 +8,12 @@ export type { QuickFilterGroup, QuickFilterOption } from '../quickFilters';
 
 export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGroup[] }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const closeOnOutsidePress = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOnOutsidePress);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePress);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [open]);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
   return (
-    <div className="quick-filters-popover-root" ref={rootRef}>
+    <div className="quick-filters-popover-root">
       <button
+        ref={triggerRef}
         type="button"
         className="quick-filters-popover-trigger"
         aria-label="Filter"
@@ -37,8 +24,16 @@ export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGr
         <Filter size={15} aria-hidden="true" />
         <span>Filter</span>
       </button>
-      <Popover visible={open} className="quick-filters-popover-popup">
-        <div role="dialog" aria-label="Filters" className="quick-filters-popover-groups">
+      <Popover
+        visible={open}
+        onClose={() => setOpen(false)}
+        triggerRef={triggerRef}
+        role="dialog"
+        ariaLabel="Filters"
+        autoFocus
+        className="quick-filters-popover-popup"
+      >
+        <div className="quick-filters-popover-groups">
           {groups.map((group) => (
             <section className="quick-filters-popover-group" key={group.id}>
               <strong>{group.label}</strong>
