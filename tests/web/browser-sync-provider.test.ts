@@ -414,4 +414,107 @@ describe('BrowserSyncProvider incremental pulls', () => {
     expect(await repository.getLocalRecord(userId, 'account', 'foreign-account')).toBeNull();
     expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false);
   });
+
+  it('batches 7-entity transaction pages into 1 scoped notification and 1 BroadcastChannel message', async () => {
+    const batchUserId = 'user-batched-tx-page';
+    const peer = new BroadcastChannel('finapp-web-local');
+    const channelMessages: unknown[] = [];
+    peer.onmessage = (event: MessageEvent<unknown>) => {
+      channelMessages.push(event.data);
+    };
+
+    let wildcardNotifications = 0;
+    let transactionNotifications = 0;
+    let accountNotifications = 0;
+    const unsubscribes = [
+      repository.subscribeLocalData(batchUserId, () => {
+        wildcardNotifications += 1;
+      }),
+      repository.subscribeLocalData(batchUserId, () => {
+        transactionNotifications += 1;
+      }, ['transaction']),
+      repository.subscribeLocalData(batchUserId, () => {
+        accountNotifications += 1;
+      }, ['account']),
+    ];
+
+    try {
+      useConvex.mockReturnValue({
+        query: vi.fn((reference: never) => {
+          if (getFunctionName(reference) !== 'sync/queries:transactionRange')
+            throw new Error(`UNEXPECTED_QUERY:${getFunctionName(reference)}`);
+          return Promise.resolve({
+            page: [{ _id: 'txn-batch-1', updatedAt: 1 }],
+            related: {
+              accounts: [{ _id: 'acc-projected', ownerId: batchUserId, name: 'Projected' }],
+              categories: [{ _id: 'cat-batch-1', ownerId: batchUserId, updatedAt: 1 }],
+              groups: [{ _id: 'grp-batch-1', updatedAt: 1 }],
+              payers: [
+                { _id: 'payer-batch-1', transactionId: 'txn-batch-1', userId: 'u1', updatedAt: 1 },
+              ],
+              participants: [
+                { _id: 'part-batch-1', transactionId: 'txn-batch-1', userId: 'u1', updatedAt: 1 },
+              ],
+              tags: [
+                { _id: 'tag-batch-1', transactionId: 'txn-batch-1', tag: 'dining', updatedAt: 1 },
+              ],
+              receipts: [{ _id: 'rec-batch-1', transactionId: 'txn-batch-1', updatedAt: 1 }],
+            },
+            isDone: true,
+            continueCursor: '',
+          });
+        }),
+      });
+      useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+      useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
+      useQuery.mockReset();
+      useQuery.mockReturnValueOnce({ _id: batchUserId }).mockReturnValueOnce(undefined);
+      let sync:
+        | {
+            fetchTransactionRange: (startAt: number, endAt: number) => Promise<void>;
+          }
+        | undefined;
+      function CaptureSync() {
+        sync = useBrowserSync();
+        return null;
+      }
+      const originalUseState = React.useState;
+      let stateCalls = 0;
+      const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+        stateCalls += 1;
+        return originalUseState(stateCalls === 3 ? true : (initial as never));
+      }) as typeof React.useState);
+      try {
+        renderToStaticMarkup(
+          React.createElement(BrowserSyncProvider, null, React.createElement(CaptureSync)),
+        );
+      } finally {
+        useStateSpy.mockRestore();
+      }
+
+      await sync!.fetchTransactionRange(10, 20);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(wildcardNotifications).toBe(1);
+      expect(transactionNotifications).toBe(1);
+      expect(accountNotifications).toBe(0);
+      expect(channelMessages).toEqual([
+        {
+          userId: batchUserId,
+          scopes: [
+            'transaction',
+            'category',
+            'group',
+            'expensePayer',
+            'expenseParticipant',
+            'transactionTag',
+            'receiptMetadata',
+          ],
+        },
+      ]);
+    } finally {
+      peer.close();
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    }
+  });
 });

@@ -238,7 +238,10 @@ export function flushAttachments(client: ConvexReactClient, userId: string): Pro
 /** Keeps flushing the queue for this user while the app runs (idempotent). */
 export function startAttachmentSync(client: ConvexReactClient, userId: string): void {
   if (started.has(userId)) return;
-  const unsubscribe = subscribeLocalData(userId, () => void flushAttachments(client, userId));
+  const unsubscribe = subscribeLocalData(userId, () => void flushAttachments(client, userId), [
+    'transaction',
+    'syncStatus',
+  ]);
   const timer = setInterval(() => void flushAttachments(client, userId), 60_000);
   started.set(userId, () => {
     unsubscribe();

@@ -33,7 +33,7 @@ export function useLocalRecords<T extends LocalRecord>(userId: string | null, ty
         },
       );
     };
-    const unsubscribe = subscribeLocalData(userId, refresh);
+    const unsubscribe = subscribeLocalData(userId, refresh, [type]);
     refresh();
     return () => {
       active = false;
@@ -106,7 +106,7 @@ export function useLocalTransactionRange<T extends LocalRecord>(
         },
       );
     };
-    const unsubscribe = subscribeLocalData(userId, refresh);
+    const unsubscribe = subscribeLocalData(userId, refresh, ['transaction', 'rangeCoverage']);
     refresh();
     if (fetchPage) {
       const requestKey = scope;
@@ -341,7 +341,7 @@ export function useLocalGroupRange<T extends LocalRecord>(
     const unsubscribe = subscribeLocalData(userId, () => {
       refresh();
       ensureRange();
-    });
+    }, ['transaction', 'settlement', 'group', 'rangeCoverage']);
     refresh();
     ensureRange();
     return () => {
