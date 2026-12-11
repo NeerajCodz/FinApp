@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft } from '@finapp/ui/icons/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CategoryDetailScreen as CategoryDetailView,
   type CategoryDetailRecord,
   type CategoryDetailTransaction,
 } from '@finapp/ui/finance';
 import { parseMinor } from '@/lib/money';
-import { Button, Empty, IconButton, useTheme } from '@finapp/ui/native';
+import { Empty } from '@finapp/ui/native';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
@@ -437,36 +434,4 @@ export default function CategoryDetailScreen() {
   );
 }
 
-export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
-  const { tokens } = useTheme();
-  const insets = useSafeAreaInsets();
-  return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: tokens.background,
-        paddingHorizontal: 20,
-        paddingTop: insets.top + 12,
-        gap: 24,
-      }}
-    >
-      <IconButton
-        label="Go back"
-        variant="ghost"
-        style={{ alignSelf: 'flex-start' }}
-        onPress={() => router.back()}
-      >
-        <ArrowLeft size={21} color={tokens.foreground} />
-      </IconButton>
-      <Empty
-        title="Could not load category."
-        description={error.message}
-        action={
-          <Button size="sm" variant="outline" onPress={retry}>
-            Try again
-          </Button>
-        }
-      />
-    </View>
-  );
-}
+export { RouteErrorBoundary as ErrorBoundary } from '@/components/AppErrorBoundary';

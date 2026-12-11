@@ -29,7 +29,12 @@ import { NotificationEffects } from '@/components/notifications/NotificationEffe
 import { AppLockProvider } from '@/lib/security/AppLockProvider';
 import { readValidatedLocalUserId } from '@/local/identity';
 import { isAuthReturnPath } from '@/lib/authRoutes';
-import { AppErrorBoundary, StaticErrorFallback } from '@/components/AppErrorBoundary';
+import {
+  AppErrorBoundary,
+  ScreenErrorBoundary,
+  StaticErrorFallback,
+  consumeRecoveryNavigation,
+} from '@/components/AppErrorBoundary';
 
 const configuredConvexUrl =
   Constants.expoConfig?.extra?.convexUrl ?? process.env.EXPO_PUBLIC_CONVEX_URL;
@@ -229,18 +234,40 @@ function AppToasts() {
 
 function ThemedStack() {
   const { tokens, isDark } = useTheme();
+  const router = useRouter();
   const [reduceMotion, setReduceMotion] = React.useState(false);
   React.useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
     return () => subscription.remove();
   }, []);
+  React.useEffect(() => {
+    const pending = consumeRecoveryNavigation();
+    if (!pending) return;
+    try {
+      if (pending.action === 'replace') {
+        router.replace(pending.href as never);
+      } else {
+        router.push(pending.href as never);
+      }
+    } catch {
+      // Ignore if navigation is not ready yet.
+    }
+  }, [router]);
+
+  const renderScreenLayout = React.useCallback(
+    ({ children }: { children: React.ReactElement }) => (
+      <ScreenErrorBoundary>{children}</ScreenErrorBoundary>
+    ),
+    [],
+  );
 
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <AppShell>
         <Stack
+          screenLayout={renderScreenLayout}
           screenOptions={{
             headerShown: false,
             headerTitle: '',
