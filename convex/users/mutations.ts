@@ -9,6 +9,7 @@ import {
   validateProfileUpdate,
   type AccentValue,
   type ProfileUpdate,
+  type UsageMode,
   type UserSettings,
 } from './domain';
 import type { AvatarGender } from '../avatars/domain';
@@ -29,6 +30,7 @@ type ProfileUpdateArgs = {
   accent?: AccentValue;
   avatarId?: string;
   gender?: AvatarGender;
+  usageMode?: UsageMode;
   clientMutationId?: string;
 };
 
@@ -44,6 +46,7 @@ function normalizeProfileUpdate(update: ProfileUpdate): ProfileUpdate {
   if (update.accent !== undefined) normalized.accent = update.accent.trim() as AccentValue;
   if (update.avatarId !== undefined) normalized.avatarId = update.avatarId.trim().toUpperCase();
   if (update.gender !== undefined) normalized.gender = update.gender;
+  if (update.usageMode !== undefined) normalized.usageMode = update.usageMode;
   return normalized;
 }
 async function validateAvatarSelection(
@@ -65,9 +68,11 @@ async function validateAvatarSelection(
 }
 
 function profilePatch(user: { phone?: string }, update: ProfileUpdate, updatedAt: number) {
+  const { usageMode: _usageMode, ...userFields } = update;
+  void _usageMode;
   return {
-    ...update,
-    ...(update.phone !== undefined && update.phone !== user.phone
+    ...userFields,
+    ...(userFields.phone !== undefined && userFields.phone !== user.phone
       ? { phoneVerificationTime: undefined }
       : {}),
     updatedAt,
@@ -99,6 +104,7 @@ export const update = mutation({
     accent: v.optional(v.string()),
     avatarId: v.optional(v.string()),
     gender: v.optional(v.union(v.literal('neutral'), v.literal('male'), v.literal('female'))),
+    usageMode: v.optional(v.union(v.literal('personal'), v.literal('shared'))),
     clientMutationId: v.optional(v.string()),
   },
   handler: async (ctx, args: ProfileUpdateArgs) => {
@@ -123,7 +129,11 @@ export const update = mutation({
     const patch = profilePatch(user, profileUpdate, updatedAt);
     await ctx.db.patch(user._id, patch);
     let settingsSyncChange: { id: string; document: unknown } | null = null;
-    if (profileUpdate.defaultCurrency !== undefined || profileUpdate.timezone !== undefined) {
+    if (
+      profileUpdate.defaultCurrency !== undefined ||
+      profileUpdate.timezone !== undefined ||
+      normalized.usageMode !== undefined
+    ) {
       const settings = await ctx.db
         .query('userSettings')
         .withIndex('by_user', (query) => query.eq('userId', user._id))
@@ -134,6 +144,7 @@ export const update = mutation({
             ? { currency: normalized.defaultCurrency }
             : {}),
           ...(normalized.timezone !== undefined ? { timezone: normalized.timezone } : {}),
+          ...(normalized.usageMode !== undefined ? { usageMode: normalized.usageMode } : {}),
           updatedAt,
         };
         settingsSyncChange = {
@@ -141,6 +152,25 @@ export const update = mutation({
           document: { ...settings, ...settingsPatch },
         };
         await ctx.db.patch(settings._id, settingsPatch);
+      } else {
+        const nextSettings = {
+          userId: user._id,
+          currency: normalized.defaultCurrency ?? user.defaultCurrency ?? 'INR',
+          timezone: normalized.timezone ?? user.timezone ?? 'Asia/Kolkata',
+          firstDayOfWeek: 1,
+          financialMonthStart: 1,
+          language: 'en',
+          appearance: 'system' as const,
+          notificationPreferences: {},
+          appLockPreferences: { enabled: false, fallback: 'device-pin' as const },
+          ...(normalized.usageMode !== undefined ? { usageMode: normalized.usageMode } : {}),
+          updatedAt,
+        };
+        const settingsId = await ctx.db.insert('userSettings', nextSettings);
+        settingsSyncChange = {
+          id: String(settingsId),
+          document: { _id: settingsId, ...nextSettings },
+        };
       }
     }
     const updated = { ...user, ...patch };

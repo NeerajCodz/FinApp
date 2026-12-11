@@ -643,7 +643,7 @@ form.auth-form {
   line-height: 1.6;
 }
 .auth-progress {
-  height: 2px;
+  height: 3px;
   overflow: hidden;
   background: var(--finapp-border-subtle);
 }
@@ -651,6 +651,86 @@ form.auth-form {
   display: block;
   height: 100%;
   background: var(--finapp-primary);
+  transition: width 240ms ease;
+}
+.auth-focus-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--finapp-border);
+  border-radius: 10px;
+  background: var(--finapp-surface-raised);
+}
+.auth-focus-toggle button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--finapp-foreground-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.auth-focus-toggle button:hover {
+  color: var(--finapp-foreground);
+}
+.auth-focus-toggle button[aria-checked='true'] {
+  background: var(--finapp-primary);
+  color: var(--finapp-primary-foreground);
+}
+.auth-currency-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--finapp-border);
+  border-radius: 10px;
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground);
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease;
+}
+.auth-currency-trigger:hover,
+.auth-currency-trigger:focus-visible {
+  border-color: var(--finapp-primary);
+}
+.auth-account-types {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.auth-account-types button {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--finapp-border);
+  border-radius: 9px;
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.auth-account-types button[aria-checked='true'] {
+  border-color: var(--finapp-primary);
+  background: color-mix(in srgb, var(--finapp-primary) 14%, var(--finapp-surface-raised));
+  color: var(--finapp-foreground);
 }
 .auth-currency-list {
   display: grid;

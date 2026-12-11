@@ -35,6 +35,7 @@ import { HeaderStatusActions } from './HeaderStatusActions';
 import { useUnreadChatCount } from '@/lib/notifications';
 import { useConvexAuth } from 'convex/react';
 import { useSessionLabel } from '@/lib/security/useSessionLabel';
+import { resolveUsageMode, type UsageMode } from '@convex/users/domain';
 import type { LocalRecord } from '@/lib/offline/repository';
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -44,9 +45,24 @@ type SidebarProfile = LocalRecord & {
   avatarId?: string;
   avatarUrl?: string | null;
 };
-const navigation: NavItem[] = [
+type SidebarSettings = LocalRecord & {
+  usageMode?: UsageMode;
+};
+const personalNavigation: NavItem[] = [
   { href: '/dashboard', label: 'Home', icon: House },
   { href: '/activity', label: 'Activity', icon: History },
+  { href: '/accounts', label: 'Accounts', icon: Landmark },
+  { href: '/goals', label: 'Goals', icon: Target },
+  { href: '/categories', label: 'Categories', icon: Tags },
+  { href: '/lists', label: 'Lists', icon: ListMusic },
+  { href: '/recurring', label: 'Recurring', icon: CalendarClock },
+  { href: '/network', label: 'People', icon: UsersRound },
+  { href: '/notifications', label: 'Notifications', icon: Bell },
+];
+const sharedNavigation: NavItem[] = [
+  { href: '/dashboard', label: 'Home', icon: House },
+  { href: '/activity', label: 'Activity', icon: History },
+  { href: '/groups', label: 'Groups', icon: UsersRound },
   { href: '/lists', label: 'Lists', icon: ListMusic },
   { href: '/accounts', label: 'Accounts', icon: Landmark },
   { href: '/goals', label: 'Goals', icon: Target },
@@ -55,14 +71,21 @@ const navigation: NavItem[] = [
   { href: '/recurring', label: 'Recurring', icon: CalendarClock },
   { href: '/notifications', label: 'Notifications', icon: Bell },
 ];
-const mobileNavigation = [
+const personalMobileNavigation = [
   { href: '/dashboard', label: 'Home', icon: House },
   { href: '/activity', label: 'Activity', icon: History },
-  { href: '/network', label: 'People', icon: UsersRound },
+  { href: '/accounts', label: 'Accounts', icon: Landmark },
+  { href: '/profile', label: 'Profile', icon: CircleUserRound },
+] satisfies NavItem[];
+const sharedMobileNavigation = [
+  { href: '/dashboard', label: 'Home', icon: House },
+  { href: '/activity', label: 'Activity', icon: History },
+  { href: '/groups', label: 'Groups', icon: UsersRound },
   { href: '/profile', label: 'Profile', icon: CircleUserRound },
 ] satisfies NavItem[];
 /** People covers the hub and everything under it: people, groups, chats and profiles. */
 const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];
+const SHARED_QUICK_ADD_LABELS = new Set<QuickAddLabel>(['Split expense', 'Settlement']);
 type QuickAddLabel = (typeof quickAddActions)[number]['label'];
 const quickAddIcons: Record<QuickAddLabel, LucideIcon> = {
   Expense: ArrowUpRight,
@@ -79,29 +102,62 @@ export function useQuickAdd() {
   return openQuickAdd;
 }
 
-function QuickAddActions({ onClose }: { onClose: () => void }) {
+function QuickAddActions({ onClose, usageMode }: { onClose: () => void; usageMode: UsageMode }) {
+  const personalActions = quickAddActions.filter(
+    (action) => !SHARED_QUICK_ADD_LABELS.has(action.label),
+  );
+  const sharedActions = quickAddActions.filter((action) =>
+    SHARED_QUICK_ADD_LABELS.has(action.label),
+  );
+  const renderAction = (action: (typeof quickAddActions)[number]) => {
+    const Icon = quickAddIcons[action.label];
+    return (
+      <Link
+        key={action.label}
+        href={action.route}
+        className="finance-quick-add-option"
+        onClick={onClose}
+      >
+        <span className="finance-quick-add-icon">
+          <Icon size={19} aria-hidden="true" />
+        </span>
+        <span className="finance-quick-add-copy">
+          <span>{action.label}</span>
+          <small>{action.description}</small>
+        </span>
+        <ArrowRight className="finance-quick-add-arrow" size={17} aria-hidden="true" />
+      </Link>
+    );
+  };
+  if (usageMode === 'shared') {
+    const ordered = [quickAddActions[0], ...sharedActions, ...personalActions.slice(1)];
+    return <div className="finance-quick-add-list">{ordered.map(renderAction)}</div>;
+  }
   return (
     <div className="finance-quick-add-list">
-      {quickAddActions.map((action) => {
-        const Icon = quickAddIcons[action.label];
-        return (
-          <Link
-            key={action.label}
-            href={action.route}
-            className="finance-quick-add-option"
-            onClick={onClose}
-          >
-            <span className="finance-quick-add-icon">
-              <Icon size={19} aria-hidden="true" />
-            </span>
-            <span className="finance-quick-add-copy">
-              <span>{action.label}</span>
-              <small>{action.description}</small>
-            </span>
-            <ArrowRight className="finance-quick-add-arrow" size={17} aria-hidden="true" />
-          </Link>
-        );
-      })}
+      {personalActions.map(renderAction)}
+      <div
+        style={{
+          marginTop: 8,
+          paddingTop: 8,
+          borderTop: '1px solid var(--finapp-border-subtle)',
+          opacity: 0.85,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+            color: 'var(--finapp-foreground-subtle)',
+            padding: '0 4px 6px',
+          }}
+        >
+          Shared
+        </div>
+        <div className="finance-quick-add-list">{sharedActions.map(renderAction)}</div>
+      </div>
     </div>
   );
 }
@@ -111,6 +167,11 @@ export function FinanceShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { userId, identityReady } = useBrowserSync();
   const { records: profiles } = useLocalRecords<SidebarProfile>('profile');
+  const { records: settingsRecords } = useLocalRecords<SidebarSettings>('settings');
+  const usageMode = resolveUsageMode(settingsRecords[0]);
+  const navigation = usageMode === 'shared' ? sharedNavigation : personalNavigation;
+  const mobileNavigation =
+    usageMode === 'shared' ? sharedMobileNavigation : personalMobileNavigation;
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const unreadNotifications = useUnreadNotificationCount();
   const unreadChats = useUnreadChatCount();
@@ -136,13 +197,15 @@ export function FinanceShell({ children }: { children: ReactNode }) {
 
   const profileHref = '/profile';
   const isActive = (href: string) =>
-    href === '/network'
-      ? PEOPLE_SECTION.some((prefix) =>
-          prefix.endsWith('/')
-            ? pathname.startsWith(prefix)
-            : pathname === prefix || pathname.startsWith(`${prefix}/`),
-        )
-      : pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
+    href === '/groups'
+      ? pathname === '/groups' || pathname.startsWith('/groups/') || pathname.startsWith('/group/')
+      : href === '/network'
+        ? PEOPLE_SECTION.some((prefix) =>
+            prefix.endsWith('/')
+              ? pathname.startsWith(prefix)
+              : pathname === prefix || pathname.startsWith(`${prefix}/`),
+          )
+        : pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
   const isProfileActive =
     pathname === '/profile' ||
     pathname.startsWith('/profile/') ||
@@ -264,7 +327,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
         <main>{children}</main>
       </FinanceWorkspace>
       <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">
-        <QuickAddActions onClose={closeQuickAdd} />
+        <QuickAddActions onClose={closeQuickAdd} usageMode={usageMode} />
       </Sheet>
       <FinaiLauncher />
       <UpdateBanner />
