@@ -4,6 +4,7 @@ import { getOptionalUser } from './shared/auth';
 import { query } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { normalizeNotificationPreferences } from './notifications/domain';
+import { privacyFor } from './security';
 
 /** Line items for output; an empty list reads as "no items". */
 function lineItems(transaction: Doc<'transactions'>) {
@@ -660,6 +661,9 @@ export const groupSummary = query({
   },
 });
 
+const MAX_PEOPLE_SEARCH_RESULTS = 20;
+const MAX_PEOPLE_SEARCH_SCAN = 1_000;
+
 export const searchPeople = query({
   args: { query: v.string() },
   handler: async (ctx, { query: rawQuery }) => {
@@ -667,20 +671,32 @@ export const searchPeople = query({
     if (!current || current.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
     const prefix = rawQuery.trim().replace(/^@+/, '').toLowerCase();
     if (!/^[a-z0-9_]{2,32}$/.test(prefix)) throw new Error('INVALID_SEARCH');
-    const matches = await ctx.db
+    const visible: Array<{
+      id: Doc<'users'>['_id'];
+      username: Doc<'users'>['username'];
+      displayName: string;
+    }> = [];
+    let scanned = 0;
+    const candidates = ctx.db
       .query('users')
       .withIndex('by_username', (index) =>
         index.gte('username', prefix).lt('username', `${prefix}\uffff`),
-      )
-      .take(21);
-    return matches
-      .filter((person) => person._id !== current._id && person.deletedAt === undefined)
-      .slice(0, 20)
-      .map((person) => ({
-        id: person._id,
-        username: person.username,
-        displayName: person.displayName ?? person.name ?? 'Finapp user',
-      }));
+      );
+    for await (const person of candidates) {
+      scanned += 1;
+      if (person._id !== current._id && person.deletedAt === undefined) {
+        if (person.username === prefix || (await privacyFor(ctx, person._id)).discoverable) {
+          visible.push({
+            id: person._id,
+            username: person.username,
+            displayName: person.displayName ?? person.name ?? 'Finapp user',
+          });
+          if (visible.length >= MAX_PEOPLE_SEARCH_RESULTS) break;
+        }
+      }
+      if (scanned >= MAX_PEOPLE_SEARCH_SCAN) break;
+    }
+    return visible;
   },
 });
 export const analyticsPreview = query({
