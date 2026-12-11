@@ -20,7 +20,11 @@ import {
 } from 'lucide-react';
 import { Button, Sheet, StatusPill, Switch } from '@finapp/ui/web';
 import { formatMinor } from '@convex/shared/money';
-import type { AllocationTone, GroupExpenseMethod } from '../groupExpenseDraft';
+import {
+  requiresPayerAccount,
+  type AllocationTone,
+  type GroupExpenseMethod,
+} from '../groupExpenseDraft';
 import type { ExpenseComposer } from '../useExpenseComposer';
 import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
@@ -84,11 +88,8 @@ export type GroupExpenseFormScreenProps = {
   members: readonly GroupExpenseMemberOption[];
   currentUserId?: string | null;
   composer: ExpenseComposer;
-  /**
-   * New expenses are recorded with you as the payer (that is what the server accepts when
-   * adding). Choosing someone else, or several payers, is available when editing.
-   */
-  payerEditable: boolean;
+  /** Whether the payer can be changed (always enabled for group expense creation and editing). */
+  payerEditable?: boolean;
   offline?: boolean;
   error?: string;
   saving?: boolean;
@@ -179,6 +180,12 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
   const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
   const category = p.categories?.find((item) => item.id === c.categoryId);
   const account = p.accounts.find((item) => item.id === c.accountId);
+  const accountNeeded = requiresPayerAccount({
+    payerIds: c.payerIds,
+    payerAmounts: c.payerAmounts,
+    currency: p.currency,
+    currentUserId: p.currentUserId,
+  });
   const method = splitMethods.find((item) => item.value === c.method) ?? splitMethods[0]!;
   const flagged = (field: ReceiptReview['fields'][number]) =>
     Boolean(p.review?.fields.includes(field));
@@ -328,6 +335,14 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
               placeholder="Account"
               disabled
             />
+          ) : !accountNeeded ? (
+            <FieldChip
+              label="Account"
+              icon={<Wallet size={18} />}
+              value="Not needed"
+              placeholder="Account"
+              disabled
+            />
           ) : (
             <FieldChip
               label="Account"
@@ -378,7 +393,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             onPress={() => c.setItemize(!c.itemize)}
           />
         </ExtraTiles>
-        {groupReady && !p.accountLocked && !p.accounts.length ? (
+        {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
           <InlineError text={`No ${p.currency} account.`} />
         ) : null}
         {groupReady ? (
@@ -547,13 +562,6 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
 function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
   const c = p.composer;
   const multiple = c.payerIds.length > 1;
-  if (!p.payerEditable)
-    return (
-      <div className={s.stack}>
-        <strong>You paid {money(c.draft.totalMinor, p.currency)}</strong>
-        <p className={s.muted}>Change the payer after saving, with Edit.</p>
-      </div>
-    );
   return (
     <div className={s.stack}>
       <Switch
@@ -585,12 +593,14 @@ function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
                   multiple ? c.togglePayer(member.userId) : c.set('payerIds', [member.userId])
                 }
               >
-                <PersonAvatar
-                  name={member.name}
-                  url={member.avatarUrl}
-                  avatarId={member.avatarId}
-                  size={30}
-                />
+                <div style={{ flex: 'none', display: 'flex' }}>
+                  <PersonAvatar
+                    name={member.name}
+                    url={member.avatarUrl}
+                    avatarId={member.avatarId}
+                    size={30}
+                  />
+                </div>
                 <span>{member.name}</span>
                 {selected && !multiple ? <Check size={18} aria-hidden /> : null}
               </button>

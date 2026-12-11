@@ -6,7 +6,12 @@ import {
   useExpenseComposer,
   type GroupExpenseMethod,
 } from '@finapp/ui/finance';
-import { basisInputFromRow, minorToInput, toBigInt } from '@finapp/ui/finance/expense-draft';
+import {
+  basisInputFromRow,
+  minorToInput,
+  requiresPayerAccount,
+  toBigInt,
+} from '@finapp/ui/finance/expense-draft';
 import { projectExpenseImpact, type ExpenseImpact } from '@finapp/ui/finance/expense-impact';
 import { describeSyncError, syncErrorCode } from '@finapp/ui/finance/sync-errors';
 import { lineItemDrafts } from '@finapp/ui/finance/line-items';
@@ -58,7 +63,16 @@ export default function EditGroupExpenseScreen() {
     currentUserId: userId,
     memberIds: people.map((person) => person.userId),
     detailsError: (values) =>
-      locked || findAccount(values.accountId) ? '' : 'Choose an account in the group currency.',
+      locked ||
+      !requiresPayerAccount({
+        payerIds: values.payerIds,
+        payerAmounts: values.payerAmounts,
+        currency,
+        currentUserId: userId,
+      }) ||
+      findAccount(values.accountId)
+        ? ''
+        : 'Choose an account in the group currency.',
   });
   const initialized = useRef(false);
   const [reloads, setReloads] = useState(0);

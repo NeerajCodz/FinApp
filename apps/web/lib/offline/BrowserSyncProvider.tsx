@@ -311,16 +311,20 @@ async function sendMutation(
         groupId: await mapId('group', payload.groupId),
       } as never);
       return;
-    case 'group.addExpense':
+    case 'group.addExpense': {
+      const { accountId: rawAccountId, ...rest } = payload;
       await convex.mutation(api.groups.mutations.addExpense, {
-        ...payload,
+        ...rest,
         groupId: await mapId('group', payload.groupId),
-        accountId: await mapId('account', payload.accountId),
+        ...(typeof rawAccountId === 'string' && rawAccountId
+          ? { accountId: await mapId('account', rawAccountId) }
+          : {}),
         ...(typeof payload.categoryId === 'string'
           ? { categoryId: await mapId('category', payload.categoryId) }
           : {}),
       } as never);
       return;
+    }
     case 'settlement.create':
       await convex.mutation(api.settlements.mutations.create, {
         ...payload,
@@ -328,16 +332,20 @@ async function sendMutation(
         accountId: await mapId('account', payload.accountId),
       } as never);
       return;
-    case 'group.updateExpense':
+    case 'group.updateExpense': {
+      const { accountId: rawAccountId, ...rest } = payload;
       await convex.mutation(api.groups.mutations.updateExpense, {
-        ...payload,
+        ...rest,
         transactionId: await mapId('transaction', payload.transactionId),
-        accountId: await mapId('account', payload.accountId),
+        ...(typeof rawAccountId === 'string' && rawAccountId
+          ? { accountId: await mapId('account', rawAccountId) }
+          : {}),
         ...(typeof payload.categoryId === 'string'
           ? { categoryId: await mapId('category', payload.categoryId) }
           : {}),
       } as never);
       return;
+    }
     case 'group.deleteExpense':
       await convex.mutation(api.groups.mutations.deleteExpense, {
         ...payload,

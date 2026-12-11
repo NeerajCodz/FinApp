@@ -208,7 +208,7 @@ export default defineSchema({
   transactions: defineTable({
     ownerId: v.id('users'),
     clientId: optionalText,
-    accountId: v.id('accounts'),
+    accountId: v.optional(v.id('accounts')),
     type: v.union(
       v.literal('expense'),
       v.literal('income'),

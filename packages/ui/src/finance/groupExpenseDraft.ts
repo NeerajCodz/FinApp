@@ -441,3 +441,29 @@ export function computePayerDraft(input: PayerDraftInput): PayerDraft {
     error: '',
   };
 }
+
+/** Sum of minor units paid by `ownerId` across `payers`. */
+export function ownerPaidMinor(payers: readonly ExpenseShare[], ownerId?: string | null): bigint {
+  if (!ownerId) return 0n;
+  return payers
+    .filter((payer) => payer.userId === ownerId)
+    .reduce((total, payer) => total + payer.amountMinor, 0n);
+}
+
+/**
+ * Whether `currentUserId` needs a personal account in the group currency for the current payer
+ * selection. Returns `false` when the user is clearly paying zero.
+ */
+export function requiresPayerAccount(input: {
+  payerIds: readonly string[];
+  payerAmounts: Readonly<Record<string, string>>;
+  currency: string;
+  currentUserId?: string | null;
+}): boolean {
+  const { payerIds, payerAmounts, currency, currentUserId } = input;
+  if (!currentUserId || !payerIds.length) return true;
+  if (!payerIds.includes(currentUserId)) return false;
+  if (payerIds.length === 1) return true;
+  const parsed = parseBasisValue('exact', payerAmounts[currentUserId], currency);
+  return parsed === null ? true : parsed > 0n;
+}

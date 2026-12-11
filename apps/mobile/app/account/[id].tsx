@@ -94,7 +94,7 @@ export default function AccountDetailScreen() {
           (transaction) =>
             transaction.status === 'posted' &&
             transaction.deletedAt === undefined &&
-            (accountIds.has(transaction.accountId) ||
+            ((typeof transaction.accountId === 'string' && accountIds.has(transaction.accountId)) ||
               (transaction.type === 'transfer' &&
                 !!transaction.transferAccountId &&
                 accountIds.has(transaction.transferAccountId))),
@@ -103,7 +103,8 @@ export default function AccountDetailScreen() {
     [transactionRange.data, accountIds],
   );
   const flowActivity = accountTransactions.map((transaction) => {
-    const isOutgoing = accountIds.has(transaction.accountId);
+    const isOutgoing =
+      typeof transaction.accountId === 'string' && accountIds.has(transaction.accountId);
     return {
       occurredAt: transaction.occurredAt,
       cashFlowMinor:
@@ -127,13 +128,14 @@ export default function AccountDetailScreen() {
         transaction.deletedAt !== undefined
       )
         return delta;
-      const sourceDelta = accountIds.has(transaction.accountId)
-        ? transaction.type === 'expense' || transaction.type === 'transfer'
-          ? -BigInt(
-              (transaction.accountAmountMinor as bigint | undefined) ?? transaction.amountMinor,
-            )
-          : transaction.amountMinor
-        : 0n;
+      const sourceDelta =
+        typeof transaction.accountId === 'string' && accountIds.has(transaction.accountId)
+          ? transaction.type === 'expense' || transaction.type === 'transfer'
+            ? -BigInt(
+                (transaction.accountAmountMinor as bigint | undefined) ?? transaction.amountMinor,
+              )
+            : transaction.amountMinor
+          : 0n;
       const destinationDelta =
         transaction.type === 'transfer' &&
         transaction.transferAccountId &&
@@ -144,7 +146,8 @@ export default function AccountDetailScreen() {
     }, 0n);
   const activity: AccountActivityEntry[] = accountTransactions.slice(0, 50).map((transaction) => {
     const isTransfer = transaction.type === 'transfer';
-    const isOutgoing = accountIds.has(transaction.accountId);
+    const isOutgoing =
+      typeof transaction.accountId === 'string' && accountIds.has(transaction.accountId);
     const category = categories.get(transaction.categoryId ?? '');
     const cashFlowMinor = isTransfer
       ? isOutgoing

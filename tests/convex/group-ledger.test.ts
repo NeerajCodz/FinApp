@@ -516,4 +516,156 @@ describe('group ledger integrity', () => {
       }),
     ).toBeNull();
   });
+
+  it('allows creating a group expense paid by another member without a personal account', async () => {
+    const { t, ids, as, accounts, groupId, equal } = await setupGroup();
+    // Create a USD group where owner has NO USD account.
+    const usdGroupId = await as('owner').mutation(api.groups.mutations.create, {
+      name: 'NYC Trip',
+      currency: 'USD',
+      memberUsernames: [],
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert('groupMembers', {
+        groupId: usdGroupId,
+        userId: ids.member,
+        role: 'member',
+        joinedAt: Date.UTC(2026, 0, 1),
+      });
+    });
+
+    const expenseId = await as('owner').mutation(api.groups.mutations.addExpense, {
+      groupId: usdGroupId,
+      title: 'Team Dinner',
+      amountMinor: 12_000n,
+      currency: 'USD',
+      occurredAt: Date.UTC(2026, 5, 2),
+      participants: equal(12_000n, [ids.owner, ids.member]),
+      payers: [{ userId: ids.member, amountMinor: 12_000n }],
+    });
+
+    const tx = await t.run((ctx) => ctx.db.get(expenseId));
+    expect(tx?.accountId).toBeUndefined();
+    expect(tx?.accountAmountMinor).toBe(0n);
+
+    const payers = await t.run((ctx) =>
+      ctx.db
+        .query('expensePayers')
+        .withIndex('by_transaction', (q) => q.eq('transactionId', expenseId))
+        .collect(),
+    );
+    expect(payers.map((row) => [row.userId, row.amountMinor])).toEqual([[ids.member, 12_000n]]);
+
+    const history = await as('owner').query(api.groups.queries.expenseHistory, {
+      transactionId: expenseId,
+    });
+    expect(history?.[0]).toMatchObject({
+      kind: 'expense.created',
+      balanceDeltas: { [ids.member]: '6000', [ids.owner]: '-6000' },
+    });
+
+    // Account balance and sync queries safely skip transactions with undefined accountId.
+    const accountList = await as('owner').query(api.accounts.queries.list, {});
+    expect(accountList.find((item) => item.id === accounts.owner)?.balanceMinor).toBe(0n);
+    const accountDetail = await as('owner').query(api.accounts.queries.detail, {
+      accountId: accounts.owner,
+    });
+    expect(accountDetail?.balanceMinor).toBe(0n);
+    const syncAccounts = await as('owner').query(api.sync.queries.bootstrapSection, {
+      section: 'accounts',
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(syncAccounts.page.length).toBeGreaterThan(0);
+    const syncTx = await as('owner').query(api.sync.queries.bootstrapTransactions, {
+      windowDays: -1,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(syncTx.page.some((row) => row._id === expenseId)).toBe(true);
+
+    // Rejects omitting accountId when the creator paid a positive amount.
+    await expect(
+      as('owner').mutation(api.groups.mutations.addExpense, {
+        groupId: usdGroupId,
+        title: 'Should fail without account',
+        amountMinor: 2_000n,
+        currency: 'USD',
+        occurredAt: Date.UTC(2026, 5, 2),
+        participants: equal(2_000n, [ids.owner, ids.member]),
+        payers: [{ userId: ids.owner, amountMinor: 2_000n }],
+      }),
+    ).rejects.toThrow('CURRENCY_MISMATCH');
+
+    // Rejects invalid payers (non-member, wrong sum, negative, duplicate).
+    await expect(
+      as('owner').mutation(api.groups.mutations.addExpense, {
+        groupId,
+        title: 'Non-member payer',
+        amountMinor: 1_000n,
+        currency: 'INR',
+        occurredAt: Date.UTC(2026, 5, 2),
+        participants: equal(1_000n, [ids.owner, ids.member]),
+        payers: [{ userId: ids.late, amountMinor: 1_000n }],
+      }),
+    ).rejects.toThrow('NOT_MEMBER');
+    await expect(
+      as('owner').mutation(api.groups.mutations.addExpense, {
+        groupId,
+        title: 'Bad sum',
+        amountMinor: 1_000n,
+        currency: 'INR',
+        occurredAt: Date.UTC(2026, 5, 2),
+        participants: equal(1_000n, [ids.owner, ids.member]),
+        payers: [{ userId: ids.member, amountMinor: 500n }],
+      }),
+    ).rejects.toThrow('INVALID_SPLIT');
+  });
+
+  it('charges only ownerPaid on multi-payer creation and records accurate initial deltas', async () => {
+    const { t, ids, as, accounts, groupId, equal } = await setupGroup();
+    const expenseId = await as('owner').mutation(api.groups.mutations.addExpense, {
+      groupId,
+      accountId: accounts.owner,
+      title: 'Hotel',
+      amountMinor: 10_000n,
+      currency: 'INR',
+      occurredAt: Date.UTC(2026, 5, 3),
+      participants: equal(10_000n, [ids.owner, ids.member]),
+      payers: [
+        { userId: ids.owner, amountMinor: 4_000n },
+        { userId: ids.member, amountMinor: 6_000n },
+      ],
+    });
+
+    const tx = await t.run((ctx) => ctx.db.get(expenseId));
+    expect(tx?.accountId).toBe(accounts.owner);
+    expect(tx?.accountAmountMinor).toBe(4_000n);
+
+    const accountList = await as('owner').query(api.accounts.queries.list, {});
+    expect(accountList.find((item) => item.id === accounts.owner)?.balanceMinor).toBe(-4_000n);
+
+    const history = await as('owner').query(api.groups.queries.expenseHistory, {
+      transactionId: expenseId,
+    });
+    expect(history?.[0]).toMatchObject({
+      kind: 'expense.created',
+      balanceDeltas: { [ids.owner]: '-1000', [ids.member]: '1000' },
+    });
+
+    // Updating the expense to be fully paid by member without accountId clears accountId cleanly.
+    await as('owner').mutation(api.groups.mutations.updateExpense, {
+      transactionId: expenseId,
+      title: 'Hotel',
+      amountMinor: 10_000n,
+      currency: 'INR',
+      occurredAt: Date.UTC(2026, 5, 3),
+      participants: equal(10_000n, [ids.owner, ids.member]),
+      payers: [{ userId: ids.member, amountMinor: 10_000n }],
+      expectedVersion: 1,
+    });
+    const updated = await t.run((ctx) => ctx.db.get(expenseId));
+    expect(updated?.accountId).toBeUndefined();
+    expect(updated?.accountAmountMinor).toBe(0n);
+    const afterAccounts = await as('owner').query(api.accounts.queries.list, {});
+    expect(afterAccounts.find((item) => item.id === accounts.owner)?.balanceMinor).toBe(0n);
+  });
 });

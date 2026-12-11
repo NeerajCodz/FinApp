@@ -174,7 +174,7 @@ export function NewSplit() {
       members={members}
       currentUserId="me"
       composer={composer}
-      payerEditable={false}
+      payerEditable={true}
       onSubmit={save}
       onBack={goBack}
     />

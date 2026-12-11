@@ -3,14 +3,19 @@
  * expense and for undoing a settlement. Both sync providers (SQLite on mobile, IndexedDB on
  * web) apply the same plan, so offline behaviour matches across platforms.
  */
-import type { ExpenseParticipantInput, ExpenseShare } from './groupExpenseDraft';
+import {
+  ownerPaidMinor,
+  type ExpenseParticipantInput,
+  type ExpenseShare,
+} from './groupExpenseDraft';
 import type { LineItemPayload } from './lineItems';
 
 type LocalRecord = Record<string, unknown> & { id?: string; _id?: string };
 export type QueuedEntity = 'transaction' | 'settlement' | 'expensePayer' | 'expenseParticipant';
 export type QueuedWritePlan = {
   entityType: 'transaction' | 'settlement';
-  operation: 'group.updateExpense' | 'group.deleteExpense' | 'settlement.remove';
+  operation:
+    'group.addExpense' | 'group.updateExpense' | 'group.deleteExpense' | 'settlement.remove';
   recordId: string;
   record: LocalRecord;
   payload: Record<string, unknown>;
@@ -49,6 +54,108 @@ function withoutUndefined<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 }
 
+export type ExpenseCreatePlanInput = {
+  transactionId: string;
+  ownerId: string;
+  group: LocalRecord;
+  /** The creator's personal account; omit when the creator paid zero. */
+  account?: LocalRecord;
+  category?: LocalRecord;
+  title: string;
+  amountMinor: bigint;
+  currency: string;
+  occurredAt: number;
+  merchant?: string;
+  note?: string;
+  participants: readonly ExpenseParticipantInput[];
+  payers: readonly ExpenseShare[];
+  items?: readonly LineItemPayload[];
+  now?: number;
+};
+
+/** Optimistic creation of a group expense plus the queued `group.addExpense` call. */
+export function planExpenseCreate(input: ExpenseCreatePlanInput): QueuedWritePlan {
+  const groupId = localIdOf(input.group);
+  const ownerPaid = ownerPaidMinor(input.payers, input.ownerId);
+  const accountId = input.account ? localIdOf(input.account) : undefined;
+  const categoryId = input.category ? localIdOf(input.category) : undefined;
+  const now = input.now ?? Date.now();
+  const title = input.title.trim();
+  const merchant = input.merchant?.trim() || undefined;
+  const note = input.note?.trim() || undefined;
+  const items = input.items?.length
+    ? input.items.map((item) => withoutUndefined({ ...item }))
+    : undefined;
+  const record: LocalRecord = withoutUndefined({
+    id: input.transactionId,
+    ownerId: input.ownerId,
+    groupId,
+    accountId,
+    title,
+    amountMinor: input.amountMinor,
+    ...(ownerPaid !== input.amountMinor ? { accountAmountMinor: ownerPaid } : {}),
+    currency: input.currency,
+    occurredAt: input.occurredAt,
+    createdAt: now,
+    updatedAt: now,
+    type: 'expense',
+    status: 'posted',
+    version: 1,
+    categoryId,
+    merchant,
+    note,
+    items,
+  });
+  return {
+    entityType: 'transaction',
+    operation: 'group.addExpense',
+    recordId: input.transactionId,
+    record,
+    payload: withoutUndefined({
+      groupId,
+      accountId,
+      title,
+      amountMinor: input.amountMinor,
+      currency: input.currency,
+      occurredAt: input.occurredAt,
+      participants: input.participants.map((row) => withoutUndefined({ ...row })),
+      payers: input.payers.map((row) => ({ userId: row.userId, amountMinor: row.amountMinor })),
+      categoryId,
+      merchant,
+      note,
+      items,
+    }),
+    dependencies: [
+      ...dependency('group', input.group, groupId),
+      ...(input.account ? dependency('account', input.account, accountId) : []),
+      ...(input.category ? dependency('category', input.category, categoryId) : []),
+    ],
+    relatedRecords: [
+      ...input.payers.map((payer) => ({
+        entityType: 'expensePayer' as const,
+        record: {
+          transactionId: input.transactionId,
+          userId: payer.userId,
+          memberId: payer.userId,
+          amountMinor: payer.amountMinor,
+        },
+      })),
+      ...input.participants.map((participant) => ({
+        entityType: 'expenseParticipant' as const,
+        record: withoutUndefined({
+          transactionId: input.transactionId,
+          userId: participant.userId,
+          memberId: participant.userId,
+          amountMinor: participant.amountMinor,
+          method: participant.method,
+          basisValue: participant.basisValue,
+        }),
+      })),
+    ],
+    removedRecords: [],
+  };
+}
+
 export type ExpenseUpdatePlanInput = {
   transaction: LocalRecord;
   /** Split rows currently stored for this expense. */
@@ -76,7 +183,11 @@ export type ExpenseUpdatePlanInput = {
 export function planExpenseUpdate(input: ExpenseUpdatePlanInput): QueuedWritePlan {
   const transactionId = localIdOf(input.transaction);
   const expectedVersion = expenseVersion(input.transaction);
-  const accountId = input.account ? localIdOf(input.account) : String(input.transaction.accountId);
+  const existingAccountId =
+    typeof input.transaction.accountId === 'string' && input.transaction.accountId
+      ? input.transaction.accountId
+      : undefined;
+  const accountId = input.account ? localIdOf(input.account) : existingAccountId;
   const categoryId = input.category ? localIdOf(input.category) : input.categoryId || undefined;
   const now = input.now ?? Date.now();
   const title = input.title.trim();
@@ -123,11 +234,10 @@ export function planExpenseUpdate(input: ExpenseUpdatePlanInput): QueuedWritePla
     updatedAt: now,
   });
   // Mirror the server: the owner's account is charged only for the owner's part.
-  const ownerPaid = input.payers
-    .filter((row) => row.userId === String(input.transaction.ownerId ?? ''))
-    .reduce((sum, row) => sum + row.amountMinor, 0n);
+  const ownerPaid = ownerPaidMinor(input.payers, String(input.transaction.ownerId ?? ''));
   if (ownerPaid === input.amountMinor) delete record.accountAmountMinor;
   else record.accountAmountMinor = ownerPaid;
+  if (!accountId) delete record.accountId;
   if (!categoryId) delete record.categoryId;
   if (!merchant) delete record.merchant;
   if (!note) delete record.note;
