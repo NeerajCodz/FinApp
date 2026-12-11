@@ -143,6 +143,15 @@ body {
 }
 
 .sc-search-trigger__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.sc-search-trigger kbd {
   display: none;
 }
 
@@ -327,9 +336,18 @@ body {
   }
 
   .sc-search-trigger__label {
-    display: inline;
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
     flex: 1;
     text-align: left;
+  }
+
+  .sc-search-trigger kbd {
+    display: inline;
   }
 }
 

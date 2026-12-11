@@ -67,7 +67,7 @@ export function EntityColorPicker({
       <Button
         variant={compact ? 'ghost' : 'outline'}
         size={compact ? 'icon' : 'default'}
-        accessibilityLabel={triggerLabel}
+        accessibilityLabel={compact ? triggerLabel : undefined}
         disabled={disabled}
         onPress={() => setOpen(true)}
         style={compact ? undefined : { alignSelf: 'flex-start', gap: 10 }}
@@ -242,7 +242,6 @@ export function EntityColorPicker({
                 {value && (
                   <Button
                     variant="ghost"
-                    accessibilityLabel="Clear color"
                     onPress={() => {
                       onChange(undefined);
                       close();

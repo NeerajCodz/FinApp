@@ -352,7 +352,15 @@ export function EntityIconPicker({
   const [activeCategory, setActiveCategory] = useState('recent');
   const [activeIconPurpose, setActiveIconPurpose] = useState<IconPurpose>('finance');
   const [visibleIconCount, setVisibleIconCount] = useState(120);
-  const triggerLabel = label ?? (value ? 'Change icon' : 'Choose icon');
+  const triggerLabel =
+    label ??
+    (value
+      ? mode === 'emoji'
+        ? 'Change emoji'
+        : 'Change icon'
+      : mode === 'emoji'
+        ? 'Choose emoji'
+        : 'Choose icon');
   const matchingEmojis = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const recent = getRecentEmojiOptions();
@@ -430,7 +438,7 @@ export function EntityIconPicker({
       <Button
         variant={compact ? 'ghost' : 'outline'}
         size={compact ? 'icon' : 'default'}
-        accessibilityLabel={triggerLabel}
+        accessibilityLabel={compact ? triggerLabel : undefined}
         onPress={openPicker}
         style={compact ? undefined : { alignSelf: 'flex-start', gap: 10 }}
       >
@@ -441,18 +449,7 @@ export function EntityIconPicker({
         ) : (
           <LucideIcons.Plus size={19} color={tokens.primary} aria-hidden="true" />
         )}
-        {!compact && (
-          <Text>
-            {label ??
-              (value
-                ? mode === 'emoji'
-                  ? 'Change emoji'
-                  : 'Change icon'
-                : mode === 'emoji'
-                  ? 'Choose emoji'
-                  : 'Choose icon')}
-          </Text>
-        )}
+        {!compact && <Text>{triggerLabel}</Text>}
       </Button>
       <Sheet
         visible={open}
