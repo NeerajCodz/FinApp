@@ -3,6 +3,7 @@
 import React from 'react';
 
 export type MessageScrollerProps = Omit<React.HTMLAttributes<HTMLDivElement>, 'children'> & {
+  ref?: React.Ref<HTMLDivElement>;
   children?: React.ReactNode;
   /** Keep the newest messages visible as content is appended. */
   stickToBottom?: boolean;
@@ -10,55 +11,55 @@ export type MessageScrollerProps = Omit<React.HTMLAttributes<HTMLDivElement>, 'c
   label?: string;
 };
 
-export const MessageScroller = React.forwardRef<HTMLDivElement, MessageScrollerProps>(
-  function MessageScroller(
-    { children, stickToBottom = true, label = 'Messages', onScroll, ...props },
-    forwardedRef,
-  ) {
-    const localRef = React.useRef<HTMLDivElement>(null);
-    const wasAtBottom = React.useRef(true);
-    const setRef = React.useCallback(
-      (node: HTMLDivElement | null) => {
-        localRef.current = node;
-        if (typeof forwardedRef === 'function') forwardedRef(node);
-        else if (forwardedRef) forwardedRef.current = node;
-      },
-      [forwardedRef],
-    );
+export function MessageScroller({
+  children,
+  stickToBottom = true,
+  label = 'Messages',
+  onScroll,
+  ref: forwardedRef,
+  ...props
+}: MessageScrollerProps) {
+  const localRef = React.useRef<HTMLDivElement>(null);
+  const wasAtBottom = React.useRef(true);
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      localRef.current = node;
+      if (typeof forwardedRef === 'function') forwardedRef(node);
+      else if (forwardedRef) forwardedRef.current = node;
+    },
+    [forwardedRef],
+  );
 
-    const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
-      const element = event.currentTarget;
-      wasAtBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 32;
-      onScroll?.(event);
-    };
+  const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const element = event.currentTarget;
+    wasAtBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 32;
+    onScroll?.(event);
+  };
 
-    React.useLayoutEffect(() => {
-      const element = localRef.current;
-      if (element && stickToBottom && wasAtBottom.current) element.scrollTop = element.scrollHeight;
-    }, [children, stickToBottom]);
+  React.useLayoutEffect(() => {
+    const element = localRef.current;
+    if (element && stickToBottom && wasAtBottom.current) element.scrollTop = element.scrollHeight;
+  }, [children, stickToBottom]);
 
-    return (
-      <div
-        {...props}
-        ref={setRef}
-        role="log"
-        aria-label={label}
-        aria-live="polite"
-        aria-relevant="additions text"
-        onScroll={handleScroll}
-        style={{
-          overflowY: 'auto',
-          overscrollBehavior: 'contain',
-          minHeight: 0,
-          color: 'var(--finapp-foreground)',
-          background: 'var(--finapp-card)',
-          ...props.style,
-        }}
-      >
-        {children}
-      </div>
-    );
-  },
-);
-
-MessageScroller.displayName = 'MessageScroller';
+  return (
+    <div
+      {...props}
+      ref={setRef}
+      role="log"
+      aria-label={label}
+      aria-live="polite"
+      aria-relevant="additions text"
+      onScroll={handleScroll}
+      style={{
+        overflowY: 'auto',
+        overscrollBehavior: 'contain',
+        minHeight: 0,
+        color: 'var(--finapp-foreground)',
+        background: 'var(--finapp-card)',
+        ...props.style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
