@@ -1,12 +1,12 @@
 import React from 'react';
-import { Alert, Share, ScrollView, Switch, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Share, ScrollView, Switch, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { ArrowLeft, ArrowUpRight, LockKeyhole, Share2, Trash2 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 import { EntityColorPicker, EntityIcon, EntityIconPicker } from '@finapp/ui/finance';
 import { listRole } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
@@ -62,14 +62,14 @@ function ListHeader({
     >
       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         {back ? (
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
             onPress={back}
-            style={{ padding: 4 }}
+            style={({ pressed }) => ({ padding: 4, opacity: pressed ? 0.2 : 1 })}
           >
             <ArrowLeft size={20} color={tokens.foregroundMuted} />
-          </TouchableOpacity>
+          </Pressable>
         ) : null}
         <View style={{ flex: 1, gap: 3 }}>
           <Typography variant="title" numberOfLines={1}>
@@ -107,13 +107,12 @@ export function ListsIndexScreen() {
       ) : lists.length ? (
         <View style={{ gap: 9 }}>
           {lists.map((list) => (
-            <TouchableOpacity
+            <Pressable
               key={list.id}
               accessibilityRole="button"
               accessibilityLabel={`${list.name}, ${list.transactionCount} transactions${list.access === 'shared' ? ', shared with you' : ''}`}
               onPress={() => router.push(`/lists/${encodeURIComponent(list.id)}` as never)}
-              activeOpacity={0.76}
-              style={{
+              style={({ pressed }) => ({
                 minHeight: 72,
                 padding: 12,
                 borderRadius: 15,
@@ -123,7 +122,8 @@ export function ListsIndexScreen() {
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 12,
-              }}
+                opacity: pressed ? 0.76 : 1,
+              })}
             >
               <ListIcon icon={list.icon} color={list.color} size={46} />
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
@@ -137,7 +137,7 @@ export function ListsIndexScreen() {
                 </Typography>
               </View>
               <ArrowUpRight size={17} color={tokens.foregroundMuted} />
-            </TouchableOpacity>
+            </Pressable>
           ))}
           <Button variant="outline" onPress={() => router.push('/lists/new' as never)}>
             Create another list
@@ -447,13 +447,12 @@ export function ListFormScreen({ listId }: { listId?: string }) {
           filtered.map((item) => {
             const selected = selectedIds.includes(item.id);
             return (
-              <TouchableOpacity
+              <Pressable
                 key={item.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: selected }}
                 onPress={() => toggle(item.id)}
-                activeOpacity={0.75}
-                style={{
+                style={({ pressed }) => ({
                   minHeight: 58,
                   borderRadius: 11,
                   padding: 9,
@@ -461,7 +460,8 @@ export function ListFormScreen({ listId }: { listId?: string }) {
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 10,
-                }}
+                  opacity: pressed ? 0.75 : 1,
+                })}
               >
                 <View
                   style={{
@@ -491,7 +491,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
                 <Typography variant="small" numberOfLines={1}>
                   {formatMinor(item.amountMinor, item.currency)}
                 </Typography>
-              </TouchableOpacity>
+              </Pressable>
             );
           })
         ) : (
@@ -712,15 +712,15 @@ export function ListDetailScreen({ listId }: { listId: string }) {
           </Typography>
         </View>
         {owner ? (
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             accessibilityLabel="Delete list"
             disabled={pending}
             onPress={confirmDelete}
-            style={{ padding: 6 }}
+            style={({ pressed }) => ({ padding: 6, opacity: pressed ? 0.2 : 1 })}
           >
             <Trash2 size={18} color={tokens.destructive} />
-          </TouchableOpacity>
+          </Pressable>
         ) : null}
       </View>
       <View
@@ -764,12 +764,18 @@ export function ListDetailScreen({ listId }: { listId: string }) {
               ['people', 'Specific people', 'Allow selected email addresses or @usernames.'],
             ] as const
           ).map(([value, label, description]) => (
-            <TouchableOpacity
+            <Pressable
               key={value}
               accessibilityRole="radio"
               accessibilityState={{ selected: mode === value }}
               onPress={() => setMode(value)}
-              style={{ minHeight: 46, flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+              style={({ pressed }) => ({
+                minHeight: 46,
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                gap: 10,
+                opacity: pressed ? 0.2 : 1,
+              })}
             >
               <View
                 style={{
@@ -798,7 +804,7 @@ export function ListDetailScreen({ listId }: { listId: string }) {
                 <Typography variant="small">{label}</Typography>
                 <Typography variant="caption">{description}</Typography>
               </View>
-            </TouchableOpacity>
+            </Pressable>
           ))}
           {mode === 'people' ? (
             <>

@@ -1,6 +1,6 @@
 import React from 'react';
-import { TouchableOpacity, View } from 'react-native';
-import { Typography } from '@finapp/ui/native';
+import { View } from 'react-native';
+import { Pressable, Typography } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { Meter } from '../../charts/native';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
@@ -56,12 +56,15 @@ export function HomeFlowLimits({
             const percent =
               limit.limitMinor > 0n ? Number((limit.spentMinor * 100n) / limit.limitMinor) : 0;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={limit.id}
                 accessibilityRole="button"
                 onPress={() => onOpenCategory(limit.id)}
-                activeOpacity={0.75}
-                style={{ paddingVertical: 8, gap: 7 }}
+                style={({ pressed }) => ({
+                  paddingVertical: 8,
+                  gap: 7,
+                  opacity: pressed ? 0.75 : 1,
+                })}
               >
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                   <Typography variant="body" numberOfLines={1} style={{ flex: 1 }}>
@@ -80,7 +83,7 @@ export function HomeFlowLimits({
                   {formatMinor(limit.spentMinor, limit.currency)} of{' '}
                   {formatMinor(limit.limitMinor, limit.currency)}
                 </Typography>
-              </TouchableOpacity>
+              </Pressable>
             );
           })
         ) : (

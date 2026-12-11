@@ -1,6 +1,6 @@
 import React from 'react';
-import { TouchableOpacity, View, type PressableProps } from 'react-native';
-import { Card, Text, Typography, useTheme } from '@finapp/ui/native';
+import { View, type PressableProps } from 'react-native';
+import { Card, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 import { CaretRight, Landmark } from '@finapp/ui/icons/native';
 import { Money } from './Money';
 
@@ -50,13 +50,18 @@ export function SettingsRow({
 }) {
   const { tokens } = useTheme();
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityLabel={value ? [label, value].join(', ') : label}
       accessibilityRole={onPress ? 'button' : undefined}
-      activeOpacity={onPress ? 0.72 : 1}
       disabled={!onPress}
       onPress={onPress ?? undefined}
-      style={{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+      style={({ pressed }) => ({
+        minHeight: 58,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        opacity: pressed && onPress ? 0.72 : 1,
+      })}
     >
       {!!leadingIcon && (
         <View
@@ -81,7 +86,7 @@ export function SettingsRow({
       <View style={{ width: 24, flexShrink: 0, alignItems: 'center', justifyContent: 'center' }}>
         {!!onPress && <CaretRight size={18} color={tokens.foregroundSubtle} />}
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 

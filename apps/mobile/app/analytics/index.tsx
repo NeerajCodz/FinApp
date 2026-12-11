@@ -1,5 +1,5 @@
 import React, { Component, useMemo, useState } from 'react';
-import { Alert, Share, ScrollView, TouchableOpacity, View } from 'react-native';
+import { Alert, Share, ScrollView, View } from 'react-native';
 import {
   aggregateAnalytics,
   getAnalyticsCalendarDate,
@@ -23,7 +23,7 @@ import {
 } from '@finapp/ui/analytics';
 import { Meter } from '@finapp/ui/charts';
 import { FinanceEmptyState, TransactionRow } from '@finapp/ui/finance';
-import { Button, Empty, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Empty, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
 import { spendingContribution } from '@/lib/analytics-spending';
 import { exportCsv } from '@/lib/export/csv';
@@ -83,18 +83,17 @@ const dailyChartTypes = [
 function InlineLink({ label, onPress }: { label: string; onPress: () => void }) {
   const { tokens } = useTheme();
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="link"
       accessibilityLabel={label}
       onPress={onPress}
-      activeOpacity={0.65}
       hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-      style={{ alignSelf: 'flex-start' }}
+      style={({ pressed }) => ({ alignSelf: 'flex-start', opacity: pressed ? 0.65 : 1 })}
     >
       <Typography variant="small" style={{ color: tokens.primary }}>
         {label}
       </Typography>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
@@ -869,12 +868,17 @@ function AnalyticsContent() {
                     Net category spending includes refunds; negative amounts are shown below.
                   </Typography>
                   {analytics.categoryBreakdown.map((item) => (
-                    <TouchableOpacity
+                    <Pressable
                       key={item.id}
                       accessibilityRole="button"
                       accessibilityLabel={`${item.label}, ${formatMinor(item.amountMinor, currency)}`}
                       onPress={() => navigate('category', item)}
-                      style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        opacity: pressed ? 0.2 : 1,
+                      })}
                     >
                       <Typography variant="small" style={{ flex: 1 }}>
                         {item.label}
@@ -882,7 +886,7 @@ function AnalyticsContent() {
                       <Typography variant="small">
                         {formatMinor(item.amountMinor, currency)}
                       </Typography>
-                    </TouchableOpacity>
+                    </Pressable>
                   ))}
                 </View>
               ) : categoryChartType === 'donut' ? (
@@ -990,7 +994,7 @@ function AnalyticsContent() {
                     );
                     const spentMinor = breakdown?.amountMinor ?? 0n;
                     return (
-                      <TouchableOpacity
+                      <Pressable
                         key={id}
                         accessibilityRole="button"
                         accessibilityLabel={`Open ${String(account.name ?? 'Account')} account`}
@@ -1001,15 +1005,15 @@ function AnalyticsContent() {
                           }
                           router.push({ pathname: '/account/[id]', params: { id } } as never);
                         }}
-                        activeOpacity={0.7}
-                        style={{
+                        style={({ pressed }) => ({
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 10,
                           paddingVertical: 7,
                           borderBottomWidth: 1,
                           borderColor: tokens.borderSubtle,
-                        }}
+                          opacity: pressed ? 0.7 : 1,
+                        })}
                       >
                         <View style={{ flex: 1, gap: 3 }}>
                           <Typography
@@ -1033,7 +1037,7 @@ function AnalyticsContent() {
                             {formatMinor(spentMinor, currency)} spent
                           </Typography>
                         </View>
-                      </TouchableOpacity>
+                      </Pressable>
                     );
                   })}
                 </View>
@@ -1061,14 +1065,14 @@ function AnalyticsContent() {
                   {limitProgress.slice(0, 4).map((item) => {
                     const id = recordId(item.category);
                     return (
-                      <TouchableOpacity
+                      <Pressable
                         key={id || item.name}
                         accessibilityRole="button"
                         accessibilityLabel={`Open ${item.name}`}
                         onPress={() =>
                           id && router.push({ pathname: '/category/[id]', params: { id } } as never)
                         }
-                        activeOpacity={0.75}
+                        style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
                       >
                         <Meter
                           value={Number(item.spentMinor)}
@@ -1077,7 +1081,7 @@ function AnalyticsContent() {
                           label={`${item.icon ? `${item.icon} ` : ''}${item.name}`}
                           detail={`${formatMinor(item.spentMinor, currency)} of ${formatMinor(item.limitMinor, currency)}`}
                         />
-                      </TouchableOpacity>
+                      </Pressable>
                     );
                   })}
                 </View>
@@ -1195,15 +1199,18 @@ function AnalyticsContent() {
                         0n,
                       );
                     return (
-                      <TouchableOpacity
+                      <Pressable
                         key={id}
                         accessibilityRole="button"
                         accessibilityLabel={`Open ${String(group.name ?? 'Shared group')}`}
                         onPress={() =>
                           id && router.push({ pathname: '/group/[id]', params: { id } } as never)
                         }
-                        activeOpacity={0.75}
-                        style={{ flexDirection: 'row', gap: 10 }}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          gap: 10,
+                          opacity: pressed ? 0.75 : 1,
+                        })}
                       >
                         <View style={{ flex: 1, gap: 3 }}>
                           <Typography
@@ -1223,7 +1230,7 @@ function AnalyticsContent() {
                             Settled {formatMinor(settled, currency)}
                           </Typography>
                         </View>
-                      </TouchableOpacity>
+                      </Pressable>
                     );
                   })}
                 </View>
@@ -1276,19 +1283,19 @@ function AnalyticsContent() {
               {analytics.merchantBreakdown.length ? (
                 <View style={{ gap: 4 }}>
                   {analytics.merchantBreakdown.slice(0, 7).map((item) => (
-                    <TouchableOpacity
+                    <Pressable
                       key={item.id}
                       accessibilityRole="button"
                       accessibilityLabel={`${item.label}, ${formatMinor(item.amountMinor, currency)}`}
                       onPress={() => navigate('merchant', item)}
-                      activeOpacity={0.65}
-                      style={{
+                      style={({ pressed }) => ({
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 10,
                         minHeight: 36,
-                      }}
+                        opacity: pressed ? 0.65 : 1,
+                      })}
                     >
                       <Typography
                         variant="small"
@@ -1300,7 +1307,7 @@ function AnalyticsContent() {
                       <Typography variant="small" style={{ color: tokens.foreground }}>
                         {formatMinor(item.amountMinor, currency)}
                       </Typography>
-                    </TouchableOpacity>
+                    </Pressable>
                   ))}
                 </View>
               ) : (
@@ -1325,20 +1332,20 @@ function AnalyticsContent() {
                         ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10
                         : null;
                     return (
-                      <TouchableOpacity
+                      <Pressable
                         key={item.id}
                         accessibilityRole="button"
                         accessibilityLabel={`Open ${item.label} category, ${formatMinor(item.amountMinor, currency)}, ${share === null ? 'share unavailable' : `${share}% of net spending`}`}
                         onPress={() => navigate('category', item)}
-                        activeOpacity={0.7}
-                        style={{
+                        style={({ pressed }) => ({
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 8,
                           paddingVertical: 6,
                           borderBottomWidth: 1,
                           borderColor: tokens.borderSubtle,
-                        }}
+                          opacity: pressed ? 0.7 : 1,
+                        })}
                       >
                         <Typography variant="caption" style={{ width: 24, color: tokens.primary }}>
                           {String(index + 1).padStart(2, '0')}
@@ -1359,7 +1366,7 @@ function AnalyticsContent() {
                         <Typography variant="small" style={{ color: tokens.foreground }}>
                           {formatMinor(item.amountMinor, currency)}
                         </Typography>
-                      </TouchableOpacity>
+                      </Pressable>
                     );
                   })}
                 </View>

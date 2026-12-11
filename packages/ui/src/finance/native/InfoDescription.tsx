@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal, TouchableOpacity, View } from 'react-native';
+import { Modal, View } from 'react-native';
 import { Pressable } from '../../native/Pressable';
 import { Info, X } from 'lucide-react-native';
 import { Text, Typography, useTheme } from '@finapp/ui/native';
@@ -22,13 +22,13 @@ export function InfoDescription({ title, description }: InfoDescriptionProps) {
 
   return (
     <>
-      <TouchableOpacity
+      <Pressable
         accessibilityRole="button"
         accessibilityLabel={`More about ${title}`}
         accessibilityHint="Opens additional information"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(true)}
-        style={{
+        style={({ pressed }) => ({
           width: 32,
           height: 32,
           alignItems: 'center',
@@ -36,10 +36,11 @@ export function InfoDescription({ title, description }: InfoDescriptionProps) {
           borderWidth: 1,
           borderColor: tokens.borderSubtle,
           borderRadius: 16,
-        }}
+          opacity: pressed ? 0.2 : 1,
+        })}
       >
         <Info size={16} color={tokens.foregroundMuted} />
-      </TouchableOpacity>
+      </Pressable>
       <Modal
         visible={open}
         transparent
@@ -87,20 +88,21 @@ export function InfoDescription({ title, description }: InfoDescriptionProps) {
               <Typography variant="heading" style={{ flex: 1, color: tokens.popoverForeground }}>
                 {title}
               </Typography>
-              <TouchableOpacity
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close information"
                 onPress={() => setOpen(false)}
-                style={{
+                style={({ pressed }) => ({
                   width: 40,
                   height: 40,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: 20,
-                }}
+                  opacity: pressed ? 0.2 : 1,
+                })}
               >
                 <X size={20} color={tokens.popoverForeground} />
-              </TouchableOpacity>
+              </Pressable>
             </View>
             <Text style={{ color: tokens.foregroundMuted, lineHeight: 22 }}>{description}</Text>
           </View>

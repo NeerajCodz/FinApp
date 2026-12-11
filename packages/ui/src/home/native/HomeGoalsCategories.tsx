@@ -1,7 +1,7 @@
 import React from 'react';
-import { TouchableOpacity, View } from 'react-native';
+import { View } from 'react-native';
 import { ArrowUpRight, PiggyBank } from '@finapp/ui/icons/native';
-import { Typography, useTheme } from '@finapp/ui/native';
+import { Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { CategoryIcon } from '@finapp/ui/finance';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
@@ -52,18 +52,18 @@ export function HomeGoalsCategories({
                 ? Math.min(100, Number((goal.savedMinor * 100n) / goal.targetMinor))
                 : 0;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={goal.id}
                 accessibilityRole="button"
                 onPress={() => onOpenGoal(goal.id)}
-                activeOpacity={0.75}
-                style={{
+                style={({ pressed }) => ({
                   minHeight: 62,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 10,
                   paddingVertical: 6,
-                }}
+                  opacity: pressed ? 0.75 : 1,
+                })}
               >
                 <View
                   style={{
@@ -107,7 +107,7 @@ export function HomeGoalsCategories({
                   </Typography>
                 </View>
                 <ArrowUpRight size={14} color={tokens.foregroundMuted} />
-              </TouchableOpacity>
+              </Pressable>
             );
           })
         ) : (
@@ -132,12 +132,17 @@ export function HomeGoalsCategories({
               ? Math.max(0, (Number(category.amountMinor) / maxCategory) * 100)
               : 0;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={category.id}
                 accessibilityRole="button"
                 onPress={() => onOpenCategory(category.id)}
-                activeOpacity={0.75}
-                style={{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                style={({ pressed }) => ({
+                  minHeight: 58,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  opacity: pressed ? 0.75 : 1,
+                })}
               >
                 <CategoryIcon label={category.name} icon={category.icon} />
                 <View style={{ flex: 1, gap: 5 }}>
@@ -167,7 +172,7 @@ export function HomeGoalsCategories({
                     />
                   </View>
                 </View>
-              </TouchableOpacity>
+              </Pressable>
             );
           })
         ) : (

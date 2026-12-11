@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { TouchableOpacity, View } from 'react-native';
+import { View } from 'react-native';
 import { router, usePathname, useSegments } from 'expo-router';
 import { ClockCounterClockwise, House, Plus, User, UsersThree } from '@finapp/ui/icons/native';
-import { Button, Separator, Sheet, Text, Typography } from '@finapp/ui/native';
+import { Button, Pressable, Separator, Sheet, Text, Typography } from '@finapp/ui/native';
 import { useTheme } from '@finapp/ui/native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { quickAddActions } from '@finapp/ui/quick-add';
@@ -41,19 +41,19 @@ function NavButton({ item }: { item: NavItem }) {
   const Icon = item.icon;
   const color = active ? tokens.primary : tokens.foregroundSubtle;
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="tab"
       accessibilityLabel={item.label}
       accessibilityState={{ selected: active }}
-      activeOpacity={0.72}
       onPress={() => router.navigate(item.route as never)}
-      style={{
+      style={({ pressed }) => ({
         flex: 1,
         height: TAB_BAR_HEIGHT,
         alignItems: 'center',
         justifyContent: 'center',
         gap: 3,
-      }}
+        opacity: pressed ? 0.72 : 1,
+      })}
     >
       <Icon size={22} color={color} weight={active ? 'bold' : 'regular'} />
       <Text
@@ -62,7 +62,7 @@ function NavButton({ item }: { item: NavItem }) {
       >
         {item.label}
       </Text>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
@@ -71,22 +71,22 @@ function AddButton({ onPress }: { onPress: () => void }) {
   const { tokens } = useTheme();
   return (
     <View style={{ height: TAB_BAR_HEIGHT, paddingHorizontal: 4, justifyContent: 'center' }}>
-      <TouchableOpacity
+      <Pressable
         accessibilityRole="button"
         accessibilityLabel="Add"
-        activeOpacity={0.85}
         onPress={onPress}
-        style={{
+        style={({ pressed }) => ({
           width: ADD_SIZE,
           height: ADD_SIZE,
           borderRadius: 18,
           backgroundColor: tokens.primary,
           alignItems: 'center',
           justifyContent: 'center',
-        }}
+          opacity: pressed ? 0.85 : 1,
+        })}
       >
         <Plus size={24} strokeWidth={2.4} color={tokens.primaryForeground} />
-      </TouchableOpacity>
+      </Pressable>
     </View>
   );
 }

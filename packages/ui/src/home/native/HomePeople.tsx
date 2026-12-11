@@ -1,7 +1,7 @@
 import React from 'react';
-import { ScrollView, TouchableOpacity, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { ArrowUpRight, UsersThree } from '@finapp/ui/icons/native';
-import { Avatar, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Avatar, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { homeCopy } from '../copy';
@@ -47,14 +47,13 @@ export function HomePeople({
           contentContainerStyle={{ gap: 9, paddingRight: 4 }}
         >
           {people.map((person) => (
-            <TouchableOpacity
+            <Pressable
               key={person.id}
               accessibilityRole={person.username ? 'button' : undefined}
               accessibilityLabel={`${person.name}, ${copy.count(person.transactionCount)}`}
               disabled={!person.username}
               onPress={() => person.username && onOpenPerson(person.username)}
-              activeOpacity={0.76}
-              style={{
+              style={({ pressed }) => ({
                 width: 142,
                 minHeight: 144,
                 alignItems: 'center',
@@ -65,7 +64,8 @@ export function HomePeople({
                 borderRadius: 15,
                 padding: 12,
                 backgroundColor: tokens.surfaceSubtle,
-              }}
+                opacity: pressed ? 0.76 : 1,
+              })}
             >
               <View style={{ position: 'absolute', top: 10, right: 10 }}>
                 <ArrowUpRight size={14} color={tokens.foregroundMuted} />
@@ -90,7 +90,7 @@ export function HomePeople({
               <Typography variant="small" numberOfLines={1}>
                 {formatMinor(person.amountMinor, currency)}
               </Typography>
-            </TouchableOpacity>
+            </Pressable>
           ))}
         </ScrollView>
       ) : (
