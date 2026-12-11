@@ -7,11 +7,13 @@ import {
   Input,
   NativeSelect,
   Pressable,
+  Sheet,
   Text,
   Typography,
   useTheme,
 } from '@finapp/ui/native';
 import { parseMinor } from '@convex/shared/money';
+import { DateTimePicker } from './DateTimePicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import type { GoalEditorProps, GoalEditorValues } from '../web/GoalEditor';
@@ -29,6 +31,40 @@ const templateIcons = [
   'lucide:GraduationCap',
   'lucide:House',
 ];
+
+function formatLocalDateInput(timestamp: number): string {
+  const date = new Date(timestamp);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseLocalDateInput(value: string): number | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const date = new Date(year, month, day, 12, 0, 0, 0);
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) {
+    return undefined;
+  }
+  return date.getTime();
+}
+
+function defaultTargetDateTimestamp(now = Date.now()): number {
+  const date = new Date(now);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1, 12, 0, 0, 0).getTime();
+}
+
+function formatTargetDateLabel(timestamp: number): string {
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
 
 /** Native twin of the web goal editor: same panels, fields, hints and actions. */
 export function GoalEditor(p: GoalEditorProps) {
@@ -54,6 +90,7 @@ export function GoalEditor(p: GoalEditorProps) {
   }, [initialKey]);
   const set = <K extends keyof GoalEditorValues>(key: K, value: GoalEditorValues[K]) =>
     setV((old) => ({ ...old, [key]: value }));
+  const [dateSheetOpen, setDateSheetOpen] = React.useState(false);
   const editing = Boolean(p.onArchive) || p.screenTitle.toLowerCase().includes('edit');
   const currency = p.currency || 'INR';
   const history = p.history ?? [];
@@ -68,9 +105,11 @@ export function GoalEditor(p: GoalEditorProps) {
     // Incomplete amounts preview as zero until the input parses.
   }
   const saved = p.saved ?? 0n;
+  const parsedTargetDate = parseLocalDateInput(v.targetDate);
   const targetAt = /^\d{4}-\d{2}-\d{2}$/.test(v.targetDate)
     ? new Date(`${v.targetDate}T23:59:59`).getTime()
     : undefined;
+  const pickerValue = parsedTargetDate ?? defaultTargetDateTimestamp();
   const model = buildGoalAnalyticsModel({
     contributions: history,
     accounts: p.accounts ?? [],
@@ -87,7 +126,7 @@ export function GoalEditor(p: GoalEditorProps) {
 
   const field = (
     label: string,
-    key: 'name' | 'target' | 'targetDate' | 'monthlyContribution' | 'initialSaved',
+    key: 'name' | 'target' | 'monthlyContribution' | 'initialSaved',
     hint?: string,
   ) => (
     <View style={{ gap: 6 }}>
@@ -104,13 +143,7 @@ export function GoalEditor(p: GoalEditorProps) {
         value={v[key] ?? ''}
         onChangeText={(text) => set(key, text)}
         maxLength={key === 'name' ? 80 : undefined}
-        placeholder={
-          key === 'name'
-            ? 'e.g. Europe Trip, Emergency Fund'
-            : key === 'targetDate'
-              ? 'YYYY-MM-DD'
-              : '0'
-        }
+        placeholder={key === 'name' ? 'e.g. Europe Trip, Emergency Fund' : '0'}
       />
       {!!hint && <Text style={muted}>{hint}</Text>}
     </View>
@@ -166,7 +199,7 @@ export function GoalEditor(p: GoalEditorProps) {
           { value: 'high', label: 'High' },
         ],
       )}
-      {goalTypeSelect}
+      {editing && goalTypeSelect}
       <View style={{ gap: 6 }}>
         <Typography variant="label" style={{ marginBottom: 0, color: tokens.foreground }}>
           Notes (optional)
@@ -206,273 +239,356 @@ export function GoalEditor(p: GoalEditorProps) {
   );
 
   return (
-    <View style={{ gap: 13 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Back to goals"
-        onPress={p.onCancel}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}
-      >
-        <ArrowLeft size={16} color={tokens.foregroundMuted} />
-        <Text style={{ fontSize: 13, color: tokens.foregroundMuted }}>
-          {editing ? 'Goals › Edit' : 'Goals'}
-        </Text>
-      </Pressable>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        {editing &&
-          tile(
-            <EntityIcon
-              value={v.icon ?? 'lucide:Target'}
-              size={28}
-              color={v.color ?? tokens.primary}
-            />,
-            56,
-            v.color ?? tokens.primary,
-          )}
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-          <Typography variant="title">
-            {editing ? v.name || p.screenTitle : p.screenTitle}
-          </Typography>
-          <Text style={{ color: tokens.foregroundMuted }}>{p.description}</Text>
-        </View>
-      </View>
-      {p.status ? (
-        <Panel title={p.title}>
-          <Text
-            accessibilityRole={p.status === 'error' ? 'alert' : undefined}
-            style={{ color: p.status === 'error' ? tokens.destructive : tokens.foreground }}
-          >
-            {p.statusMessage ??
-              (p.status === 'loading'
-                ? 'Loading goal…'
-                : p.status === 'error'
-                  ? 'Goal details could not be loaded.'
-                  : 'Goal unavailable.')}
+    <>
+      <View style={{ gap: 13 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to goals"
+          onPress={p.onCancel}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}
+        >
+          <ArrowLeft size={16} color={tokens.foregroundMuted} />
+          <Text style={{ fontSize: 13, color: tokens.foregroundMuted }}>
+            {editing ? 'Goals › Edit' : 'Goals'}
           </Text>
-          {p.status === 'error' && p.onRetry && <Button onPress={p.onRetry}>Retry</Button>}
-        </Panel>
-      ) : (
-        <>
-          <Panel
-            title="Goal details"
-            description={
-              editing
-                ? 'Update the basic information for your goal.'
-                : 'Fill in the details below to create your savings goal.'
-            }
-            action={
-              <EntityIconPicker
-                mode="all"
-                value={v.icon}
-                onChange={(icon) => set('icon', icon)}
-                label={editing ? 'Change icon' : 'Choose icon'}
-              />
-            }
-          >
-            <View style={{ gap: 14 }}>
-              {field('Goal name', 'name', 'Give your goal a clear and motivating name.')}
-              {!editing && goalTypeSelect}
-              {field(`Target amount (${p.currency})`, 'target', 'How much do you want to save?')}
-              {field(
-                'Target date (optional)',
-                'targetDate',
-                'When do you want to reach this goal?',
-              )}
-              {editing ? (
+        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          {editing &&
+            tile(
+              <EntityIcon
+                value={v.icon ?? 'lucide:Target'}
+                size={28}
+                color={v.color ?? tokens.primary}
+              />,
+              56,
+              v.color ?? tokens.primary,
+            )}
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Typography variant="title">
+              {editing ? v.name || p.screenTitle : p.screenTitle}
+            </Typography>
+            <Text style={{ color: tokens.foregroundMuted }}>{p.description}</Text>
+          </View>
+        </View>
+        {p.status ? (
+          <Panel title={p.title}>
+            <Text
+              accessibilityRole={p.status === 'error' ? 'alert' : undefined}
+              style={{ color: p.status === 'error' ? tokens.destructive : tokens.foreground }}
+            >
+              {p.statusMessage ??
+                (p.status === 'loading'
+                  ? 'Loading goal…'
+                  : p.status === 'error'
+                    ? 'Goal details could not be loaded.'
+                    : 'Goal unavailable.')}
+            </Text>
+            {p.status === 'error' && p.onRetry && <Button onPress={p.onRetry}>Retry</Button>}
+          </Panel>
+        ) : (
+          <>
+            <Panel
+              title="Goal details"
+              description={
+                editing
+                  ? 'Update the basic information for your goal.'
+                  : 'Fill in the details below to create your savings goal.'
+              }
+              action={
+                <EntityIconPicker
+                  mode="all"
+                  value={v.icon}
+                  onChange={(icon) => set('icon', icon)}
+                  label={editing ? 'Change icon' : 'Choose icon'}
+                />
+              }
+            >
+              <View style={{ gap: 14 }}>
+                {field('Goal name', 'name', 'Give your goal a clear and motivating name.')}
+                {!editing && goalTypeSelect}
+                {field(`Target amount (${p.currency})`, 'target', 'How much do you want to save?')}
                 <View style={{ gap: 6 }}>
                   <Typography variant="label" style={{ marginBottom: 0, color: tokens.foreground }}>
-                    Current saved amount
+                    Target date (optional)
                   </Typography>
-                  <Input
-                    accessibilityLabel="Current saved amount"
-                    editable={false}
-                    value={formatMinor(saved, currency)}
-                  />
-                  <Text style={muted}>Change saved progress by recording contributions.</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      parsedTargetDate !== undefined
+                        ? `Target date (optional): ${formatTargetDateLabel(parsedTargetDate)}`
+                        : 'Target date (optional): Select target date'
+                    }
+                    accessibilityHint="Opens calendar to pick a target date"
+                    onPress={() => setDateSheetOpen(true)}
+                    style={({ pressed }) => ({
+                      minHeight: 56,
+                      paddingHorizontal: 16,
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor:
+                        dateSheetOpen || pressed
+                          ? tokens.ring
+                          : parsedTargetDate !== undefined
+                            ? tokens.primary
+                            : tokens.borderSubtle,
+                      backgroundColor: dateSheetOpen ? tokens.surfaceRaised : tokens.input,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                    })}
+                  >
+                    <Calendar
+                      size={18}
+                      color={
+                        parsedTargetDate !== undefined || dateSheetOpen
+                          ? tokens.primary
+                          : tokens.foregroundMuted
+                      }
+                    />
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: 15,
+                        lineHeight: 22,
+                        color:
+                          parsedTargetDate !== undefined
+                            ? tokens.foreground
+                            : tokens.foregroundDisabled,
+                      }}
+                    >
+                      {parsedTargetDate !== undefined
+                        ? formatTargetDateLabel(parsedTargetDate)
+                        : 'Select target date'}
+                    </Text>
+                  </Pressable>
+                  <Text style={muted}>When do you want to reach this goal?</Text>
                 </View>
-              ) : (
-                field(
-                  `Current saved amount (${p.currency})`,
-                  'initialSaved',
-                  'Creates an actual opening contribution.',
-                )
+                {editing ? (
+                  <View style={{ gap: 6 }}>
+                    <Typography
+                      variant="label"
+                      style={{ marginBottom: 0, color: tokens.foreground }}
+                    >
+                      Current saved amount
+                    </Typography>
+                    <Input
+                      accessibilityLabel="Current saved amount"
+                      editable={false}
+                      value={formatMinor(saved, currency)}
+                    />
+                    <Text style={muted}>Change saved progress by recording contributions.</Text>
+                  </View>
+                ) : (
+                  field(
+                    `Current saved amount (${p.currency})`,
+                    'initialSaved',
+                    'Creates an actual opening contribution.',
+                  )
+                )}
+                {field(
+                  `Monthly contribution (${p.currency})`,
+                  'monthlyContribution',
+                  'Your planned savings amount; transfers are manual.',
+                )}
+                <EntityColorPicker
+                  value={v.color}
+                  onChange={(color) => set('color', color)}
+                  label="Goal color"
+                />
+              </View>
+              {!editing && (
+                <View
+                  style={{
+                    paddingTop: 14,
+                    marginTop: 4,
+                    borderTopWidth: 1,
+                    borderColor: tokens.borderSubtle,
+                  }}
+                >
+                  {settings}
+                </View>
               )}
-              {field(
-                `Monthly contribution (${p.currency})`,
-                'monthlyContribution',
-                'Your planned savings amount; transfers are manual.',
-              )}
-              <EntityColorPicker
-                value={v.color}
-                onChange={(color) => set('color', color)}
-                label="Goal color"
-              />
-            </View>
-            {!editing && (
-              <View
-                style={{
-                  paddingTop: 14,
-                  marginTop: 4,
-                  borderTopWidth: 1,
-                  borderColor: tokens.borderSubtle,
+            </Panel>
+            {editing && (
+              <Panel title="Additional settings" description="Configure preferences for this goal.">
+                {settings}
+              </Panel>
+            )}
+            {editing ? (
+              <>
+                <Panel
+                  title="Goal progress"
+                  action={
+                    p.onAnalytics ? (
+                      <Button size="sm" variant="outline" onPress={p.onAnalytics}>
+                        View analytics
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  <Ring
+                    segments={[
+                      { amount: saved },
+                      { amount: remaining, color: tokens.surfaceRaised },
+                    ]}
+                    value={`${target > 0n ? Number((saved * 100n) / target) : 0}%`}
+                    label={formatMinor(saved, currency)}
+                  />
+                  <View style={{ gap: 9 }}>
+                    {between('Target amount', formatMinor(target, currency))}
+                    {between('Target date', v.targetDate || 'Not set')}
+                    {between('Amount remaining', formatMinor(remaining, currency))}
+                    {between(
+                      'Days left',
+                      targetAt !== undefined
+                        ? Math.max(0, Math.ceil((targetAt - Date.now()) / 86400000))
+                        : '—',
+                    )}
+                  </View>
+                </Panel>
+                <Panel
+                  title="Projected finish"
+                  description="Based on your planned monthly contribution."
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Calendar size={22} color={tokens.primary} />
+                    <View>
+                      <Text style={muted}>Estimated completion</Text>
+                      <Text style={{ fontSize: 14, fontFamily: 'Manrope_700Bold' }}>
+                        {forecast
+                          ? forecast.toLocaleDateString(undefined, {
+                              month: 'short',
+                              year: 'numeric',
+                            })
+                          : 'Set a monthly contribution'}
+                      </Text>
+                    </View>
+                  </View>
+                </Panel>
+                <Panel title="Savings trend" description="Actual recorded monthly contributions.">
+                  <Trend rows={model.months} currency={currency} />
+                </Panel>
+                <Panel
+                  title="Recent contributions"
+                  description="Your latest contributions to this goal."
+                >
+                  <ContributionTable history={history} currency={currency} accounts={p.accounts} />
+                </Panel>
+              </>
+            ) : (
+              <>
+                <Panel
+                  title="Goal creation tips"
+                  description="Set yourself up for success with these tips."
+                >
+                  {(
+                    [
+                      [Target, 'Be specific', 'A clear goal is easier to achieve.'],
+                      [TrendingUp, 'Set a realistic target', 'Consider your income and expenses.'],
+                      [
+                        Bell,
+                        'Make it consistent',
+                        'Choose a monthly amount and record each contribution.',
+                      ],
+                      [
+                        Lightbulb,
+                        'Track your progress',
+                        'Check in regularly and celebrate milestones.',
+                      ],
+                    ] as const
+                  ).map(([Icon, title, text]) => (
+                    <View
+                      key={title}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                    >
+                      {tile(<Icon size={22} color={tokens.primary} />)}
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{title}</Text>
+                        <Text style={muted}>{text}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </Panel>
+                <Panel
+                  title="Popular goal templates"
+                  description="Get started quickly with these common goals."
+                >
+                  {goalTypes.slice(0, 5).map((type, i) => (
+                    <Pressable
+                      key={type}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use ${type} template`}
+                      onPress={() =>
+                        setV((old) => ({
+                          ...old,
+                          name: type,
+                          goalType: type,
+                          icon: templateIcons[i],
+                        }))
+                      }
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}
+                    >
+                      {tile(
+                        <EntityIcon value={templateIcons[i]!} size={21} color={tokens.primary} />,
+                      )}
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{type}</Text>
+                        <Text style={muted}>Plan a savings target for {type.toLowerCase()}.</Text>
+                      </View>
+                      <CaretRight size={16} color={tokens.foregroundSubtle} />
+                    </Pressable>
+                  ))}
+                </Panel>
+              </>
+            )}
+            {!!p.error && (
+              <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
+                {p.error}
+              </Text>
+            )}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button
+                style={{ flex: 1 }}
+                disabled={p.saving || !p.currency || !v.name.trim() || !v.target.trim()}
+                onPress={() => {
+                  if (v.name.trim() && v.target.trim() && p.currency) p.onSave?.(v);
                 }}
               >
-                {settings}
-              </View>
+                {p.saving ? 'Saving…' : editing ? 'Save changes' : 'Create goal'}
+              </Button>
+              <Button variant="outline" style={{ flex: 1 }} onPress={p.onCancel}>
+                Cancel
+              </Button>
+            </View>
+            {!!p.onArchive && (
+              <Button variant="outline" disabled={p.saving} onPress={p.onArchive}>
+                Archive goal
+              </Button>
             )}
-          </Panel>
-          {editing && (
-            <Panel title="Additional settings" description="Configure preferences for this goal.">
-              {settings}
-            </Panel>
-          )}
-          {editing ? (
-            <>
-              <Panel
-                title="Goal progress"
-                action={
-                  p.onAnalytics ? (
-                    <Button size="sm" variant="outline" onPress={p.onAnalytics}>
-                      View analytics
-                    </Button>
-                  ) : undefined
-                }
-              >
-                <Ring
-                  segments={[{ amount: saved }, { amount: remaining, color: tokens.surfaceRaised }]}
-                  value={`${target > 0n ? Number((saved * 100n) / target) : 0}%`}
-                  label={formatMinor(saved, currency)}
-                />
-                <View style={{ gap: 9 }}>
-                  {between('Target amount', formatMinor(target, currency))}
-                  {between('Target date', v.targetDate || 'Not set')}
-                  {between('Amount remaining', formatMinor(remaining, currency))}
-                  {between(
-                    'Days left',
-                    targetAt !== undefined
-                      ? Math.max(0, Math.ceil((targetAt - Date.now()) / 86400000))
-                      : '—',
-                  )}
-                </View>
-              </Panel>
-              <Panel
-                title="Projected finish"
-                description="Based on your planned monthly contribution."
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Calendar size={22} color={tokens.primary} />
-                  <View>
-                    <Text style={muted}>Estimated completion</Text>
-                    <Text style={{ fontSize: 14, fontFamily: 'Manrope_700Bold' }}>
-                      {forecast
-                        ? forecast.toLocaleDateString(undefined, {
-                            month: 'short',
-                            year: 'numeric',
-                          })
-                        : 'Set a monthly contribution'}
-                    </Text>
-                  </View>
-                </View>
-              </Panel>
-              <Panel title="Savings trend" description="Actual recorded monthly contributions.">
-                <Trend rows={model.months} currency={currency} />
-              </Panel>
-              <Panel
-                title="Recent contributions"
-                description="Your latest contributions to this goal."
-              >
-                <ContributionTable history={history} currency={currency} accounts={p.accounts} />
-              </Panel>
-            </>
-          ) : (
-            <>
-              <Panel
-                title="Goal creation tips"
-                description="Set yourself up for success with these tips."
-              >
-                {(
-                  [
-                    [Target, 'Be specific', 'A clear goal is easier to achieve.'],
-                    [TrendingUp, 'Set a realistic target', 'Consider your income and expenses.'],
-                    [
-                      Bell,
-                      'Make it consistent',
-                      'Choose a monthly amount and record each contribution.',
-                    ],
-                    [
-                      Lightbulb,
-                      'Track your progress',
-                      'Check in regularly and celebrate milestones.',
-                    ],
-                  ] as const
-                ).map(([Icon, title, text]) => (
-                  <View key={title} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    {tile(<Icon size={22} color={tokens.primary} />)}
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{title}</Text>
-                      <Text style={muted}>{text}</Text>
-                    </View>
-                  </View>
-                ))}
-              </Panel>
-              <Panel
-                title="Popular goal templates"
-                description="Get started quickly with these common goals."
-              >
-                {goalTypes.slice(0, 5).map((type, i) => (
-                  <Pressable
-                    key={type}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Use ${type} template`}
-                    onPress={() =>
-                      setV((old) => ({
-                        ...old,
-                        name: type,
-                        goalType: type,
-                        icon: templateIcons[i],
-                      }))
-                    }
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}
-                  >
-                    {tile(
-                      <EntityIcon value={templateIcons[i]!} size={21} color={tokens.primary} />,
-                    )}
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{type}</Text>
-                      <Text style={muted}>Plan a savings target for {type.toLowerCase()}.</Text>
-                    </View>
-                    <CaretRight size={16} color={tokens.foregroundSubtle} />
-                  </Pressable>
-                ))}
-              </Panel>
-            </>
-          )}
-          {!!p.error && (
-            <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-              {p.error}
-            </Text>
-          )}
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button
-              style={{ flex: 1 }}
-              disabled={p.saving || !p.currency || !v.name.trim() || !v.target.trim()}
-              onPress={() => {
-                if (v.name.trim() && v.target.trim() && p.currency) p.onSave?.(v);
-              }}
-            >
-              {p.saving ? 'Saving…' : editing ? 'Save changes' : 'Create goal'}
-            </Button>
-            <Button variant="outline" style={{ flex: 1 }} onPress={p.onCancel}>
-              Cancel
-            </Button>
-          </View>
-          {!!p.onArchive && (
-            <Button variant="outline" disabled={p.saving} onPress={p.onArchive}>
-              Archive goal
-            </Button>
-          )}
-        </>
-      )}
-    </View>
+          </>
+        )}
+      </View>
+      <Sheet visible={dateSheetOpen} title="Target date" onClose={() => setDateSheetOpen(false)}>
+        <DateTimePicker
+          value={pickerValue}
+          onChange={(timestamp) => set('targetDate', formatLocalDateInput(timestamp))}
+        />
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+          <Button
+            variant="outline"
+            style={{ flex: 1 }}
+            onPress={() => {
+              set('targetDate', '');
+              setDateSheetOpen(false);
+            }}
+          >
+            Clear
+          </Button>
+          <Button style={{ flex: 1 }} onPress={() => setDateSheetOpen(false)}>
+            Done
+          </Button>
+        </View>
+      </Sheet>
+    </>
   );
 }
