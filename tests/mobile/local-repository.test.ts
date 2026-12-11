@@ -20,7 +20,9 @@ vi.mock('expo-file-system', () => ({
   },
 }));
 import * as Crypto from 'expo-crypto';
+import { performance } from 'node:perf_hooks';
 import * as repo from '../../apps/mobile/local/repository';
+import { getLocalDatabase, initializeLocalDatabase } from '../../apps/mobile/local/sqlite/database';
 import { commitLocalWrite } from '../../apps/mobile/local/commands';
 import { createOutboxEntry } from '../../apps/mobile/local/outbox/queue';
 import { rejectedDefault, syncOutbox } from '../../apps/mobile/local/sync/engine';
@@ -1242,5 +1244,366 @@ describe('local financial repository', () => {
       field: 'defaultAccountId',
       id: 'a',
     });
+  });
+
+  it('creates sync indexes on fresh and version 5 upgraded databases without re-running v5 backfill', async () => {
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const expectedIndexes = [
+      'conflicts_user_entity_record_resolved',
+      'groups_user_cloud',
+      'outbox_user_entity_record_status',
+      'transactions_user_cloud',
+    ];
+    const readSyncIndexes = () =>
+      db
+        .getAllSync<{ name: string }>(
+          `SELECT name FROM sqlite_master
+           WHERE type = 'index'
+             AND name IN (
+               'transactions_user_cloud',
+               'groups_user_cloud',
+               'outbox_user_entity_record_status',
+               'conflicts_user_entity_record_resolved'
+             )
+           ORDER BY name`,
+        )
+        .map((row) => row.name);
+
+    expect(db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(6);
+    expect(readSyncIndexes()).toEqual(expectedIndexes);
+
+    const upgradeUserId = 'user-v5-upgrade';
+    try {
+      db.execSync(`
+        DROP INDEX IF EXISTS transactions_user_cloud;
+        DROP INDEX IF EXISTS groups_user_cloud;
+        DROP INDEX IF EXISTS outbox_user_entity_record_status;
+        DROP INDEX IF EXISTS conflicts_user_entity_record_resolved;
+      `);
+      db.runSync(
+        'INSERT INTO accounts (userId, id, cloudId, payload) VALUES (?, ?, ?, ?)',
+        upgradeUserId,
+        'local-v5-sentinel',
+        'cloud-v5-sentinel',
+        JSON.stringify({ id: 'local-v5-sentinel', cloudId: 'cloud-v5-sentinel', name: 'Local' }),
+      );
+      db.runSync(
+        'INSERT INTO accounts (userId, id, cloudId, payload) VALUES (?, ?, ?, ?)',
+        upgradeUserId,
+        'cloud-v5-sentinel',
+        'cloud-v5-sentinel',
+        JSON.stringify({ id: 'cloud-v5-sentinel', cloudId: 'cloud-v5-sentinel', name: 'Remote' }),
+      );
+      db.execSync('PRAGMA user_version = 5');
+      expect(readSyncIndexes()).toEqual([]);
+
+      await initializeLocalDatabase();
+
+      expect(db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(
+        6,
+      );
+      expect(readSyncIndexes()).toEqual(expectedIndexes);
+      expect(
+        db.getFirstSync<{ localId: string }>(
+          `SELECT localId FROM idMappings
+           WHERE userId = ? AND entityType = 'account' AND cloudId = ?`,
+          upgradeUserId,
+          'cloud-v5-sentinel',
+        ),
+      ).toBeNull();
+      expect(
+        db.getFirstSync<{ count: number }>(
+          'SELECT COUNT(*) AS count FROM accounts WHERE userId = ?',
+          upgradeUserId,
+        )?.count,
+      ).toBe(2);
+    } finally {
+      db.runSync('DELETE FROM accounts WHERE userId = ?', upgradeUserId);
+      db.runSync('DELETE FROM idMappings WHERE userId = ?', upgradeUserId);
+      db.execSync('PRAGMA user_version = 6');
+    }
+  });
+
+  it('uses indexed SEARCH query plans for sync lookups in upsertCloudPage and applyCloudChanges', async () => {
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const explain = (sql: string, ...params: unknown[]) =>
+      db
+        .getAllSync<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)
+        .map((row) => row.detail)
+        .join(' | ');
+
+    const checks: { sql: string; params: unknown[]; expectedIndex: string }[] = [
+      {
+        sql: 'SELECT id FROM transactions WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1',
+        params: ['u', 'c', 'c'],
+        expectedIndex: 'transactions_user_cloud',
+      },
+      {
+        sql: 'SELECT id FROM groups WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1',
+        params: ['u', 'c', 'c'],
+        expectedIndex: 'groups_user_cloud',
+      },
+      {
+        sql: `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
+              AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
+        params: ['u', 'transaction', 'r'],
+        expectedIndex: 'outbox_user_entity_record_status',
+      },
+      {
+        sql: `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
+              AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+        params: ['u', 'transaction', 'r'],
+        expectedIndex: 'conflicts_user_entity_record_resolved',
+      },
+      {
+        sql: 'SELECT id, payload FROM transactions WHERE userId = ? AND id = ? LIMIT 1',
+        params: ['u', 'local-1'],
+        expectedIndex: 'sqlite_autoindex_transactions_1',
+      },
+      {
+        sql: 'SELECT id, payload FROM transactions WHERE userId = ? AND cloudId = ? LIMIT 1',
+        params: ['u', 'cloud-1'],
+        expectedIndex: 'transactions_user_cloud',
+      },
+      {
+        sql: 'SELECT id, payload FROM groups WHERE userId = ? AND id = ? LIMIT 1',
+        params: ['u', 'local-1'],
+        expectedIndex: 'sqlite_autoindex_groups_1',
+      },
+      {
+        sql: 'SELECT id, payload FROM groups WHERE userId = ? AND cloudId = ? LIMIT 1',
+        params: ['u', 'cloud-1'],
+        expectedIndex: 'groups_user_cloud',
+      },
+    ];
+
+    for (const check of checks) {
+      const plan = explain(check.sql, ...check.params);
+      expect(plan).toContain('SEARCH');
+      expect(plan).not.toContain('SCAN');
+      expect(plan).toContain(check.expectedIndex);
+    }
+  });
+
+  it('resolves applyCloudChanges rows via primary key when cloudId is null and via cloudId fallback when unmapped', async () => {
+    const userId = 'user-split-or-lookup';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+
+    // Case 1: local row with cloudId IS NULL resolves via primary key (userId, id)
+    db.runSync(
+      `INSERT INTO transactions (userId, id, cloudId, accountId, categoryId, groupId, occurredAt, amountMinor, status, deletedAt, payload)
+       VALUES (?, ?, NULL, ?, NULL, NULL, ?, ?, 'posted', NULL, ?)`,
+      userId,
+      'local-null-cloud',
+      'acc-1',
+      1000,
+      '100',
+      JSON.stringify({
+        id: 'local-null-cloud',
+        accountId: 'acc-1',
+        occurredAt: 1000,
+        amountMinor: '100',
+        status: 'posted',
+        note: 'local draft',
+      }),
+    );
+
+    // Case 2: local row with unmapped localId (no idMappings row) resolves via cloudId fallback
+    db.runSync(
+      `INSERT INTO transactions (userId, id, cloudId, accountId, categoryId, groupId, occurredAt, amountMinor, status, deletedAt, payload)
+       VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, 'posted', NULL, ?)`,
+      userId,
+      'local-unmapped-id',
+      'cloud-unmapped-id',
+      'acc-1',
+      2000,
+      '200',
+      JSON.stringify({
+        id: 'local-unmapped-id',
+        _id: 'cloud-unmapped-id',
+        cloudId: 'cloud-unmapped-id',
+        accountId: 'acc-1',
+        occurredAt: 2000,
+        amountMinor: '200',
+        status: 'posted',
+        note: 'before cloud update',
+      }),
+    );
+    db.runSync(
+      `INSERT INTO recordVersions (userId, entityType, recordId, cloudUpdatedAt, clientUpdatedAt, revision)
+       VALUES (?, 'transaction', ?, 10, 50, '1')`,
+      userId,
+      'cloud-unmapped-id',
+    );
+
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-assigned-id',
+          revision: '2',
+          updatedAt: 20,
+          document: {
+            _id: 'cloud-assigned-id',
+            clientId: 'local-null-cloud',
+            accountId: 'acc-1',
+            occurredAt: 1000,
+            amountMinor: 150n,
+            status: 'posted',
+            note: 'synced via pk',
+          },
+        },
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-unmapped-id',
+          revision: '3',
+          updatedAt: 30,
+          document: {
+            _id: 'cloud-unmapped-id',
+            accountId: 'acc-1',
+            occurredAt: 2000,
+            amountMinor: 250n,
+            status: 'posted',
+            note: 'conflicting cloud update',
+          },
+        },
+      ],
+      'revision:3',
+    );
+
+    const rows = await repo.readLocal(userId, 'transaction');
+    expect(rows.find((row) => row.id === 'local-null-cloud')).toMatchObject({
+      id: 'local-null-cloud',
+      cloudId: 'cloud-assigned-id',
+      note: 'synced via pk',
+    });
+    // The unmapped row was found via cloudId fallback and recorded as a conflict because local clientUpdatedAt > cloudUpdatedAt.
+    const conflicts = await repo.readConflicts(userId);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.recordId).toBe('cloud-unmapped-id');
+    expect(conflicts[0]?.localRecord).toMatchObject({
+      id: 'local-unmapped-id',
+      note: 'before cloud update',
+    });
+  });
+
+  it('benchmarks upsertCloudPage and applyCloudChanges with and without v6 sync indexes', async () => {
+    const userId = 'user-sync-benchmark';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+
+    const existingCount = 1500;
+    const pageCount = 150;
+    db.withTransactionSync(() => {
+      for (let i = 0; i < existingCount; i += 1) {
+        const id = `bench-tx-${i}`;
+        const cloudId = `bench-cloud-tx-${i}`;
+        db.runSync(
+          `INSERT INTO transactions (userId, id, cloudId, accountId, categoryId, groupId, occurredAt, amountMinor, status, deletedAt, payload)
+           VALUES (?, ?, ?, 'acc-1', NULL, NULL, ?, '100', 'posted', NULL, ?)`,
+          userId,
+          id,
+          cloudId,
+          1700000000000 + i,
+          JSON.stringify({
+            id,
+            _id: cloudId,
+            cloudId,
+            accountId: 'acc-1',
+            occurredAt: 1700000000000 + i,
+            amountMinor: '100',
+            status: 'posted',
+          }),
+        );
+        db.runSync(
+          `INSERT INTO outbox (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, status)
+           VALUES (?, ?, 'transaction.update', '{}', ?, 'transaction', ?, ?, ?, 0, 'synced')`,
+          `bench-ob-${i}`,
+          userId,
+          `bench-mut-${i}`,
+          id,
+          i,
+          i,
+        );
+        db.runSync(
+          `INSERT INTO conflicts (id, userId, entityType, recordId, localPayload, cloudPayload, localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt)
+           VALUES (?, ?, 'transaction', ?, '{}', '{}', ?, ?, ?, ?)`,
+          `bench-cf-${i}`,
+          userId,
+          id,
+          i,
+          i,
+          i,
+          i,
+        );
+      }
+    });
+
+    const pageRecords = Array.from({ length: pageCount }, (_, i) => ({
+      _id: `bench-cloud-tx-${i * 10}`,
+      cloudId: `bench-cloud-tx-${i * 10}`,
+      accountId: 'acc-1',
+      occurredAt: 1700000000000 + i * 10,
+      amountMinor: 250n,
+      status: 'posted',
+    }));
+    const changes = Array.from({ length: pageCount }, (_, i) => ({
+      entityType: 'transaction' as const,
+      documentId: `bench-cloud-tx-${i * 10 + 1}`,
+      revision: String(i + 1),
+      updatedAt: 1700000100000 + i,
+      document: {
+        _id: `bench-cloud-tx-${i * 10 + 1}`,
+        cloudId: `bench-cloud-tx-${i * 10 + 1}`,
+        accountId: 'acc-1',
+        occurredAt: 1700000000000 + i * 10 + 1,
+        amountMinor: 300n,
+        status: 'posted',
+      },
+    }));
+
+    try {
+      // Measure without v6 indexes (pre-upgrade baseline)
+      db.execSync(`
+        DROP INDEX IF EXISTS transactions_user_cloud;
+        DROP INDEX IF EXISTS groups_user_cloud;
+        DROP INDEX IF EXISTS outbox_user_entity_record_status;
+        DROP INDEX IF EXISTS conflicts_user_entity_record_resolved;
+      `);
+      const unindexedUpsertStart = performance.now();
+      await repo.upsertCloudPage(userId, 'transaction', pageRecords);
+      const unindexedUpsertMs = performance.now() - unindexedUpsertStart;
+
+      const unindexedChangesStart = performance.now();
+      await repo.applyCloudChanges(userId, changes, 'revision:150');
+      const unindexedChangesMs = performance.now() - unindexedChangesStart;
+
+      // Reset mappings created during the unindexed run so both runs exercise identical lookup paths
+      db.runSync('DELETE FROM idMappings WHERE userId = ?', userId);
+
+      // Upgrade to v6 indexes and measure again
+      db.execSync('PRAGMA user_version = 5');
+      await initializeLocalDatabase();
+
+      const indexedUpsertStart = performance.now();
+      await repo.upsertCloudPage(userId, 'transaction', pageRecords);
+      const indexedUpsertMs = performance.now() - indexedUpsertStart;
+
+      const indexedChangesStart = performance.now();
+      await repo.applyCloudChanges(userId, changes, 'revision:300');
+      const indexedChangesMs = performance.now() - indexedChangesStart;
+
+      expect(unindexedUpsertMs).toBeGreaterThan(0);
+      expect(unindexedChangesMs).toBeGreaterThan(0);
+      expect(indexedUpsertMs).toBeLessThan(unindexedUpsertMs);
+      expect(indexedChangesMs).toBeLessThan(unindexedChangesMs);
+    } finally {
+      db.execSync('PRAGMA user_version = 5');
+      await initializeLocalDatabase();
+    }
   });
 });

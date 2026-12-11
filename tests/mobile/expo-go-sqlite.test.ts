@@ -131,7 +131,7 @@ vi.mock('expo-sqlite', () => {
         return { changes: 1 };
       },
       getFirstSync<T>(sql: string, ...values: unknown[]): T | null {
-        if (/PRAGMA user_version/i.test(sql)) return { user_version: 5 } as T;
+        if (/PRAGMA user_version/i.test(sql)) return { user_version: 6 } as T;
         if (/sqlite_master/i.test(sql)) return rows.size ? ({ name: 'records' } as T) : null;
         if (/SELECT status FROM outbox/i.test(sql)) {
           const status = outbox.get(`${values[0]}:${values[1]}`);
