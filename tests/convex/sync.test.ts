@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
-import { api } from '../../convex/_generated/api';
+import { api, internal } from '../../convex/_generated/api';
+import { bootstrapSection } from '../../convex/sync/queries';
 import schema from '../../convex/schema';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
+afterEach(() => vi.useRealTimers());
 
 async function makeAuthenticatedUser() {
   const t = convexTest(schema, modules);
@@ -584,5 +586,638 @@ describe('authenticated local-first sync contract', () => {
         avatarUrl: fixture.avatarUrl,
       }),
     );
+  });
+
+  it('maintains exact balanceMinor parity across all mutations without bumping account sync state', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+
+    const otherIdentity = {
+      subject: 'balance-parity-friend',
+      email: 'friend@example.com',
+      name: 'Friend User',
+    };
+    const friendId = await t.run((ctx) =>
+      ctx.db.insert('users', {
+        emailVerificationTime: 1,
+        identityId: otherIdentity.subject,
+        email: otherIdentity.email,
+        displayName: otherIdentity.name,
+        username: 'balancefriend',
+      }),
+    );
+
+    const assertParity = async () => {
+      const [legacyList, synced] = await Promise.all([
+        authenticated.query(api.accounts.queries.list, {}),
+        authenticated.query(api.sync.queries.bootstrapSection, {
+          section: 'accounts',
+          paginationOpts: { numItems: 50, cursor: null },
+        }),
+      ]);
+      const legacyById = new Map(legacyList.map((a) => [a.id, a.balanceMinor]));
+      const activeSynced = synced.page.filter((a) => a.archivedAt === undefined);
+      expect(activeSynced).toHaveLength(legacyList.length);
+      for (const account of activeSynced) {
+        expect(account.balanceMinor).toBe(legacyById.get(account._id));
+      }
+      return new Map(synced.page.map((a) => [a._id, a.balanceMinor]));
+    };
+
+    // 1. Account creation initializes balanceMinor === openingBalanceMinor
+    const checkingId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Checking',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: 10_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'bal-acc-checking',
+    });
+    const savingsId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Savings',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: 5_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'bal-acc-savings',
+    });
+    const walletId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Wallet',
+      type: 'wallet',
+      currency: 'INR',
+      openingBalanceMinor: 2_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'bal-acc-wallet',
+    });
+    const categoryId = await authenticated.mutation(api.categories.mutations.create, {
+      name: 'Food',
+      clientMutationId: 'bal-cat-food',
+    });
+
+    let balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(10_000n);
+    expect(balances.get(savingsId)).toBe(5_000n);
+    expect(balances.get(walletId)).toBe(2_000n);
+
+    // Record initial account updatedAt and account syncChanges count to verify guardrail
+    const checkingBeforeTx = await t.run((ctx) => ctx.db.get(checkingId));
+    const initialAccountSyncCount = (
+      await authenticated.query(api.sync.queries.changes, {
+        paginationOpts: { numItems: 100, cursor: null },
+      })
+    ).page.filter((c) => c.entityType === 'accounts').length;
+
+    // 2. Personal create: expense, income, refund, adjustment, transfer
+    const expenseId = await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: checkingId,
+      type: 'expense',
+      amountMinor: 1_200n,
+      currency: 'INR',
+      categoryId,
+      title: 'Lunch',
+      occurredAt: 1_000,
+      clientMutationId: 'bal-tx-expense',
+    });
+    await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: checkingId,
+      type: 'income',
+      amountMinor: 3_000n,
+      currency: 'INR',
+      categoryId,
+      title: 'Bonus',
+      occurredAt: 2_000,
+      clientMutationId: 'bal-tx-income',
+    });
+    await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: checkingId,
+      type: 'refund',
+      amountMinor: 400n,
+      currency: 'INR',
+      categoryId,
+      title: 'Cashback',
+      occurredAt: 3_000,
+      clientMutationId: 'bal-tx-refund',
+    });
+    await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: checkingId,
+      type: 'adjustment',
+      amountMinor: 250n,
+      currency: 'INR',
+      title: 'Interest',
+      occurredAt: 4_000,
+      clientMutationId: 'bal-tx-adjustment',
+    });
+    const transferId = await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: checkingId,
+      transferAccountId: savingsId,
+      type: 'transfer',
+      amountMinor: 2_500n,
+      currency: 'INR',
+      title: 'Save',
+      occurredAt: 5_000,
+      clientMutationId: 'bal-tx-transfer',
+    });
+
+    balances = await assertParity();
+    // Checking: 10000 - 1200 + 3000 + 400 + 250 - 2500 = 9950
+    // Savings: 5000 + 2500 = 7500
+    expect(balances.get(checkingId)).toBe(9_950n);
+    expect(balances.get(savingsId)).toBe(7_500n);
+
+    // Guardrail: transaction writes must NOT bump accounts.updatedAt or emit accounts syncChanges
+    const checkingAfterTx = await t.run((ctx) => ctx.db.get(checkingId));
+    expect(checkingAfterTx?.updatedAt).toBe(checkingBeforeTx?.updatedAt);
+    const afterTxAccountSyncCount = (
+      await authenticated.query(api.sync.queries.changes, {
+        paginationOpts: { numItems: 100, cursor: null },
+      })
+    ).page.filter((c) => c.entityType === 'accounts').length;
+    expect(afterTxAccountSyncCount).toBe(initialAccountSyncCount);
+
+    // 3. Edit: reassign account, change type and amount, change transfer destination
+    await authenticated.mutation(api.transactions.mutations.update, {
+      transactionId: expenseId,
+      accountId: walletId,
+      type: 'expense',
+      amountMinor: 800n,
+      currency: 'INR',
+      categoryId,
+      title: 'Lunch updated',
+      occurredAt: 1_000,
+      clientMutationId: 'bal-tx-expense-edit',
+    });
+    await authenticated.mutation(api.transactions.mutations.update, {
+      transactionId: transferId,
+      accountId: savingsId,
+      transferAccountId: walletId,
+      type: 'transfer',
+      amountMinor: 1_000n,
+      currency: 'INR',
+      title: 'Move to wallet',
+      occurredAt: 5_000,
+      clientMutationId: 'bal-tx-transfer-edit',
+    });
+    balances = await assertParity();
+    // Checking: 9950 + 1200 + 2500 = 13650
+    // Savings: 7500 - 2500 - 1000 = 4000
+    // Wallet: 2000 - 800 + 1000 = 2200
+    expect(balances.get(checkingId)).toBe(13_650n);
+    expect(balances.get(savingsId)).toBe(4_000n);
+    expect(balances.get(walletId)).toBe(2_200n);
+
+    // 4. Soft-delete and restore
+    await authenticated.mutation(api.transactions.mutations.softDelete, {
+      transactionId: expenseId,
+      clientMutationId: 'bal-tx-expense-delete',
+    });
+    balances = await assertParity();
+    expect(balances.get(walletId)).toBe(3_000n);
+
+    await authenticated.mutation(api.trash.restore, {
+      kind: 'transaction',
+      id: String(expenseId),
+    });
+    balances = await assertParity();
+    expect(balances.get(walletId)).toBe(2_200n);
+
+    // 5. Bulk add, bulk edit, bulk trash
+    const bulkAddResult = await authenticated.mutation(api.transactions.mutations.bulkAdd, {
+      batchMutationId: '11111111-1111-4111-8111-111111111111',
+      transactions: [
+        {
+          accountId: checkingId,
+          type: 'expense',
+          amountMinor: 500n,
+          currency: 'INR',
+          categoryId,
+          title: 'Bulk 1',
+          occurredAt: 6_000,
+        },
+        {
+          accountId: checkingId,
+          transferAccountId: savingsId,
+          type: 'transfer',
+          amountMinor: 700n,
+          currency: 'INR',
+          title: 'Bulk 2',
+          occurredAt: 7_000,
+        },
+      ],
+    });
+    expect(bulkAddResult.ok).toBe(true);
+    const bulkTx1Id = bulkAddResult.results[0]!.transactionId! as typeof expenseId;
+    const bulkTx2Id = bulkAddResult.results[1]!.transactionId! as typeof expenseId;
+    balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(12_450n);
+    expect(balances.get(savingsId)).toBe(4_700n);
+
+    const bulkTx1Doc = await t.run((ctx) => ctx.db.get(bulkTx1Id));
+    await authenticated.mutation(api.transactions.mutations.bulkEdit, {
+      batchMutationId: '22222222-2222-4222-8222-222222222222',
+      transactions: [
+        {
+          transactionId: bulkTx1Id,
+          expectedUpdatedAt: bulkTx1Doc!.updatedAt,
+          accountId: walletId,
+          type: 'income',
+          amountMinor: 900n,
+          currency: 'INR',
+          categoryId,
+          title: 'Bulk 1 edited',
+          occurredAt: 6_000,
+        },
+      ],
+    });
+    balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(12_950n);
+    expect(balances.get(walletId)).toBe(3_100n);
+
+    await authenticated.mutation(api.transactions.mutations.bulkTrash, {
+      batchMutationId: '33333333-3333-4333-8333-333333333333',
+      transactionIds: [bulkTx1Id, bulkTx2Id],
+    });
+    balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(13_650n);
+    expect(balances.get(savingsId)).toBe(4_000n);
+    expect(balances.get(walletId)).toBe(2_200n);
+
+    // 6. Group expense create, update with custom payers (accountAmountMinor) & account move, delete
+    const groupId = await authenticated.mutation(api.groups.mutations.create, {
+      name: 'Trip',
+      currency: 'INR',
+      memberUsernames: [],
+      clientMutationId: 'bal-group-create',
+    });
+    await t.run((ctx) =>
+      ctx.db.insert('groupMembers', {
+        groupId,
+        userId: friendId,
+        role: 'member',
+        joinedAt: Date.now(),
+      }),
+    );
+    const groupExpenseId = await authenticated.mutation(api.groups.mutations.addExpense, {
+      groupId,
+      accountId: checkingId,
+      title: 'Hotel',
+      amountMinor: 2_000n,
+      currency: 'INR',
+      occurredAt: 8_000,
+      participants: [
+        { userId, amountMinor: 1_000n, method: 'equal' },
+        { userId: friendId, amountMinor: 1_000n, method: 'equal' },
+      ],
+      clientMutationId: 'bal-group-add',
+    });
+    balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(11_650n);
+
+    // Update group expense: owner only paid 600n (accountAmountMinor = 600n), friend paid 1400n, moved to savings
+    await authenticated.mutation(api.groups.mutations.updateExpense, {
+      transactionId: groupExpenseId,
+      accountId: savingsId,
+      title: 'Hotel split',
+      amountMinor: 2_000n,
+      currency: 'INR',
+      occurredAt: 8_000,
+      participants: [
+        { userId, amountMinor: 1_000n, method: 'equal' },
+        { userId: friendId, amountMinor: 1_000n, method: 'equal' },
+      ],
+      payers: [
+        { userId, amountMinor: 600n },
+        { userId: friendId, amountMinor: 1_400n },
+      ],
+      clientMutationId: 'bal-group-update',
+    });
+    balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(13_650n);
+    expect(balances.get(savingsId)).toBe(3_400n);
+
+    await authenticated.mutation(api.groups.mutations.deleteExpense, {
+      transactionId: groupExpenseId,
+      clientMutationId: 'bal-group-delete',
+    });
+    balances = await assertParity();
+    expect(balances.get(savingsId)).toBe(4_000n);
+
+    // 7. Category archive with deleteTransactions: true and category restore
+    await authenticated.mutation(api.categories.mutations.archive, {
+      categoryId,
+      deleteTransactions: true,
+      clientMutationId: 'bal-cat-archive',
+    });
+    balances = await assertParity();
+
+    await authenticated.mutation(api.trash.restore, {
+      kind: 'category',
+      id: String(categoryId),
+    });
+    balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(13_650n);
+    expect(balances.get(walletId)).toBe(2_200n);
+
+    // 8. Opening balance update
+    await authenticated.mutation(api.accounts.mutations.updateDetails, {
+      accountId: checkingId,
+      name: 'Checking',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: 15_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'bal-acc-opening-update',
+    });
+    balances = await assertParity();
+    // +5000 opening balance delta => 13650 + 5000 = 18650
+    expect(balances.get(checkingId)).toBe(18_650n);
+
+    // 9. Purging a trashed account reverses transfers on remaining active counterpart accounts
+    const tempAccountId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Temp',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 5_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'bal-acc-temp',
+    });
+    // Outgoing transfer from Temp -> Checking (+1000 to Checking)
+    await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: tempAccountId,
+      transferAccountId: checkingId,
+      type: 'transfer',
+      amountMinor: 1_000n,
+      currency: 'INR',
+      title: 'From temp',
+      occurredAt: 9_000,
+      clientMutationId: 'bal-tx-temp-out',
+    });
+    // Incoming transfer from Savings -> Temp (-600 from Savings)
+    await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: savingsId,
+      transferAccountId: tempAccountId,
+      type: 'transfer',
+      amountMinor: 600n,
+      currency: 'INR',
+      title: 'To temp',
+      occurredAt: 9_500,
+      clientMutationId: 'bal-tx-temp-in',
+    });
+    balances = await assertParity();
+    expect(balances.get(checkingId)).toBe(19_650n);
+    expect(balances.get(savingsId)).toBe(3_400n);
+
+    vi.useFakeTimers();
+    await authenticated.mutation(api.accounts.mutations.archive, {
+      accountId: tempAccountId,
+      clientMutationId: 'bal-acc-temp-archive',
+    });
+    await authenticated.mutation(api.trash.purge, {
+      kind: 'account',
+      id: String(tempAccountId),
+    });
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+    balances = await assertParity();
+    // Both transfers purged -> Checking returns to 18650, Savings returns to 4000
+    expect(balances.get(checkingId)).toBe(18_650n);
+    expect(balances.get(savingsId)).toBe(4_000n);
+  });
+
+  it('backfills balanceMinor idempotently without bumping updatedAt or syncChanges', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+    const { accA, accB } = await t.run(async (ctx) => {
+      const a = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy A',
+        type: 'bank',
+        currency: 'INR',
+        openingBalanceMinor: 10_000n,
+        isIncludedInTotal: true,
+        createdAt: 100,
+        updatedAt: 100,
+      });
+      const b = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy B',
+        type: 'cash',
+        currency: 'INR',
+        openingBalanceMinor: 2_000n,
+        balanceMinor: 999_999n, // stale value
+        isIncludedInTotal: true,
+        createdAt: 100,
+        updatedAt: 100,
+      });
+      // Posted expense with accountAmountMinor
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: a,
+        type: 'expense',
+        amountMinor: 3_000n,
+        accountAmountMinor: 1_500n,
+        currency: 'INR',
+        title: 'Group dinner',
+        occurredAt: 200,
+        status: 'posted',
+        createdAt: 200,
+        updatedAt: 200,
+      });
+      // Posted transfer A -> B
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: a,
+        transferAccountId: String(b),
+        type: 'transfer',
+        amountMinor: 2_500n,
+        currency: 'INR',
+        title: 'Transfer',
+        occurredAt: 300,
+        status: 'posted',
+        createdAt: 300,
+        updatedAt: 300,
+      });
+      // Soft-deleted & pending transactions (must be ignored)
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: a,
+        type: 'expense',
+        amountMinor: 5_000n,
+        currency: 'INR',
+        title: 'Deleted',
+        occurredAt: 400,
+        status: 'posted',
+        deletedAt: 450,
+        createdAt: 400,
+        updatedAt: 450,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: b,
+        type: 'income',
+        amountMinor: 5_000n,
+        currency: 'INR',
+        title: 'Pending',
+        occurredAt: 500,
+        status: 'pending',
+        createdAt: 500,
+        updatedAt: 500,
+      });
+      return { accA: a, accB: b };
+    });
+
+    let cursor: string | null = null;
+    let totalUpdated = 0;
+    do {
+      const step: { cursor: string | null; done: boolean; updated: number; skipped: number } =
+        await t.mutation(internal.migrations.backfillAccountBalances, { cursor });
+      totalUpdated += step.updated;
+      cursor = step.done ? null : step.cursor;
+    } while (cursor !== null);
+    expect(totalUpdated).toBe(2);
+
+    const [docA, docB, synced, syncChanges] = await Promise.all([
+      t.run((ctx) => ctx.db.get(accA)),
+      t.run((ctx) => ctx.db.get(accB)),
+      authenticated.query(api.sync.queries.bootstrapSection, {
+        section: 'accounts',
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+      t.run((ctx) => ctx.db.query('syncChanges').collect()),
+    ]);
+    // A: 10000 - 1500 - 2500 = 6000; B: 2000 + 2500 = 4500
+    expect(docA?.balanceMinor).toBe(6_000n);
+    expect(docB?.balanceMinor).toBe(4_500n);
+    expect(docA?.updatedAt).toBe(100);
+    expect(docB?.updatedAt).toBe(100);
+    expect(syncChanges).toHaveLength(0);
+    expect(new Map(synced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accA, 6_000n],
+        [accB, 4_500n],
+      ]),
+    );
+
+    // Re-running backfill is a no-op
+    const rerun = await t.mutation(internal.migrations.backfillAccountBalances, { cursor: null });
+    expect(rerun.updated).toBe(0);
+    expect(rerun.skipped).toBe(2);
+    expect(rerun.done).toBe(true);
+  });
+
+  it('keeps bootstrapSection(accounts) document reads O(page_size + accountMembers) regardless of transaction count', async () => {
+    const { t, userId } = await makeAuthenticatedUser();
+    const accountIds = await t.run(async (ctx) => {
+      const ids = [];
+      for (let i = 0; i < 5; i += 1) {
+        ids.push(
+          await ctx.db.insert('accounts', {
+            ownerId: userId,
+            name: `Account ${i}`,
+            type: 'bank',
+            currency: 'INR',
+            openingBalanceMinor: 100_000n,
+            balanceMinor: 100_000n,
+            isIncludedInTotal: true,
+            createdAt: 100 + i,
+            updatedAt: 100 + i,
+          }),
+        );
+      }
+      for (let i = 0; i < 1_000; i += 1) {
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: ids[i % ids.length]!,
+          type: 'expense',
+          amountMinor: 100n,
+          currency: 'INR',
+          title: `Tx ${i}`,
+          occurredAt: 1_000 + i,
+          status: 'posted',
+          createdAt: 1_000 + i,
+          updatedAt: 1_000 + i,
+        });
+      }
+      return ids;
+    });
+
+    const readsByTable = new Map<string, number>();
+    const bump = (table: string, count: number) =>
+      readsByTable.set(table, (readsByTable.get(table) ?? 0) + count);
+
+    const page = await t.run(async (ctx) => {
+      const wrapQuery = (table: string, q: unknown): unknown =>
+        new Proxy(q as object, {
+          get(target, prop, receiver) {
+            const value = Reflect.get(target, prop, receiver);
+            if (typeof value !== 'function') return value;
+            if (prop === 'collect') {
+              return async (...args: unknown[]) => {
+                const rows = (await value.apply(target, args)) as unknown[];
+                bump(table, rows.length);
+                return rows;
+              };
+            }
+            if (prop === 'paginate') {
+              return async (...args: unknown[]) => {
+                const result = (await value.apply(target, args)) as { page: unknown[] };
+                bump(table, result.page.length);
+                return result;
+              };
+            }
+            if (prop === 'unique' || prop === 'first') {
+              return async (...args: unknown[]) => {
+                const row = await value.apply(target, args);
+                if (row !== null) bump(table, 1);
+                return row;
+              };
+            }
+            return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
+          },
+        });
+
+      const instrumentedDb = new Proxy(ctx.db, {
+        get(target, prop, receiver) {
+          if (prop === 'query') {
+            return (table: string) => wrapQuery(table, target.query(table as never));
+          }
+          if (prop === 'get') {
+            return async (id: unknown) => {
+              const row = await target.get(id as never);
+              if (row !== null) bump('_get', 1);
+              return row;
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      const instrumentedCtx = {
+        ...ctx,
+        db: instrumentedDb,
+        auth: {
+          getUserIdentity: async () => ({
+            subject: 'sync-contract-user',
+            email: 'sync@example.com',
+            name: 'Sync User',
+          }),
+        },
+      };
+
+      const handler = (
+        bootstrapSection as unknown as {
+          _handler: (
+            c: unknown,
+            args: { section: 'accounts'; paginationOpts: { numItems: number; cursor: null } },
+          ) => Promise<{ page: Array<{ _id: string; balanceMinor: bigint }> }>;
+        }
+      )._handler;
+      return handler(instrumentedCtx, {
+        section: 'accounts',
+        paginationOpts: { numItems: 5, cursor: null },
+      });
+    });
+
+    expect(page.page).toHaveLength(accountIds.length);
+    expect(readsByTable.get('transactions') ?? 0).toBe(0);
+    expect(readsByTable.get('accounts')).toBe(5);
+    const totalReads = [...readsByTable.values()].reduce((sum, n) => sum + n, 0);
+    expect(totalReads).toBeLessThan(25);
   });
 });

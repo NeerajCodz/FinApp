@@ -8,6 +8,7 @@ import { requireAdmin, type Membership } from '../shared/permissions';
 import { changeMemberRole, createGroup, type Group, validateBillImageMetadata } from './domain';
 import { publishMutationResult, recordSyncChange, replayMutationResult } from '../sync/common';
 import { createNotification } from '../notifications/mutations';
+import { applyTransactionBalanceDelta } from '../accounts/balance';
 import {
   allocateParticipants,
   balanceDeltas,
@@ -1524,6 +1525,7 @@ export const addExpense = mutation({
         .withIndex('by_group', (query) => query.eq('groupId', args.groupId))
         .collect(),
     ]);
+    await applyTransactionBalanceDelta(ctx, null, transaction);
     const scopes = groupMembers.map((member) => member.userId);
     await publishMutationResult(
       ctx,
@@ -1883,6 +1885,7 @@ export const updateExpense = mutation({
         .withIndex('by_transaction', (q) => q.eq('transactionId', args.transactionId))
         .collect(),
     ]);
+    await applyTransactionBalanceDelta(ctx, transaction, updated);
     const scopes = members.map((member) => member.userId);
     await publishMutationResult(
       ctx,
@@ -2039,6 +2042,7 @@ export const deleteExpense = mutation({
       createdAt: now,
     });
     const deleted = await ctx.db.get(args.transactionId);
+    await applyTransactionBalanceDelta(ctx, transaction, deleted);
     const scopes = members.map((member) => member.userId);
     await publishMutationResult(
       ctx,

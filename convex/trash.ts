@@ -21,6 +21,11 @@ import { getOptionalUser, requireUser } from './shared/auth';
 import { recordSyncChange } from './sync/common';
 import { formatMinor } from './shared/money';
 import { foldBudgets } from './categories/fromBudgets';
+import {
+  accumulateTransactionBalanceDelta,
+  applyAccountBalanceDeltas,
+  applyTransactionBalanceDelta,
+} from './accounts/balance';
 
 export const TRASH_KINDS = [
   'transaction',
@@ -454,6 +459,7 @@ async function restoreCompanionPage(
     .withIndex('by_owner_trashedWith', (q) => q.eq('ownerId', userId).eq('trashedWith', marker))
     .paginate({ numItems: RESTORE_COMPANION_PAGE_SIZE, cursor });
   let restored = 0;
+  const balanceDeltas = new Map<Id<'accounts'>, bigint>();
   for (const row of page.page) {
     if (row.deletedAt === undefined) continue;
     const account = await ctx.db.get(row.accountId);
@@ -463,16 +469,12 @@ async function restoreCompanionPage(
       trashedWith: undefined,
       updatedAt: now,
     });
-    await recordSyncChange(
-      ctx,
-      userId,
-      'transactions',
-      String(row._id),
-      now,
-      await ctx.db.get(row._id),
-    );
+    const updated = await ctx.db.get(row._id);
+    accumulateTransactionBalanceDelta(ctx, balanceDeltas, row, updated);
+    await recordSyncChange(ctx, userId, 'transactions', String(row._id), now, updated);
     restored += 1;
   }
+  await applyAccountBalanceDeltas(ctx, balanceDeltas);
   if (!page.isDone)
     await ctx.scheduler.runAfter(0, internal.trash.continueRestoreCompanions, {
       userId,
@@ -528,6 +530,7 @@ async function purgeTransaction(
       await ctx.storage.delete(receipt.storageId);
     await ctx.db.delete(receipt._id);
   }
+  await applyTransactionBalanceDelta(ctx, transaction, null);
   await recordSyncChange(ctx, userId, 'transactions', String(transaction._id), now, undefined, now);
   await ctx.db.delete(transaction._id);
 }
@@ -674,6 +677,13 @@ export async function restoreItem(
             };
   await ctx.db.patch(doc._id, patch as never);
   const updated = await ctx.db.get(doc._id);
+  if (kind === 'transaction') {
+    await applyTransactionBalanceDelta(
+      ctx,
+      doc as Doc<'transactions'>,
+      updated as Doc<'transactions'> | null,
+    );
+  }
   await recordSyncChange(ctx, userId, TABLE[kind], String(doc._id), now, updated);
   if (user && (restoreDefaultExpense || restoreDefaultIncome || restoreDefaultAccount)) {
     const defaults = {
