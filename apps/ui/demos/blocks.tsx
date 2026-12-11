@@ -400,7 +400,7 @@ function SplitFormBlock() {
         members={members.slice(0, 4)}
         currentUserId="me"
         composer={composer}
-        payerEditable={false}
+        payerEditable={true}
         onSubmit={() => setSaved(true)}
         onBack={noop}
       />

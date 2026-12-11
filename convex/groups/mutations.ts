@@ -1378,7 +1378,7 @@ export const deleteExpiredMessage = internalMutation({
 export const addExpense = mutation({
   args: {
     groupId: v.id('groups'),
-    accountId: v.id('accounts'),
+    accountId: v.optional(v.id('accounts')),
     title: v.string(),
     amountMinor: v.int64(),
     currency: v.string(),
@@ -1394,6 +1394,8 @@ export const addExpense = mutation({
         basisValue: v.optional(v.string()),
       }),
     ),
+    /** Who paid. Omitted: the creator paid the full amount. */
+    payers: v.optional(v.array(v.object({ userId: v.id('users'), amountMinor: v.int64() }))),
     /** Line items; required (non-empty) for the `itemized` split method. */
     items: v.optional(v.array(lineItemValidator)),
     clientMutationId: v.optional(v.string()),
@@ -1422,18 +1424,10 @@ export const addExpense = mutation({
     );
     if (args.amountMinor <= 0n || !args.title.trim()) throw new Error('INVALID_AMOUNT');
     const group = await ctx.db.get(args.groupId);
-    const account = await ctx.db.get(args.accountId);
     if (!group || group.archivedAt !== undefined) throw new Error('GROUP_ARCHIVED');
-    if (!account) throw new Error('AUTH_REQUIRED');
-    if (account.ownerId !== user._id) throw new Error('INSUFFICIENT_PERMISSION');
     const currency = args.currency.toUpperCase();
     assertCurrency(currency);
-    if (
-      currency !== group.currency ||
-      currency !== account.currency ||
-      account.archivedAt !== undefined
-    )
-      throw new Error('CURRENCY_MISMATCH');
+    if (currency !== group.currency) throw new Error('CURRENCY_MISMATCH');
     if (args.categoryId !== undefined) {
       const category = await ctx.db.get(args.categoryId);
       if (!category || category.ownerId !== user._id || category.archivedAt !== undefined)
@@ -1446,6 +1440,39 @@ export const addExpense = mutation({
       )
       .unique();
     if (!membership) throw new Error('NOT_MEMBER');
+    const nextPayers: { userId: Id<'users'>; amountMinor: bigint }[] = args.payers
+      ? args.payers
+      : [{ userId: user._id, amountMinor: args.amountMinor }];
+    if (args.payers) {
+      if (
+        !args.payers.length ||
+        new Set(args.payers.map((payer) => payer.userId)).size !== args.payers.length ||
+        args.payers.some((payer) => payer.amountMinor < 0n) ||
+        args.payers.reduce((sum, payer) => sum + payer.amountMinor, 0n) !== args.amountMinor
+      )
+        throw new Error('INVALID_SPLIT');
+      for (const payer of args.payers) {
+        const payerMembership = await ctx.db
+          .query('groupMembers')
+          .withIndex('by_group_user', (query) =>
+            query.eq('groupId', args.groupId).eq('userId', payer.userId),
+          )
+          .unique();
+        if (!payerMembership) throw new Error('NOT_MEMBER');
+      }
+    }
+    const ownerPaid = nextPayers
+      .filter((payer) => payer.userId === user._id)
+      .reduce((sum, payer) => sum + payer.amountMinor, 0n);
+    if (args.accountId !== undefined) {
+      const account = await ctx.db.get(args.accountId);
+      if (!account) throw new Error('AUTH_REQUIRED');
+      if (account.ownerId !== user._id) throw new Error('INSUFFICIENT_PERMISSION');
+      if (currency !== account.currency || account.archivedAt !== undefined)
+        throw new Error('CURRENCY_MISMATCH');
+    } else if (ownerPaid > 0n) {
+      throw new Error('CURRENCY_MISMATCH');
+    }
     const items = splitLineItems(
       normalizeLineItems(args.items ?? [], args.amountMinor),
       args.participants,
@@ -1464,9 +1491,10 @@ export const addExpense = mutation({
     const transactionId = await ctx.db.insert('transactions', {
       ownerId: user._id,
       clientId: args.clientId,
-      accountId: args.accountId,
+      ...(args.accountId !== undefined ? { accountId: args.accountId } : {}),
       type: 'expense',
       amountMinor: args.amountMinor,
+      ...(ownerPaid !== args.amountMinor ? { accountAmountMinor: ownerPaid } : {}),
       currency,
       groupId: args.groupId,
       title: args.title.trim(),
@@ -1479,11 +1507,13 @@ export const addExpense = mutation({
       createdAt: now,
       updatedAt: now,
     });
-    await ctx.db.insert('expensePayers', {
-      transactionId,
-      userId: user._id,
-      amountMinor: args.amountMinor,
-    });
+    for (const payer of nextPayers) {
+      await ctx.db.insert('expensePayers', {
+        transactionId,
+        userId: payer.userId,
+        amountMinor: payer.amountMinor,
+      });
+    }
     for (const participant of args.participants) {
       await ctx.db.insert('expenseParticipants', {
         transactionId,
@@ -1501,11 +1531,7 @@ export const addExpense = mutation({
       entityType: 'transaction',
       entityId: String(transactionId),
       summary: args.title.trim(),
-      balanceDeltas: calculateNetBalances(
-        [{ userId: user._id, amountMinor: args.amountMinor }],
-        args.participants,
-        [],
-      ),
+      balanceDeltas: calculateNetBalances(nextPayers, args.participants, []),
       version: 1,
       createdAt: now,
     });
@@ -1669,7 +1695,7 @@ async function replaceRows<
 export const updateExpense = mutation({
   args: {
     transactionId: v.id('transactions'),
-    accountId: v.id('accounts'),
+    accountId: v.optional(v.id('accounts')),
     title: v.string(),
     amountMinor: v.int64(),
     currency: v.string(),
@@ -1740,17 +1766,9 @@ export const updateExpense = mutation({
     // Only the creator can move the expense to another of their own accounts.
     if (!isCreator && args.accountId !== transaction.accountId)
       throw new Error('INSUFFICIENT_PERMISSION');
-    const account = await ctx.db.get(args.accountId);
-    if (!account || account.ownerId !== transaction.ownerId)
-      throw new Error('INSUFFICIENT_PERMISSION');
     const currency = args.currency.toUpperCase();
     assertCurrency(currency);
-    if (
-      currency !== group.currency ||
-      currency !== account.currency ||
-      (account.archivedAt !== undefined && args.accountId !== transaction.accountId)
-    )
-      throw new Error('CURRENCY_MISMATCH');
+    if (currency !== group.currency) throw new Error('CURRENCY_MISMATCH');
     if (args.amountMinor <= 0n || !args.title.trim()) throw new Error('INVALID_AMOUNT');
     if (!Number.isSafeInteger(args.occurredAt) || args.occurredAt <= 0)
       throw new Error('INVALID_TRANSACTION');
@@ -1804,16 +1822,28 @@ export const updateExpense = mutation({
         payers.map((payer) => payer.amountMinor),
       ).map((payer) => ({ userId: payer.userId as Id<'users'>, amountMinor: payer.amountMinor }));
     }
-
-    const ledgerBefore = await loadGroupLedger(ctx, groupId, group.currency);
-    const balancesBefore = ledgerBalances(ledgerBefore);
-    const now = Date.now();
-    const nextVersion = currentVersion + 1;
     // The owner's account is charged only for what the owner paid; other payers' parts are
     // theirs. Stored only when it differs from the full amount.
     const ownerPaid = nextPayers
       .filter((payer) => payer.userId === transaction.ownerId)
       .reduce((sum, payer) => sum + payer.amountMinor, 0n);
+    if (args.accountId !== undefined) {
+      const account = await ctx.db.get(args.accountId);
+      if (!account || account.ownerId !== transaction.ownerId)
+        throw new Error('INSUFFICIENT_PERMISSION');
+      if (
+        currency !== account.currency ||
+        (account.archivedAt !== undefined && args.accountId !== transaction.accountId)
+      )
+        throw new Error('CURRENCY_MISMATCH');
+    } else if (ownerPaid > 0n) {
+      throw new Error('CURRENCY_MISMATCH');
+    }
+
+    const ledgerBefore = await loadGroupLedger(ctx, groupId, group.currency);
+    const balancesBefore = ledgerBalances(ledgerBefore);
+    const now = Date.now();
+    const nextVersion = currentVersion + 1;
     await ctx.db.patch(args.transactionId, {
       accountId: args.accountId,
       title: args.title.trim(),

@@ -456,8 +456,10 @@ async function restoreCompanionPage(
   let restored = 0;
   for (const row of page.page) {
     if (row.deletedAt === undefined) continue;
-    const account = await ctx.db.get(row.accountId);
-    if (!account || account.ownerId !== userId || account.archivedAt !== undefined) continue;
+    if (row.accountId) {
+      const account = await ctx.db.get(row.accountId);
+      if (!account || account.ownerId !== userId || account.archivedAt !== undefined) continue;
+    }
     await ctx.db.patch(row._id, {
       deletedAt: undefined,
       trashedWith: undefined,
@@ -627,7 +629,7 @@ export async function restoreItem(
     return { restored: 1 };
   }
   const now = Date.now();
-  if (kind === 'transaction') {
+  if (kind === 'transaction' && record.accountId !== undefined) {
     const account = await ctx.db.get(record.accountId as Id<'accounts'>);
     if (!account || account.archivedAt !== undefined) throw new Error('ACCOUNT_IN_TRASH');
   }

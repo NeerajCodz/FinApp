@@ -76,16 +76,22 @@ export async function updateGroupExpense(
   if (context.online && !(await hasPendingWrites(userId, 'transaction', plan.recordId))) {
     const [transactionId, accountId, categoryId] = await Promise.all([
       cloudId(userId, 'transaction', request.transaction),
-      cloudId(userId, 'account', request.account, String(plan.payload.accountId)),
+      typeof plan.payload.accountId === 'string'
+        ? cloudId(userId, 'account', request.account, plan.payload.accountId)
+        : Promise.resolve(null),
       plan.payload.categoryId
         ? cloudId(userId, 'category', request.category, String(plan.payload.categoryId))
         : Promise.resolve(null),
     ]);
-    if (transactionId && accountId && (!plan.payload.categoryId || categoryId)) {
+    if (
+      transactionId &&
+      (!plan.payload.accountId || accountId) &&
+      (!plan.payload.categoryId || categoryId)
+    ) {
       await convex.mutation(api.groups.mutations.updateExpense, {
         ...plan.payload,
         transactionId,
-        accountId,
+        ...(accountId ? { accountId } : {}),
         ...(categoryId ? { categoryId } : {}),
         clientMutationId: crypto.randomUUID(),
       } as never);

@@ -717,7 +717,11 @@ export const analyticsPreview = query({
       )
       .order('desc')
       .paginate(args.paginationOpts);
-    const accountIds = [...new Set(page.page.map((transaction) => transaction.accountId))];
+    const accountIds = [
+      ...new Set(
+        page.page.flatMap((transaction) => (transaction.accountId ? [transaction.accountId] : [])),
+      ),
+    ];
     const accounts = await Promise.all(accountIds.map((accountId) => ctx.db.get(accountId)));
     const includedAccounts = new Set(
       accounts
@@ -982,7 +986,8 @@ export const getTransaction = query({
       ? ctx.db.normalizeId('categories', transaction.categoryId)
       : null;
     const category = isOwner && categoryId ? await ctx.db.get(categoryId) : null;
-    const account = isOwner ? await ctx.db.get(transaction.accountId) : null;
+    const account =
+      isOwner && transaction.accountId ? await ctx.db.get(transaction.accountId) : null;
     return {
       id: transaction._id,
       title: transaction.title,

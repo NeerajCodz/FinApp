@@ -44,15 +44,17 @@ export const detail = query({
     );
     for (const transaction of posted) {
       const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
-      const source = balances.get(transaction.accountId);
-      if (source !== undefined) {
-        balances.set(
-          transaction.accountId,
-          source +
-            (outgoing
-              ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
-              : transaction.amountMinor),
-        );
+      if (transaction.accountId) {
+        const source = balances.get(transaction.accountId);
+        if (source !== undefined) {
+          balances.set(
+            transaction.accountId,
+            source +
+              (outgoing
+                ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
+                : transaction.amountMinor),
+          );
+        }
       }
       if (transaction.type === 'transfer' && transaction.transferAccountId) {
         const destinationId = ctx.db.normalizeId('accounts', transaction.transferAccountId);
@@ -93,16 +95,18 @@ export const list = query({
       .collect();
     for (const transaction of transactions) {
       if (transaction.status !== 'posted' || transaction.deletedAt !== undefined) continue;
-      const sourceBalance = balances.get(transaction.accountId);
-      if (sourceBalance !== undefined) {
-        const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
-        balances.set(
-          transaction.accountId,
-          sourceBalance +
-            (outgoing
-              ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
-              : transaction.amountMinor),
-        );
+      if (transaction.accountId) {
+        const sourceBalance = balances.get(transaction.accountId);
+        if (sourceBalance !== undefined) {
+          const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
+          balances.set(
+            transaction.accountId,
+            sourceBalance +
+              (outgoing
+                ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
+                : transaction.amountMinor),
+          );
+        }
       }
       if (transaction.type === 'transfer' && transaction.transferAccountId) {
         const destinationId = ctx.db.normalizeId('accounts', transaction.transferAccountId);

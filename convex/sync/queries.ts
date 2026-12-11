@@ -86,16 +86,18 @@ export const bootstrapSection = query({
       );
       for (const transaction of transactions) {
         if (transaction.status !== 'posted' || transaction.deletedAt !== undefined) continue;
-        const source = balances.get(transaction.accountId);
-        if (source !== undefined) {
-          const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
-          balances.set(
-            transaction.accountId,
-            source +
-              (outgoing
-                ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
-                : transaction.amountMinor),
-          );
+        if (transaction.accountId) {
+          const source = balances.get(transaction.accountId);
+          if (source !== undefined) {
+            const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
+            balances.set(
+              transaction.accountId,
+              source +
+                (outgoing
+                  ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
+                  : transaction.amountMinor),
+            );
+          }
         }
         if (transaction.type === 'transfer' && transaction.transferAccountId) {
           const destinationId = ctx.db.normalizeId('accounts', transaction.transferAccountId);
@@ -219,13 +221,17 @@ export const bootstrapSection = query({
 async function relatedTransactionData(
   ctx: Parameters<typeof getOptionalUser>[0],
   transactions: readonly {
-    accountId: Id<'accounts'>;
+    accountId?: Id<'accounts'>;
     categoryId?: string;
     groupId?: string;
     _id: Id<'transactions'>;
   }[],
 ) {
-  const accountIds = [...new Set(transactions.map((transaction) => transaction.accountId))];
+  const accountIds = [
+    ...new Set(
+      transactions.flatMap((transaction) => (transaction.accountId ? [transaction.accountId] : [])),
+    ),
+  ];
   const categoryIds = [
     ...new Set(
       transactions.flatMap((transaction) => {

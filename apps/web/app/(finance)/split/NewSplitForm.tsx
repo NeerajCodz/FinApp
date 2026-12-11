@@ -3,19 +3,19 @@
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { GroupExpenseFormScreen, useExpenseComposer } from '@finapp/ui/finance';
+import { ownerPaidMinor, requiresPayerAccount } from '@finapp/ui/finance/expense-draft';
+import { planExpenseCreate } from '@finapp/ui/finance/expense-outbox';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
-import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
+import { commitLocalWrite } from '@/lib/offline/repository';
 import { aliases, idOf, useGroupLedger } from '@/lib/groupLedger';
 import type { ReceiptReview } from '@finapp/ui/finance';
 import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from '@/components/finance/useReceiptScanner';
 import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
 
-const unsynced = (record: LocalRecord) => !record.cloudId && !record._id;
-
 /**
- * New group expense: a stepped composer (amount → details → who paid → split). The server
- * records the person adding an expense as its payer, so payer changes happen in edit mode.
+ * New group expense: a stepped composer (amount → details → who paid → split). Supports any
+ * single payer or multiple payers; a personal account is required only when you paid part of it.
  */
 export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
   const router = useRouter();
@@ -44,7 +44,12 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
         ? 'Choose a group first.'
         : !currency
           ? 'This group has no currency.'
-          : findAccount(values.accountId)
+          : !requiresPayerAccount({
+                payerIds: values.payerIds,
+                payerAmounts: values.payerAmounts,
+                currency,
+                currentUserId: userId,
+              }) || findAccount(values.accountId)
             ? ''
             : 'Choose an account in the group currency.',
   });
@@ -110,83 +115,45 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
 
   async function saveExpense() {
     const totalMinor = composer.draft.totalMinor;
-    if (!userId || !group || !account || totalMinor === null || composer.validation) return;
+    const payers = composer.payerDraft.payers;
+    const ownerPaid = ownerPaidMinor(payers, userId);
+    if (
+      !userId ||
+      !group ||
+      (ownerPaid > 0n && !account) ||
+      totalMinor === null ||
+      composer.validation
+    )
+      return;
     if (saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
     setError('');
     try {
       const groupRecordId = idOf(group);
-      const accountRecordId = idOf(account);
       const transactionId = crypto.randomUUID();
-      const title = composer.title.trim();
-      const merchant = composer.merchant.trim() || undefined;
-      const note = composer.note.trim() || undefined;
-      const categoryId = category ? idOf(category) : undefined;
-      const participants = composer.draft.participants;
-      const items = composer.draft.items;
-      const optional = {
-        ...(categoryId ? { categoryId } : {}),
-        ...(merchant ? { merchant } : {}),
-        ...(note ? { note } : {}),
-        ...(items.length ? { items } : {}),
-      };
-      await commitLocalWrite(
-        userId,
-        'transaction',
-        'group.addExpense',
-        {
-          id: transactionId,
-          ownerId: userId,
-          groupId: groupRecordId,
-          accountId: accountRecordId,
-          title,
-          amountMinor: totalMinor,
-          currency,
-          occurredAt: composer.occurredAt,
-          createdAt: Date.now(),
-          type: 'expense',
-          status: 'posted',
-          version: 1,
-          ...optional,
-        },
-        {
-          groupId: groupRecordId,
-          accountId: accountRecordId,
-          title,
-          amountMinor: totalMinor,
-          currency,
-          occurredAt: composer.occurredAt,
-          participants,
-          ...optional,
-        },
-        {
-          recordId: transactionId,
-          clientMutationId: crypto.randomUUID(),
-          dependencies: [
-            ...(unsynced(group) ? [`group:${groupRecordId}`] : []),
-            ...(unsynced(account) ? [`account:${accountRecordId}`] : []),
-            ...(category && unsynced(category) ? [`category:${categoryId}`] : []),
-          ],
-          relatedRecords: [
-            {
-              entityType: 'expensePayer',
-              record: { transactionId, userId, memberId: userId, amountMinor: totalMinor },
-            },
-            ...participants.map((participant) => ({
-              entityType: 'expenseParticipant' as const,
-              record: {
-                transactionId,
-                userId: participant.userId,
-                memberId: participant.userId,
-                amountMinor: participant.amountMinor,
-                method: participant.method,
-                basisValue: participant.basisValue,
-              },
-            })),
-          ],
-        },
-      );
+      const plan = planExpenseCreate({
+        transactionId,
+        ownerId: userId,
+        group,
+        account: ownerPaid > 0n ? account : undefined,
+        category,
+        title: composer.title,
+        amountMinor: totalMinor,
+        currency,
+        occurredAt: composer.occurredAt,
+        merchant: composer.merchant,
+        note: composer.note,
+        participants: composer.draft.participants,
+        payers,
+        items: composer.draft.items,
+      });
+      await commitLocalWrite(userId, plan.entityType, plan.operation, plan.record, plan.payload, {
+        recordId: plan.recordId,
+        clientMutationId: crypto.randomUUID(),
+        dependencies: plan.dependencies,
+        relatedRecords: plan.relatedRecords,
+      });
       await files.commit({ localId: transactionId });
       router.replace(`/group/${encodeURIComponent(groupRecordId)}`);
     } catch (cause) {
@@ -233,7 +200,7 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
       members={data.members}
       currentUserId={userId}
       composer={composer}
-      payerEditable={false}
+      payerEditable={true}
       offline={!isConnected}
       error={error}
       saving={saving}

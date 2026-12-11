@@ -31,7 +31,7 @@ import {
 import { formatMinor } from '@convex/shared/money';
 import { Pressable } from '../../native/Pressable';
 import { withAlpha } from '../../tokens';
-import type { GroupExpenseMethod } from '../groupExpenseDraft';
+import { requiresPayerAccount, type GroupExpenseMethod } from '../groupExpenseDraft';
 import type { ExpenseComposer } from '../useExpenseComposer';
 import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
@@ -95,11 +95,8 @@ export type GroupExpenseFormScreenProps = {
   members: readonly GroupExpenseMemberOption[];
   currentUserId?: string | null;
   composer: ExpenseComposer;
-  /**
-   * New expenses are recorded with you as the payer (that is what the server accepts when
-   * adding). Choosing someone else, or several payers, is available when editing.
-   */
-  payerEditable: boolean;
+  /** Whether the payer can be changed (always enabled for group expense creation and editing). */
+  payerEditable?: boolean;
   /** Offline: the change is saved on this device and syncs later. */
   offline?: boolean;
   error?: string;
@@ -185,6 +182,12 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
   const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
   const category = p.categories?.find((item) => item.id === c.categoryId);
   const account = p.accounts.find((item) => item.id === c.accountId);
+  const accountNeeded = requiresPayerAccount({
+    payerIds: c.payerIds,
+    payerAmounts: c.payerAmounts,
+    currency: p.currency,
+    currentUserId: p.currentUserId,
+  });
   const method = splitMethods.find((item) => item.value === c.method) ?? splitMethods[0]!;
   const flagged = (field: ReceiptReview['fields'][number]) =>
     Boolean(p.review?.fields.includes(field));
@@ -346,6 +349,14 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
               placeholder="Account"
               disabled
             />
+          ) : !accountNeeded ? (
+            <FieldChip
+              label="Account"
+              icon={icon(Wallet)}
+              value="Not needed"
+              placeholder="Account"
+              disabled
+            />
           ) : (
             <FieldChip
               label="Account"
@@ -396,7 +407,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             onPress={() => c.setItemize(!c.itemize)}
           />
         </ExtraTiles>
-        {groupReady && !p.accountLocked && !p.accounts.length ? (
+        {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
           <InlineError text={`No ${p.currency} account.`} />
         ) : null}
         {groupReady ? (
@@ -603,13 +614,6 @@ function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
   const { tokens } = useTheme();
   const c = p.composer;
   const multiple = c.payerIds.length > 1;
-  if (!p.payerEditable)
-    return (
-      <View style={{ gap: 8 }}>
-        <Typography variant="label">You paid {money(c.draft.totalMinor, p.currency)}</Typography>
-        <Typography variant="caption">Change the payer after saving, with Edit.</Typography>
-      </View>
-    );
   return (
     <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
       <View style={{ gap: 8 }}>

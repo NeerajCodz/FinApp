@@ -25,7 +25,7 @@ type AccountRecord = LocalRecord & {
   isIncludedInTotal?: boolean;
 };
 type AccountTransaction = LocalRecord & {
-  accountId: string;
+  accountId?: string;
   transferAccountId?: string;
   amountMinor: bigint;
   status: string;
@@ -65,13 +65,14 @@ export default function AccountsScreen() {
           transaction.deletedAt !== undefined
         )
           return delta;
-        const sourceDelta = ids.has(transaction.accountId)
-          ? transaction.type === 'expense' || transaction.type === 'transfer'
-            ? -BigInt(
-                (transaction.accountAmountMinor as bigint | undefined) ?? transaction.amountMinor,
-              )
-            : transaction.amountMinor
-          : 0n;
+        const sourceDelta =
+          typeof transaction.accountId === 'string' && ids.has(transaction.accountId)
+            ? transaction.type === 'expense' || transaction.type === 'transfer'
+              ? -BigInt(
+                  (transaction.accountAmountMinor as bigint | undefined) ?? transaction.amountMinor,
+                )
+              : transaction.amountMinor
+            : 0n;
         const destinationDelta =
           transaction.type === 'transfer' &&
           transaction.transferAccountId &&
