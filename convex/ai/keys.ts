@@ -33,6 +33,12 @@ const statusOf = (result: Awaited<ReturnType<typeof checkProviderKey>>) =>
       ? ('invalid' as const)
       : ('unreachable' as const);
 
+function hasValidBaseUrl(provider: AiProviderId, baseUrl: string | undefined): boolean {
+  return provider === 'custom'
+    ? Boolean(baseUrl && validCustomBaseUrl(baseUrl))
+    : !baseUrl || validCustomBaseUrl(baseUrl);
+}
+
 /** Your keys, newest first, without the secret. */
 export const list = query({
   args: {},
@@ -134,12 +140,7 @@ export const add = action({
       throw new Error('INVALID_KEY');
     if (!model || model.length > AI_KEY_LIMITS.model) throw new Error('INVALID_MODEL');
     const baseUrl = args.baseUrl?.trim() || undefined;
-    if (
-      args.provider === 'custom'
-        ? !baseUrl || !validCustomBaseUrl(baseUrl)
-        : baseUrl && !validCustomBaseUrl(baseUrl)
-    )
-      throw new Error('INVALID_BASE_URL');
+    if (!hasValidBaseUrl(args.provider, baseUrl)) throw new Error('INVALID_BASE_URL');
     const check = await checkProviderKey({ provider: args.provider, apiKey, baseUrl });
     if (check === 'AI_KEY_INVALID') throw new Error('AI_KEY_INVALID');
     const label = (args.label?.trim() || `${AI_PROVIDERS[args.provider].label} · ${model}`).slice(
@@ -250,6 +251,10 @@ export const test = action({
     const row = await ctx.runQuery(internal.ai.keys.record, { keyId });
     if (!row || row.userId !== userId || !isAiProviderId(row.provider))
       throw new Error('KEY_NOT_FOUND');
+    if (!hasValidBaseUrl(row.provider, row.baseUrl)) {
+      await ctx.runMutation(internal.ai.keys.setStatus, { keyId, status: 'unreachable' });
+      return 'unreachable';
+    }
     const apiKey = await decryptSecret(row.encryptedKey, String(userId));
     const status = statusOf(
       await checkProviderKey({
@@ -275,6 +280,7 @@ export async function chatForUser(
   if (!isVaultConfigured()) return none;
   const row = await ctx.runQuery(internal.ai.keys.activeRecord, { userId });
   if (!row || !isAiProviderId(row.provider)) return none;
+  if (!hasValidBaseUrl(row.provider, row.baseUrl)) return none;
   let apiKey: string;
   try {
     apiKey = await decryptSecret(row.encryptedKey, String(userId));

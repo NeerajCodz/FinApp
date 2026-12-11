@@ -109,7 +109,7 @@ async function openStream(
     const stop = () => clearTimeout(timer);
     let response: Response;
     try {
-      response = await fetchImpl(url, { ...init, signal: controller.signal });
+      response = await fetchImpl(url, { ...init, redirect: 'error', signal: controller.signal });
     } catch (cause) {
       stop();
       lastFailure = controller.signal.aborted ? 'timeout' : 'unavailable';

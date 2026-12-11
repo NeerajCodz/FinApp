@@ -181,6 +181,7 @@ export async function streamChat(options: ChatStreamOptions): Promise<ChatStream
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body,
+        redirect: 'error',
         signal: controller.signal,
       });
     } catch (cause) {
