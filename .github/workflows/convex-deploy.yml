@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  verify:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -28,6 +28,26 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Versions match version.json
         run: bun run version:check
+      - name: Typecheck mobile and Convex backend
+        run: bun run typecheck:mobile
+      - name: Run Convex backend tests
+        run: bun run test:convex
+      - name: Dry-run Convex codegen
+        run: bunx convex codegen --system-udfs --dry-run --typecheck disable
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
       - name: Deploy production backend
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
