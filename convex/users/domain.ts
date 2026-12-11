@@ -1,5 +1,13 @@
 import { avatarGenderForId, avatarGenders, type AvatarGender } from '../avatars/domain';
 export type AccentValue = 'volt' | 'white' | 'blue' | `#${string}`;
+export type UsageMode = 'personal' | 'shared';
+export const usageModes: readonly UsageMode[] = ['personal', 'shared'];
+
+export function resolveUsageMode(
+  settings?: { usageMode?: unknown } | Record<string, unknown> | null,
+): UsageMode {
+  return settings?.usageMode === 'shared' ? 'shared' : 'personal';
+}
 
 export type UserProfile = {
   identityId: string;
@@ -31,6 +39,7 @@ export type UserSettings = {
   appLockPreferences: { enabled: boolean; fallback: 'device-pin' | 'disabled' };
   showActive?: boolean;
   showLastSeen?: boolean;
+  usageMode?: UsageMode;
 };
 
 export type ProfileUpdate = Partial<
@@ -46,7 +55,9 @@ export type ProfileUpdate = Partial<
     | 'avatarId'
     | 'gender'
   >
->;
+> & {
+  usageMode?: UsageMode;
+};
 
 export const BIO_MAX_LENGTH = 160;
 export const DISPLAY_NAME_MAX_LENGTH = 80;
@@ -146,6 +157,8 @@ export function validateProfileUpdate(update: ProfileUpdate): void {
     avatarGenderForId(update.avatarId) !== update.gender
   )
     throw new Error('AVATAR_GENDER_MISMATCH');
+  if (update.usageMode !== undefined && !usageModes.includes(update.usageMode))
+    throw new Error('INVALID_USAGE_MODE');
 }
 
 export function canCompleteOnboarding(
