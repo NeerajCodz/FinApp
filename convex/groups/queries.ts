@@ -49,8 +49,14 @@ export const incomingInvitations = query({
     const usernames = [
       ...new Set([username, user.username].filter((value): value is string => !!value)),
     ];
-    const emails = [...new Set([email, user.email].filter((value): value is string => !!value))];
-    const phones = [...new Set([phone, user.phone].filter((value): value is string => !!value))];
+    const emails =
+      user.emailVerificationTime !== undefined && email
+        ? [...new Set([email, user.email].filter((value): value is string => !!value))]
+        : [];
+    const phones =
+      user.phoneVerificationTime !== undefined && phone
+        ? [...new Set([phone, user.phone].filter((value): value is string => !!value))]
+        : [];
     const inviteSets = await Promise.all([
       ctx.db
         .query('groupInvites')
@@ -80,7 +86,11 @@ export const incomingInvitations = query({
     const invites = new Map(
       inviteSets
         .flat()
-        .filter((invite) => invite.status === 'pending')
+        .filter(
+          (invite) =>
+            invite.status === 'pending' &&
+            (invite.inviteeUserId === undefined || invite.inviteeUserId === user._id),
+        )
         .map((invite) => [invite._id, invite]),
     );
     return Promise.all(
