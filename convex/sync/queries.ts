@@ -425,22 +425,7 @@ export const groupTransactionRange = query({
       )
       .paginate(paginationOpts);
     const related = await relatedTransactionData(ctx, transactions.page);
-    const payersAndParticipants = await Promise.all(
-      transactions.page.map(async (transaction) => {
-        const [payers, participants] = await Promise.all([
-          ctx.db
-            .query('expensePayers')
-            .withIndex('by_transaction', (index) => index.eq('transactionId', transaction._id))
-            .collect(),
-          ctx.db
-            .query('expenseParticipants')
-            .withIndex('by_transaction', (index) => index.eq('transactionId', transaction._id))
-            .collect(),
-        ]);
-        return { transactionId: transaction._id, payers, participants };
-      }),
-    );
-    return { ...context, transactions, related, payersAndParticipants };
+    return { ...context, transactions, related };
   },
 });
 
