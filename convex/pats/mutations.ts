@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 
 async function activeUser(ctx: MutationCtx) {
   const user = await requireUser(ctx);
-  if (!isActiveUser(user)) throw new Error('AUTH_REQUIRED');
+  if (!user || !(await isActiveUser(ctx, user))) throw new Error('AUTH_REQUIRED');
   return user;
 }
 

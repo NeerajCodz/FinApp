@@ -120,7 +120,7 @@ export const authorize = internalMutation({
     }
 
     const user = await ctx.db.get(userId);
-    if (!isActiveUser(user)) return unauthorized('This account cannot use the API.');
+    if (!(await isActiveUser(ctx, user))) return unauthorized('This account cannot use the API.');
     if (!isApiScope(args.scope) || !hasScope(scopes, args.scope))
       return {
         ok: false,

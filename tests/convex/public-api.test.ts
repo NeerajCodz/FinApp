@@ -440,3 +440,228 @@ describe('OAuth apps', () => {
     expect(connected).toHaveLength(0);
   });
 });
+
+describe('account restrictions and credential revocation', () => {
+  const redirectUri = 'https://app.example.com/callback';
+  const verifier = 'v'.repeat(43);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+
+  beforeEach(() => {
+    process.env.ADMIN_DATA_KEY = Buffer.alloc(32, 7).toString('base64');
+  });
+  afterEach(() => {
+    delete process.env.ADMIN_DATA_KEY;
+  });
+
+  async function seedAdmin(t: ReturnType<typeof convexTest>) {
+    const { adminId, sessionId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const adminId = await ctx.db.insert('users', {
+        email: 'admin@example.com',
+        username: 'admin_owner',
+        displayName: 'Admin Owner',
+        emailVerificationTime: now,
+      });
+      const sessionId = await ctx.db.insert('authSessions', {
+        userId: adminId,
+        expirationTime: now + 86_400_000,
+      });
+      return { adminId, sessionId };
+    });
+    await t.mutation(internal.admin.roles.bootstrapOwner, { username: 'admin_owner' });
+    return {
+      adminId,
+      admin: t.withIdentity({ subject: `${adminId}|${sessionId}` }),
+    };
+  }
+
+  it('blocks banned users on direct-DB Public API endpoints and skips webhook deliveries without touching rate limits or lastUsedAt', async () => {
+    const { t, userId, pat, call } = await setup('banned-user');
+    const { adminId } = await seedAdmin(t);
+    const { token: setupToken } = await pat(['accounts:write', 'webhooks:manage']);
+    const createdWebhook = await call(setupToken, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/banned',
+      events: ['account.created'],
+    });
+    expect(createdWebhook.status).toBe(201);
+    const createdAccount = await call(setupToken, 'POST', '/accounts', {
+      name: 'Checking',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: '1000',
+    });
+    expect(createdAccount.status).toBe(201);
+    const accountId = createdAccount.json.data.id as string;
+
+    const { token, id: patId } = await pat(['export:read', 'webhooks:manage', 'accounts:read']);
+
+    const { deliveryId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const deliveries = await ctx.db.query('webhookDeliveries').collect();
+      const pending = deliveries.find((d) => d.userId === userId && d.status === 'pending');
+      expect(pending).toBeDefined();
+      await ctx.db.insert('accountRestrictions', {
+        userId,
+        kind: 'ban',
+        reason: 'policy violation',
+        createdBy: adminId,
+        createdAt: now,
+      });
+      return { deliveryId: pending!._id };
+    });
+
+    for (const path of ['/export/accounts', '/webhooks', `/accounts/${accountId}`]) {
+      const res = await call(token, 'GET', path);
+      expect(res.status).toBe(401);
+      expect(res.json.error.message).toBe('This account cannot use the API.');
+    }
+
+    const { patDoc, patBucket } = await t.run(async (ctx) => ({
+      patDoc: await ctx.db.get(patId as never),
+      patBucket: await ctx.db
+        .query('apiRateLimits')
+        .withIndex('by_key', (q) => q.eq('key', `pat:${patId}`))
+        .unique(),
+    }));
+    expect((patDoc as { lastUsedAt?: number }).lastUsedAt).toBeUndefined();
+    expect(patBucket).toBeNull();
+
+    const deliveryCtx = await t.query(internal.publicApi.webhooks.deliveryContext, { deliveryId });
+    expect(deliveryCtx).toBeNull();
+  });
+
+  it('blocks suspended users across Public API, OAuth exchange/refresh, and webhooks, and restores PAT access when lifted', async () => {
+    const { t, userId, user, pat, call } = await setup('suspended-user');
+    const { admin } = await seedAdmin(t);
+    const { token, id: patId } = await pat(['export:read']);
+
+    const app = (await user.mutation(api.publicApi.oauthApps.createApp, {
+      name: 'Sync App',
+      redirectUris: [redirectUri],
+      scopes: ['profile:read'],
+      clientType: 'confidential',
+    })) as { clientId: string; clientSecret: string };
+
+    // Issue one grant before suspension (for refresh test) and one unconsumed code (for exchangeCode test).
+    const firstCode = await user.mutation(api.publicApi.oauthApps.authorize, {
+      clientId: app.clientId,
+      redirectUri,
+      codeChallenge: challenge,
+      scopes: ['profile:read'],
+    });
+    const issued = (await t.mutation(internal.publicApi.oauthApps.exchangeCode, {
+      clientId: app.clientId,
+      clientSecret: app.clientSecret,
+      code: firstCode,
+      redirectUri,
+      codeVerifier: verifier,
+    })) as { access_token: string; refresh_token: string };
+
+    const pendingCode = await user.mutation(api.publicApi.oauthApps.authorize, {
+      clientId: app.clientId,
+      redirectUri,
+      codeChallenge: challenge,
+      scopes: ['profile:read'],
+    });
+
+    // Apply temporary suspension.
+    await admin.mutation(api.admin.users.restrict, {
+      userId,
+      kind: 'suspension',
+      reason: 'moderation review',
+      durationHours: 24,
+    });
+
+    // PAT and OAuth grant must NOT be revoked on temporary suspension.
+    const { patDoc, grants } = await t.run(async (ctx) => ({
+      patDoc: await ctx.db.get(patId as never),
+      grants: await ctx.db
+        .query('developerAppGrants')
+        .withIndex('by_user_createdAt', (q) => q.eq('userId', userId))
+        .collect(),
+    }));
+    expect((patDoc as { revokedAt?: number }).revokedAt).toBeUndefined();
+    expect(grants).toHaveLength(1);
+    expect(grants[0]!.revokedAt).toBeUndefined();
+    expect(grants[0]!.accessTokenHash).toBeDefined();
+    expect(grants[0]!.refreshTokenHash).toBeDefined();
+
+    // All API and OAuth token flows must be blocked while suspended.
+    expect((await call(token, 'GET', '/export/accounts')).status).toBe(401);
+    expect((await call(issued.access_token, 'GET', '/me')).status).toBe(401);
+    await expect(
+      t.mutation(internal.publicApi.oauthApps.exchangeCode, {
+        clientId: app.clientId,
+        clientSecret: app.clientSecret,
+        code: pendingCode,
+        redirectUri,
+        codeVerifier: verifier,
+      }),
+    ).rejects.toThrow('INVALID_GRANT');
+    await expect(
+      t.mutation(internal.publicApi.oauthApps.refresh, {
+        clientId: app.clientId,
+        clientSecret: app.clientSecret,
+        refreshToken: issued.refresh_token,
+      }),
+    ).rejects.toThrow('INVALID_GRANT');
+
+    // Lifting the suspension restores access for existing non-revoked tokens.
+    await admin.mutation(api.admin.users.liftRestriction, { userId });
+    expect((await call(token, 'GET', '/export/accounts')).status).toBe(200);
+    expect((await call(issued.access_token, 'GET', '/me')).status).toBe(200);
+  });
+
+  it('revokes all active PATs and developerAppGrants on permanent ban', async () => {
+    const { t, userId, user, pat } = await setup('ban-revoke-user');
+    const { admin } = await seedAdmin(t);
+    const { id: activePatId } = await pat(['profile:read']);
+    const { id: revokedPatId } = await pat(['accounts:read']);
+    await user.mutation(api.pats.mutations.revoke, { tokenId: revokedPatId });
+    const originalRevokedAt = await t.run(
+      async (ctx) => (await ctx.db.get(revokedPatId as never)) as { revokedAt?: number },
+    );
+
+    const app = (await user.mutation(api.publicApi.oauthApps.createApp, {
+      name: 'Grant App',
+      redirectUris: [redirectUri],
+      scopes: ['profile:read'],
+      clientType: 'confidential',
+    })) as { clientId: string; clientSecret: string };
+    const code = await user.mutation(api.publicApi.oauthApps.authorize, {
+      clientId: app.clientId,
+      redirectUri,
+      codeChallenge: challenge,
+      scopes: ['profile:read'],
+    });
+    await t.mutation(internal.publicApi.oauthApps.exchangeCode, {
+      clientId: app.clientId,
+      clientSecret: app.clientSecret,
+      code,
+      redirectUri,
+      codeVerifier: verifier,
+    });
+
+    await admin.mutation(api.admin.users.restrict, {
+      userId,
+      kind: 'ban',
+      reason: 'permanent violation',
+    });
+
+    const { activePat, revokedPat, grants } = await t.run(async (ctx) => ({
+      activePat: (await ctx.db.get(activePatId as never)) as { revokedAt?: number },
+      revokedPat: (await ctx.db.get(revokedPatId as never)) as { revokedAt?: number },
+      grants: await ctx.db
+        .query('developerAppGrants')
+        .withIndex('by_user_createdAt', (q) => q.eq('userId', userId))
+        .collect(),
+    }));
+
+    expect(activePat.revokedAt).toBeTypeOf('number');
+    expect(revokedPat.revokedAt).toBe(originalRevokedAt.revokedAt);
+    expect(grants).toHaveLength(1);
+    expect(grants[0]!.revokedAt).toBeTypeOf('number');
+    expect(grants[0]!.accessTokenHash).toBeUndefined();
+    expect(grants[0]!.refreshTokenHash).toBeUndefined();
+  });
+});

@@ -1,17 +1,17 @@
 import type { Doc } from '../_generated/dataModel';
+import type { QueryCtx } from '../_generated/server';
+import { activeRestriction } from '../admin/restrictions';
 
 /**
- * Whether an account may use API credentials. Deleted accounts never can; any suspension or ban
- * marker on the user record (`bannedAt`, `suspendedAt`, `disabledAt`) also stops every token.
+ * Whether an account may use API credentials. Deleted accounts and accounts with an active ban
+ * or suspension in `accountRestrictions` cannot use tokens or receive webhooks.
  */
-export function isActiveUser(user: Doc<'users'> | null | undefined): user is Doc<'users'> {
+export async function isActiveUser(
+  ctx: { db: QueryCtx['db'] },
+  user: Doc<'users'> | null | undefined,
+): Promise<boolean> {
   if (!user || user.deletedAt !== undefined) return false;
-  const record = user as Record<string, unknown>;
-  for (const field of ['bannedAt', 'suspendedAt', 'disabledAt']) {
-    const value = record[field];
-    if (typeof value === 'number' && value <= Date.now()) return false;
-  }
-  return record.banned !== true && record.status !== 'banned' && record.status !== 'suspended';
+  return (await activeRestriction(ctx, user._id)) === null;
 }
 
 /** Personal access tokens a user may hold at once (active, not revoked or expired). */
