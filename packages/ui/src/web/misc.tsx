@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useState } from 'react';
 import { Button } from './button';
 import { Input } from './fields';
 
@@ -126,36 +126,5 @@ export function View({
       aria-description={accessibilityHint}
       {...props}
     />
-  );
-}
-
-export function Tooltip({
-  children,
-  label,
-  className,
-}: {
-  children: React.ReactNode;
-  label: string;
-  className?: string;
-}) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  return (
-    <span
-      className={['finapp-tooltip', className].filter(Boolean).join(' ')}
-      aria-describedby={id}
-      data-open={open || undefined}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
-      }}
-    >
-      {children}
-      <span id={id} role="tooltip" className="finapp-tooltip__content">
-        {label}
-      </span>
-    </span>
   );
 }
