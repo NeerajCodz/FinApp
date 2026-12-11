@@ -11,6 +11,7 @@ import {
   AtSign,
   Bell,
   Bot,
+  CalendarClock,
   ChartNoAxesCombined,
   Coins,
   Flag,
@@ -18,19 +19,23 @@ import {
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  List,
   LogOut,
   Mail,
   Palette,
   PencilLine,
   PlugZap,
-  ReceiptText,
   Settings,
   ShieldCheck,
+  Tags,
+  Target,
   Trash2,
   Wallet,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Avatar, Button, Sheet, Text, useTheme } from '@finapp/ui/web';
 import { SettingsGroup, SettingsIconButton, SettingsLink, SettingsShell } from '@finapp/ui/finance';
+import { profileWorkspaceItems, type NavigationIconName } from '@finapp/ui/navigation';
 import { currencies } from '@convex/shared/validators';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -50,22 +55,21 @@ type Profile = LocalRecord & {
   avatarUrl?: string | null;
   bio?: string;
 };
-const links = [
-  { label: 'Accounts', description: 'Balances and activity', href: '/accounts', icon: Wallet },
-  {
-    label: 'Categories',
-    description: 'Spending structure',
-    href: '/categories',
-    icon: ReceiptText,
-  },
-  { label: 'Trash', description: 'Deleted items you can restore', href: '/trash', icon: Trash2 },
-  {
-    label: 'Analytics',
-    description: 'Patterns over time',
-    href: '/analytics',
-    icon: ChartNoAxesCombined,
-  },
-];
+const workspaceIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
+  wallet: Wallet,
+  tags: Tags,
+  target: Target,
+  calendarClock: CalendarClock,
+  list: List,
+  chart: ChartNoAxesCombined,
+  trash: Trash2,
+};
+const links = profileWorkspaceItems.map((item) => ({
+  label: item.label,
+  description: item.description,
+  href: item.href,
+  icon: workspaceIcons[item.icon] ?? Wallet,
+}));
 const privacyLinks = [
   { label: 'Privacy and export', href: '/settings/privacy', icon: ShieldCheck },
 ];

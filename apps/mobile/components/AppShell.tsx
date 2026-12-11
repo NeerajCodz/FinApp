@@ -5,6 +5,7 @@ import { ClockCounterClockwise, House, Plus, User, UsersThree } from '@finapp/ui
 import { Button, Separator, Sheet, Text, Typography } from '@finapp/ui/native';
 import { useTheme } from '@finapp/ui/native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { mobileTabNavigation } from '@finapp/ui/navigation';
 import { quickAddActions } from '@finapp/ui/quick-add';
 import { TAB_BAR_HEIGHT } from '@/lib/tabBar';
 import { TabAppBar } from './TabAppBar';
@@ -12,16 +13,21 @@ import { TabAppBar } from './TabAppBar';
 const ADD_SIZE = 52;
 
 const navItems = [
-  { label: 'Home', route: '/(tabs)', match: '/(tabs)', icon: House },
-  { label: 'Activity', route: '/(tabs)/activity', match: '/activity', icon: ClockCounterClockwise },
+  { label: mobileTabNavigation[0].label, route: '/(tabs)', match: '/(tabs)', icon: House },
   {
-    label: 'People',
+    label: mobileTabNavigation[1].label,
+    route: '/(tabs)/activity',
+    match: '/activity',
+    icon: ClockCounterClockwise,
+  },
+  {
+    label: mobileTabNavigation[2].label,
     route: '/(tabs)/network',
     match: ['/network', '/people', '/groups'],
     icon: UsersThree,
   },
   {
-    label: 'Profile',
+    label: mobileTabNavigation[3].label,
     route: '/(tabs)/profile',
     match: ['/profile', '/settings', '/support', '/report', '/about'],
     icon: User,

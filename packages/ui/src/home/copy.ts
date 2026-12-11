@@ -1,3 +1,5 @@
+import { financeDestinations } from '../navigation';
+
 /**
  * Every visible string on the Home dashboard, shared by the web and native renderers so the
  * two read identically. Change copy here, never inline in a platform component.
@@ -5,7 +7,7 @@
 export const homeCopy = {
   header: {
     eyebrow: 'PERSONAL FINANCE',
-    title: 'Home',
+    title: financeDestinations.home.label,
     subtitle: 'Your money, clearly in view.',
     allAccounts: 'All accounts',
     accountFilterLabel: 'Filter by account',
@@ -19,29 +21,6 @@ export const homeCopy = {
     spent: { short: 'Spent', label: 'Spent this period', note: 'Posted expenses minus refunds' },
     income: { short: 'Income', label: 'Income this period', note: 'Posted income' },
     net: { short: 'Net', label: 'Net cash flow', note: 'Income minus spending' },
-    bills: {
-      label: 'Upcoming bills',
-      note: (count: number) => `${count} due in the next 30 days`,
-    },
-  },
-  cashFlow: { eyebrow: 'YEAR TO DATE', title: 'Cash flow', action: 'Analytics' },
-  categoryLimits: {
-    eyebrow: 'THIS MONTH',
-    title: 'Category limits',
-    action: 'See all',
-    emptyTitle: 'No category limits yet',
-    emptyDescription: 'Set a monthly limit on a category to track spending against it.',
-    emptyAction: 'Set a category limit',
-  },
-  people: {
-    eyebrow: 'SHARED FINANCES',
-    title: 'People you transact with',
-    loading: 'Loading shared activity…',
-    error: 'Shared activity couldn’t load. The rest of your dashboard is still available.',
-    count: (count: number) => `${count} shared transactions`,
-    emptyTitle: 'No shared activity yet',
-    emptyDescription:
-      'Shared expenses with group members will appear here once you transact together.',
   },
   recent: {
     eyebrow: 'LATEST ACTIVITY',
@@ -51,39 +30,21 @@ export const homeCopy = {
     emptyTitle: 'No transactions match your filters',
     emptyDescription: 'Recent activity will appear here when it matches the selected filters.',
   },
-  groups: {
-    eyebrow: 'SHARED WITH OTHERS',
-    title: 'Groups',
-    action: 'See all',
-    members: (count: number) => `${count} members`,
-    spent: (amount: string) => `${amount} spent`,
-    emptyTitle: 'No shared groups yet',
-    emptyDescription: 'Share expenses and keep track of balances together.',
-    emptyAction: 'Create a group',
-  },
   bills: {
     eyebrow: 'NEXT 30 DAYS',
-    title: 'Recurring & bills',
+    title: financeDestinations.recurring.label,
     action: 'See all',
-    emptyTitle: 'No bills due in the next 30 days',
+    emptyTitle: 'No upcoming recurring payments',
     emptyDescription: 'Upcoming recurring payments will appear here.',
     emptyAction: 'Manage recurring',
   },
-  goals: {
-    eyebrow: 'BUILDING TOWARD',
-    title: 'Savings & goals',
+  categoryLimits: {
+    eyebrow: 'THIS MONTH',
+    title: 'Category limits',
     action: 'See all',
-    emptyTitle: 'No active savings goals yet',
-    emptyDescription: 'Set a target and build progress one contribution at a time.',
-    emptyAction: 'Create a goal',
-  },
-  categories: {
-    eyebrow: 'THIS PERIOD',
-    title: 'Spend by category',
-    action: 'See all',
-    emptyTitle: 'No spending recorded in this period',
-    emptyDescription: 'Category spending appears when transactions are posted.',
-    emptyAction: 'Browse categories',
+    emptyTitle: 'No category limits yet',
+    emptyDescription: 'Set a monthly limit on a category to track spending against it.',
+    emptyAction: 'Set a category limit',
   },
   period: {
     title: 'Spending period',
@@ -96,21 +57,10 @@ export const homeCopy = {
 } as const;
 
 /** The Home sections, top to bottom, as both renderers lay them out. */
-export const homeSectionOrder = [
-  'header',
-  'metrics',
-  'cashFlow',
-  'categoryLimits',
-  'people',
-  'recent',
-  'groups',
-  'bills',
-  'goals',
-  'categories',
-] as const;
+export const homeSectionOrder = ['header', 'metrics', 'recent', 'bills', 'categoryLimits'] as const;
 
 /** The metric cards, in order. */
-export const homeMetricOrder = ['balance', 'spent', 'income', 'net', 'bills'] as const;
+export const homeMetricOrder = ['balance', 'spent', 'income', 'net'] as const;
 
 /** "Jun 1 – Jun 30": the label on the period button. */
 export function formatHomeDateLabel(startAt: number, endAt: number): string {

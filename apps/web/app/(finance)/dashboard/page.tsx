@@ -1,9 +1,8 @@
 'use client';
 
-import { useConvexAuth, useQueries, useQuery, type RequestForQueries } from 'convex/react';
+import { useConvexAuth } from 'convex/react';
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { api } from '@convex/_generated/api';
 import {
   HomeDashboard,
   buildHomeDashboard,
@@ -12,7 +11,6 @@ import {
   homePeriodRange,
   parseHomeCustomDate,
   type HomeRecord,
-  type HomeListSummary,
 } from '@finapp/ui/home';
 import {
   normalizeNotificationPreferences,
@@ -29,7 +27,7 @@ type HomeNotification = HomeRecord & { type?: string; readAt?: number };
 export default function DashboardPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
-  const { identityReady, userId, isConnected } = useBrowserSync();
+  const { identityReady, userId } = useBrowserSync();
   const { records: accounts } = useLocalRecords<HomeRecord>('account');
   const { records: transactions } = useLocalRecords<HomeRecord>('transaction');
   const { records: categories } = useLocalRecords<HomeRecord>('category');
@@ -41,7 +39,6 @@ export default function DashboardPage() {
   const { records: goalContributions } = useLocalRecords<HomeRecord>('goalContribution');
   const { records: notifications } = useLocalRecords<HomeNotification>('notification');
   const { records: userSettings } = useLocalRecords<HomeRecord>('settings');
-  const listsQuery = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
   const [now] = React.useState(() => Date.now());
   const [period, setPeriod] = React.useState('This month');
   const [periodOpen, setPeriodOpen] = React.useState(false);
@@ -70,16 +67,6 @@ export default function DashboardPage() {
       ? count + 1
       : count;
   }, 0);
-  const peopleQueries = React.useMemo<RequestForQueries>(() => {
-    const queries: RequestForQueries = {};
-    if (isConnected) {
-      queries.frequentPeople = { query: api.dashboard.queries.frequentPeople, args: {} };
-    }
-    return queries;
-  }, [isConnected]);
-  const peopleQuery = useQueries(peopleQueries).frequentPeople;
-  const peopleQueryError = peopleQuery instanceof Error;
-  const people = Array.isArray(peopleQuery) ? peopleQuery.filter((person) => person !== null) : [];
   const eligibleAccounts = accounts.filter(
     (account) =>
       account.currency === currency &&
@@ -139,18 +126,12 @@ export default function DashboardPage() {
     }))
     .filter((account) => account.id.length > 0);
   const dateLabel = formatHomeDateLabel(range.startAt, range.endAt);
-  const peopleLoading = isConnected && peopleQuery === undefined;
   if (!userId) return null;
 
   return (
     <div className="finance-home-page">
       <HomeDashboard
         data={data}
-        lists={(listsQuery ?? []) as HomeListSummary[]}
-        listsLoading={isConnected && listsQuery === undefined}
-        people={people}
-        peopleLoading={peopleLoading}
-        peopleError={peopleQueryError}
         accounts={accountOptions}
         selectedAccountId={activeAccountId}
         search={search}
@@ -162,18 +143,8 @@ export default function DashboardPage() {
         onChooseDate={() => setPeriodOpen(true)}
         onOpenTransaction={(id) => router.push(`/transaction/${encodeURIComponent(id)}`)}
         onSeeAllTransactions={() => router.push('/activity')}
-        onOpenGoal={(id) => router.push(`/goals/${encodeURIComponent(id)}`)}
-        onSeeAllGoals={() => router.push('/goals')}
         onOpenCategory={(id) => router.push(`/category/${encodeURIComponent(id)}`)}
         onSeeAllCategories={() => router.push('/categories')}
-        onOpenGroup={(id) => router.push(`/group/${encodeURIComponent(id)}`)}
-        onSeeAllGroups={() => router.push('/groups')}
-        onOpenList={(id) => router.push(`/lists/${encodeURIComponent(id)}`)}
-        onSeeAllLists={() => router.push('/lists')}
-        onCreateList={() => router.push('/lists/new')}
-        onOpenPerson={(username) =>
-          router.push(`/@${encodeURIComponent(username.replace(/^@+/, ''))}`)
-        }
         onSeeAllBills={() => router.push('/recurring')}
       />
       <SpendingPeriodSheet
