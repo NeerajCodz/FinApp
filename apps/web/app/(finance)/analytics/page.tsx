@@ -26,6 +26,7 @@ import {
   type AnalyticsTransaction,
 } from '@convex/analytics/domain';
 import { formatMinor } from '@convex/shared/money';
+import { csvValue } from '@/lib/browser/export';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
@@ -666,7 +667,7 @@ export default function AnalyticsPage() {
       ];
     });
     const csv = [columns, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(','))
+      .map((row) => row.map((cell) => csvValue(cell)).join(','))
       .join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
