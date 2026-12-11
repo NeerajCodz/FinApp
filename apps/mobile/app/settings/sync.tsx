@@ -10,6 +10,7 @@ import {
   SettingsScreen,
   useSettingsToneColor,
 } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { toast } from '@/lib/toast';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import type { LocalSyncWindow } from '@/local/repository';
@@ -58,7 +59,7 @@ export default function SyncSettingsScreen() {
       await action();
     } catch (cause) {
       toast.error(failureTitle, {
-        description: cause instanceof Error ? cause.message : 'Please try again.',
+        description: describeSyncError(cause, 'Please try again.'),
       });
     } finally {
       setActiveAction(null);
@@ -72,14 +73,17 @@ export default function SyncSettingsScreen() {
     try {
       await setSyncWindow(value);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update the sync window.');
+      setError(describeSyncError(cause, 'Could not update the sync window.'));
     } finally {
       setSaving(false);
     }
   }
 
   const problems = failedEntries.length + conflicts.length;
-  const needsAttention = problems > 0 || Boolean(syncError);
+  const readableSyncError = syncError
+    ? describeSyncError(syncError, describeSyncError('SYNC_FAILED'))
+    : null;
+  const needsAttention = problems > 0 || Boolean(readableSyncError);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
   return (
     <SettingsScreen title="Sync" subtitle="Offline copy and syncing" onBack={back}>
@@ -97,7 +101,7 @@ export default function SyncSettingsScreen() {
           !isConnected
             ? 'Offline'
             : needsAttention
-              ? syncError && problems === 0
+              ? readableSyncError && problems === 0
                 ? 'Sync error'
                 : `${problems} change${problems === 1 ? '' : 's'} need attention`
               : isSyncing
@@ -107,7 +111,8 @@ export default function SyncSettingsScreen() {
         description={
           !isConnected
             ? 'Changes save on this phone and sync when you reconnect.'
-            : (syncError ?? 'Finapp keeps a copy on this phone so it opens fast and works offline.')
+            : (readableSyncError ??
+              'Finapp keeps a copy on this phone so it opens fast and works offline.')
         }
         action={
           <Button
@@ -120,9 +125,9 @@ export default function SyncSettingsScreen() {
           </Button>
         }
       />
-      {syncError ? (
+      {readableSyncError ? (
         <SettingsGroup title="Sync error">
-          <SettingsItem title="Couldn’t sync changes" description={syncError} />
+          <SettingsItem title="Couldn’t sync changes" description={readableSyncError} />
         </SettingsGroup>
       ) : null}
       {failedEntries.length > 0 ? (
@@ -131,7 +136,11 @@ export default function SyncSettingsScreen() {
             <SettingsItem
               key={entry.localId}
               title={entry.operation}
-              description={entry.lastError ?? 'Cloud rejected this change.'}
+              description={
+                entry.lastError
+                  ? describeSyncError(entry.lastError, 'Cloud rejected this change.')
+                  : 'Cloud rejected this change.'
+              }
               trailing={
                 <Button
                   size="sm"

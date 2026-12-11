@@ -36,6 +36,7 @@ import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type SettingsRecord = LocalRecord & { notificationPreferences?: unknown };
 type Option = {
@@ -194,9 +195,7 @@ export default function NotificationSettingsPage() {
       setMessage('Saved on this device. Preferences sync when connected.');
     } catch (cause) {
       setPreferences(preferences);
-      setMessage(
-        cause instanceof Error ? cause.message : 'Could not save notification preferences.',
-      );
+      setMessage(describeSyncError(cause, 'Could not save notification preferences.'));
     } finally {
       setSaving(false);
     }

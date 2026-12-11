@@ -14,6 +14,7 @@ import type { ReceiptReview } from '@finapp/ui/finance';
 import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from '@/components/finance/useReceiptScanner';
 import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type ProfileRecord = LocalRecord & {
   defaultCurrency?: string;
@@ -195,7 +196,7 @@ export default function NewTransactionScreen() {
       toast.success(`${type[0]!.toUpperCase()}${type.slice(1)} added`);
       router.back();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not save ${type}`);
+      setError(describeSyncError(cause, `Could not save ${type}`));
     } finally {
       saveLock.current = false;
       setSaving(false);
@@ -231,7 +232,12 @@ export default function NewTransactionScreen() {
       destinationId={destination ? recordId(destination) : ''}
       loading={!accountState.data || !categoryState.data || !profileState.data}
       dataError={
-        accountState.error?.message ?? categoryState.error?.message ?? profileState.error?.message
+        accountState.error || categoryState.error || profileState.error
+          ? describeSyncError(
+              accountState.error ?? categoryState.error ?? profileState.error,
+              'Could not load your accounts or categories.',
+            )
+          : undefined
       }
       submitDisabled={
         !userId ||

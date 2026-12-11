@@ -8,6 +8,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { belongsToUser, idOf, localDependency, matchesId, SignInGate } from '../../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Category = LocalRecord & {
   name?: string;
@@ -186,7 +187,7 @@ export default function EditCategoryPage() {
       }
       router.replace(`/category/${encodeURIComponent(routeId)}`);
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this category.');
+      setFormError(describeSyncError(cause, 'Could not update this category.'));
     } finally {
       setPending(false);
     }

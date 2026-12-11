@@ -46,6 +46,7 @@ import {
 } from '@finapp/ui/finance';
 import { layoutTokens } from '@finapp/ui/tokens';
 import { clearValidatedLocalUserId } from '@/local/identity';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type ProfileRecord = LocalRecord & {
   displayName?: string;
@@ -195,7 +196,7 @@ export default function ProfileScreen() {
       await signOut();
       router.replace('/(auth)/sign-in');
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'Could not sign out.');
+      setMessage(describeSyncError(cause, 'Could not sign out.'));
     }
   }
 
@@ -493,7 +494,7 @@ export default function ProfileScreen() {
                   await saveProfile({ defaultCurrency: option });
                   setCurrencyOpen(false);
                 } catch (cause) {
-                  setMessage(cause instanceof Error ? cause.message : 'Could not save currency.');
+                  setMessage(describeSyncError(cause, 'Could not save currency.'));
                 }
               }}
               style={{ width: '31%' }}

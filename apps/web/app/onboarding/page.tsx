@@ -21,6 +21,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, upsertCloudPage, type LocalRecord } from '@/lib/offline/repository';
 import { pendingGroupInvitationPath, safeMcpReturnPath } from '@/lib/authRoutes';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = LocalRecord & {
   displayName?: string;
@@ -217,7 +218,7 @@ export default function OnboardingPage() {
         returnTo ?? pendingGroupInvitationPath() ?? (mode === 'shared' ? '/groups' : '/dashboard'),
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your profile.');
+      setError(describeSyncError(cause, 'Could not save your profile.'));
     } finally {
       setSaving(false);
     }

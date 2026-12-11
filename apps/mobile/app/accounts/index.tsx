@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Typography, useTheme } from '@finapp/ui/native';
 import { AccountsIndexView } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { displayAccountName } from '@/lib/ledger';
@@ -131,7 +132,9 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => voi
       }}
     >
       <Typography variant="heading">Could not load accounts.</Typography>
-      <Typography variant="small">{error.message}</Typography>
+      <Typography variant="small">
+        {describeSyncError(error, 'Something went wrong loading your accounts. Try again.')}
+      </Typography>
       <Button onPress={retry}>Try again</Button>
     </View>
   );

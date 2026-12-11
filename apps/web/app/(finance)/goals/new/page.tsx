@@ -8,6 +8,7 @@ import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 type GoalAccount = LocalRecord & {
   name?: string;
   currency?: string;
@@ -112,7 +113,7 @@ export default function NewGoalPage() {
       }
       router.push('/goals');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this goal.');
+      setError(describeSyncError(cause, 'Could not save this goal.'));
     } finally {
       saveLock.current = false;
       setSaving(false);

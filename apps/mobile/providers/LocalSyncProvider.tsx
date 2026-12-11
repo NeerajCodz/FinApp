@@ -867,7 +867,8 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       await pullChanges(userId);
       await repairAccountSnapshots(userId, fetchAccountPage);
     } catch (error) {
-      setSyncError(error instanceof Error ? error.message : 'SYNC_FAILED');
+      console.warn('[sync] flush failed', error);
+      setSyncError(describeSyncError(error, describeSyncError('SYNC_FAILED')));
     } finally {
       running.current = false;
       setIsSyncing(false);
@@ -989,7 +990,9 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         if (active && complete) void flush();
       })
       .catch((error: unknown) => {
-        if (active) setSyncError(error instanceof Error ? error.message : 'LOCAL_STORAGE_FAILED');
+        console.warn('[sync] bootstrap check failed', error);
+        if (active)
+          setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
       });
     return () => {
       active = false;
@@ -1014,7 +1017,9 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         if (active && BigInt(remoteRevision) > BigInt(revision)) void flush();
       })
       .catch((error: unknown) => {
-        if (active) setSyncError(error instanceof Error ? error.message : 'LOCAL_STORAGE_FAILED');
+        console.warn('[sync] revision check failed', error);
+        if (active)
+          setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
       });
     return () => {
       active = false;

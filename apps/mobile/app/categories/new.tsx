@@ -9,6 +9,7 @@ import { commitLocalWrite } from '@/local/commands';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
 import { parseMinor } from '@/lib/money';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 export default function NewCategoryScreen() {
   const [name, setName] = useState('');
   const [icon, setIcon] = useState<string>();
@@ -84,7 +85,7 @@ export default function NewCategoryScreen() {
       });
       router.replace(`/category/${id}` as never);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create category.');
+      setError(describeSyncError(cause, 'Could not create category.'));
     } finally {
       setPending(false);
     }

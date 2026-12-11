@@ -11,6 +11,7 @@ import { isGroupRangeCovered } from '@/lib/offline/repository';
 import type { LocalRecord } from '@/lib/offline/repository';
 
 import { FinanceEmptyState } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 type Group = LocalRecord & { name?: string; currency?: string };
 type Transaction = LocalRecord & {
   groupId?: string;
@@ -73,9 +74,7 @@ export default function GroupAnalyticsPage() {
         (cause: unknown) => {
           if (!active) return;
           setRangeStatus('error');
-          setRangeError(
-            cause instanceof Error ? cause.message : 'Saved range coverage could not be checked.',
-          );
+          setRangeError(describeSyncError(cause, 'Saved range coverage could not be checked.'));
         },
       );
       return () => {
@@ -91,9 +90,7 @@ export default function GroupAnalyticsPage() {
       (cause: unknown) => {
         if (!active) return;
         setRangeStatus('error');
-        setRangeError(
-          cause instanceof Error ? cause.message : 'Group history could not be loaded.',
-        );
+        setRangeError(describeSyncError(cause, 'Group history could not be loaded.'));
       },
     );
     return () => {

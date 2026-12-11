@@ -16,23 +16,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SettingsGroup, SettingsHero, SettingsLink, SettingsShell } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import styles from './keys.module.css';
 
-const errorCopy: Record<string, string> = {
-  AI_KEY_INVALID: 'The provider rejected this key. Check it and try again.',
-  INVALID_KEY: 'Paste the whole key, without spaces.',
-  INVALID_MODEL: 'Enter a model id.',
-  INVALID_BASE_URL: 'Enter an HTTPS base URL, e.g. https://api.example.com/v1',
-  TOO_MANY_KEYS: 'You can save up to 10 keys. Remove one first.',
-  AI_KEYS_NOT_CONFIGURED: 'Key storage isn’t set up on this server yet.',
-  UNKNOWN_PROVIDER: 'Choose a provider.',
-};
-const messageFor = (cause: unknown) => {
-  const raw = cause instanceof Error ? cause.message : '';
-  const code = Object.keys(errorCopy).find((key) => raw.includes(key));
-  return code ? errorCopy[code]! : 'Couldn’t save the key. Try again.';
-};
+const messageFor = (cause: unknown) =>
+  describeSyncError(cause, 'Couldn’t save the key. Try again.');
 
 /** Bring your own key: FinAI runs on your OpenAI, Anthropic, Gemini, OpenRouter… account. */
 export default function ApiKeysPage() {

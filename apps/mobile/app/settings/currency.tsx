@@ -17,6 +17,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
 import { commitLocalWrite } from '@/local/commands';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 /**
  * Names and narrow symbols for the supported currencies. Hermes ships without
@@ -96,7 +97,7 @@ export default function CurrencySettingsScreen() {
       setChosen(option);
       toast.success(`Default currency is now ${currencyLabel(option)}`);
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Couldn’t save the currency');
+      toast.error(describeSyncError(cause, 'Couldn’t save the currency'));
     } finally {
       setPending(false);
     }

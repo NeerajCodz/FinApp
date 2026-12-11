@@ -199,7 +199,9 @@ export default function EditGroupExpenseScreen() {
         mode="edit"
         signedIn={Boolean(userId)}
         loading={data.loading}
-        dataError={data.error?.message}
+        dataError={
+          data.error ? describeSyncError(data.error, 'Could not load this expense.') : undefined
+        }
         unavailableMessage={unavailableMessage}
         onRetry={data.retry}
         fixedGroupId={params.id}

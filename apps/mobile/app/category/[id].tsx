@@ -14,6 +14,7 @@ import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type CategoryRecord = LocalRecord & {
   id?: string;
@@ -149,7 +150,7 @@ export default function CategoryDetailScreen() {
         },
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update the category emoji.');
+      setError(describeSyncError(cause, 'Could not update the category emoji.'));
     } finally {
       setPending(false);
     }
@@ -202,7 +203,7 @@ export default function CategoryDetailScreen() {
       setLimitInput('');
       setAlertInput('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save the limit.');
+      setError(describeSyncError(cause, 'Could not save the limit.'));
     } finally {
       setPending(false);
     }
@@ -232,7 +233,7 @@ export default function CategoryDetailScreen() {
       );
       setLimitInput('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not clear the limit.');
+      setError(describeSyncError(cause, 'Could not clear the limit.'));
     } finally {
       setPending(false);
     }
@@ -269,7 +270,7 @@ export default function CategoryDetailScreen() {
         },
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update the default category.');
+      setError(describeSyncError(cause, 'Could not update the default category.'));
     } finally {
       setPending(false);
     }
@@ -333,7 +334,7 @@ export default function CategoryDetailScreen() {
       router.replace('/categories' as never);
     } catch (cause) {
       setConfirmingArchive(false);
-      setError(cause instanceof Error ? cause.message : 'Could not archive category.');
+      setError(describeSyncError(cause, 'Could not archive category.'));
     } finally {
       setPending(false);
     }
@@ -460,7 +461,10 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => voi
       </IconButton>
       <Empty
         title="Could not load category."
-        description={error.message}
+        description={describeSyncError(
+          error,
+          'Something went wrong loading this category. Try again.',
+        )}
         action={
           <Button size="sm" variant="outline" onPress={retry}>
             Try again

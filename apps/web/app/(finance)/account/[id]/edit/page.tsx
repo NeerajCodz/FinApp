@@ -16,6 +16,7 @@ import {
   routeIdFor,
   SignInGate,
 } from '../../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Account = LocalRecord & {
   name?: string;
@@ -175,7 +176,7 @@ export default function EditAccountPage() {
       }
       router.replace(`/account/${encodeURIComponent(routeIdFor(accountId))}`);
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this account.');
+      setFormError(describeSyncError(cause, 'Could not update this account.'));
     } finally {
       setSaving(false);
     }

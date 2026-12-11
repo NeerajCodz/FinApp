@@ -11,6 +11,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import { parseMinor } from '@/lib/money';
 import type { LocalRecord } from '@/local/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Rule = LocalRecord &
   RecurringRuleView & {
@@ -95,7 +96,7 @@ export default function RecurringScreen() {
       );
       return true;
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not save this reminder.');
+      setActionError(describeSyncError(cause, 'Could not save this reminder.'));
       return false;
     } finally {
       setPending(false);
@@ -124,7 +125,7 @@ export default function RecurringScreen() {
         },
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update this reminder.');
+      setActionError(describeSyncError(cause, 'Could not update this reminder.'));
     } finally {
       setPending(false);
     }

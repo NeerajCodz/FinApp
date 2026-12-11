@@ -16,6 +16,7 @@ import {
   type SocialProfileSummary,
 } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = SocialProfileSummary & { id: Id<'users'> };
 type SuggestedProfile = Profile & { mutualFriendCount: number };
@@ -131,9 +132,7 @@ export default function PeoplePage() {
     try {
       await action();
     } catch (cause) {
-      setActionError(
-        cause instanceof Error ? cause.message : 'That action could not be completed. Try again.',
-      );
+      setActionError(describeSyncError(cause, 'That action could not be completed. Try again.'));
     } finally {
       setBusyId(null);
     }

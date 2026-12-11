@@ -9,6 +9,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { routeIdFor, SignInGate } from '../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = LocalRecord & { defaultCurrency?: string };
 const maxInt64 = 9_223_372_036_854_775_807n;
@@ -81,7 +82,7 @@ export default function NewPersonalAccountPage() {
       });
       router.push(`/account/${encodeURIComponent(routeIdFor(id))}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create this account.');
+      setError(describeSyncError(cause, 'Could not create this account.'));
     } finally {
       setSaving(false);
     }

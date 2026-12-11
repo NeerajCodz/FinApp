@@ -8,6 +8,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import { parseMinor } from '@/lib/money';
 import type { LocalRecord } from '@/local/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Goal = LocalRecord & {
   id?: string;
@@ -146,7 +147,7 @@ export default function EditGoalScreen() {
       );
       router.replace(`/goals/${goalId}` as never);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this goal.');
+      setError(describeSyncError(cause, 'Could not update this goal.'));
     } finally {
       setSaving(false);
     }
@@ -173,7 +174,7 @@ export default function EditGoalScreen() {
       );
       router.replace('/goals' as never);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not archive this goal.');
+      setError(describeSyncError(cause, 'Could not archive this goal.'));
     } finally {
       setSaving(false);
     }

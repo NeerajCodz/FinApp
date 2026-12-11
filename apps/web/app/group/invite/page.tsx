@@ -7,6 +7,7 @@ import { api } from '@convex/_generated/api';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { clearPendingGroupInvitation, rememberPendingGroupInvitation } from '@/lib/authRoutes';
 import { GroupInvitationJoinScreen } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 function GroupInvitationContent() {
   const token = useSearchParams().get('token') ?? '';
@@ -45,7 +46,7 @@ function GroupInvitationContent() {
       clearPendingGroupInvitation();
       router.replace(`/group/${encodeURIComponent(String(groupId))}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not join this group.');
+      setError(describeSyncError(cause, 'Could not join this group.'));
     } finally {
       setJoining(false);
     }

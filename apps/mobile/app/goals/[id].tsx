@@ -10,6 +10,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import { parseMinor } from '@/lib/money';
 import type { LocalRecord } from '@/local/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Goal = LocalRecord & {
   id?: string;
@@ -122,7 +123,7 @@ export default function GoalDetailScreenRoute() {
         { dependencies: goal._id || goal.cloudId ? [] : [`goal:${localId}`] },
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not record contribution.');
+      setActionError(describeSyncError(cause, 'Could not record contribution.'));
     } finally {
       setSaving(false);
     }
@@ -147,7 +148,7 @@ export default function GoalDetailScreenRoute() {
         },
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update goal icon.');
+      setActionError(describeSyncError(cause, 'Could not update goal icon.'));
     } finally {
       setSaving(false);
     }

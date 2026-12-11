@@ -42,6 +42,7 @@ import {
 } from './repository';
 import { syncOutbox } from './sync';
 import { pullStart, revisionCursor } from '@finapp/ui/finance/sync-cursor';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { legacyBudgetReceipt } from './legacyBudgetReceipt';
 import {
   deleteGroupExpense,
@@ -519,9 +520,10 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   React.useEffect(() => {
     try {
       setStoredUserId(window.localStorage.getItem(localUserKey));
-    } catch {
+    } catch (error) {
+      console.warn('[sync] localStorage read failed', error);
       setStoredUserId(null);
-      setSyncError('LOCAL_STORAGE_FAILED');
+      setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
     } finally {
       setLocalIdentityReady(true);
     }
@@ -884,7 +886,8 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         await syncOutbox(userId, (entry) => runOutboxEntry(userId, entry));
         await pullChanges(userId);
       } catch (error) {
-        setSyncError(error instanceof Error ? error.message : 'SYNC_FAILED');
+        console.warn('[sync] flush failed', error);
+        setSyncError(describeSyncError(error, describeSyncError('SYNC_FAILED')));
       } finally {
         const shouldRefetchWindow = syncWindowChangeDuringFlush.current;
         syncWindowChangeDuringFlush.current = false;
@@ -929,7 +932,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         if (active && complete) void flush();
       })
       .catch((error: unknown) => {
-        if (active) setSyncError(error instanceof Error ? error.message : 'LOCAL_STORAGE_FAILED');
+        console.warn('[sync] bootstrap check failed', error);
+        if (active)
+          setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
       });
     return () => {
       active = false;
@@ -963,7 +968,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           }
         })
         .catch((error: unknown) => {
-          if (active) setSyncError(error instanceof Error ? error.message : 'LOCAL_STORAGE_FAILED');
+          console.warn('[sync] local status refresh failed', error);
+          if (active)
+            setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
         });
     };
     const unsubscribe = subscribeLocalData(userId, refresh);
@@ -989,7 +996,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         if (active && BigInt(remoteRevision) > BigInt(revision)) void flush();
       })
       .catch((error: unknown) => {
-        if (active) setSyncError(error instanceof Error ? error.message : 'LOCAL_STORAGE_FAILED');
+        console.warn('[sync] revision check failed', error);
+        if (active)
+          setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
       });
     return () => {
       active = false;

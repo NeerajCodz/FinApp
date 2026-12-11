@@ -39,6 +39,7 @@ import { IncludePastExpensesSheet } from '@finapp/ui/finance';
 import { useLateJoiners } from '@/lib/groups/useLateJoiners';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { useFinaiDecide } from '@/lib/finai/useFinaiDecide';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Group = LocalRecord & {
   name?: string;
@@ -211,7 +212,7 @@ export default function GroupHomePage() {
     chatMeta?.myLastReadAt,
   );
   const chatOptimistic = useOptimisticMessages((cause) =>
-    setChatError(cause instanceof Error ? cause.message : 'Could not send this message.'),
+    setChatError(describeSyncError(cause, 'Could not send this message.')),
   );
   const chatTypistIds = useLiveTypists(chatScopeState?.typing);
   const [chatFirstUnreadId, setChatFirstUnreadId] = React.useState<string | undefined | null>(null);
@@ -258,9 +259,7 @@ export default function GroupHomePage() {
         (cause: unknown) => {
           if (!active) return;
           setRangeStatus('error');
-          setRangeError(
-            cause instanceof Error ? cause.message : 'Saved range coverage could not be checked.',
-          );
+          setRangeError(describeSyncError(cause, 'Saved range coverage could not be checked.'));
         },
       );
       return () => {
@@ -279,9 +278,7 @@ export default function GroupHomePage() {
       (cause: unknown) => {
         if (active) {
           setRangeStatus('error');
-          setRangeError(
-            cause instanceof Error ? cause.message : 'The group range could not be loaded.',
-          );
+          setRangeError(describeSyncError(cause, 'The group range could not be loaded.'));
         }
       },
     );
@@ -326,8 +323,7 @@ export default function GroupHomePage() {
             payers: [],
             participants: [],
             settlements: [],
-            error:
-              cause instanceof Error ? cause.message : 'Complete group records could not be read.',
+            error: describeSyncError(cause, 'Complete group records could not be read.'),
           });
       },
     );
@@ -495,7 +491,7 @@ export default function GroupHomePage() {
         0n,
       );
     } catch (cause) {
-      ledgerError = cause instanceof Error ? cause.message : 'The group balance is incomplete.';
+      ledgerError = describeSyncError(cause, 'The group balance is incomplete.');
     }
   }
   const ledgerUnavailable = !rangeComplete || Boolean(ledgerError);
@@ -839,13 +835,12 @@ export default function GroupHomePage() {
     })),
     onTogglePin: (messageId, pinned) =>
       void setChatPinned({ messageId: messageId as Id<'groupMessages'>, pinned }).catch(
-        (cause: unknown) =>
-          setChatError(cause instanceof Error ? cause.message : 'Could not update the pin.'),
+        (cause: unknown) => setChatError(describeSyncError(cause, 'Could not update the pin.')),
       ),
     onReact: (messageId, emoji) =>
       void toggleChatReaction({ messageId: messageId as Id<'groupMessages'>, emoji }).catch(
         (cause: unknown) =>
-          setChatError(cause instanceof Error ? cause.message : 'Could not update this reaction.'),
+          setChatError(describeSyncError(cause, 'Could not update this reaction.')),
       ),
     onRetry: chatOptimistic.retry,
     onDiscard: chatOptimistic.discard,
@@ -947,9 +942,7 @@ export default function GroupHomePage() {
             },
             (cause: unknown) => {
               setRangeStatus('error');
-              setRangeError(
-                cause instanceof Error ? cause.message : 'The group range could not be loaded.',
-              );
+              setRangeError(describeSyncError(cause, 'The group range could not be loaded.'));
             },
           );
         }}

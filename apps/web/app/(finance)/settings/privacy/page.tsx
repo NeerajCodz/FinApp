@@ -29,6 +29,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { downloadFinanceBackup } from '@/lib/browser/export';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type PrivacyPatch = {
   showActive?: boolean;
@@ -99,7 +100,7 @@ export default function PrivacySettingsPage() {
       });
       setMessage('Your export is downloading.');
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'Couldn’t prepare the export.');
+      setMessage(describeSyncError(cause, 'Couldn’t prepare the export.'));
     } finally {
       setExporting(false);
     }

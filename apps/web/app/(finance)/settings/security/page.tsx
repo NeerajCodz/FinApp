@@ -33,6 +33,7 @@ import {
   type LockTimeoutMinutes,
 } from '@finapp/ui/finance';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { MfaSettings } from '@/components/security/MfaSettings';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import {
@@ -60,8 +61,7 @@ function ago(timestamp: number, now = Date.now()) {
 }
 
 const sixDigits = (value: string) => value.replace(/\D/g, '').slice(0, 6);
-const errorText = (cause: unknown, fallback: string) =>
-  cause instanceof Error ? cause.message.replace(/^.*Uncaught Error:\s*/, '') : fallback;
+const errorText = (cause: unknown, fallback: string) => describeSyncError(cause, fallback);
 
 /** Sign-in protection, devices on the account, alerts, and this browser's screen lock. */
 export default function SecuritySettingsPage() {

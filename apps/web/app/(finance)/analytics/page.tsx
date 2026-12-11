@@ -30,6 +30,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { routeIdFor } from '../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = LocalRecord & { defaultCurrency?: string; timezone?: string };
 type Category = LocalRecord & {
@@ -246,9 +247,7 @@ export default function AnalyticsPage() {
           setRangeError(
             !isConnected
               ? 'Offline: results include only records already stored in this browser.'
-              : cause instanceof Error
-                ? cause.message
-                : 'Could not load the selected date range.',
+              : describeSyncError(cause, 'Could not load the selected date range.'),
           );
       })
       .finally(() => {
@@ -288,9 +287,7 @@ export default function AnalyticsPage() {
     )
       .catch((cause: unknown) => {
         if (active)
-          setGroupRangeError(
-            cause instanceof Error ? cause.message : 'Could not refresh shared activity.',
-          );
+          setGroupRangeError(describeSyncError(cause, 'Could not refresh shared activity.'));
       })
       .finally(() => {
         if (active) setGroupRangeLoading(false);
