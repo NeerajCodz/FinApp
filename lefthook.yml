@@ -1,0 +1,20 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: prettier
+      glob: '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,json,jsonc,md,mdx,css,scss,html,yml,yaml}'
+      run: bunx prettier --check {staged_files}
+
+    - name: eslint
+      glob: '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'
+      run: bunx eslint --max-warnings=0 --no-warn-ignored {staged_files}
+
+    - name: version-check
+      glob:
+        - 'version.json'
+        - 'package.json'
+        - '**/package.json'
+        - 'apps/mobile/app.json'
+        - 'convex/shared/version.ts'
+        - 'integrations/chatgpt/plugin.json'
+      run: bun run version:check

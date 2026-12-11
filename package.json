@@ -54,19 +54,21 @@
     "changeset": "changeset",
     "typecheck:mcp": "bun run --cwd packages/mcp typecheck",
     "typecheck:docs": "bun run --cwd apps/docs typecheck",
-    "build": "bun run build:web && bun run build:admin"
+    "build": "bun run build:web && bun run build:admin",
+    "prepare": "node scripts/prepare-hooks.mjs"
   },
   "devDependencies": {
     "@ai-sdk/mcp": "2.0.113",
     "@changesets/cli": "^2.29.7",
     "@eslint/js": "^10.0.1",
+    "@types/heic-convert": "^2.1.1",
     "babel-preset-expo": "~57.0.8",
     "eslint": "^10.9.1",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "@types/heic-convert": "^2.1.1",
-    "sharp": "^0.35.4",
+    "lefthook": "2.3.2",
     "prettier": "^3.6.2",
+    "sharp": "^0.35.4",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.68.0"
   },

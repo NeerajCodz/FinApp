@@ -9,7 +9,7 @@ This guide covers local setup, app workflows, backend changes, and release steps
 - A Convex deployment URL for standalone web or mobile development.
 - Xcode or Android Studio only when building or running a native device simulator.
 
-Install the pinned workspace dependencies from the repository root:
+Install the pinned workspace dependencies from the repository root (this also installs the Lefthook Git pre-commit hooks automatically in local clones; hook installation is skipped when `CI` is set or `.git` is absent):
 
 ```sh
 bun install
@@ -91,6 +91,22 @@ bun run validate
 ```
 
 The aggregate commands include the app-level typechecks, tests, lint rules, Prettier, and Expo Doctor. Focused commands are available in the root **package.json**, including **typecheck:web**, **typecheck:mobile**, **typecheck:admin**, **typecheck:ui**, **typecheck:mcp**, and **typecheck:widgets**.
+
+### Pre-commit hooks
+
+Running `bun install` in a local Git clone executes the root `prepare` script and installs Lefthook hooks from **lefthook.yml** (hook installation is skipped automatically when `CI` is set or `.git` is absent). On commit, Lefthook runs strict staged-file checks in parallel:
+
+- **Prettier**: `bunx prettier --check {staged_files}`
+- **ESLint**: `bunx eslint --max-warnings=0 --no-warn-ignored {staged_files}`
+- **Version sync**: `bun run version:check` when `version.json`, any `package.json`, `apps/mobile/app.json`, `convex/shared/version.ts`, or `integrations/chatgpt/plugin.json` is staged (run `bun run version:sync` if derived files are stale)
+
+To run the pre-commit checks manually on staged files before committing:
+
+```sh
+bunx lefthook run pre-commit
+```
+
+For full-repository parity with CI before opening a pull request, run `bun run lint`, `bun run format:check`, `bun run version:check`, or `bun run validate`.
 
 ## Versioning and release
 
