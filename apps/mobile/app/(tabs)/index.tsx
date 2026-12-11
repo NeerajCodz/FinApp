@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
-import { useQueries, useQuery, type RequestForQueries } from 'convex/react';
-import { api } from '@convex/_generated/api';
 import {
   HomeDashboard,
   buildHomeDashboard,
@@ -10,9 +8,7 @@ import {
   homeCopy,
   homePeriodRange,
   parseHomeCustomDate,
-  type HomePerson,
   type HomeRecord,
-  type HomeListSummary,
 } from '@finapp/ui/home';
 import { resolveDefaultCurrency } from '@finapp/ui/finance';
 import { Spinner, useTheme } from '@finapp/ui/native';
@@ -57,7 +53,6 @@ export default function HomeScreen() {
   const goalsState = useLocalRecords<HomeRecord>(userId, 'goal');
   const goalContributionsState = useLocalRecords<HomeRecord>(userId, 'goalContribution');
   const settingsState = useLocalRecords<HomeRecord>(userId, 'settings');
-  const listsQuery = useQuery(api.lists.queries.mine, userId && isConnected ? {} : 'skip');
   // Older periods may not be on this device yet: pull that window down when online.
   useLocalTransactionRange<HomeRecord>(
     userId,
@@ -96,19 +91,6 @@ export default function HomeScreen() {
 
   const currency = resolveDefaultCurrency(profiles, settings) ?? 'INR';
   const timeZone = typeof profiles[0]?.timezone === 'string' ? profiles[0].timezone : undefined;
-
-  const peopleQueries = useMemo<RequestForQueries>(() => {
-    const queries: RequestForQueries = {};
-    if (userId && isConnected)
-      queries.frequentPeople = { query: api.dashboard.queries.frequentPeople, args: {} };
-    return queries;
-  }, [isConnected, userId]);
-  const peopleQuery: unknown = useQueries(peopleQueries).frequentPeople;
-  const peopleError = peopleQuery instanceof Error;
-  const people = Array.isArray(peopleQuery)
-    ? (peopleQuery as (HomePerson | null)[]).filter((person): person is HomePerson => !!person)
-    : [];
-  const peopleLoading = Boolean(userId && isConnected) && peopleQuery === undefined;
   const eligibleAccounts = accounts.filter(
     (account) =>
       account.currency === currency &&
@@ -196,11 +178,6 @@ export default function HomeScreen() {
         ) : (
           <HomeDashboard
             data={data}
-            lists={(listsQuery ?? []) as HomeListSummary[]}
-            listsLoading={isConnected && listsQuery === undefined}
-            people={people}
-            peopleLoading={peopleLoading}
-            peopleError={peopleError}
             accounts={accountOptions}
             selectedAccountId={activeAccountId}
             search={search}
@@ -209,23 +186,12 @@ export default function HomeScreen() {
             onSearchChange={setSearch}
             onAccountChange={setSelectedAccountId}
             onChooseDate={() => setPeriodOpen(true)}
-            onOpenAnalytics={() => router.push('/analytics' as never)}
             onOpenTransaction={(id) =>
               router.push(`/transaction/${encodeURIComponent(id)}` as never)
             }
             onSeeAllTransactions={() => router.push('/(tabs)/activity' as never)}
-            onOpenGoal={(id) => router.push(`/goals/${encodeURIComponent(id)}` as never)}
-            onSeeAllGoals={() => router.push('/goals' as never)}
             onOpenCategory={(id) => router.push(`/category/${encodeURIComponent(id)}` as never)}
             onSeeAllCategories={() => router.push('/categories' as never)}
-            onOpenGroup={(id) => router.push(`/group/${encodeURIComponent(id)}` as never)}
-            onSeeAllGroups={() => router.push('/(tabs)/groups' as never)}
-            onOpenList={(id) => router.push(`/lists/${encodeURIComponent(id)}` as never)}
-            onSeeAllLists={() => router.push('/lists' as never)}
-            onCreateList={() => router.push('/lists/new' as never)}
-            onOpenPerson={(username) =>
-              router.push(`/@${encodeURIComponent(username.replace(/^@+/, ''))}` as never)
-            }
             onSeeAllBills={() => router.push('/recurring' as never)}
           />
         )}

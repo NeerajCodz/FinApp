@@ -11,6 +11,7 @@
     "./coin": "./src/coin/renderer.ts",
     "./coin/motion": "./src/coin/motion.ts",
     "./quick-add": "./src/quick-add.ts",
+    "./navigation": "./src/navigation.ts",
     "./category-emoji": "./src/category-emoji.ts",
     "./finance": {
       "react-native": "./src/finance/native/index.ts",
