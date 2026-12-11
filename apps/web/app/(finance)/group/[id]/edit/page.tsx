@@ -186,7 +186,7 @@ export default function GroupSettingsPage() {
   const groupIdentity = group ? String(group.cloudId ?? group._id ?? '') : '';
   const cloudGroupId = groupIdentity;
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const localMembers = allMembers.filter(
