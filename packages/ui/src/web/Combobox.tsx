@@ -67,6 +67,20 @@ export function Combobox({
     optionRefs.current[nextIndex]?.scrollIntoView({ block: 'nearest' });
   };
 
+  const showListbox = open && !disabled && filtered.length > 0;
+  const showNoResults = open && !disabled && filtered.length === 0;
+  const srOnlyStyle: React.CSSProperties = {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    padding: 0,
+    margin: -1,
+    overflow: 'hidden',
+    clip: 'rect(0, 0, 0, 0)',
+    whiteSpace: 'nowrap',
+    border: 0,
+  };
+
   return (
     <div
       ref={rootRef}
@@ -84,9 +98,11 @@ export function Combobox({
         type="text"
         role="combobox"
         aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={`${id}-listbox`}
-        aria-activedescendant={open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
+        aria-expanded={showListbox}
+        aria-controls={showListbox ? `${id}-listbox` : undefined}
+        aria-activedescendant={
+          showListbox && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined
+        }
         aria-label={label}
         disabled={disabled}
         value={open ? query : (selected?.label ?? '')}
@@ -146,7 +162,7 @@ export function Combobox({
           opacity: disabled ? 0.55 : 1,
         }}
       />
-      {open && !disabled && (
+      {showListbox && (
         <ul
           id={`${id}-listbox`}
           role="listbox"
@@ -168,58 +184,69 @@ export function Combobox({
             boxShadow: '0 12px 28px #0005', // theme-exempt: shadows stay black in both themes
           }}
         >
-          {filtered.length ? (
-            filtered.map((option, index) => (
-              <li
-                key={option.value}
-                id={`${id}-option-${index}`}
-                ref={(node) => {
-                  optionRefs.current[index] = node;
-                }}
-                role="option"
-                aria-selected={option.value === value}
-                aria-disabled={option.disabled || undefined}
-                onMouseMove={() => {
-                  if (!option.disabled) setActiveIndex(index);
-                }}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => choose(option)}
-                style={{
-                  padding: '9px 10px',
-                  borderRadius: 7,
-                  cursor: option.disabled ? 'not-allowed' : 'pointer',
-                  color: option.disabled
-                    ? 'var(--finapp-muted-foreground)'
-                    : 'var(--finapp-foreground)',
-                  opacity: option.disabled ? 0.55 : 1,
-                  background:
-                    activeIndex === index
-                      ? 'color-mix(in srgb, var(--finapp-accent) 14%, transparent)'
-                      : 'transparent',
-                }}
-              >
-                {option.label}
-                {option.value === value ? (
-                  <span
-                    aria-hidden="true"
-                    style={{ float: 'right', color: 'var(--finapp-accent)' }}
-                  >
-                    ✓
-                  </span>
-                ) : null}
-              </li>
-            ))
-          ) : (
+          {filtered.map((option, index) => (
             <li
-              role="status"
-              aria-live="polite"
-              style={{ padding: '9px 10px', color: 'var(--finapp-muted-foreground)' }}
+              key={option.value}
+              id={`${id}-option-${index}`}
+              ref={(node) => {
+                optionRefs.current[index] = node;
+              }}
+              role="option"
+              aria-selected={option.value === value}
+              aria-disabled={option.disabled || undefined}
+              onMouseMove={() => {
+                if (!option.disabled) setActiveIndex(index);
+              }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(option)}
+              style={{
+                padding: '9px 10px',
+                borderRadius: 7,
+                cursor: option.disabled ? 'not-allowed' : 'pointer',
+                color: option.disabled
+                  ? 'var(--finapp-muted-foreground)'
+                  : 'var(--finapp-foreground)',
+                opacity: option.disabled ? 0.55 : 1,
+                background:
+                  activeIndex === index
+                    ? 'color-mix(in srgb, var(--finapp-accent) 14%, transparent)'
+                    : 'transparent',
+              }}
             >
-              {noResultsText}
+              {option.label}
+              {option.value === value ? (
+                <span aria-hidden="true" style={{ float: 'right', color: 'var(--finapp-accent)' }}>
+                  ✓
+                </span>
+              ) : null}
             </li>
-          )}
+          ))}
         </ul>
       )}
+      <div
+        role="status"
+        aria-live="polite"
+        style={
+          showNoResults
+            ? {
+                position: 'absolute',
+                zIndex: 20,
+                top: '100%',
+                left: 0,
+                right: 0,
+                margin: '6px 0 0',
+                padding: '13px 14px',
+                border: '1px solid var(--finapp-border)',
+                borderRadius: 10,
+                background: 'var(--finapp-popover)',
+                color: 'var(--finapp-muted-foreground)',
+                boxShadow: '0 12px 28px #0005', // theme-exempt: shadows stay black in both themes
+              }
+            : srOnlyStyle
+        }
+      >
+        {showNoResults ? noResultsText : ''}
+      </div>
     </div>
   );
 }

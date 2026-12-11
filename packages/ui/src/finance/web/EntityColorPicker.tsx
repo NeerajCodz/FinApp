@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Button, Text, useTheme } from '@finapp/ui/web';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Button, Text, useGridNavigation, useTheme } from '@finapp/ui/web';
 import { entityColorSwatches, getColorToneSwatches } from '../color-picker-data';
 
 export function EntityColorPicker({
@@ -25,6 +25,19 @@ export function EntityColorPicker({
   );
   const [customHue, setCustomHue] = useState(90);
   const triggerLabel = label ?? (value ? 'Change color' : 'Choose color');
+  const toneSwatches = useMemo(() => getColorToneSwatches(customHue), [customHue]);
+  const toneGrid = useGridNavigation({
+    items: toneSwatches,
+    columns: 6,
+    selectedIndex: toneSwatches.findIndex((color) => customColor.toUpperCase() === color),
+  });
+  const swatchGrid = useGridNavigation({
+    items: entityColorSwatches,
+    columns: 4,
+    selectedIndex: entityColorSwatches.findIndex(
+      ({ value: color }) => value?.toLowerCase() === color.toLowerCase(),
+    ),
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -131,28 +144,46 @@ export function EntityColorPicker({
                   />
                 </label>
                 <div
+                  ref={toneGrid.gridRef}
                   role="grid"
                   aria-label="Color tones"
-                  style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 5 }}
+                  onKeyDown={toneGrid.onKeyDown}
+                  style={{ display: 'grid', gap: 5 }}
                 >
-                  {getColorToneSwatches(customHue).map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      role="gridcell"
-                      aria-label={`${color} tone`}
-                      aria-selected={customColor.toUpperCase() === color}
-                      onClick={() => setCustomColor(color)}
-                      style={{
-                        width: '100%',
-                        aspectRatio: '1',
-                        minWidth: 0,
-                        borderRadius: 7,
-                        border: `2px solid ${customColor.toUpperCase() === color ? tokens.foreground : tokens.borderSubtle}`,
-                        background: color,
-                        cursor: 'pointer',
-                      }}
-                    />
+                  {toneGrid.rows.map((row) => (
+                    <div
+                      key={row.rowIndex}
+                      role="row"
+                      style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 5 }}
+                    >
+                      {row.cells.map(({ item: color, index }) => {
+                        const isSelected = customColor.toUpperCase() === color;
+                        const cellFocus = toneGrid.getCellFocusProps(index);
+                        return (
+                          <div key={color} role="gridcell" aria-selected={isSelected}>
+                            <button
+                              ref={cellFocus.ref}
+                              type="button"
+                              aria-label={`${color} tone`}
+                              aria-pressed={isSelected}
+                              tabIndex={cellFocus.tabIndex}
+                              onFocus={cellFocus.onFocus}
+                              onClick={() => setCustomColor(color)}
+                              style={{
+                                display: 'block',
+                                width: '100%',
+                                aspectRatio: '1',
+                                minWidth: 0,
+                                borderRadius: 7,
+                                border: `2px solid ${isSelected ? tokens.foreground : tokens.borderSubtle}`,
+                                background: color,
+                                cursor: 'pointer',
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
                   ))}
                 </div>
                 <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
@@ -200,30 +231,49 @@ export function EntityColorPicker({
               <div style={{ display: 'grid', gap: 12 }}>
                 <strong>Choose a color</strong>
                 <div
+                  ref={swatchGrid.gridRef}
                   role="grid"
                   aria-label="Color swatches"
-                  style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}
+                  onKeyDown={swatchGrid.onKeyDown}
+                  style={{ display: 'grid', gap: 8 }}
                 >
-                  {entityColorSwatches.map(({ name, value: color }) => (
-                    <button
-                      key={color}
-                      type="button"
-                      role="gridcell"
-                      aria-label={`${name} color`}
-                      aria-selected={value?.toLowerCase() === color.toLowerCase()}
-                      onClick={() => {
-                        onChange(color);
-                        close();
-                      }}
-                      style={{
-                        minWidth: 48,
-                        minHeight: 48,
-                        borderRadius: 12,
-                        border: `2px solid ${value?.toLowerCase() === color.toLowerCase() ? tokens.foreground : tokens.borderSubtle}`,
-                        background: color,
-                        cursor: 'pointer',
-                      }}
-                    />
+                  {swatchGrid.rows.map((row) => (
+                    <div
+                      key={row.rowIndex}
+                      role="row"
+                      style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}
+                    >
+                      {row.cells.map(({ item: { name, value: color }, index }) => {
+                        const isSelected = value?.toLowerCase() === color.toLowerCase();
+                        const cellFocus = swatchGrid.getCellFocusProps(index);
+                        return (
+                          <div key={color} role="gridcell" aria-selected={isSelected}>
+                            <button
+                              ref={cellFocus.ref}
+                              type="button"
+                              aria-label={`${name} color`}
+                              aria-pressed={isSelected}
+                              tabIndex={cellFocus.tabIndex}
+                              onFocus={cellFocus.onFocus}
+                              onClick={() => {
+                                onChange(color);
+                                close();
+                              }}
+                              style={{
+                                display: 'block',
+                                width: '100%',
+                                minWidth: 48,
+                                minHeight: 48,
+                                borderRadius: 12,
+                                border: `2px solid ${isSelected ? tokens.foreground : tokens.borderSubtle}`,
+                                background: color,
+                                cursor: 'pointer',
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
                   ))}
                 </div>
                 <button
