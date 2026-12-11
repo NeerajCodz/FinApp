@@ -314,6 +314,461 @@ describe('people hub', () => {
     });
   });
 
+  it('counts unread totals accurately across multi-batch DMs, groups, legacy receipts, expired messages, deleted peers, and stale updatedAt', async () => {
+    const { t, ids, me } = await seed();
+    let expectedUnread = 2; // Seeded unread messages from Anna
+    await t.run(async (ctx) => {
+      const now = Date.now();
+
+      // 35 direct conversations (spans > 25 batch size)
+      for (let index = 0; index < 35; index += 1) {
+        const peerId = await ctx.db.insert('users', {
+          email: `batch-dm-${index}@example.com`,
+          displayName: `Batch DM ${index}`,
+        });
+        const [userLowId, userHighId] = [ids.meId, peerId].sort();
+        const conversationId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          // Deliberately stale updatedAt on index 0 to simulate AI mention replies
+          updatedAt: index === 0 ? now - 5_000 : now - index,
+        });
+
+        const oldMsgId = await ctx.db.insert('directMessages', {
+          conversationId,
+          senderId: peerId,
+          kind: 'text',
+          text: `old ${index}`,
+          createdAt: now - 3_000,
+        });
+
+        if (index % 3 === 0) {
+          // Read pointer before new messages (including stale updatedAt on index 0)
+          await ctx.db.insert('chatReadPointers', {
+            scopeType: 'direct',
+            scopeId: conversationId,
+            userId: ids.meId,
+            lastReadAt: now - 2_000,
+            updatedAt: now - 2_000,
+          });
+        } else if (index % 3 === 1) {
+          // Legacy directMessageReads receipt fallback (no chatReadPointers row)
+          await ctx.db.insert('directMessageReads', {
+            messageId: oldMsgId,
+            conversationId,
+            userId: ids.meId,
+            seenAt: now - 2_500,
+          });
+        } else {
+          // No read pointer or legacy receipt -> oldMsgId is also unread
+          expectedUnread += 1;
+        }
+
+        // Self-sent message after read pointer (must not be counted)
+        await ctx.db.insert('directMessages', {
+          conversationId,
+          senderId: ids.meId,
+          kind: 'text',
+          text: `self ${index}`,
+          createdAt: now - 1_500,
+        });
+
+        // 2 unread messages from peer
+        for (let msg = 0; msg < 2; msg += 1) {
+          await ctx.db.insert('directMessages', {
+            conversationId,
+            senderId: peerId,
+            kind: 'text',
+            text: `unread ${index}-${msg}`,
+            createdAt: now - 1_000 + msg,
+          });
+          expectedUnread += 1;
+        }
+      }
+
+      // Deleted peer with unread messages (must be excluded)
+      const deletedPeerId = await ctx.db.insert('users', {
+        email: 'deleted-batch@example.com',
+        displayName: 'Deleted Batch Peer',
+        deletedAt: now - 500,
+      });
+      const [delLow, delHigh] = [ids.meId, deletedPeerId].sort();
+      const deletedConvId = await ctx.db.insert('directConversations', {
+        userLowId: delLow!,
+        userHighId: delHigh!,
+        createdAt: now - 5_000,
+        updatedAt: now,
+      });
+      await ctx.db.insert('directMessages', {
+        conversationId: deletedConvId,
+        senderId: deletedPeerId,
+        kind: 'text',
+        text: 'from deleted peer',
+        createdAt: now,
+      });
+
+      // 20 groups (pushing total scopes well past 2 batches)
+      for (let index = 0; index < 20; index += 1) {
+        const groupId = await ctx.db.insert('groups', {
+          ownerId: ids.meId,
+          name: `Batch Group ${index}`,
+          currency: 'USD',
+          createdAt: now - 10_000,
+          updatedAt: now - index,
+        });
+        await ctx.db.insert('groupMembers', {
+          groupId,
+          userId: ids.meId,
+          role: 'owner',
+          joinedAt: now - 10_000,
+        });
+        await ctx.db.insert('groupMembers', {
+          groupId,
+          userId: ids.annaId,
+          role: 'member',
+          joinedAt: now - 10_000,
+        });
+
+        const oldGroupMsgId = await ctx.db.insert('groupMessages', {
+          groupId,
+          senderId: ids.annaId,
+          kind: 'text',
+          text: `group old ${index}`,
+          createdAt: now - 3_000,
+        });
+
+        if (index % 2 === 0) {
+          await ctx.db.insert('chatReadPointers', {
+            scopeType: 'group',
+            scopeId: groupId,
+            userId: ids.meId,
+            lastReadAt: now - 2_000,
+            updatedAt: now - 2_000,
+          });
+        } else {
+          await ctx.db.insert('groupMessageReads', {
+            messageId: oldGroupMsgId,
+            groupId,
+            userId: ids.meId,
+            seenAt: now - 2_500,
+          });
+        }
+
+        // Expired group message (must not be counted)
+        await ctx.db.insert('groupMessages', {
+          groupId,
+          senderId: ids.annaId,
+          kind: 'text',
+          text: `expired ${index}`,
+          createdAt: now - 1_500,
+          expiresAt: now - 500,
+        });
+
+        // Self-sent group message (must not be counted)
+        await ctx.db.insert('groupMessages', {
+          groupId,
+          senderId: ids.meId,
+          kind: 'text',
+          text: `self group ${index}`,
+          createdAt: now - 1_200,
+        });
+
+        // Unexpired unread group message (must be counted)
+        await ctx.db.insert('groupMessages', {
+          groupId,
+          senderId: ids.annaId,
+          kind: 'text',
+          text: `active ${index}`,
+          createdAt: now - 800,
+          expiresAt: now + 60_000,
+        });
+        expectedUnread += 1;
+      }
+    });
+
+    expect(await me.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: expectedUnread,
+      capped: false,
+    });
+  });
+
+  it('re-queries scopes that exceed the parallel probe budget without losing unread accuracy', async () => {
+    const { t, ids, me } = await seed();
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      // Create 30 additional DM scopes so batch.length === 25 (probeBudget === 400)
+      for (let index = 0; index < 30; index += 1) {
+        const peerId = await ctx.db.insert('users', {
+          email: `probe-${index}@example.com`,
+          displayName: `Probe ${index}`,
+        });
+        const [userLowId, userHighId] = [ids.meId, peerId].sort();
+        const conversationId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          updatedAt: now - index,
+        });
+        const messageCount = index === 0 ? 450 : 2;
+        for (let msg = 0; msg < messageCount; msg += 1) {
+          await ctx.db.insert('directMessages', {
+            conversationId,
+            senderId: peerId,
+            kind: 'text',
+            text: `msg ${index}-${msg}`,
+            createdAt: now - 5_000 + msg,
+          });
+        }
+      }
+    });
+
+    // 2 (seeded Anna) + 450 (index 0) + 29 * 2 = 510
+    expect(await me.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: 510,
+      capped: false,
+    });
+  });
+
+  it('enforces total unread cap and per-scope scan limit across batched scopes', async () => {
+    // 1) Total unread cap (2000) reached across multiple scopes
+    const totalCapTest = convexTest(schema, modules);
+    const totalCapUserId = await totalCapTest.run(async (ctx) => {
+      const now = Date.now();
+      const meId = await ctx.db.insert('users', { email: 'cap-me@example.com', name: 'Cap Me' });
+      for (let index = 0; index < 30; index += 1) {
+        const peerId = await ctx.db.insert('users', {
+          email: `cap-peer-${index}@example.com`,
+          displayName: `Cap Peer ${index}`,
+        });
+        const [userLowId, userHighId] = [meId, peerId].sort();
+        const conversationId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          updatedAt: now - index,
+        });
+        const unreadInScope = index < 4 ? 600 : 1;
+        for (let msg = 0; msg < unreadInScope; msg += 1) {
+          await ctx.db.insert('directMessages', {
+            conversationId,
+            senderId: peerId,
+            kind: 'text',
+            text: `cap ${index}-${msg}`,
+            createdAt: now - 5_000 + msg,
+          });
+        }
+      }
+      return meId;
+    });
+    const capMe = totalCapTest.withIdentity({ subject: `${totalCapUserId}|session` });
+    expect(await capMe.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: 2000,
+      capped: true,
+    });
+
+    // 2) Per-scope scan limit (2000) exceeded by self-messages sets capped=true even with count < 2000
+    const scopeLimitTest = convexTest(schema, modules);
+    const scopeLimitUserId = await scopeLimitTest.run(async (ctx) => {
+      const now = Date.now();
+      const meId = await ctx.db.insert('users', {
+        email: 'scope-me@example.com',
+        name: 'Scope Me',
+      });
+      for (let index = 0; index < 26; index += 1) {
+        const peerId = await ctx.db.insert('users', {
+          email: `scope-peer-${index}@example.com`,
+          displayName: `Scope Peer ${index}`,
+        });
+        const [userLowId, userHighId] = [meId, peerId].sort();
+        const conversationId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          updatedAt: now - index,
+        });
+        if (index === 0) {
+          for (let msg = 0; msg < 2001; msg += 1) {
+            await ctx.db.insert('directMessages', {
+              conversationId,
+              senderId: meId,
+              kind: 'text',
+              text: `self ${msg}`,
+              createdAt: now - 5_000 + msg,
+            });
+          }
+        } else if (index === 1) {
+          for (let msg = 0; msg < 5; msg += 1) {
+            await ctx.db.insert('directMessages', {
+              conversationId,
+              senderId: peerId,
+              kind: 'text',
+              text: `peer ${msg}`,
+              createdAt: now - 1_000 + msg,
+            });
+          }
+        }
+      }
+      return meId;
+    });
+    const scopeMe = scopeLimitTest.withIdentity({ subject: `${scopeLimitUserId}|session` });
+    expect(await scopeMe.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: 5,
+      capped: true,
+    });
+  });
+
+  it('enforces the global scan limit (10,000 rows) across scopes', async () => {
+    const scanLimitTest = convexTest(schema, modules);
+    const scanUserId = await scanLimitTest.run(async (ctx) => {
+      const now = Date.now();
+      const meId = await ctx.db.insert('users', { email: 'scan-me@example.com', name: 'Scan Me' });
+      // 5 direct conversations with 2,000 self-sent messages each = 10,000 scanned rows
+      for (let index = 0; index < 5; index += 1) {
+        const peerId = await ctx.db.insert('users', {
+          email: `scan-peer-${index}@example.com`,
+          displayName: `Scan Peer ${index}`,
+        });
+        const [userLowId, userHighId] = [meId, peerId].sort();
+        const conversationId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          updatedAt: now - index,
+        });
+        for (let msg = 0; msg < 2000; msg += 1) {
+          await ctx.db.insert('directMessages', {
+            conversationId,
+            senderId: meId,
+            kind: 'text',
+            text: `self ${index}-${msg}`,
+            createdAt: now - 5_000 + msg,
+          });
+        }
+      }
+      // 1 group scope processed after the 5 DMs -> should not be scanned because global scan limit (10,000) is hit
+      const peerId = await ctx.db.insert('users', {
+        email: 'scan-group-peer@example.com',
+        displayName: 'Scan Group Peer',
+      });
+      const groupId = await ctx.db.insert('groups', {
+        ownerId: meId,
+        name: 'Overflow Group',
+        currency: 'USD',
+        createdAt: now - 10_000,
+        updatedAt: now,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId,
+        userId: meId,
+        role: 'owner',
+        joinedAt: now - 10_000,
+      });
+      await ctx.db.insert('groupMessages', {
+        groupId,
+        senderId: peerId,
+        kind: 'text',
+        text: 'beyond scan limit',
+        createdAt: now,
+      });
+      return meId;
+    });
+    const scanMe = scanLimitTest.withIdentity({ subject: `${scanUserId}|session` });
+    expect(await scanMe.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: 0,
+      capped: true,
+    });
+  });
+
+  it('computes exact unread totals across a 100-scope multi-batch fixture', async () => {
+    const benchTest = convexTest(schema, modules);
+    const benchUserId = await benchTest.run(async (ctx) => {
+      const now = Date.now();
+      const meId = await ctx.db.insert('users', {
+        email: 'bench-me@example.com',
+        name: 'Bench Me',
+      });
+      const groupSenderId = await ctx.db.insert('users', {
+        email: 'bench-sender@example.com',
+        displayName: 'Bench Sender',
+      });
+      for (let index = 0; index < 60; index += 1) {
+        const peerId = await ctx.db.insert('users', {
+          email: `bench-dm-${index}@example.com`,
+          displayName: `Bench DM ${index}`,
+        });
+        const [userLowId, userHighId] = [meId, peerId].sort();
+        const conversationId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          updatedAt: now - index,
+        });
+        await ctx.db.insert('chatReadPointers', {
+          scopeType: 'direct',
+          scopeId: conversationId,
+          userId: meId,
+          lastReadAt: now - 2_000,
+          updatedAt: now - 2_000,
+        });
+        await ctx.db.insert('directMessages', {
+          conversationId,
+          senderId: peerId,
+          kind: 'text',
+          text: `read ${index}`,
+          createdAt: now - 3_000,
+        });
+        for (let msg = 0; msg < 2; msg += 1) {
+          await ctx.db.insert('directMessages', {
+            conversationId,
+            senderId: peerId,
+            kind: 'text',
+            text: `unread ${index}-${msg}`,
+            createdAt: now - 1_000 + msg,
+          });
+        }
+      }
+      for (let index = 0; index < 40; index += 1) {
+        const groupId = await ctx.db.insert('groups', {
+          ownerId: meId,
+          name: `Bench Group ${index}`,
+          currency: 'USD',
+          createdAt: now - 10_000,
+          updatedAt: now - index,
+        });
+        await ctx.db.insert('groupMembers', {
+          groupId,
+          userId: meId,
+          role: 'owner',
+          joinedAt: now - 10_000,
+        });
+        await ctx.db.insert('chatReadPointers', {
+          scopeType: 'group',
+          scopeId: groupId,
+          userId: meId,
+          lastReadAt: now - 2_000,
+          updatedAt: now - 2_000,
+        });
+        for (let msg = 0; msg < 2; msg += 1) {
+          await ctx.db.insert('groupMessages', {
+            groupId,
+            senderId: groupSenderId,
+            kind: 'text',
+            text: `group unread ${index}-${msg}`,
+            createdAt: now - 1_000 + msg,
+          });
+        }
+      }
+      return meId;
+    });
+    const benchMe = benchTest.withIdentity({ subject: `${benchUserId}|session` });
+    const start = performance.now();
+    const result = await benchMe.query(api.social.queries.peopleHubUnreadTotal, {});
+    const elapsedMs = performance.now() - start;
+    expect(result).toEqual({ count: 200, capped: false });
+    expect(elapsedMs).toBeGreaterThanOrEqual(0);
+  });
+
   it('builds 30-day person analytics only for connected people', async () => {
     const { ids, me } = await seed();
     const anna = await me.query(api.social.queries.personAnalytics, { userId: ids.annaId });

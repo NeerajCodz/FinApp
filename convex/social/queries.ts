@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { query } from '../_generated/server';
+import { query, type QueryCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { getAnalyticsDayRange } from '../analytics/domain';
 import { getOptionalUser } from '../shared/auth';
@@ -316,6 +316,7 @@ const PEOPLE_HUB_CONVERSATION_SCAN_LIMIT = 500;
 const PEOPLE_HUB_UNREAD_TOTAL_CAP = 2000;
 const PEOPLE_HUB_UNREAD_SCAN_LIMIT = 10_000;
 const PEOPLE_HUB_UNREAD_SCOPE_SCAN_LIMIT = 2000;
+const PEOPLE_HUB_UNREAD_BATCH_SIZE = 25;
 
 /**
  * The People hub row: everyone you're friends with or have a direct conversation with, with
@@ -465,6 +466,29 @@ export const peopleHub = query({
     };
   },
 });
+function queryUnreadScopeMessages(
+  ctx: QueryCtx,
+  scope: ChatScope,
+  lastReadAt: number,
+  limit: number,
+) {
+  return scope.type === 'direct'
+    ? ctx.db
+        .query('directMessages')
+        .withIndex('by_conversation_createdAt', (q) =>
+          q.eq('conversationId', scope.id).gt('createdAt', lastReadAt),
+        )
+        .order('desc')
+        .take(limit)
+    : ctx.db
+        .query('groupMessages')
+        .withIndex('by_group_createdAt', (q) =>
+          q.eq('groupId', scope.id).gt('createdAt', lastReadAt),
+        )
+        .order('desc')
+        .take(limit);
+}
+
 export const peopleHubUnreadTotal = query({
   args: {},
   handler: async (ctx) => {
@@ -515,46 +539,54 @@ export const peopleHubUnreadTotal = query({
     const now = Date.now();
     let count = 0;
     let scanned = 0;
-    for (let index = 0; index < scopes.length; index += 1) {
+    for (
+      let batchStart = 0;
+      batchStart < scopes.length;
+      batchStart += PEOPLE_HUB_UNREAD_BATCH_SIZE
+    ) {
       if (count >= PEOPLE_HUB_UNREAD_TOTAL_CAP || scanned >= PEOPLE_HUB_UNREAD_SCAN_LIMIT) {
         capped = true;
         break;
       }
-      const scope = scopes[index]!;
-      const lastReadAt = await loadReadPointer(ctx, scope, actor._id);
-      const budget = Math.min(
+      const batch = scopes.slice(batchStart, batchStart + PEOPLE_HUB_UNREAD_BATCH_SIZE);
+      const probeBudget = Math.min(
         PEOPLE_HUB_UNREAD_SCOPE_SCAN_LIMIT,
-        PEOPLE_HUB_UNREAD_SCAN_LIMIT - scanned,
+        Math.max(1, Math.floor((PEOPLE_HUB_UNREAD_SCAN_LIMIT - scanned) / batch.length)),
       );
-      const messages =
-        scope.type === 'direct'
-          ? await ctx.db
-              .query('directMessages')
-              .withIndex('by_conversation_createdAt', (q) =>
-                q.eq('conversationId', scope.id).gt('createdAt', lastReadAt),
-              )
-              .order('desc')
-              .take(budget + 1)
-          : await ctx.db
-              .query('groupMessages')
-              .withIndex('by_group_createdAt', (q) =>
-                q.eq('groupId', scope.id).gt('createdAt', lastReadAt),
-              )
-              .order('desc')
-              .take(budget + 1);
-      scanned += Math.min(messages.length, budget);
-      if (messages.length > budget) capped = true;
-      for (const message of messages.slice(0, budget)) {
-        if (
-          message.senderId !== actor._id &&
-          !(
-            'expiresAt' in message &&
-            typeof message.expiresAt === 'number' &&
-            message.expiresAt <= now
-          )
-        ) {
-          count += 1;
-          if (count >= PEOPLE_HUB_UNREAD_TOTAL_CAP) capped = true;
+      const batchResults = await Promise.all(
+        batch.map(async (scope) => {
+          const lastReadAt = await loadReadPointer(ctx, scope, actor._id);
+          const messages = await queryUnreadScopeMessages(ctx, scope, lastReadAt, probeBudget + 1);
+          return { scope, lastReadAt, messages };
+        }),
+      );
+      for (const { scope, lastReadAt, messages: probedMessages } of batchResults) {
+        if (count >= PEOPLE_HUB_UNREAD_TOTAL_CAP || scanned >= PEOPLE_HUB_UNREAD_SCAN_LIMIT) {
+          capped = true;
+          break;
+        }
+        const budget = Math.min(
+          PEOPLE_HUB_UNREAD_SCOPE_SCAN_LIMIT,
+          PEOPLE_HUB_UNREAD_SCAN_LIMIT - scanned,
+        );
+        const messages =
+          probedMessages.length > probeBudget && probeBudget < budget
+            ? await queryUnreadScopeMessages(ctx, scope, lastReadAt, budget + 1)
+            : probedMessages;
+        scanned += Math.min(messages.length, budget);
+        if (messages.length > budget) capped = true;
+        for (const message of messages.slice(0, budget)) {
+          if (
+            message.senderId !== actor._id &&
+            !(
+              'expiresAt' in message &&
+              typeof message.expiresAt === 'number' &&
+              message.expiresAt <= now
+            )
+          ) {
+            count += 1;
+            if (count >= PEOPLE_HUB_UNREAD_TOTAL_CAP) capped = true;
+          }
         }
       }
     }
