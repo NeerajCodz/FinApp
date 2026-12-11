@@ -185,70 +185,160 @@ export const personTimeline = query({
   },
 });
 
+type MemberProfileSummary = {
+  displayName: string;
+  username: string | undefined;
+  avatarId: string | undefined;
+  gender: Doc<'users'>['gender'];
+  avatarUrl: string | null;
+};
+
+function createMemberProfileLoader(ctx: QueryCtx) {
+  const cache = new Map<Id<'users'>, Promise<MemberProfileSummary>>();
+  return (userId: Id<'users'>) => {
+    let pending = cache.get(userId);
+    if (!pending) {
+      pending = ctx.db.get(userId).then(async (profile) => ({
+        displayName: profile?.displayName ?? profile?.name ?? 'Finapp user',
+        username: profile?.username,
+        avatarId: profile?.avatarId,
+        gender: profile?.gender,
+        avatarUrl: profile ? await avatarUrlForUser(ctx, profile) : null,
+      }));
+      cache.set(userId, pending);
+    }
+    return pending;
+  };
+}
+
+async function loadActiveMembers(
+  ctx: QueryCtx,
+  groupId: Id<'groups'>,
+  loadProfile = createMemberProfileLoader(ctx),
+) {
+  const memberships = await ctx.db
+    .query('groupMembers')
+    .withIndex('by_group', (query) => query.eq('groupId', groupId))
+    .collect();
+  return Promise.all(
+    memberships.map(async (member) => {
+      const profile = await loadProfile(member.userId);
+      return {
+        id: member.userId,
+        displayName: profile.displayName,
+        username: profile.username,
+        avatarId: profile.avatarId,
+        gender: profile.gender,
+        avatarUrl: profile.avatarUrl,
+        role: member.role,
+        joinedAt: member.joinedAt,
+      };
+    }),
+  );
+}
+
+async function loadGroupMetadata(ctx: QueryCtx, rawGroupId: string) {
+  const groupId = ctx.db.normalizeId('groups', rawGroupId);
+  if (!groupId) return null;
+  const user = await getOptionalUser(ctx);
+  if (!user) return null;
+  const group = await ctx.db.get(groupId);
+  if (!group || group.archivedAt !== undefined) return null;
+  const membership = await ctx.db
+    .query('groupMembers')
+    .withIndex('by_group_user', (query) => query.eq('groupId', groupId).eq('userId', user._id))
+    .unique();
+  if (!membership) return null;
+  const members = await loadActiveMembers(ctx, groupId);
+  // People who left keep their names in expense history.
+  const formerRows = await ctx.db
+    .query('formerGroupMembers')
+    .withIndex('by_group', (query) => query.eq('groupId', groupId))
+    .collect();
+  const formerMembers = await Promise.all(
+    formerRows.map(async (member) => {
+      const profile = await ctx.db.get(member.userId);
+      return {
+        id: member.userId,
+        displayName: profile?.displayName ?? profile?.name ?? 'Former member',
+        username: profile?.username,
+        avatarId: profile?.avatarId,
+        joinedAt: member.joinedAt,
+        leftAt: member.leftAt,
+      };
+    }),
+  );
+  return {
+    groupId,
+    data: {
+      ...group,
+      members,
+      formerMembers,
+    },
+  };
+}
+
+export const metadata = query({
+  // Route params may be malformed or local ids; resolve to empty rather than throwing.
+  args: { groupId: v.string() },
+  handler: async (ctx, args) => {
+    const resolved = await loadGroupMetadata(ctx, args.groupId);
+    return resolved ? resolved.data : null;
+  },
+});
+
+export const rosters = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getOptionalUser(ctx);
+    if (!user) return {};
+    const [ownedGroups, memberships] = await Promise.all([
+      ctx.db
+        .query('groups')
+        .withIndex('by_owner', (query) => query.eq('ownerId', user._id))
+        .collect(),
+      ctx.db
+        .query('groupMembers')
+        .withIndex('by_user', (query) => query.eq('userId', user._id))
+        .collect(),
+    ]);
+    const groups = new Map(ownedGroups.map((group) => [group._id, group]));
+    for (const membership of memberships) {
+      if (groups.has(membership.groupId)) continue;
+      const group = await ctx.db.get(membership.groupId);
+      if (group) groups.set(group._id, group);
+    }
+    const activeGroups = [...groups.values()].filter((group) => group.archivedAt === undefined);
+    const loadProfile = createMemberProfileLoader(ctx);
+    const entries = await Promise.all(
+      activeGroups.map(
+        async (group) => [group._id, await loadActiveMembers(ctx, group._id, loadProfile)] as const,
+      ),
+    );
+    return Object.fromEntries(entries) as Record<
+      string,
+      Awaited<ReturnType<typeof loadActiveMembers>>
+    >;
+  },
+});
+
 export const detail = query({
   // Route params may be malformed or local ids; resolve to empty rather than throwing.
   args: { groupId: v.string() },
   handler: async (ctx, args) => {
-    const groupId = ctx.db.normalizeId('groups', args.groupId);
-    if (!groupId) return null;
-    const user = await getOptionalUser(ctx);
-    if (!user) return null;
-    const group = await ctx.db.get(groupId);
-    if (!group || group.archivedAt !== undefined) return null;
-    const membership = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_group_user', (query) => query.eq('groupId', groupId).eq('userId', user._id))
-      .unique();
-    if (!membership) return null;
-    const memberships = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_group', (query) => query.eq('groupId', groupId))
-      .collect();
-    const members = await Promise.all(
-      memberships.map(async (member) => {
-        const profile = await ctx.db.get(member.userId);
-        return {
-          id: member.userId,
-          displayName: profile?.displayName ?? profile?.name ?? 'Finapp user',
-          username: profile?.username,
-          avatarId: profile?.avatarId,
-          gender: profile?.gender,
-          avatarUrl: profile ? await avatarUrlForUser(ctx, profile) : null,
-          role: member.role,
-          joinedAt: member.joinedAt,
-        };
-      }),
-    );
-    // People who left keep their names in expense history.
-    const formerRows = await ctx.db
-      .query('formerGroupMembers')
-      .withIndex('by_group', (query) => query.eq('groupId', groupId))
-      .collect();
-    const formerMembers = await Promise.all(
-      formerRows.map(async (member) => {
-        const profile = await ctx.db.get(member.userId);
-        return {
-          id: member.userId,
-          displayName: profile?.displayName ?? profile?.name ?? 'Former member',
-          username: profile?.username,
-          avatarId: profile?.avatarId,
-          joinedAt: member.joinedAt,
-          leftAt: member.leftAt,
-        };
-      }),
-    );
+    const resolved = await loadGroupMetadata(ctx, args.groupId);
+    if (!resolved) return null;
     const expenses = await ctx.db
       .query('transactions')
-      .withIndex('by_group_occurredAt', (query) => query.eq('groupId', groupId))
-      .collect();
+      .withIndex('by_group_occurredAt', (query) => query.eq('groupId', resolved.groupId))
+      .order('desc')
+      .filter((q) =>
+        q.and(q.eq(q.field('deletedAt'), undefined), q.neq(q.field('status'), 'voided')),
+      )
+      .take(20);
     return {
-      ...group,
-      members,
-      formerMembers,
-      expenses: expenses
-        .filter((expense) => expense.deletedAt === undefined && expense.status !== 'voided')
-        .sort((left, right) => right.occurredAt - left.occurredAt)
-        .slice(0, 20),
+      ...resolved.data,
+      expenses,
     };
   },
 });

@@ -32,7 +32,7 @@ export default function GroupExpensesScreen() {
   const categories = useLocalRecords(userId, 'category');
   const cloudGroupId = String(group?.cloudId ?? group?._id ?? '');
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const groupIds = recordIds(group ?? {});

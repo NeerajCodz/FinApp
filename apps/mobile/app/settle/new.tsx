@@ -45,7 +45,7 @@ export default function NewSettlementScreen() {
   const { group, members, ledger, loading, error: ledgerError, retry } = useGroupLedger(groupId);
   const cloudGroupId = String(group?.cloudId ?? group?._id ?? '');
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const currency = typeof group?.currency === 'string' ? group.currency : '';
