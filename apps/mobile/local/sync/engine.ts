@@ -3,10 +3,13 @@ import { markConflict, nextRetryDelay } from '../outbox/queue';
 import {
   areDependenciesMapped,
   dropRejectedDefault,
+  getLocalRecord,
   listOutbox,
   markOperationSynced,
   markSynced,
+  recordOutboxConflict,
   type LocalEntity,
+  type LocalRecord,
   type ProfileDefaultField,
   type SyncReceipt,
 } from '../repository';
@@ -23,6 +26,13 @@ import { deserializeLocalValue } from '../serialization';
  * the local record they were queued against, so it must never remap that record's id.
  */
 const BULK_OPERATIONS = new Set(['notification.markAllRead']);
+
+/** Maximum automatic retry attempts for transient network/server errors before marking failed. */
+export const MAX_TRANSIENT_RETRIES = 6;
+
+export type SyncOutboxOptions = {
+  resolveConflictRecord?: (entry: OutboxEntry) => Promise<LocalRecord | null>;
+};
 
 /**
  * A default account or category the server refuses because that record is archived or gone.
@@ -67,6 +77,7 @@ export async function syncOutbox(
   userId: string,
   entries: readonly OutboxEntry[],
   send: (entry: OutboxEntry) => Promise<SyncReceipt>,
+  options: SyncOutboxOptions = {},
 ): Promise<SyncResult[]> {
   const results: SyncResult[] = [];
   const candidates = entries.filter((entry) => entry.status === 'pending').slice(0, 25);
@@ -127,26 +138,48 @@ export async function syncOutbox(
           syncErrorCode(error) === 'TRANSACTION_CHANGED'
             ? markConflict('TRANSACTION_CHANGED')
             : undefined;
-        const transient = !conflict && isTransientSyncFailure(error);
         const retryCount = current.retryCount + 1;
-        const retryAfter = transient ? nextRetryDelay(retryCount) : undefined;
         // Known server codes become readable sentences instead of raw Convex errors.
         const safeError = outboxErrorText(error);
-        await updateOutboxStatus(
-          userId,
-          current.localId,
-          conflict ? 'conflict' : 'failed',
-          retryCount,
-          transient ? Date.now() + (retryAfter ?? nextRetryDelay(retryCount)) : null,
-          safeError,
-        );
-        if (recordKey) blockedRecords.add(recordKey);
-        results.push({
-          localId: current.localId,
-          status: conflict ? 'conflict' : 'failed',
-          retryAfter,
-          conflict,
-        });
+        if (conflict) {
+          const localRecord =
+            current.entityType && current.recordId
+              ? await getLocalRecord(userId, current.entityType as LocalEntity, current.recordId)
+              : null;
+          const cloudRecord = options.resolveConflictRecord
+            ? await options.resolveConflictRecord(current).catch(() => null)
+            : null;
+          await recordOutboxConflict(userId, current, {
+            localRecord,
+            cloudRecord,
+            retryCount,
+            lastError: safeError,
+          });
+          if (recordKey) blockedRecords.add(recordKey);
+          results.push({
+            localId: current.localId,
+            status: 'conflict',
+            conflict,
+          });
+        } else {
+          const transient = isTransientSyncFailure(error);
+          const shouldRetry = transient && retryCount < MAX_TRANSIENT_RETRIES;
+          const retryAfter = shouldRetry ? nextRetryDelay(retryCount) : undefined;
+          await updateOutboxStatus(
+            userId,
+            current.localId,
+            shouldRetry ? 'pending' : 'failed',
+            retryCount,
+            retryAfter === undefined ? null : Date.now() + retryAfter,
+            safeError,
+          );
+          if (recordKey) blockedRecords.add(recordKey);
+          results.push({
+            localId: current.localId,
+            status: 'failed',
+            retryAfter,
+          });
+        }
       }
       if (results.length >= 25) break;
     }

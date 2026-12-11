@@ -70,6 +70,7 @@ type RecordRow = {
   clientUpdatedAt?: number;
   cloudUpdatedAt?: number;
   revision?: string;
+  lastCloudRecord?: LocalRecord;
   record: LocalRecord;
 };
 type MappingRow = {
@@ -352,14 +353,25 @@ export async function commitLocalWrite(
               record: relatedRecord,
             } satisfies RecordRow);
           }
+          const existingRow = existing.result as RecordRow | undefined;
+          const preservedCloudRecord =
+            existingRow?.lastCloudRecord ??
+            (existingRow &&
+            existingRow.clientUpdatedAt === undefined &&
+            (existingRow.cloudId !== undefined || existingRow.cloudUpdatedAt !== undefined)
+              ? existingRow.record
+              : undefined);
           records.put({
             key: recordKey(userId, entityType, finalId),
             userId,
             entityType,
             id: finalId,
-            cloudId: typeof record.cloudId === 'string' ? record.cloudId : undefined,
+            cloudId: typeof record.cloudId === 'string' ? record.cloudId : existingRow?.cloudId,
             updatedAt: now,
             clientUpdatedAt: now,
+            cloudUpdatedAt: existingRow?.cloudUpdatedAt,
+            revision: existingRow?.revision,
+            lastCloudRecord: preservedCloudRecord,
             record: localRecord,
           } satisfies RecordRow);
           outbox.add({
@@ -611,6 +623,7 @@ export async function markSynced(
       updatedAt: receipt.updatedAt,
       cloudUpdatedAt: receipt.updatedAt,
       clientUpdatedAt: undefined,
+      lastCloudRecord: undefined,
       revision: receipt.revision,
       record,
     });
@@ -1073,11 +1086,20 @@ export async function resolveConflict(
     const outbox = transaction.objectStore('outbox');
     const request = outbox.index('by-user-status').getAll(IDBKeyRange.only([userId, 'conflict']));
     request.onsuccess = () => {
+      const cloudVersion =
+        typeof conflict.cloud.version === 'number' ? conflict.cloud.version : undefined;
       for (const entry of request.result as OutboxEntry[]) {
         if (entry.entityType !== conflict.entityType || entry.recordId !== conflict.recordId)
           continue;
+        const nextPayload =
+          winner === 'local' &&
+          cloudVersion !== undefined &&
+          typeof entry.payload.expectedVersion === 'number'
+            ? { ...entry.payload, expectedVersion: cloudVersion }
+            : entry.payload;
         outbox.put({
           ...entry,
+          payload: nextPayload,
           status: winner === 'local' ? 'pending' : 'synced',
           nextRetryAt: undefined,
           lastError: undefined,
@@ -1303,6 +1325,192 @@ export async function retryFailedEntry(userId: string, localId: string): Promise
       store.put({ ...entry, status: 'pending', nextRetryAt: undefined, lastError: undefined });
     }
   };
+  await done;
+  notify(userId);
+}
+
+export async function recoverInterruptedSync(userId: string): Promise<void> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('outbox', 'readwrite');
+  const done = transactionComplete(transaction);
+  const store = transaction.objectStore('outbox');
+  const request = store.index('by-user-status').getAll(IDBKeyRange.only([userId, 'syncing']));
+  request.onsuccess = () => {
+    for (const entry of request.result as OutboxEntry[]) {
+      store.put({ ...entry, status: 'pending', nextRetryAt: undefined });
+    }
+  };
+  await done;
+  notify(userId);
+}
+
+export async function recordOutboxConflict(
+  userId: string,
+  entry: OutboxEntry,
+  options: {
+    localRecord?: LocalRecord | null;
+    cloudRecord?: LocalRecord | null;
+    retryCount?: number;
+    lastError?: string;
+  } = {},
+): Promise<void> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['conflicts', 'records', 'outbox'], 'readwrite');
+  const done = transactionComplete(transaction);
+  const conflictsStore = transaction.objectStore('conflicts');
+  const recordsStore = transaction.objectStore('records');
+  const outboxStore = transaction.objectStore('outbox');
+
+  const entryRequest = outboxStore.get(entry.localId);
+  entryRequest.onsuccess = () => {
+    const existingEntry = entryRequest.result as OutboxEntry | undefined;
+    if (existingEntry?.userId === userId) {
+      outboxStore.put({
+        ...existingEntry,
+        status: 'conflict',
+        retryCount: options.retryCount ?? existingEntry.retryCount,
+        nextRetryAt: undefined,
+        lastError: options.lastError ?? existingEntry.lastError,
+      });
+    }
+  };
+
+  if (entry.entityType && entry.recordId) {
+    const { entityType, recordId } = entry;
+    const key = recordKey(userId, entityType, recordId);
+    const existingConflictsRequest = conflictsStore
+      .index('by-user')
+      .getAll(IDBKeyRange.only(userId));
+    const rowRequest = recordsStore.get(key);
+    rowRequest.onsuccess = () => {
+      const row = rowRequest.result as RecordRow | undefined;
+      const existingConflicts =
+        (existingConflictsRequest.result as ConflictRow[] | undefined) ?? [];
+      const openConflict = existingConflicts.find(
+        (conflict) =>
+          conflict.resolvedAt === null &&
+          conflict.entityType === entityType &&
+          conflict.recordId === recordId,
+      );
+      const now = Date.now();
+      const localSnapshot: LocalRecord = options.localRecord ??
+        row?.record ?? { ...entry.payload, id: recordId };
+      const cloudSnapshot: LocalRecord = options.cloudRecord ??
+        openConflict?.cloud ??
+        row?.lastCloudRecord ??
+        row?.record ?? { id: recordId };
+      const localUpdatedAt =
+        entry.clientUpdatedAt ??
+        (typeof localSnapshot.updatedAt === 'number' ? localSnapshot.updatedAt : now);
+      const cloudUpdatedAt =
+        typeof cloudSnapshot.updatedAt === 'number'
+          ? cloudSnapshot.updatedAt
+          : (row?.cloudUpdatedAt ?? now);
+
+      if (openConflict) {
+        conflictsStore.put({
+          ...openConflict,
+          local: openConflict.local,
+          cloud: options.cloudRecord ?? openConflict.cloud,
+          cloudUpdatedAt: options.cloudRecord ? cloudUpdatedAt : openConflict.cloudUpdatedAt,
+        } satisfies ConflictRow);
+      } else {
+        conflictsStore.put({
+          conflictId: `${entityType}:${recordId}:outbox:${entry.localId}`,
+          userId,
+          entityType,
+          recordId,
+          local: localSnapshot,
+          cloud: cloudSnapshot,
+          localUpdatedAt,
+          cloudUpdatedAt,
+          createdAt: now,
+          resolvedAt: null,
+        } satisfies ConflictRow);
+      }
+    };
+  }
+
+  await done;
+  notify(userId);
+}
+
+export async function discardFailedEntry(
+  userId: string,
+  localId: string,
+  cloudRecord?: LocalRecord | null,
+): Promise<void> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['outbox', 'records'], 'readwrite');
+  const done = transactionComplete(transaction);
+  const outboxStore = transaction.objectStore('outbox');
+  const recordsStore = transaction.objectStore('records');
+
+  const entryRequest = outboxStore.get(localId);
+  entryRequest.onsuccess = () => {
+    const entry = entryRequest.result as OutboxEntry | undefined;
+    if (!entry || entry.userId !== userId || entry.status !== 'failed') return;
+    outboxStore.delete(localId);
+    if (!entry.entityType || !entry.recordId) return;
+    const { entityType, recordId } = entry;
+    const queuedRequest = outboxStore
+      .index('by-user-created')
+      .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '\uffff']));
+    const key = recordKey(userId, entityType, recordId);
+    const rowRequest = recordsStore.get(key);
+    rowRequest.onsuccess = () => {
+      const row = rowRequest.result as RecordRow | undefined;
+      if (!row) return;
+      const stillQueued = ((queuedRequest.result as OutboxEntry[] | undefined) ?? []).some(
+        (other) =>
+          other.localId !== localId &&
+          other.entityType === entityType &&
+          other.recordId === recordId &&
+          (other.status === 'pending' ||
+            other.status === 'failed' ||
+            other.status === 'syncing' ||
+            other.status === 'conflict'),
+      );
+      if (stillQueued) return;
+
+      const restored = cloudRecord ?? row.lastCloudRecord;
+      if (restored) {
+        const cleanRecord: LocalRecord = { ...restored, id: recordId };
+        delete cleanRecord.clientUpdatedAt;
+        const restoredUpdatedAt =
+          typeof cleanRecord.updatedAt === 'number'
+            ? cleanRecord.updatedAt
+            : (row.cloudUpdatedAt ?? Date.now());
+        recordsStore.put({
+          ...row,
+          updatedAt: restoredUpdatedAt,
+          cloudUpdatedAt: row.cloudUpdatedAt ?? restoredUpdatedAt,
+          clientUpdatedAt: undefined,
+          lastCloudRecord: undefined,
+          record: cleanRecord,
+        } satisfies RecordRow);
+        return;
+      }
+
+      if (!row.cloudId && row.cloudUpdatedAt === undefined) {
+        recordsStore.delete(key);
+        return;
+      }
+
+      const cleanRecord: LocalRecord = { ...row.record };
+      delete cleanRecord.clientUpdatedAt;
+      recordsStore.put({
+        ...row,
+        clientUpdatedAt: undefined,
+        lastCloudRecord: undefined,
+        record: cleanRecord,
+      } satisfies RecordRow);
+    };
+  };
+
   await done;
   notify(userId);
 }

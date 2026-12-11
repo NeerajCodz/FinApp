@@ -2982,6 +2982,17 @@
   font-size: 0.8rem;
   line-height: 1.4;
 }
+.finance-sync-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--finance-line);
+  border-radius: 12px;
+  padding: 10px 13px;
+  background: var(--finance-bg, var(--finance-panel));
+  font-size: 0.78rem;
+}
 .finance-sync-connection {
   display: inline-flex;
   flex: 0 0 auto;
@@ -2989,6 +3000,9 @@
   gap: 7px;
   color: var(--finance-text);
   font-weight: 600;
+}
+.finance-sync-connection[data-state='online'] {
+  color: var(--finance-lime);
 }
 .finance-sync-connection > span {
   width: 7px;
@@ -3005,39 +3019,140 @@
 }
 .finance-sync-last-synced {
   max-width: 68%;
-  color: var(--finance-text);
+  color: var(--finance-muted);
+  font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 .finance-sync-issues {
   display: grid;
-  gap: 9px;
-  border-top: 1px solid var(--finance-line);
-  padding-top: 11px;
+  gap: 10px;
+  padding-top: 4px;
 }
 .finance-sync-section-title {
   margin: 0;
-  color: var(--finance-text);
-  font-weight: 650;
+  color: var(--finance-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 .finance-sync-issue {
   display: grid;
-  gap: 6px;
+  gap: 11px;
   border: 1px solid var(--finance-line);
-  border-radius: 12px;
-  padding: 11px;
+  border-radius: 14px;
+  padding: 14px;
   background: var(--finance-panel);
+}
+.finance-sync-issue-header {
+  display: grid;
+  gap: 4px;
 }
 .finance-sync-issue-title {
   margin: 0;
   color: var(--finance-text);
+  font-size: 0.92rem;
   font-weight: 600;
+  line-height: 1.3;
 }
 .finance-sync-issue-copy {
   color: var(--finance-muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.finance-sync-issue-meta {
+  color: var(--finance-dim);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.finance-sync-issue-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 2px;
+}
+.finance-sync-issue-actions > .finapp-button {
+  width: 100%;
+}
+.finance-sync-discard-button {
+  border-color: color-mix(in srgb, var(--finapp-destructive) 36%, var(--finance-line)) !important;
+  background: color-mix(in srgb, var(--finapp-destructive) 12%, var(--finance-panel)) !important;
+  color: var(--finapp-destructive) !important;
+}
+.finance-sync-discard-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--finapp-destructive) 18%, var(--finance-panel)) !important;
+}
+.finance-sync-confirm {
+  display: grid;
+  gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--finapp-destructive) 32%, var(--finance-line));
+  border-radius: 10px;
+  padding: 10px;
+  background: color-mix(in srgb, var(--finapp-destructive) 8%, var(--finance-panel));
+}
+.finance-sync-confirm-copy {
+  color: var(--finance-text);
   font-size: 0.78rem;
   line-height: 1.4;
+}
+.finance-sync-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.finance-sync-diff-col {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--finance-line);
+  border-radius: 10px;
+  padding: 10px 11px;
+  background: var(--finance-bg, var(--finance-panel-raise));
+}
+.finance-sync-diff-col-head {
+  display: grid;
+  gap: 2px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--finance-line);
+}
+.finance-sync-diff-col-head > strong {
+  color: var(--finance-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.finance-sync-diff-col-head > span {
+  color: var(--finance-dim);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.finance-sync-diff-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.finance-sync-diff-row {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.finance-sync-diff-row > dt {
+  color: var(--finance-dim);
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+.finance-sync-diff-row > dd {
+  margin: 0;
+  color: var(--finance-text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.35;
   overflow-wrap: anywhere;
+}
+.finance-sync-diff-row > dd[data-numeric='true'] {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 .finance-sync-conflict-actions {
   display: flex;

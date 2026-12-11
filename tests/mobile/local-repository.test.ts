@@ -23,7 +23,11 @@ import * as Crypto from 'expo-crypto';
 import * as repo from '../../apps/mobile/local/repository';
 import { commitLocalWrite } from '../../apps/mobile/local/commands';
 import { createOutboxEntry } from '../../apps/mobile/local/outbox/queue';
-import { rejectedDefault, syncOutbox } from '../../apps/mobile/local/sync/engine';
+import {
+  MAX_TRANSIENT_RETRIES,
+  rejectedDefault,
+  syncOutbox,
+} from '../../apps/mobile/local/sync/engine';
 import { pullStart, revisionCursor } from '../../apps/mobile/local/sync/pull';
 import { repairAccountSnapshots } from '../../apps/mobile/local/sync/accounts';
 import { transactionRelatedRecords } from '../../apps/mobile/local/sync/transaction-page';
@@ -807,7 +811,7 @@ describe('local financial repository', () => {
       throw new Error('Network request failed');
     });
     const [transientState] = await repo.listOutbox(userId);
-    expect(transientState?.status).toBe('failed');
+    expect(transientState?.status).toBe('pending');
     expect(transientState?.nextRetryAt).toBeGreaterThan(Date.now());
 
     const rejected = await makePending('rejected');
@@ -828,7 +832,7 @@ describe('local financial repository', () => {
     expect(manuallyRetried?.lastError).toBeUndefined();
     expect(
       (await repo.listOutbox(userId)).find((entry) => entry.localId === transient.localId)?.status,
-    ).toBe('failed');
+    ).toBe('pending');
   });
 
   it('reconciles split rows received before the transaction ID mapping exists', async () => {
@@ -1242,5 +1246,176 @@ describe('local financial repository', () => {
       field: 'defaultAccountId',
       id: 'a',
     });
+  });
+
+  it('transitions transient failures to failed after MAX_TRANSIENT_RETRIES and materializes TRANSACTION_CHANGED conflicts', async () => {
+    const userId = 'user-sync-recovery';
+    let now = 3_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+    const cappedEntry = createOutboxEntry(
+      'transaction.create',
+      { title: 'Capped tx', amountMinor: 500n },
+      'mut-mobile-capped',
+      { entityType: 'transaction', recordId: 'local-capped' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      { id: 'local-capped', title: 'Capped tx', occurredAt: now, amountMinor: 500n },
+      cappedEntry,
+    );
+
+    for (let attempt = 1; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
+      const current = (await repo.listOutbox(userId)).find(
+        (entry) => entry.localId === cappedEntry.localId,
+      )!;
+      await syncOutbox(userId, [current], async () => {
+        throw new Error('503 Service Unavailable');
+      });
+      const after = (await repo.listOutbox(userId)).find(
+        (entry) => entry.localId === cappedEntry.localId,
+      )!;
+      if (attempt < MAX_TRANSIENT_RETRIES) {
+        expect(after.status).toBe('pending');
+        now = (after.nextRetryAt ?? now) + 1;
+      } else {
+        expect(after.status).toBe('failed');
+        expect(after.nextRetryAt).toBeUndefined();
+      }
+    }
+
+    // TRANSACTION_CHANGED creates an unresolved conflict row matching status.conflicts
+    await repo.upsertCloudPage(userId, 'transaction', [
+      {
+        _id: 'cloud-mobile-conflict',
+        title: 'Airport taxi',
+        amountMinor: 4000n,
+        occurredAt: 100,
+        version: 1,
+        updatedAt: 100,
+      },
+    ]);
+    const conflictEntry = createOutboxEntry(
+      'transaction.update',
+      { id: 'cloud-mobile-conflict', amountMinor: 4850n, expectedVersion: 1 },
+      'mut-mobile-conflict',
+      { entityType: 'transaction', recordId: 'cloud-mobile-conflict' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'cloud-mobile-conflict',
+        _id: 'cloud-mobile-conflict',
+        title: 'Airport taxi',
+        amountMinor: 4850n,
+        occurredAt: 100,
+        version: 1,
+      },
+      conflictEntry,
+    );
+    await syncOutbox(
+      userId,
+      [conflictEntry],
+      async () => {
+        throw Object.assign(new Error('TRANSACTION_CHANGED'), {
+          data: { code: 'TRANSACTION_CHANGED' },
+        });
+      },
+      {
+        resolveConflictRecord: async () => ({
+          _id: 'cloud-mobile-conflict',
+          title: 'Airport taxi',
+          amountMinor: 4500n,
+          occurredAt: 100,
+          version: 2,
+          updatedAt: 200,
+        }),
+      },
+    );
+
+    const status = await repo.getLocalSyncStatus(userId);
+    const unresolved = (await repo.readConflicts(userId)).filter((c) => c.resolvedAt === null);
+    expect(status.conflicts).toBe(1);
+    expect(unresolved).toHaveLength(1);
+    expect(unresolved[0]).toMatchObject({
+      entityType: 'transaction',
+      recordId: 'cloud-mobile-conflict',
+      localRecord: expect.objectContaining({ amountMinor: 4850n }),
+      cloudRecord: expect.objectContaining({ amountMinor: 4500n, version: 2 }),
+    });
+
+    await repo.resolveConflict(userId, unresolved[0]!.id, 'local');
+    const requeued = (await repo.listOutbox(userId)).find(
+      (entry) => entry.localId === conflictEntry.localId,
+    );
+    expect(requeued?.status).toBe('pending');
+    expect(
+      requeued ? deserializeLocalValue<{ expectedVersion?: number }>(requeued.payload) : undefined,
+    ).toMatchObject({ expectedVersion: 2 });
+  });
+
+  it('discards failed edits by restoring last cloud state and discards failed creates by deleting local record', async () => {
+    const userId = 'user-mobile-discard';
+    await repo.upsertCloudPage(userId, 'transaction', [
+      {
+        _id: 'cloud-edit-1',
+        title: 'Cloud original',
+        amountMinor: 2500n,
+        occurredAt: 50,
+        updatedAt: 50,
+      },
+    ]);
+    const editEntry = createOutboxEntry(
+      'transaction.update',
+      { id: 'cloud-edit-1', title: 'Bad local edit', amountMinor: 9900n },
+      'mut-mobile-discard-edit',
+      { entityType: 'transaction', recordId: 'cloud-edit-1' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'cloud-edit-1',
+        _id: 'cloud-edit-1',
+        title: 'Bad local edit',
+        amountMinor: 9900n,
+        occurredAt: 50,
+      },
+      editEntry,
+    );
+    await syncOutbox(userId, [editEntry], async () => {
+      throw Object.assign(new Error('INVALID_ACCOUNT'), { data: { code: 'INVALID_ACCOUNT' } });
+    });
+    expect((await repo.getLocalSyncStatus(userId)).failed).toBe(1);
+
+    await repo.discardFailedEntry(userId, editEntry.localId);
+    expect((await repo.getLocalSyncStatus(userId)).failed).toBe(0);
+    expect(await repo.getLocalRecord(userId, 'transaction', 'cloud-edit-1')).toMatchObject({
+      title: 'Cloud original',
+      amountMinor: 2500n,
+    });
+
+    const createEntry = createOutboxEntry(
+      'transaction.create',
+      { title: 'Local only tx', amountMinor: 1200n },
+      'mut-mobile-discard-create',
+      { entityType: 'transaction', recordId: 'local-only-discard' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      { id: 'local-only-discard', title: 'Local only tx', amountMinor: 1200n, occurredAt: 60 },
+      createEntry,
+    );
+    await syncOutbox(userId, [createEntry], async () => {
+      throw Object.assign(new Error('INVALID_AMOUNT'), { data: { code: 'INVALID_AMOUNT' } });
+    });
+    expect((await repo.getLocalSyncStatus(userId)).failed).toBe(1);
+
+    await repo.discardFailedEntry(userId, createEntry.localId);
+    expect((await repo.getLocalSyncStatus(userId)).failed).toBe(0);
+    expect(await repo.getLocalRecord(userId, 'transaction', 'local-only-discard')).toBeNull();
   });
 });
