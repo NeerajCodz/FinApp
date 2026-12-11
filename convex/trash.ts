@@ -18,6 +18,7 @@ import {
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { getOptionalUser, requireUser } from './shared/auth';
+import { deleteStorageIfUnused } from './shared/storage';
 import { recordSyncChange } from './sync/common';
 import { formatMinor } from './shared/money';
 import { foldBudgets } from './categories/fromBudgets';
@@ -524,9 +525,8 @@ async function purgeTransaction(
       undefined,
       now,
     );
-    if (await ctx.db.system.get('_storage', receipt.storageId))
-      await ctx.storage.delete(receipt.storageId);
     await ctx.db.delete(receipt._id);
+    await deleteStorageIfUnused(ctx, receipt.storageId);
   }
   await recordSyncChange(ctx, userId, 'transactions', String(transaction._id), now, undefined, now);
   await ctx.db.delete(transaction._id);

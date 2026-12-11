@@ -3,6 +3,7 @@ import type { MutationCtx } from '../_generated/server';
 import type { Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { requireUser } from '../shared/auth';
+import { deleteStorageIfUnused, storageInUse } from '../shared/storage';
 import { validateVoiceMetadata, validVoiceDuration } from '../shared/voice';
 import { validateBillImageMetadata } from '../groups/domain';
 import { advanceReadPointer, CHAT_PIN_LIMIT, chatReactionEmoji, clearTyping } from '../shared/chat';
@@ -131,24 +132,14 @@ export const sendImage = mutation({
       upload.usedAt !== undefined
     )
       throw new Error('INVALID_UPLOAD_TICKET');
-    const metadata = await ctx.storage.getMetadata(storageId);
+    if (await storageInUse(ctx, storageId)) throw new Error('IMAGE_ALREADY_ATTACHED');
+    const metadata = await ctx.db.system.get('_storage', storageId);
     if (!metadata) throw new Error('INVALID_IMAGE');
     const mimeType = validateBillImageMetadata(metadata);
     if (!mimeType) {
-      await ctx.storage.delete(storageId);
+      await deleteStorageIfUnused(ctx, storageId);
       throw new Error('INVALID_IMAGE');
     }
-    const [existingDirect, existingGroup] = await Promise.all([
-      ctx.db
-        .query('directMessages')
-        .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-        .unique(),
-      ctx.db
-        .query('groupMessages')
-        .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-        .unique(),
-    ]);
-    if (existingDirect || existingGroup) throw new Error('IMAGE_ALREADY_ATTACHED');
     const createdAt = Date.now();
     const messageId = await ctx.db.insert('directMessages', {
       conversationId,
@@ -189,23 +180,13 @@ export const sendVoice = mutation({
       upload.usedAt !== undefined
     )
       throw new Error('INVALID_UPLOAD_TICKET');
+    if (await storageInUse(ctx, storageId)) throw new Error('VOICE_ALREADY_ATTACHED');
     const metadata = await ctx.db.system.get('_storage', storageId);
     const mimeType = metadata ? validateVoiceMetadata(metadata) : null;
     if (!metadata || !mimeType || !validVoiceDuration(durationMs)) {
-      if (metadata) await ctx.storage.delete(storageId);
+      if (metadata) await deleteStorageIfUnused(ctx, storageId);
       throw new Error('INVALID_VOICE_MESSAGE');
     }
-    const [existingDirect, existingGroup] = await Promise.all([
-      ctx.db
-        .query('directMessages')
-        .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-        .unique(),
-      ctx.db
-        .query('groupMessages')
-        .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-        .unique(),
-    ]);
-    if (existingDirect || existingGroup) throw new Error('VOICE_ALREADY_ATTACHED');
     const createdAt = Date.now();
     const messageId = await ctx.db.insert('directMessages', {
       conversationId,
