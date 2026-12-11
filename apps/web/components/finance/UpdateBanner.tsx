@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { updateRequired } from '@finapp/ui/version';
@@ -10,7 +11,21 @@ import { updateRequired } from '@finapp/ui/version';
  */
 export function UpdateBanner() {
   const backend = useQuery(api.system.info, {});
-  if (updateRequired('web', backend) !== true) return null;
+  const isVisible = updateRequired('web', backend) === true;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (!isVisible) {
+      document.documentElement.removeAttribute('data-update-banner');
+      return;
+    }
+    document.documentElement.setAttribute('data-update-banner', 'visible');
+    return () => {
+      document.documentElement.removeAttribute('data-update-banner');
+    };
+  }, [isVisible]);
+
+  if (!isVisible) return null;
   return (
     <div className="finance-update-banner" role="alert">
       <span>A newer version of Finapp is available.</span>

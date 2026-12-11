@@ -84,9 +84,20 @@
   color: var(--finapp-foreground-subtle);
 }
 
-.searchBox:focus-within {
-  border-color: var(--finapp-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--finapp-primary) 20%, transparent);
+.searchBox:has(:focus-visible) {
+  border-color: var(--finapp-focus-ring-color);
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+@supports not selector(:has(*)) {
+  .searchBox:focus-within {
+    border-color: var(--finapp-focus-ring-color);
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
 }
 
 .searchBox input {
@@ -97,6 +108,10 @@
   background: transparent;
   color: var(--finapp-foreground);
   font: inherit;
+}
+
+.searchBox input:focus-visible {
+  outline: none;
 }
 
 .searchBox input::placeholder {

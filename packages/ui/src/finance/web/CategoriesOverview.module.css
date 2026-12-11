@@ -43,6 +43,20 @@
   background: var(--finance-panel, #111311);
   color: var(--finance-muted, #9da19c);
 }
+.search:has(:focus-visible) {
+  border-color: var(--finapp-focus-ring-color);
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+@supports not selector(:has(*)) {
+  .search:focus-within {
+    border-color: var(--finapp-focus-ring-color);
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
+}
 .search input {
   min-width: 0;
   width: 100%;
@@ -55,6 +69,7 @@
 }
 .search input:focus-visible {
   box-shadow: none;
+  outline: none;
 }
 .actions button {
   display: inline-flex;

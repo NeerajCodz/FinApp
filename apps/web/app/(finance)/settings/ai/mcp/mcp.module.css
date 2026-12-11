@@ -133,6 +133,22 @@
   color: var(--finapp-foreground-muted);
 }
 
+.search:has(:focus-visible) {
+  border-color: var(--finapp-focus-ring-color);
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+@supports not selector(:has(*)) {
+  .search:focus-within {
+    border-color: var(--finapp-focus-ring-color);
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
+}
+
 .search input {
   flex: 1;
   min-width: 0;
@@ -141,6 +157,10 @@
   background: transparent;
   color: var(--finapp-foreground);
   font: inherit;
+}
+
+.search input:focus-visible {
+  outline: none;
 }
 
 .domain {

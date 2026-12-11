@@ -49,6 +49,18 @@
   --finapp-font-brand: 'Space Grotesk', 'Avenir Next', sans-serif;
   --finapp-font-sans: 'Manrope', system-ui, sans-serif;
   --finapp-font-ai: 'Source Serif 4', Georgia, serif;
+  /* Focus-ring tokens derived from --finapp-ring (WCAG 2.2 SC 2.4.7 / G195). */
+  --finapp-focus-ring-width: 2px;
+  --finapp-focus-ring-offset: 2px;
+  --finapp-focus-ring-color: var(--finapp-ring);
+  --finapp-focus-ring-halo: color-mix(in srgb, var(--finapp-ring) 22%, transparent);
+  /* Static chrome offsets for scroll-padding (WCAG 2.2 SC 2.4.11 / C43). */
+  --finapp-chrome-top-offset: 24px;
+  --finapp-chrome-bottom-offset: 180px;
+}
+
+:root[data-update-banner='visible'] {
+  --finapp-chrome-top-offset: 84px;
 }
 
 /* The brand face is for branding, headings, numbers on display and primary actions. */
@@ -78,6 +90,8 @@
   line-height: 1.5;
   color-scheme: light dark;
   -webkit-font-smoothing: antialiased;
+  --finapp-focus-ring-color: var(--finapp-ring);
+  --finapp-focus-ring-halo: color-mix(in srgb, var(--finapp-ring) 22%, transparent);
 }
 
 .finapp-ui-root[data-theme='light'] {
@@ -297,9 +311,26 @@
 
 .finapp-input:focus-visible,
 .finapp-input:focus {
-  border-color: var(--finapp-ring);
-  outline: 2px solid color-mix(in srgb, var(--finapp-ring) 35%, transparent);
+  border-color: var(--finapp-focus-ring-color);
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
   outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+.finapp-input-group:has(:focus-visible) {
+  border-color: var(--finapp-focus-ring-color) !important;
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+@supports not selector(:has(*)) {
+  .finapp-input-group:focus-within {
+    border-color: var(--finapp-focus-ring-color) !important;
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
 }
 
 .finapp-input[aria-invalid='true'],
@@ -1034,6 +1065,15 @@
 }
 
 @media (max-width: 790px) {
+  :root {
+    --finapp-chrome-top-offset: 80px;
+    --finapp-chrome-bottom-offset: calc(144px + env(safe-area-inset-bottom));
+  }
+
+  :root[data-update-banner='visible'] {
+    --finapp-chrome-top-offset: 120px;
+  }
+
   /* A solid bar (nothing shows through it); tabs share the width around the + button. */
   .finapp-mobile-finance-nav {
     position: fixed;
