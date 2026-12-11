@@ -6,6 +6,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import {
   CalendarClock,
+  CloudOff,
   Landmark,
   List,
   ReceiptText,
@@ -17,10 +18,12 @@ import {
   Wallet,
 } from 'lucide-react-native';
 import {
+  OfflineStateNotice,
   SettingsGroup,
   SettingsHero,
   SettingsIconButton,
   SettingsScreen,
+  resolveOnlineQueryState,
 } from '@finapp/ui/finance';
 import { Text, useTheme } from '@finapp/ui/native';
 import { toast } from '@/lib/toast';
@@ -63,7 +66,7 @@ function remaining(purgeAt: number | null) {
 }
 
 export default function TrashScreen() {
-  const { userId, isConnected } = useLocalSync();
+  const { userId, isConnected, retryNow } = useLocalSync();
   const live = Boolean(userId && isConnected);
   const { tokens } = useTheme();
   const data = useQuery(api.trash.list, live ? {} : 'skip');
@@ -71,7 +74,12 @@ export default function TrashScreen() {
   const purge = useMutation(api.trash.purge);
   const empty = useMutation(api.trash.empty);
   const [filter, setFilter] = React.useState<Kind | 'all'>('all');
-  const items = data?.items ?? [];
+  const trashState = resolveOnlineQueryState({
+    isConnected,
+    data,
+    isEmpty: (value) => value.items.length === 0,
+  });
+  const items = trashState === 'ready' ? (data?.items ?? []) : [];
   const visible = filter === 'all' ? items : items.filter((item) => item.kind === filter);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
@@ -104,15 +112,29 @@ export default function TrashScreen() {
       }
     >
       <SettingsHero
-        icon={<Trash2 size={22} color={tokens.primary} />}
-        title={
-          items.length
-            ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in Trash`
-            : 'Trash is empty'
+        icon={
+          trashState === 'offline' ? (
+            <CloudOff size={22} color={tokens.foregroundMuted} />
+          ) : (
+            <Trash2 size={22} color={tokens.primary} />
+          )
         }
-        description="Restore brings an item back exactly as it was. Chat messages aren’t kept in Trash."
+        title={
+          trashState === 'offline'
+            ? 'Trash unavailable offline'
+            : trashState === 'loading'
+              ? 'Loading Trash…'
+              : items.length
+                ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in Trash`
+                : 'Trash is empty'
+        }
+        description={
+          trashState === 'offline'
+            ? 'Your deleted items are safe in the cloud. Connect to the internet to view, restore, or permanently delete them.'
+            : 'Restore brings an item back exactly as it was. Chat messages aren’t kept in Trash.'
+        }
         action={
-          items.length ? (
+          trashState === 'ready' && items.length ? (
             <Pressable
               accessibilityRole="button"
               onPress={() =>
@@ -164,17 +186,23 @@ export default function TrashScreen() {
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 6 }}
+        style={!isConnected ? { opacity: 0.5 } : undefined}
       >
         {(['all', 'transaction', 'account', 'category', 'goal', 'recurring', 'list'] as const).map(
           (kind) => {
-            const active = filter === kind;
+            const active = isConnected && filter === kind;
             const count =
-              kind === 'all' ? items.length : items.filter((item) => item.kind === kind).length;
+              trashState === 'offline' || trashState === 'loading'
+                ? '—'
+                : kind === 'all'
+                  ? items.length
+                  : items.filter((item) => item.kind === kind).length;
             return (
               <Pressable
                 key={kind}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ selected: active, disabled: !isConnected }}
+                disabled={!isConnected}
                 onPress={() => setFilter(kind)}
                 style={{
                   height: 36,
@@ -223,10 +251,15 @@ export default function TrashScreen() {
         )}
       </ScrollView>
       <SettingsGroup>
-        {data === undefined ? (
-          <Text style={{ padding: 16, color: tokens.foregroundMuted }}>
-            {live ? 'Loading…' : 'Connect to the internet to open Trash.'}
-          </Text>
+        {trashState === 'offline' ? (
+          <OfflineStateNotice
+            title="You are offline"
+            description="Trash needs an internet connection to load deleted items."
+            onRetry={retryNow}
+            compact
+          />
+        ) : trashState === 'loading' ? (
+          <Text style={{ padding: 16, color: tokens.foregroundMuted }}>Loading…</Text>
         ) : visible.length ? (
           visible.map((item) => {
             const Icon = ICON[item.kind as Kind] ?? Trash2;
