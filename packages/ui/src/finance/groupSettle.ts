@@ -8,6 +8,14 @@ import { allocateParticipants, simplifyDebts } from '@convex/splits/domain';
 export type BalanceMap = Record<string, bigint>;
 export type SettleTransfer = { fromUserId: string; toUserId: string; amountMinor: bigint };
 export type SettleDirection = 'pay' | 'receive';
+export type SettlePerson = {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
+  avatarId?: string;
+  /** Set for members who left or were removed. */
+  leftAt?: number;
+};
 
 /** Maximum length of an optional settlement note; mirrors the server limit. */
 export const SETTLEMENT_NOTE_MAX = 280;

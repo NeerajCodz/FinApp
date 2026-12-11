@@ -19,14 +19,19 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Button, Sheet, StatusPill, Switch } from '@finapp/ui/web';
-import { formatMinor } from '@convex/shared/money';
+import { formDateLabel } from '../datetime';
 import type { AllocationTone, GroupExpenseMethod } from '../groupExpenseDraft';
-import type { ExpenseComposer } from '../useExpenseComposer';
+import { formatMinorSafe } from '../money';
+import {
+  splitMethodMeta,
+  useGroupExpenseFormViewModel,
+  type GroupExpenseFormScreenProps,
+} from '../useGroupExpenseFormViewModel';
 import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
 import { PersonAvatar, Tile } from './GroupUI';
 import { LineItemsEditor } from './LineItems';
-import { ReceiptReviewNotice, type ReceiptReview } from './ReceiptScan';
+import { ReceiptReviewNotice } from './ReceiptScan';
 import {
   AmountRow,
   ChipRow,
@@ -40,121 +45,69 @@ import {
   ExtraTiles,
   QuickFormHeader,
   QuickFormLayout,
-  type AttachSource,
-  type QuickAttachment,
   TypeSegment,
   quickFormStyles as s,
 } from './QuickForm';
-import { formDateLabel } from './TransactionFormScreen';
 
-export type { GroupExpenseMethod } from '../groupExpenseDraft';
-export type GroupExpenseGroupOption = { id: string; name: string; currency?: string };
-export type GroupExpenseAccountOption = { id: string; name: string };
-export type GroupExpenseMemberOption = {
-  userId: string;
-  name: string;
-  avatarId?: string;
-  avatarUrl?: string | null;
-};
-export type GroupExpenseShare = { userId: string; amountMinor: bigint };
-export type GroupExpenseCategoryOption = {
-  id: string;
-  name: string;
-  icon?: string;
-  color?: string;
-};
-export type GroupExpenseFormScreenProps = {
-  signedIn: boolean;
-  mode?: 'create' | 'edit';
-  loading?: boolean;
-  dataError?: string;
-  unavailableMessage?: string;
-  onRetry?: () => void;
-  fixedGroupId?: string;
-  groups: readonly GroupExpenseGroupOption[];
-  selectedGroupId: string;
-  groupName?: string;
-  groupIcon?: string;
-  groupColor?: string;
-  currency: string;
-  accounts: readonly GroupExpenseAccountOption[];
-  /** The expense stays on its creator's account (an admin editing someone else's expense). */
-  accountLocked?: boolean;
-  categories?: readonly GroupExpenseCategoryOption[];
-  members: readonly GroupExpenseMemberOption[];
-  currentUserId?: string | null;
-  composer: ExpenseComposer;
-  /**
-   * New expenses are recorded with you as the payer (that is what the server accepts when
-   * adding). Choosing someone else, or several payers, is available when editing.
-   */
-  payerEditable: boolean;
-  offline?: boolean;
-  error?: string;
-  saving?: boolean;
-  onGroupChange?: (id: string) => void;
-  onSubmit: () => void;
-  onBack: () => void;
-  onCreateGroup?: () => void;
-  onSignIn?: () => void;
-  /** Leaves the split for a personal expense / income / transfer (create mode). */
-  onSwitchType?: (type: 'expense' | 'income' | 'transfer') => void;
-  /** Opens a picker for a photo or file attachment; the Attach tile shows only with it. */
-  onAttach?: (source: AttachSource) => void;
-  /** Picked (pending) and attached files. */
-  attachments?: readonly QuickAttachment[];
-  onRemoveAttachment?: (key: string) => void;
-  onOpenAttachment?: (item: QuickAttachment) => void;
-  /** The "AI scan" button (receipt scan prefill). */
-  receiptScan?: React.ReactNode;
-  /** What a receipt scan was unsure about; highlights those fields. */
-  review?: ReceiptReview | null;
-  onDismissReview?: () => void;
+export type {
+  GroupExpenseAccountOption,
+  GroupExpenseCategoryOption,
+  GroupExpenseFormScreenProps,
+  GroupExpenseGroupOption,
+  GroupExpenseMemberOption,
+  GroupExpenseMethod,
+  GroupExpenseShare,
+} from '../useGroupExpenseFormViewModel';
+
+const splitMethodIcons: Record<GroupExpenseMethod, typeof Equal> = {
+  equal: Equal,
+  exact: SlidersHorizontal,
+  percentage: Percent,
+  shares: ChartColumn,
+  itemized: ReceiptText,
 };
 
 export const splitMethods: readonly {
   value: GroupExpenseMethod;
   label: string;
   Icon: typeof Equal;
-}[] = [
-  { value: 'equal', label: 'Equal', Icon: Equal },
-  { value: 'exact', label: 'Exact', Icon: SlidersHorizontal },
-  { value: 'percentage', label: 'Percent', Icon: Percent },
-  { value: 'shares', label: 'Shares', Icon: ChartColumn },
-  { value: 'itemized', label: 'By item', Icon: ReceiptText },
-];
+}[] = splitMethodMeta.map((item) => ({ ...item, Icon: splitMethodIcons[item.value] }));
 
 export function allocationTone(tone: AllocationTone) {
   return tone === 'positive' ? 'income' : tone === 'warning' ? 'warning' : 'destructive';
 }
 
-function money(value: bigint | null | undefined, currency: string): string {
-  if (value === null || value === undefined) return '—';
-  try {
-    return formatMinor(value, currency);
-  } catch {
-    return value.toString();
-  }
-}
-
-type SheetKind = 'group' | 'paid' | 'split' | 'category' | 'account' | 'date' | null;
-
 export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
   const c = p.composer;
-  const [sheet, setSheet] = React.useState<SheetKind>(null);
-  const [tried, setTried] = React.useState(false);
-  const [extras, setExtras] = React.useState({ note: false, merchant: false });
-  const heading = p.mode === 'edit' ? 'Edit' : 'New expense';
-  const memberById = (id: string) => p.members.find((member) => member.userId === id);
-  const nameOf = (id: string) =>
-    id === p.currentUserId ? 'You' : (memberById(id)?.name ?? 'Member');
+  const vm = useGroupExpenseFormViewModel(p);
+  const {
+    heading,
+    blocked,
+    blockedMessage,
+    groupReady,
+    selectedGroup,
+    category,
+    account,
+    methodMeta,
+    flagged,
+    showNote,
+    showMerchant,
+    err,
+    people,
+    shareOf,
+    payerLabel,
+    firstPayer,
+    attachments,
+    submitDisabled,
+    submitLabel,
+    sheet,
+    setSheet,
+    tried,
+    toggleExtra,
+    submit,
+  } = vm;
 
-  if (!p.signedIn || p.loading || p.dataError || p.unavailableMessage) {
-    const text = !p.signedIn
-      ? 'Sign in to split an expense.'
-      : p.loading
-        ? 'Loading…'
-        : (p.dataError ?? p.unavailableMessage ?? '');
+  if (blocked) {
     return (
       <QuickFormLayout
         header={<QuickFormHeader title={heading} onClose={p.onBack} />}
@@ -169,44 +122,20 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         }
       >
         <p role={p.loading ? 'status' : 'alert'} className={s.muted}>
-          {text}
+          {blockedMessage}
         </p>
       </QuickFormLayout>
     );
   }
 
-  const groupReady = Boolean(p.selectedGroupId);
-  const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
-  const category = p.categories?.find((item) => item.id === c.categoryId);
-  const account = p.accounts.find((item) => item.id === c.accountId);
-  const method = splitMethods.find((item) => item.value === c.method) ?? splitMethods[0]!;
-  const flagged = (field: ReceiptReview['fields'][number]) =>
-    Boolean(p.review?.fields.includes(field));
-  const showNote = extras.note || Boolean(c.note);
-  const showMerchant = extras.merchant || Boolean(c.merchant);
-  const err = (key: keyof ExpenseComposer['stepErrors']) =>
-    tried && groupReady ? c.stepErrors[key] : '';
-  const people = c.participantIds.map((id) => ({
-    userId: id,
-    name: memberById(id)?.name ?? 'Member',
-    avatarId: memberById(id)?.avatarId,
-    avatarUrl: memberById(id)?.avatarUrl,
-  }));
-  const shareOf = (id: string) => c.draft.preview.find((row) => row.userId === id)?.amountMinor;
-  const payerLabel =
-    c.payerIds.length > 1 ? `${c.payerIds.length} payers` : nameOf(c.payerIds[0] ?? '');
-  const firstPayer = memberById(c.payerIds[0] ?? '');
-  const MethodIcon = method.Icon;
-  const attachments = p.attachments ?? [];
+  const MethodIcon = splitMethodIcons[methodMeta.value];
 
   return (
     <>
       <QuickFormLayout
         onSubmit={(event) => {
           event.preventDefault();
-          if (p.saving || !groupReady) return;
-          if (c.validation) setTried(true);
-          else p.onSubmit();
+          submit();
         }}
         header={<QuickFormHeader title={heading} onClose={p.onBack} />}
         footer={
@@ -216,11 +145,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             {tried && groupReady && c.validation && !p.error ? (
               <InlineError text={c.validation} />
             ) : null}
-            <PrimaryAction
-              submit
-              label={p.saving ? 'Saving…' : p.mode === 'edit' ? 'Review' : 'Add expense'}
-              disabled={p.saving || !groupReady}
-            />
+            <PrimaryAction submit label={submitLabel} disabled={submitDisabled} />
           </>
         }
       >
@@ -254,7 +179,9 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           disabled={p.saving}
           flagged={flagged('amount') || flagged('currency')}
           error={err('amount')}
-          total={c.itemize ? money(c.draft.totalMinor ?? 0n, p.currency || 'INR') : undefined}
+          total={
+            c.itemize ? formatMinorSafe(c.draft.totalMinor ?? 0n, p.currency || 'INR') : undefined
+          }
         />
         <input
           className={s.input}
@@ -303,7 +230,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           <FieldChip
             label="Split"
             icon={<MethodIcon size={18} />}
-            value={`${method.label} · ${c.participantIds.length}`}
+            value={`${methodMeta.label} · ${c.participantIds.length}`}
             placeholder="Split"
             invalid={Boolean(err('split'))}
             disabled={!groupReady}
@@ -361,14 +288,14 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             label="Notes"
             icon={NotebookPen}
             active={showNote}
-            onPress={() => setExtras((x) => ({ ...x, note: !x.note }))}
+            onPress={() => toggleExtra('note')}
           />
           <ExtraTile
             label="Merchant"
             icon={Store}
             active={showMerchant}
             tone={flagged('merchant') && !showMerchant ? 'warning' : undefined}
-            onPress={() => setExtras((x) => ({ ...x, merchant: !x.merchant }))}
+            onPress={() => toggleExtra('merchant')}
           />
           <ExtraTile
             label="Items"
@@ -393,7 +320,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
                     type="button"
                     role="checkbox"
                     aria-checked={included}
-                    aria-label={`${member.name}${included ? `, ${money(share, p.currency)}` : ''}`}
+                    aria-label={`${member.name}${included ? `, ${formatMinorSafe(share, p.currency)}` : ''}`}
                     className={s.member}
                     disabled={p.saving}
                     onClick={() => c.toggleParticipant(member.userId, !included)}
@@ -409,7 +336,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
                     <span>
                       {member.userId === p.currentUserId ? 'You' : member.name.split(' ')[0]}
                     </span>
-                    <small>{included ? money(share, p.currency) : '—'}</small>
+                    <small>{included ? formatMinorSafe(share, p.currency) : '—'}</small>
                   </button>
                 );
               })}
@@ -550,7 +477,7 @@ function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
   if (!p.payerEditable)
     return (
       <div className={s.stack}>
-        <strong>You paid {money(c.draft.totalMinor, p.currency)}</strong>
+        <strong>You paid {formatMinorSafe(c.draft.totalMinor, p.currency)}</strong>
         <p className={s.muted}>Change the payer after saving, with Edit.</p>
       </div>
     );
@@ -698,7 +625,7 @@ function SplitEditor({ p }: { p: GroupExpenseFormScreenProps }) {
                 </>
               ) : null}
               <span className={s.rowAmount}>
-                {included ? money(shareOf(member.userId), p.currency) : '—'}
+                {included ? formatMinorSafe(shareOf(member.userId), p.currency) : '—'}
               </span>
             </div>
           );
