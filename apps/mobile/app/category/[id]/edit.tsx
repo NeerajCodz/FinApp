@@ -8,6 +8,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import { parseMinor } from '@/lib/money';
 import type { LocalRecord } from '@/local/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 type Category = LocalRecord & {
   name?: string;
   icon?: string;
@@ -183,7 +184,7 @@ export default function EditCategoryScreen() {
       }
       router.replace(`/category/${encodeURIComponent(routeId)}` as never);
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this category.');
+      setFormError(describeSyncError(cause, 'Could not update this category.'));
     } finally {
       setPending(false);
     }

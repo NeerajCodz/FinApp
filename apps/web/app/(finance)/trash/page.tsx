@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { SettingsGroup, SettingsHero, SettingsIconButton, SettingsShell } from '@finapp/ui/finance';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import styles from './trash.module.css';
 
@@ -42,16 +43,7 @@ const KIND_ICON: Record<Kind, React.ComponentType<{ size?: number }>> = {
   list: List,
 };
 
-const errorCopy: Record<string, string> = {
-  ACCOUNT_IN_TRASH: 'Restore its account first.',
-  NOT_FOUND: 'That item is no longer in Trash.',
-  TRASH_EMPTY_IN_PROGRESS: 'Trash is still being emptied. Try again shortly.',
-};
-const messageFor = (cause: unknown) => {
-  const raw = cause instanceof Error ? cause.message : '';
-  const code = Object.keys(errorCopy).find((key) => raw.includes(key));
-  return code ? errorCopy[code]! : 'Something went wrong. Try again.';
-};
+const messageFor = (cause: unknown) => describeSyncError(cause, 'Something went wrong. Try again.');
 
 function remaining(purgeAt: number | null, now: number) {
   if (purgeAt === null) return 'Kept until you delete it';

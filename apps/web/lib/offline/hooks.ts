@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from './BrowserSyncProvider';
 import { readLocal, subscribeLocalData, type LocalEntity, type LocalRecord } from './repository';
 
@@ -43,7 +44,7 @@ export function useLocalRecords<T extends LocalRecord = LocalRecord>(
               entityType,
               records: [],
               loading: false,
-              error: error instanceof Error ? error.message : 'LOCAL_STORAGE_FAILED',
+              error: describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')),
             });
         });
     };

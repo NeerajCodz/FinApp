@@ -10,6 +10,7 @@ import type { ReceiptReview } from '@finapp/ui/finance';
 import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from '@/components/finance/useReceiptScanner';
 import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 const unsynced = (record: LocalRecord) => !record.cloudId && !record._id;
 
@@ -190,7 +191,7 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
       await files.commit({ localId: transactionId });
       router.replace(`/group/${encodeURIComponent(groupRecordId)}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this split.');
+      setError(describeSyncError(cause, 'Could not save this split.'));
     } finally {
       saveLock.current = false;
       setSaving(false);

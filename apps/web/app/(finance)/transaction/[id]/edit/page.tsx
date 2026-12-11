@@ -26,6 +26,7 @@ import {
   matchesId,
   minorToInput,
 } from '../../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 const maxInt64 = 9_223_372_036_854_775_807n;
 type Transaction = LocalRecord & {
@@ -218,7 +219,7 @@ export default function EditTransactionPage() {
       });
       router.push(`/transaction/${encodeURIComponent(idOf(transaction))}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this transaction.');
+      setError(describeSyncError(cause, 'Could not save this transaction.'));
     } finally {
       setSaving(false);
     }

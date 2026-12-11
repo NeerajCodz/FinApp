@@ -55,7 +55,7 @@ export function GroupExpenseEditor({ transaction }: { transaction: LocalRecord }
         active &&
         setRange({
           loading: false,
-          error: cause instanceof Error ? cause.message : 'Could not load the expense split.',
+          error: describeSyncError(cause, 'Could not load the expense split.'),
         }),
     );
     return () => {

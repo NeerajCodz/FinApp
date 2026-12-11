@@ -8,6 +8,7 @@ import { parseMinor } from '@convex/shared/money';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Goal = LocalRecord & {
   name?: string;
@@ -152,7 +153,7 @@ export default function EditGoalPage() {
       );
       router.push(`/goals/${encodeURIComponent(goalId)}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this goal.');
+      setError(describeSyncError(cause, 'Could not update this goal.'));
     } finally {
       setSaving(false);
     }
@@ -180,7 +181,7 @@ export default function EditGoalPage() {
       );
       router.push('/goals');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not archive this goal.');
+      setError(describeSyncError(cause, 'Could not archive this goal.'));
     } finally {
       setSaving(false);
     }

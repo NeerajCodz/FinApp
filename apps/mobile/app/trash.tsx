@@ -24,6 +24,7 @@ import {
 } from '@finapp/ui/finance';
 import { Text, useTheme } from '@finapp/ui/native';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 type Kind = 'transaction' | 'account' | 'category' | 'budget' | 'goal' | 'recurring' | 'list';
@@ -48,14 +49,7 @@ const ICON: Record<Kind, React.ComponentType<{ size?: number; color?: string }>>
 };
 const back = () =>
   router.canGoBack() ? router.back() : router.navigate('/(tabs)/profile' as never);
-const errorText = (cause: unknown) => {
-  const raw = cause instanceof Error ? cause.message : '';
-  if (raw.includes('ACCOUNT_IN_TRASH')) return 'Restore its account first.';
-  if (raw.includes('TRASH_EMPTY_IN_PROGRESS'))
-    return 'Trash is still being emptied. Try again shortly.';
-  if (raw.includes('NOT_FOUND')) return 'That item is no longer in Trash.';
-  return 'Something went wrong. Try again.';
-};
+const errorText = (cause: unknown) => describeSyncError(cause, 'Something went wrong. Try again.');
 function remaining(purgeAt: number | null) {
   if (purgeAt === null) return 'Kept until you delete it';
   const days = Math.max(0, Math.ceil((purgeAt - Date.now()) / 86_400_000));

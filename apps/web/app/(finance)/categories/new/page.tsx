@@ -8,6 +8,7 @@ import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { SignInGate } from '../../_personal';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { parseMinor } from '@convex/shared/money';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 export default function NewCategoryPage() {
   const router = useRouter();
@@ -76,7 +77,7 @@ export default function NewCategoryPage() {
       });
       router.replace(`/category/${encodeURIComponent(id)}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create this category.');
+      setError(describeSyncError(cause, 'Could not create this category.'));
     } finally {
       setPending(false);
     }

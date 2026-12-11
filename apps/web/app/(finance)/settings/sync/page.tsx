@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Cloud, CloudOff, History, TriangleAlert } from 'lucide-react';
 import { Button } from '@finapp/ui/web';
 import { SettingsGroup, SettingsHero, SettingsLink, SettingsShell } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import type { LocalSyncWindow } from '@/lib/offline/repository';
@@ -51,7 +52,7 @@ export default function SyncSettingsPage() {
     try {
       await resolveConflict(conflictId, winner);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not resolve this conflict.');
+      setError(describeSyncError(cause, 'Could not resolve this conflict.'));
     } finally {
       setResolvingConflict(null);
     }
@@ -64,7 +65,7 @@ export default function SyncSettingsPage() {
     try {
       await setSyncWindow(value);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update the sync window.');
+      setError(describeSyncError(cause, 'Could not update the sync window.'));
     } finally {
       setSaving(false);
     }
@@ -80,7 +81,10 @@ export default function SyncSettingsPage() {
     );
 
   const problems = failedEntries.length + conflicts.length;
-  const needsAttention = problems > 0 || Boolean(syncError);
+  const readableSyncError = syncError
+    ? describeSyncError(syncError, describeSyncError('SYNC_FAILED'))
+    : null;
+  const needsAttention = problems > 0 || Boolean(readableSyncError);
   return (
     <SettingsShell
       title="Sync"
@@ -109,7 +113,7 @@ export default function SyncSettingsPage() {
                 : 'Everything is synced'
         }
         description={
-          syncError ??
+          readableSyncError ??
           (!isConnected
             ? 'Changes save in this browser and sync when you reconnect.'
             : 'Finapp keeps a copy in this browser so it opens fast and works offline.')
@@ -127,9 +131,9 @@ export default function SyncSettingsPage() {
       />
       {needsAttention ? (
         <SettingsGroup title="Needs attention">
-          {syncError ? (
+          {readableSyncError ? (
             <p role="alert" style={{ margin: 0, color: 'var(--finapp-destructive)' }}>
-              {syncError}
+              {readableSyncError}
             </p>
           ) : null}
           {failedEntries.map((entry) => (
@@ -142,16 +146,18 @@ export default function SyncSettingsPage() {
                 gap: 12,
               }}
             >
-              <span>{entry.lastError ?? `${entry.operation} could not sync`}</span>
+              <span>
+                {entry.lastError
+                  ? describeSyncError(entry.lastError, 'This change could not sync. Try again.')
+                  : 'This change could not sync. Try again.'}
+              </span>
               <Button
                 size="sm"
                 variant="outline"
                 disabled={!isConnected || isSyncing}
                 onPress={() =>
                   void retryEntry(entry.localId).catch((cause: unknown) =>
-                    setError(
-                      cause instanceof Error ? cause.message : 'Could not retry this change.',
-                    ),
+                    setError(describeSyncError(cause, 'Could not retry this change.')),
                   )
                 }
               >

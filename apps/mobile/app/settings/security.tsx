@@ -35,6 +35,7 @@ import { useAppLock } from '@/lib/security/AppLockProvider';
 import { canUseDeviceLock } from '@/lib/security/app-lock';
 import { PasscodeInput } from '@/lib/security/PasscodeInput';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { MfaSettings } from '@/components/security/MfaSettings';
 
 function ago(timestamp: number, now = Date.now()) {
@@ -47,8 +48,7 @@ function ago(timestamp: number, now = Date.now()) {
   return `Active ${days} day${days === 1 ? '' : 's'} ago`;
 }
 
-const errorText = (cause: unknown, fallback: string) =>
-  cause instanceof Error ? cause.message.replace(/^.*Uncaught Error:\s*/, '') : fallback;
+const errorText = (cause: unknown, fallback: string) => describeSyncError(cause, fallback);
 
 /** Sign-in protection, devices on the account, alerts, and this phone's app lock. */
 export default function SecuritySettingsScreen() {

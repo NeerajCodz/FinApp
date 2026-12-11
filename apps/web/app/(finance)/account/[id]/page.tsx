@@ -20,6 +20,7 @@ import {
   routeIdFor,
   SignInGate,
 } from '../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Account = LocalRecord & {
   name?: string;
@@ -85,10 +86,7 @@ export default function PersonalAccountDetailPage() {
     setRangeError('');
     void fetchTransactionRange(timelineRange.startAt, timelineRange.endAt).catch(
       (cause: unknown) => {
-        if (active)
-          setRangeError(
-            cause instanceof Error ? cause.message : 'Could not refresh recent activity.',
-          );
+        if (active) setRangeError(describeSyncError(cause, 'Could not refresh recent activity.'));
       },
     );
     return () => {
@@ -198,7 +196,7 @@ export default function PersonalAccountDetailPage() {
       );
       return true;
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not rename this account.');
+      setFormError(describeSyncError(cause, 'Could not rename this account.'));
       return false;
     } finally {
       setPending(false);
@@ -227,7 +225,7 @@ export default function PersonalAccountDetailPage() {
         },
       );
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this account icon.');
+      setFormError(describeSyncError(cause, 'Could not update this account icon.'));
     } finally {
       setPending(false);
     }
@@ -255,7 +253,7 @@ export default function PersonalAccountDetailPage() {
         },
       );
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this account color.');
+      setFormError(describeSyncError(cause, 'Could not update this account color.'));
     } finally {
       setPending(false);
     }
@@ -285,7 +283,7 @@ export default function PersonalAccountDetailPage() {
       router.replace('/accounts');
       return true;
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not archive this account.');
+      setFormError(describeSyncError(cause, 'Could not archive this account.'));
       return false;
     } finally {
       setPending(false);

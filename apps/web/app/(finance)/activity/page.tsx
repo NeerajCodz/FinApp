@@ -32,6 +32,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { formatTransactionDate, type TransactionType } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 type Transaction = LocalRecord & {
   type?: string;
   amountMinor?: bigint | number | string;
@@ -158,9 +159,7 @@ export default function ActivityPage() {
           setRangeError(
             !isConnected
               ? 'Offline: showing transactions already saved in this browser.'
-              : cause instanceof Error
-                ? cause.message
-                : 'Could not refresh this date range.',
+              : describeSyncError(cause, 'Could not refresh this date range.'),
           );
       })
       .finally(() => {

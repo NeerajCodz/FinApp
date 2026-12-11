@@ -35,6 +35,7 @@ import {
   SettingsTextArea,
 } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Patch = Partial<Omit<FinaiSettings, 'dataScopes'>> & {
   dataScopes?: Partial<FinaiSettings['dataScopes']>;
@@ -69,7 +70,7 @@ export default function FinaiSettingsPage() {
       await update(patch);
     } catch (cause) {
       setLocal(previous);
-      setMessage(cause instanceof Error ? cause.message : 'Could not save. Try again.');
+      setMessage(describeSyncError(cause, 'Could not save. Try again.'));
     }
   };
 

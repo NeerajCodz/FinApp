@@ -23,6 +23,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { aliasesOf, asMinor, belongsToUser, idOf, SignInGate } from '../../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = LocalRecord & { defaultCurrency?: string; timezone?: string };
 type Category = LocalRecord & { name?: string; icon?: string; archivedAt?: number };
@@ -120,9 +121,7 @@ export default function AnalyticsBreakdownPage() {
           setRangeError(
             !isConnected
               ? 'Offline: only transactions already cached in this browser are included.'
-              : cause instanceof Error
-                ? cause.message
-                : 'Could not load this date range.',
+              : describeSyncError(cause, 'Could not load this date range.'),
           );
       })
       .finally(() => {

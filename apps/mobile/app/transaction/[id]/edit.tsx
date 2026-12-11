@@ -18,6 +18,7 @@ import {
   personalItemsState,
   type LineItemDraft,
 } from '@finapp/ui/finance/line-items';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Transaction = LocalRecord & {
   title?: string;
@@ -215,7 +216,7 @@ export default function EditTransactionScreen() {
       toast.success('Transaction updated');
       router.replace(`/transaction/${encodeURIComponent(recordId(transaction))}` as never);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this transaction.');
+      setError(describeSyncError(cause, 'Could not save this transaction.'));
     } finally {
       setSaving(false);
     }
@@ -266,7 +267,9 @@ export default function EditTransactionScreen() {
       categoryId={category ? recordId(category) : ''}
       destinationId={destination ? recordId(destination) : ''}
       loading={loading}
-      dataError={dataError?.message}
+      dataError={
+        dataError ? describeSyncError(dataError, 'Could not load this transaction.') : undefined
+      }
       saving={saving}
       error={error}
       submitDisabled={loading || Boolean(dataError) || invalidForm}

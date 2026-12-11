@@ -13,6 +13,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { aliasesOf, belongsToUser, idOf, localDependency, matchesId } from '../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Account = LocalRecord & { name?: string; currency?: string; archivedAt?: number };
 type Category = LocalRecord & { name?: string; icon?: string; archivedAt?: number };
@@ -211,7 +212,7 @@ export default function NewPersonalTransactionPage() {
       await files.commit({ localId: id });
       router.push(`/transaction/${encodeURIComponent(id)}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create this transaction.');
+      setError(describeSyncError(cause, 'Could not create this transaction.'));
     } finally {
       createLock.current = false;
       setSaving(false);

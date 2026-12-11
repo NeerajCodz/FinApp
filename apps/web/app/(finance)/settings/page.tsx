@@ -30,6 +30,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { belongsToUser, idOf, localDependency, matchesId } from '../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = LocalRecord & {
   defaultCurrency?: string;
@@ -270,7 +271,7 @@ function DefaultsSettings({ userId, profile }: { userId: string; profile?: Profi
           options,
         );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this default.');
+      setError(describeSyncError(cause, 'Could not update this default.'));
     } finally {
       setSaving(null);
     }

@@ -18,6 +18,7 @@ import type { LocalRecord } from '@/local/repository';
 import { commitLocalWrite } from '@/local/commands';
 import { displayAccountName } from '@/lib/ledger';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type ProfileRecord = LocalRecord & {
   defaultAccountId?: string | null;
@@ -92,7 +93,7 @@ export default function DefaultsSettingsScreen() {
       }
       toast.success('Default saved');
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Couldn’t save this default');
+      toast.error(describeSyncError(cause, 'Couldn’t save this default'));
     } finally {
       setPending(false);
     }

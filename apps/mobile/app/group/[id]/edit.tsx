@@ -22,6 +22,7 @@ import {
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useGroupLedger } from '@/hooks/useGroupLedger';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 /** You can record a payment with a member only if one of you owes and the other is owed. */
 function canSettleWith(
@@ -165,7 +166,7 @@ export default function GroupSettingsScreen() {
         },
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update the group name.');
+      setActionError(describeSyncError(cause, 'Could not update the group name.'));
     } finally {
       setPending(null);
     }
@@ -192,9 +193,7 @@ export default function GroupSettingsScreen() {
             newOwnerId: memberUserId as Id<'users'>,
           })
             .catch((cause: unknown) =>
-              setActionError(
-                cause instanceof Error ? cause.message : 'Could not hand over the group.',
-              ),
+              setActionError(describeSyncError(cause, 'Could not hand over the group.')),
             )
             .finally(() => setPending(null));
         },
@@ -220,7 +219,7 @@ export default function GroupSettingsScreen() {
         role: makeAdmin ? 'admin' : 'member',
       });
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update this member role.');
+      setActionError(describeSyncError(cause, 'Could not update this member role.'));
     } finally {
       setPending(null);
     }
@@ -241,7 +240,7 @@ export default function GroupSettingsScreen() {
         color: colorDraft,
       });
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update group appearance.');
+      setActionError(describeSyncError(cause, 'Could not update group appearance.'));
     } finally {
       setPending(null);
     }
@@ -261,9 +260,7 @@ export default function GroupSettingsScreen() {
         messageRetentionMs: retentionDraft,
       });
     } catch (cause) {
-      setActionError(
-        cause instanceof Error ? cause.message : 'Could not update message retention.',
-      );
+      setActionError(describeSyncError(cause, 'Could not update message retention.'));
     } finally {
       setPending(null);
     }
@@ -286,7 +283,7 @@ export default function GroupSettingsScreen() {
       setMemberInput('');
       setSuccessMessage('Invitation sent. The recipient can accept it from their notifications.');
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not add this member.');
+      setActionError(describeSyncError(cause, 'Could not add this member.'));
     } finally {
       setPending(null);
     }
@@ -358,9 +355,7 @@ export default function GroupSettingsScreen() {
       setInvitationExpiresAt(result.expiresAt);
       setInvitationStatus('New link generated. Any previous active link was invalidated.');
     } catch (cause) {
-      setInvitationError(
-        cause instanceof Error ? cause.message : 'Could not create an invitation link.',
-      );
+      setInvitationError(describeSyncError(cause, 'Could not create an invitation link.'));
     } finally {
       setInvitationBusy(false);
     }
@@ -380,9 +375,7 @@ export default function GroupSettingsScreen() {
       setInvitationExpiresAt(undefined);
       setInvitationStatus('Invitation link reset and revoked.');
     } catch (cause) {
-      setInvitationError(
-        cause instanceof Error ? cause.message : 'Could not revoke the invitation link.',
-      );
+      setInvitationError(describeSyncError(cause, 'Could not revoke the invitation link.'));
     } finally {
       setInvitationBusy(false);
     }
@@ -396,7 +389,7 @@ export default function GroupSettingsScreen() {
       });
       setInvitationStatus('Invitation link shared.');
     } catch (cause) {
-      setInvitationError(cause instanceof Error ? cause.message : 'Could not share the link.');
+      setInvitationError(describeSyncError(cause, 'Could not share the link.'));
     }
   }
   return (
@@ -440,7 +433,14 @@ export default function GroupSettingsScreen() {
       canManage={canManage}
       loading={groupState.loading}
       membersLoading={memberState.loading}
-      loadError={groupState.error?.message ?? memberState.error?.message}
+      loadError={
+        groupState.error || memberState.error
+          ? describeSyncError(
+              groupState.error ?? memberState.error,
+              'Could not load group details.',
+            )
+          : undefined
+      }
       error={
         actionError ||
         (!isConnected

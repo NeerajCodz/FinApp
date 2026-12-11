@@ -47,4 +47,33 @@ describe('sync settings conflicts', () => {
     expect(markup).toContain('Local-only memo');
     expect(markup).toContain('Cloud-only memo');
   });
+
+  it('renders plain translated messages for raw syncError and failed outbox errors', () => {
+    useSync.mockReturnValue({
+      userId: 'user-a',
+      syncWindow: 30,
+      setSyncWindow: vi.fn(async () => undefined),
+      isConnected: true,
+      isSyncing: false,
+      syncError: 'LOCAL_STORAGE_FAILED',
+      failedEntries: [
+        {
+          localId: 'entry-1',
+          operation: 'transaction.create',
+          lastError: '[CONVEX M(transactions:create)] Uncaught Error: INVALID_ACCOUNT',
+        },
+      ],
+      conflicts: [],
+      retryNow: vi.fn(async () => undefined),
+      retryEntry: vi.fn(async () => undefined),
+      resolveConflict: vi.fn(async () => undefined),
+    });
+
+    const markup = renderToStaticMarkup(React.createElement(SyncSettingsPage));
+    expect(markup).toContain('Could not read local offline data on this device.');
+    expect(markup).toContain('That account is no longer available.');
+    expect(markup).not.toContain('LOCAL_STORAGE_FAILED');
+    expect(markup).not.toContain('INVALID_ACCOUNT');
+    expect(markup).not.toContain('[CONVEX');
+  });
 });

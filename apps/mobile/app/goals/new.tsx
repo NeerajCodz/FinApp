@@ -8,6 +8,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import { parseMinor } from '@/lib/money';
 import type { LocalRecord } from '@/local/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 export default function NewGoalScreen() {
   const insets = useSafeAreaInsets();
@@ -112,7 +113,7 @@ export default function NewGoalScreen() {
       }
       router.replace('/goals');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this goal.');
+      setError(describeSyncError(cause, 'Could not save this goal.'));
     } finally {
       saveLock.current = false;
       setSaving(false);

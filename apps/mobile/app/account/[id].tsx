@@ -12,6 +12,7 @@ import type { LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { recordIndex } from '@/lib/ledger';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type AccountRecord = LocalRecord & {
   id?: string;
@@ -203,9 +204,10 @@ export default function AccountDetailScreen() {
       return true;
     } catch (cause) {
       setError(
-        cause instanceof Error
-          ? cause.message
-          : `Could not save this account ${operation === 'account.setColor' ? 'color' : 'change'}.`,
+        describeSyncError(
+          cause,
+          `Could not save this account ${operation === 'account.setColor' ? 'color' : 'change'}.`,
+        ),
       );
       return false;
     } finally {
@@ -297,7 +299,11 @@ export default function AccountDetailScreen() {
         flowActivity={flowActivity}
         isBusy={pending}
         error={error}
-        rangeNotice={transactionRange.error?.message}
+        rangeNotice={
+          transactionRange.error
+            ? describeSyncError(transactionRange.error, 'Could not load older transactions.')
+            : undefined
+        }
         topInset={insets.top}
         bottomInset={insets.bottom}
         onRename={renameAccount}
@@ -329,7 +335,9 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => voi
       }}
     >
       <Typography variant="heading">Could not load this account.</Typography>
-      <Typography variant="small">{error.message}</Typography>
+      <Typography variant="small">
+        {describeSyncError(error, 'Something went wrong loading this account. Try again.')}
+      </Typography>
       <Button onPress={retry}>Try again</Button>
     </View>
   );

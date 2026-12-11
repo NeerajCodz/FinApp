@@ -7,6 +7,7 @@ import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 export default function TransactionsRoute() {
   const { userId, fetchTransactionRange } = useLocalSync();
   const [query, setQuery] = React.useState(''),
@@ -137,9 +138,7 @@ export default function TransactionsRoute() {
           )
             .then(() => setSelectedIds((current) => current.filter((id) => !selectableIds.has(id))))
             .catch((cause: unknown) =>
-              setActionError(
-                cause instanceof Error ? cause.message : 'Could not delete transactions.',
-              ),
+              setActionError(describeSyncError(cause, 'Could not delete transactions.')),
             )
             .finally(() => setDeletePending(false));
         },
@@ -171,8 +170,19 @@ export default function TransactionsRoute() {
       expenseCount={expenses.length}
       incomeCount={records.filter((r) => r.type === 'income').length}
       loading={transactions.loading || accounts.loading || categories.loading || profiles.loading}
-      error={accounts.error?.message ?? categories.error?.message ?? profiles.error?.message}
-      rangeError={transactions.error?.message}
+      error={
+        accounts.error || categories.error || profiles.error
+          ? describeSyncError(
+              accounts.error ?? categories.error ?? profiles.error,
+              'Could not load your transactions.',
+            )
+          : undefined
+      }
+      rangeError={
+        transactions.error
+          ? describeSyncError(transactions.error, 'Could not load transactions for this range.')
+          : undefined
+      }
       onQueryChange={setQuery}
       onMonthChange={setMonth}
       onTypeFilterChange={setTypeFilter}

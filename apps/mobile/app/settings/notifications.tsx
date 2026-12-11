@@ -48,6 +48,7 @@ import {
   type NotificationPreferences,
   type NotificationType,
 } from '@convex/notifications/domain';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Tone = 'primary' | 'positive' | 'warning' | 'danger' | 'info' | 'violet' | undefined;
 type Option = {
@@ -205,7 +206,7 @@ export default function NotificationSettingsScreen() {
       if (type === 'recurring') await reconcileRecurringNotifications(userId);
     } catch (cause) {
       setPreferences(preferences);
-      setError(cause instanceof Error ? cause.message : 'Could not save notification settings.');
+      setError(describeSyncError(cause, 'Could not save notification settings.'));
     } finally {
       setSaving(false);
     }

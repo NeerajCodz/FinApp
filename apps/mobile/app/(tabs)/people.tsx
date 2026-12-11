@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RequestsSheet } from '@/components/social/RequestsSheet';
 import { toast } from '@/lib/toast';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = SocialProfileSummary & { id: Id<'users'> };
 type SuggestedProfile = Profile & { mutualFriendCount: number };
@@ -98,7 +99,7 @@ export default function PeopleScreen() {
     try {
       await action();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'That action could not be completed.');
+      toast.error(describeSyncError(error, 'That action could not be completed.'));
     }
   }
 

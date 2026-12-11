@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Check, Copy } from 'lucide-react';
 import { SCOPE_GROUPS, type ApiScope } from '@convex/publicApi/scopes';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import styles from './developer.module.css';
 
 export const when = (at: number | undefined) =>
@@ -18,10 +19,7 @@ export const when = (at: number | undefined) =>
 
 /** Readable error from a Convex mutation failure (codes like TOO_MANY_TOKENS). */
 export function errorText(cause: unknown, fallback: string) {
-  const data = (cause as { data?: { message?: string } })?.data;
-  if (data?.message) return data.message;
-  const code = cause instanceof Error ? /\b([A-Z][A-Z_]{3,})\b/.exec(cause.message)?.[1] : null;
-  return code ? `${fallback} (${code.toLowerCase().replace(/_/g, ' ')})` : fallback;
+  return describeSyncError(cause, fallback);
 }
 
 /** Shows a secret exactly once with a copy button. */
