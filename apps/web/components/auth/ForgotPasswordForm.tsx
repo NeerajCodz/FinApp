@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { formatAuthError, isValidAuthEmail } from '@convex/shared/authErrors';
 import { Button, Input, InputOTP, Label, PasswordField } from '@finapp/ui/web';
@@ -46,14 +47,21 @@ export function ForgotPasswordForm({ initialEmail = '' }: { initialEmail?: strin
     if (code.length !== 6 || password.length < 8 || pending) return;
     setPending(true);
     setError('');
+    const normalizedEmail = email.trim().toLowerCase();
     const form = new FormData();
-    form.set('email', email.trim().toLowerCase());
+    form.set('email', normalizedEmail);
     form.set('code', code);
     form.set('newPassword', password);
     form.set('flow', 'reset-verification');
     try {
       const result = await signIn('password', form);
-      if (!result.signingIn) throw new Error('That code could not be verified.');
+      if (!result.signingIn) {
+        toast.success('Password updated', {
+          description: 'Sign in with your new password to continue.',
+        });
+        router.replace(`/sign-in?email=${encodeURIComponent(normalizedEmail)}`);
+        return;
+      }
       router.replace('/dashboard');
     } catch (cause) {
       setError(formatAuthError(cause, 'password-reset'));
