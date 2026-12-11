@@ -37,16 +37,18 @@ bun run version:bump product minor   # name the product release
 bun run version:build android        # only when shipping a new store build without a version bump
 ```
 
-Merge to `main`. The **Release** workflow tags `finapp-v…`, `web-v…`, `mobile-v…`, `ui-v…`,
+Merge to `main`. The **Release** workflow first runs the reusable **CI** (`validate`) workflow
+and, only after validation succeeds, tags `finapp-v…`, `web-v…`, `mobile-v…`, `ui-v…`,
 `backend-v…` and publishes a GitHub release from the `CHANGELOG.md` section, with the root
 `version.json` (as committed at the tag) attached as an asset.
 
 ## Convex production deployment
 
-The **Deploy Convex** workflow deploys the root Convex backend on every push to
-`main` (including merged pull requests), independently of release tags and
-frontend or APK builds. It uses the pinned Bun version and frozen lockfile.
-Production deployments are serialized, and superseded commits are skipped.
+The **Deploy Convex** workflow runs on every push to `main` (including merged pull requests) and
+on manual `workflow_dispatch`, independently of release tags and frontend or APK builds. It runs
+the reusable **CI** (`validate`) workflow before deploying the root Convex backend, using the
+pinned Bun version and frozen lockfile. Validation runs without blocking the deploy queue,
+production deployments are serialized on the `deploy` job, and superseded commits are skipped.
 
 One-time setup:
 
