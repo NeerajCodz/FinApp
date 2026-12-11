@@ -105,7 +105,7 @@ function detectDelimiter(text: string): string {
 
 /** RFC 4180 CSV (quoted fields, doubled quotes, newlines in quotes), delimiter auto-detected. */
 export function parseCsv(input: string, name = 'Sheet1'): Sheet {
-  const text = input.replace(/^﻿/, '');
+  const text = input.replace(/^\uFEFF/, '');
   const delimiter = detectDelimiter(text);
   const rows: string[][] = [];
   let row: string[] = [];

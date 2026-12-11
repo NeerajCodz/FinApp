@@ -31,7 +31,7 @@ async function fetchMetadataDocument(url: string): Promise<unknown> {
     return JSON.parse(text) as unknown;
   } catch (cause) {
     if (cause instanceof Error && /^[A-Z_]+$/.test(cause.message)) throw cause;
-    throw new Error('CLIENT_METADATA_UNAVAILABLE');
+    throw new Error('CLIENT_METADATA_UNAVAILABLE', { cause });
   } finally {
     clearTimeout(timer);
   }
