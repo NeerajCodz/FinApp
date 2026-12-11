@@ -59,6 +59,7 @@ function tokenVariables(tokens: ThemeTokens): React.CSSProperties {
     '--finapp-destructive-foreground': tokens.destructiveForeground,
     '--finapp-border': tokens.border,
     '--finapp-border-subtle': tokens.borderSubtle,
+    '--finapp-border-control': tokens.borderControl,
     '--finapp-input': tokens.input,
     '--finapp-ring': tokens.ring,
     '--finapp-surface-raised': tokens.surfaceRaised,

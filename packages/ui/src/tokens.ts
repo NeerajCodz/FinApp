@@ -105,6 +105,7 @@ export type ThemeTokens = {
   destructiveForeground: string;
   border: string;
   borderSubtle: string;
+  borderControl: string;
   input: string;
   ring: string;
   surfaceRaised: string;
@@ -140,11 +141,13 @@ export function createTokens(mode: ThemeMode = 'dark', accentValue: string = 'vo
         : '#4B5563';
   const primary = isDark ? savedAccent : lightAccent;
   const primaryForeground = contrastForeground(primary);
+  const destructive = isDark ? '#FF5C5C' : '#B42318';
+  const destructiveForeground = contrastForeground(destructive);
   const foreground = isDark ? '#FFFFFF' : '#000000';
   const inverseOpacity = {
     strong: isDark ? neutralOpacity.white80 : '#000000CC',
     muted: isDark ? neutralOpacity.white64 : '#000000A3',
-    subtle: isDark ? neutralOpacity.white48 : '#0000007A',
+    subtle: isDark ? neutralOpacity.white48 : '#000000A6',
     disabled: isDark ? neutralOpacity.white32 : '#00000052',
     border: isDark ? neutralOpacity.white12 : '#0000001F',
     borderSubtle: isDark ? neutralOpacity.white8 : '#00000014',
@@ -173,22 +176,23 @@ export function createTokens(mode: ThemeMode = 'dark', accentValue: string = 'vo
     mutedForeground: inverseOpacity.subtle,
     accent: primary,
     accentForeground: primaryForeground,
-    destructive: '#FF5C5C',
-    destructiveForeground: '#FFFFFF',
+    destructive,
+    destructiveForeground,
     border: inverseOpacity.border,
     borderSubtle: inverseOpacity.borderSubtle,
+    borderControl: isDark ? '#757575' : '#767676',
     input: inverseOpacity.surfaceSubtle,
     ring: primary,
     surfaceRaised: inverseOpacity.surfaceRaised,
     surfaceSubtle: inverseOpacity.surfaceSubtle,
     overlay: isDark ? '#000000C7' : '#FFFFFFD9',
-    income: isDark ? '#4ED37A' : '#187F43',
-    expense: isDark ? '#FF6868' : '#C93F43',
-    positive: isDark ? '#4ED37A' : '#187F43',
-    warning: isDark ? chartPalette.yellow : '#876700',
-    transfer: isDark ? chartPalette.yellow : '#876700',
-    split: isDark ? '#78A1FF' : '#3568BD',
-    settlement: isDark ? chartPalette.orange : '#B95B1C',
+    income: isDark ? '#4ED37A' : '#116A37',
+    expense: isDark ? '#FF6868' : '#B42318',
+    positive: isDark ? '#4ED37A' : '#116A37',
+    warning: isDark ? chartPalette.yellow : '#7A5B00',
+    transfer: isDark ? chartPalette.yellow : '#7A5B00',
+    split: isDark ? '#78A1FF' : '#2B5BB0',
+    settlement: isDark ? chartPalette.orange : '#9E4912',
     chart: chartPalette,
   };
 }

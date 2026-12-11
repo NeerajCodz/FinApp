@@ -21,9 +21,10 @@
   --finapp-accent: #b7ff4a;
   --finapp-accent-foreground: #000000;
   --finapp-destructive: #ff5c5c;
-  --finapp-destructive-foreground: #ffffff;
+  --finapp-destructive-foreground: #000000;
   --finapp-border: #ffffff1f;
   --finapp-border-subtle: #ffffff14;
+  --finapp-border-control: #757575;
   --finapp-input: #ffffff0a;
   --finapp-ring: #b7ff4a;
   --finapp-surface-raised: #ffffff0f;
@@ -204,7 +205,7 @@
 }
 
 .finapp-button--outline {
-  border-color: var(--finapp-border);
+  border-color: var(--finapp-border-control);
   background: transparent;
   color: var(--finapp-foreground);
 }
@@ -278,7 +279,7 @@
   display: block;
   width: 100%;
   min-height: 52px;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 0.875rem;
   padding: 0.75rem 0.875rem;
   background: var(--finapp-input);
@@ -291,14 +292,14 @@
 }
 
 .finapp-input::placeholder {
-  color: var(--finapp-foreground-disabled);
+  color: var(--finapp-foreground-subtle);
   opacity: 1;
 }
 
 .finapp-input:focus-visible,
 .finapp-input:focus {
   border-color: var(--finapp-ring);
-  outline: 2px solid color-mix(in srgb, var(--finapp-ring) 35%, transparent);
+  outline: 2px solid var(--finapp-ring);
   outline-offset: 1px;
 }
 
@@ -398,7 +399,7 @@
   width: 100%;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--finapp-border-subtle);
+  background: var(--finapp-border-control);
 }
 
 .finapp-progress__fill {
@@ -434,7 +435,7 @@
   flex: 0 0 22px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 7px;
   background: var(--finapp-background);
 }
@@ -507,7 +508,7 @@
   height: 32px;
   flex: 0 0 auto;
   align-items: center;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 999px;
   padding: 3px;
   background: var(--finapp-surface-raised);
@@ -801,7 +802,7 @@
   height: 3.5rem;
   flex: 1 1 0;
   place-items: center;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 0.75rem;
   background: var(--finapp-surface-subtle);
   color: var(--finapp-foreground);
