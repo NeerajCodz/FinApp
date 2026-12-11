@@ -8,8 +8,6 @@
     "./web/fonts": "./src/web/fonts/index.ts",
     "./web/styles.css": "./src/web/styles.css",
     "./tokens": "./src/tokens.ts",
-    "./coin": "./src/coin/renderer.ts",
-    "./coin/motion": "./src/coin/motion.ts",
     "./quick-add": "./src/quick-add.ts",
     "./category-emoji": "./src/category-emoji.ts",
     "./finance": {
@@ -100,11 +98,7 @@
     "@emoji-mart/data": "^1.2.1",
     "@phosphor-icons/react": "^2.1.10",
     "@yogesharc/thinking-orbs": "^0.1.2",
-    "earcut": "^3.2.4",
     "phosphor-react-native": "^3.0.6",
     "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/earcut": "^3.0.0"
   }
 }
