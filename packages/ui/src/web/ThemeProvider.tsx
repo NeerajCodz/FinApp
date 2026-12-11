@@ -11,6 +11,8 @@ import React, {
 } from 'react';
 import {
   createTokens,
+  darkTokens,
+  lightTokens,
   withAlpha,
   type AccentValue,
   type ThemeMode,
@@ -29,8 +31,8 @@ type ThemeContextValue = {
 
 const APPEARANCE_KEY = 'finapp.appearance.mode.v1';
 const THEME_COLORS: Record<ThemeMode, string> = {
-  dark: '#000000',
-  light: '#FFFFFF',
+  dark: darkTokens.background,
+  light: lightTokens.background,
 };
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
