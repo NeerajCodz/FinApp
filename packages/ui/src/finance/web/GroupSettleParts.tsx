@@ -22,6 +22,7 @@ import {
   type BalanceMap,
   type IncludableExpense,
   type OutstandingBalance,
+  type SettlePerson,
   type SettleTransfer,
   type TimelineJoin,
 } from '../groupSettle';
@@ -30,14 +31,7 @@ import { PersonAvatar } from './GroupUI';
 import styles from './GroupSettle.module.css';
 
 export { styles as settleStyles };
-
-export type SettlePerson = {
-  id: string;
-  name: string;
-  avatarUrl?: string | null;
-  avatarId?: string;
-  leftAt?: number;
-};
+export type { SettlePerson };
 
 const personOf = (people: readonly SettlePerson[], id: string): SettlePerson =>
   people.find((person) => person.id === id) ?? { id, name: `Member ${id.slice(-6)}` };

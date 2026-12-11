@@ -19,8 +19,9 @@ import { Button, Separator, Sheet, Text, Typography, useTheme } from '@finapp/ui
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable } from '../../native/Pressable';
 import { withAlpha } from '../../tokens';
+import type { AttachSource, QuickAttachment, QuickType } from '../types';
 
-export type QuickType = 'expense' | 'income' | 'transfer' | 'split';
+export type { AttachSource, QuickAttachment, QuickType };
 
 const typeMeta: Record<
   QuickType,
@@ -619,20 +620,6 @@ export function PrimaryAction({
     </Button>
   );
 }
-
-export type AttachSource = 'camera' | 'library' | 'files';
-
-/** A file on the form: picked (pending upload) or already attached. */
-export type QuickAttachment = {
-  key: string;
-  name: string;
-  mimeType: string;
-  /** Local preview (picked image) or download URL (attached). */
-  previewUrl?: string | null;
-  /** Download URL of an attached file. */
-  url?: string | null;
-  pending?: boolean;
-};
 
 /** Small removable thumbnails for attachments; images show a preview, other files an icon. */
 export function AttachmentStrip({

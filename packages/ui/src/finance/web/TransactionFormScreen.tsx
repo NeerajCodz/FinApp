@@ -13,18 +13,17 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Button, Sheet } from '@finapp/ui/web';
-import { LineItemsEditor } from './LineItems';
-import { ReceiptReviewNotice, type ReceiptReview } from './ReceiptScan';
+import { formDateLabel } from '../datetime';
 import {
-  computeLineItems,
-  formatLineAmount,
-  lineItemsTotalInput,
-  startItemizing,
-  type LineItemDraft,
-} from '../lineItems';
+  useTransactionFormViewModel,
+  type TransactionFormOption,
+  type TransactionFormScreenProps as SharedTransactionFormScreenProps,
+  type TransactionFormType,
+} from '../useTransactionFormViewModel';
+import { LineItemsEditor } from './LineItems';
+import { ReceiptReviewNotice } from './ReceiptScan';
 import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
-import type { TransactionTableItem } from './TransactionsScreen';
 import {
   AmountRow,
   ChipRow,
@@ -38,115 +37,39 @@ import {
   ExtraTiles,
   QuickFormHeader,
   QuickFormLayout,
-  type AttachSource,
-  type QuickAttachment,
   TypeSegment,
   quickFormStyles as s,
-  type QuickType,
 } from './QuickForm';
 
-export type TransactionFormType = 'expense' | 'income' | 'transfer';
-export type TransactionFormOption = { id: string; name: string; currency?: string; icon?: string };
-export type TransactionFormScreenProps = {
-  mode: 'create' | 'edit';
-  type: TransactionFormType;
-  title: string;
-  amount: string;
-  merchant: string;
-  note: string;
-  occurredAt: number;
-  hasTime: boolean;
-  currency: string;
-  accounts: readonly TransactionFormOption[];
-  categories: readonly TransactionFormOption[];
-  accountId: string;
-  categoryId: string;
-  destinationId: string;
-  loading?: boolean;
-  saving?: boolean;
-  error?: string | null;
-  dataError?: string | null;
-  onTypeChange: (type: TransactionFormType) => void;
-  onTitleChange: (value: string) => void;
-  onAmountChange: (value: string) => void;
-  onMerchantChange: (value: string) => void;
-  onNoteChange: (value: string) => void;
-  onAccountChange: (id: string) => void;
-  onCategoryChange: (id: string) => void;
-  onDestinationChange: (id: string) => void;
-  onDateChange: (value: number) => void;
-  onHasTimeChange: (enabled: boolean) => void;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
-  onBack: () => void;
-  onAddAccount?: () => void;
-  onManageCategories?: () => void;
-  /** Shows a "Split" segment (create mode) that opens the group expense flow. */
-  onSplitExpense?: () => void;
-  signedIn?: boolean;
-  unavailableMessage?: string;
-  submitDisabled?: boolean;
-  status?: string;
-  referenceId?: string;
-  /** Kept for API compatibility; the compact form no longer shows a side panel. */
-  similarTransactions?: readonly TransactionTableItem[];
-  onOpenTransaction?: (id: string) => void;
-  /** Line items (`null`: not itemized). The amount is their sum while itemized. */
-  items?: readonly LineItemDraft[] | null;
-  /** Enables the "Itemize" extra. */
-  onItemsChange?: (items: LineItemDraft[] | null) => void;
-  /** Opens a picker for a photo or file attachment; the Attach tile shows only with it. */
-  onAttach?: (source: AttachSource) => void;
-  /** Picked (pending) and attached files. */
-  attachments?: readonly QuickAttachment[];
-  onRemoveAttachment?: (key: string) => void;
-  onOpenAttachment?: (item: QuickAttachment) => void;
-  /** The "AI scan" button (receipt scan prefill; create mode, not transfers). */
-  receiptScan?: React.ReactNode;
-  /** What a receipt scan was unsure about; highlights those fields. */
-  review?: ReceiptReview | null;
-  onDismissReview?: () => void;
-};
-
-type Extra = 'note' | 'merchant' | 'more';
-
-export function formDateLabel(occurredAt: number, hasTime: boolean): string {
-  const date = new Date(occurredAt);
-  const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
-  const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-  const day = same(date, today)
-    ? 'Today'
-    : same(date, yesterday)
-      ? 'Yesterday'
-      : date.toLocaleDateString(undefined, {
-          day: 'numeric',
-          month: 'short',
-          ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
-        });
-  return hasTime
-    ? `${day}, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
-    : day;
-}
+export type { TransactionFormOption, TransactionFormType };
+export type TransactionFormScreenProps = SharedTransactionFormScreenProps<
+  (event: React.FormEvent<HTMLFormElement>) => void
+>;
 
 export function TransactionFormScreen(p: TransactionFormScreenProps) {
-  const [picker, setPicker] = React.useState<
-    'account' | 'category' | 'destination' | 'date' | null
-  >(null);
-  const [open, setOpen] = React.useState<Record<Extra, boolean>>({
-    note: false,
-    merchant: false,
-    more: false,
-  });
-  const toggle = (key: Extra) => setOpen((current) => ({ ...current, [key]: !current[key] }));
-  const heading =
-    p.mode === 'edit'
-      ? 'Edit'
-      : p.type === 'income'
-        ? 'New income'
-        : p.type === 'transfer'
-          ? 'New transfer'
-          : 'New expense';
+  const {
+    heading,
+    saving,
+    account,
+    category,
+    destination,
+    destinations,
+    itemCurrency,
+    flagged,
+    canItemize,
+    showNote,
+    showMerchant,
+    types,
+    itemizedTotal,
+    toggleItems,
+    attachments,
+    hasMore,
+    submitLabel,
+    picker,
+    setPicker,
+    open,
+    toggle,
+  } = useTransactionFormViewModel(p);
   const message = (text: string, alert = false) => (
     <QuickFormLayout
       header={<QuickFormHeader title={heading} onClose={p.onBack} />}
@@ -162,35 +85,6 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
   if (p.unavailableMessage) return message(p.unavailableMessage, true);
   if (p.loading) return message('Loading…');
 
-  const saving = Boolean(p.saving);
-  const account = p.accounts.find((item) => item.id === p.accountId);
-  const category = p.categories.find((item) => item.id === p.categoryId);
-  const destination = p.accounts.find((item) => item.id === p.destinationId);
-  const destinations = p.accounts.filter(
-    (item) => item.id !== p.accountId && item.currency === account?.currency,
-  );
-  const itemCurrency = account?.currency ?? p.currency;
-  const flagged = (field: ReceiptReview['fields'][number]) =>
-    Boolean(p.review?.fields.includes(field));
-  const canItemize = !!p.onItemsChange && p.type !== 'transfer';
-  const showNote = open.note || Boolean(p.note);
-  const showMerchant = p.type !== 'transfer' && (open.merchant || Boolean(p.merchant));
-  const types: QuickType[] =
-    p.mode === 'create' && p.onSplitExpense
-      ? ['expense', 'income', 'transfer', 'split']
-      : ['expense', 'income', 'transfer'];
-
-  const toggleItems = () => {
-    if (!p.items) p.onItemsChange!(startItemizing(p.amount, p.title));
-    else {
-      const total = computeLineItems(p.items, itemCurrency).totalMinor;
-      if (total > 0n) p.onAmountChange(lineItemsTotalInput(total, itemCurrency));
-      p.onItemsChange!(null);
-    }
-  };
-  const attachments = p.attachments ?? [];
-  const hasMore = p.mode === 'edit';
-
   return (
     <>
       <QuickFormLayout
@@ -200,11 +94,7 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
           <>
             {p.dataError ? <InlineError text={p.dataError} /> : null}
             {p.error ? <InlineError text={p.error} /> : null}
-            <PrimaryAction
-              submit
-              label={saving ? 'Saving…' : p.mode === 'create' ? 'Add' : 'Save'}
-              disabled={saving || p.submitDisabled}
-            />
+            <PrimaryAction submit label={submitLabel} disabled={saving || p.submitDisabled} />
           </>
         }
       >
@@ -227,11 +117,7 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
           autoFocus={p.mode === 'create' && !p.amount}
           disabled={saving}
           flagged={flagged('amount') || flagged('currency')}
-          total={
-            p.items
-              ? formatLineAmount(computeLineItems(p.items, itemCurrency).totalMinor, itemCurrency)
-              : undefined
-          }
+          total={itemizedTotal}
         />
         {p.type !== 'transfer' ? (
           <input

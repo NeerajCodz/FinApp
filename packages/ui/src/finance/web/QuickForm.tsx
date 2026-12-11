@@ -16,8 +16,9 @@ import {
 } from 'lucide-react';
 import { Button, Sheet } from '@finapp/ui/web';
 import s from './QuickForm.module.css';
+import type { AttachSource, QuickAttachment, QuickType } from '../types';
 
-export type QuickType = 'expense' | 'income' | 'transfer' | 'split';
+export type { AttachSource, QuickAttachment, QuickType };
 
 const typeMeta: Record<QuickType, { label: string; Icon: typeof ArrowDownRight }> = {
   expense: { label: 'Expense', Icon: ArrowDownRight },
@@ -401,18 +402,6 @@ export function PrimaryAction({
     </Button>
   );
 }
-
-export type AttachSource = 'camera' | 'library' | 'files';
-
-/** A file on the form: picked (pending upload) or already attached. */
-export type QuickAttachment = {
-  key: string;
-  name: string;
-  mimeType: string;
-  previewUrl?: string | null;
-  url?: string | null;
-  pending?: boolean;
-};
 
 export function AttachmentStrip({
   items,

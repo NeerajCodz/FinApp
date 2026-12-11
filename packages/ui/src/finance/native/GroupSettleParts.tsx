@@ -34,20 +34,14 @@ import {
   type BalanceMap,
   type IncludableExpense,
   type OutstandingBalance,
+  type SettlePerson,
   type SettleTransfer,
   type TimelineJoin,
 } from '../groupSettle';
 import { EntityIcon } from './EntityIconPicker';
 import { GroupAvatar } from './GroupPrimitives';
 
-export type SettlePerson = {
-  id: string;
-  name: string;
-  avatarUrl?: string | null;
-  avatarId?: string;
-  /** Set for members who left or were removed. */
-  leftAt?: number;
-};
+export type { SettlePerson };
 
 const nameOf = (people: readonly SettlePerson[], id: string) =>
   people.find((person) => person.id === id)?.name ?? `Member ${id.slice(-6)}`;

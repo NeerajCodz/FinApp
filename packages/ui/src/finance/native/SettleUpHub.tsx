@@ -14,13 +14,8 @@ import {
 import { ArrowLeft, Check, Wallet } from '@finapp/ui/icons/native';
 import { layoutTokens, space, withAlpha } from '../../tokens';
 import { formatMinor } from '../money';
-import {
-  settleAllMine,
-  settleUpPlan,
-  transferWith,
-  type BalanceMap,
-  type SettleTransfer,
-} from '../groupSettle';
+import { transferWith } from '../groupSettle';
+import { useSettleUpHubViewModel, type SettleUpHubProps } from '../useSettleUpHubViewModel';
 import { GroupAvatar, GroupTile } from './GroupPrimitives';
 import {
   IllustratedState,
@@ -29,51 +24,25 @@ import {
   SettleCard,
   SettleSuccess,
   SuggestedTransfers,
-  type SettlePerson,
 } from './GroupSettleParts';
 import { SettlementEditor } from './SettlementEditor';
 
-export type SettleUpHubProps = {
-  groups: readonly { id: string; name: string; currency: string; icon?: string; color?: string }[];
-  selectedGroupId?: string;
-  onSelectGroup: (id: string) => void;
-  accounts: readonly { id: string; name: string }[];
-  selectedAccountId?: string;
-  onSelectAccount: (id: string) => void;
-  status: 'loading' | 'ready' | 'unavailable' | 'no-group';
-  statusMessage?: string;
-  onRetry?: () => void;
-  meId: string | null;
-  currency: string;
-  balances: BalanceMap;
-  people: readonly SettlePerson[];
-  /** Member to pre-select, e.g. from a "Settle first" deep link. */
-  initialMemberId?: string;
-  /** Why recording is blocked right now (e.g. no matching account). */
-  blockedReason?: string;
-  saving: boolean;
-  error?: string;
-  onRecord: (transfers: SettleTransfer[], note?: string) => void;
-  success?: { title: string; description: string } | null;
-  onDone: () => void;
-  onAnother: () => void;
-  onBack: () => void;
-};
+export type { SettleUpHubProps } from '../useSettleUpHubViewModel';
 
 export function SettleUpHub(p: SettleUpHubProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const plan = p.meId ? settleUpPlan(p.balances, p.meId) : null;
-  const [chosenMemberId, setChosenMemberId] = React.useState<string | undefined>(p.initialMemberId);
-  React.useEffect(() => setChosenMemberId(p.initialMemberId), [p.initialMemberId]);
-  const selected =
-    plan?.counterparts.find((item) => item.userId === chosenMemberId) ??
-    (plan?.counterparts.length === 1 ? plan.counterparts[0] : undefined);
-  const nameOf = (id: string) =>
-    p.people.find((person) => person.id === id)?.name ?? `Member ${id.slice(-6)}`;
-  const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
-  const allMine = p.meId ? settleAllMine(p.balances, p.meId) : [];
-  const blocked = !!p.blockedReason || p.saving;
+  const {
+    plan,
+    selected,
+    nameOf,
+    selectedGroup,
+    activePeople,
+    allMine,
+    blocked,
+    setChosenMemberId,
+    selectGroup,
+  } = useSettleUpHubViewModel(p);
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -114,10 +83,7 @@ export function SettleUpHub(p: SettleUpHubProps) {
                     accessibilityRole="radio"
                     accessibilityState={{ selected: active }}
                     accessibilityLabel={`Select ${group.name}`}
-                    onPress={() => {
-                      setChosenMemberId(undefined);
-                      p.onSelectGroup(group.id);
-                    }}
+                    onPress={() => selectGroup(group.id)}
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -175,7 +141,7 @@ export function SettleUpHub(p: SettleUpHubProps) {
                 balanceMinor={plan.myBalanceMinor}
                 currency={p.currency}
                 title={selectedGroup?.name}
-                people={p.people.filter((person) => !person.leftAt)}
+                people={activePeople}
               >
                 {allMine.length > 0 && (
                   <Button
