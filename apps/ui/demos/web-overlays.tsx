@@ -141,7 +141,7 @@ export const overlayDemos: Record<string, Demo> = {
     code: `import { Progress } from '@finapp/ui/web';
 
 <Progress value={62} aria-label="Goal progress" />
-<Progress value={92} color="var(--finapp-warning)" height={8} />`,
+<Progress value={92} aria-label="Dining limit" color="var(--finapp-warning)" height={8} />`,
     Preview: () => (
       <div className="sc-demo-col">
         <Progress value={38} aria-label="Laptop goal" />

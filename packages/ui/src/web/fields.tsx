@@ -132,13 +132,29 @@ export function Separator(props: React.HTMLAttributes<HTMLHRElement>) {
   );
 }
 
+export type ProgressProps = Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  'aria-label' | 'aria-labelledby'
+> & {
+  value: number;
+  color?: string;
+  height?: number;
+} & (
+    | { label: string; 'aria-label'?: string; 'aria-labelledby'?: string }
+    | { label?: string; 'aria-label': string; 'aria-labelledby'?: string }
+    | { label?: string; 'aria-label'?: string; 'aria-labelledby': string }
+  );
+
 export function Progress({
   value,
   color,
   height = 6,
   className,
+  label,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
   ...props
-}: React.HTMLAttributes<HTMLDivElement> & { value: number; color?: string; height?: number }) {
+}: ProgressProps) {
   const normalized = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
   return (
     <div
@@ -147,6 +163,8 @@ export function Progress({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={normalized}
+      aria-label={ariaLabel ?? label}
+      aria-labelledby={ariaLabelledBy}
       className={['finapp-progress', className].filter(Boolean).join(' ')}
       style={{ height, ...props.style }}
     >

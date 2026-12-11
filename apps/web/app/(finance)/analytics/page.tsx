@@ -1077,6 +1077,7 @@ export default function AnalyticsPage() {
                       warnAt={item.alertPercent / 100}
                       label={`${item.category.icon ? `${item.category.icon} ` : ''}${item.category.name ?? 'Category'}`}
                       detail={`${formatMinor(item.spentMinor, currency)} of ${formatMinor(item.limitMinor, currency)}`}
+                      decorative
                     />
                   </Link>
                 ))

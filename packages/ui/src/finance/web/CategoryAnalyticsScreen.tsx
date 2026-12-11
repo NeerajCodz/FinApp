@@ -577,6 +577,7 @@ export function CategoryAnalyticsScreen({
                               ? `${formatMinor(item.monthSpent - item.limitMinor!, item.currency)} over`
                               : `${formatMinor(item.limitMinor! - item.monthSpent, item.currency)} left`
                           }
+                          decorative
                         />
                       </span>
                     </button>
