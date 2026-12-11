@@ -1,7 +1,7 @@
 import React from 'react';
-import { TouchableOpacity, View } from 'react-native';
+import { View } from 'react-native';
 import { ArrowUpRight, CalendarClock, UsersThree } from '@finapp/ui/icons/native';
-import { Typography, useTheme } from '@finapp/ui/native';
+import { Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
 import { homeCopy } from '../copy';
@@ -48,12 +48,17 @@ export function HomeGroupsBills({
         />
         {data.groups.length ? (
           data.groups.map((group) => (
-            <TouchableOpacity
+            <Pressable
               key={group.id}
               accessibilityRole="button"
               onPress={() => onOpenGroup(group.id)}
-              activeOpacity={0.75}
-              style={{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 11 }}
+              style={({ pressed }) => ({
+                minHeight: 58,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 11,
+                opacity: pressed ? 0.75 : 1,
+              })}
             >
               <View style={iconTile}>
                 <UsersThree size={17} color={tokens.primary} />
@@ -68,7 +73,7 @@ export function HomeGroupsBills({
                 </Typography>
               </View>
               <ArrowUpRight size={15} color={tokens.foregroundMuted} />
-            </TouchableOpacity>
+            </Pressable>
           ))
         ) : (
           <FinanceEmptyState

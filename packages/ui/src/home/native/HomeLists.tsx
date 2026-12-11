@@ -1,8 +1,8 @@
 import React from 'react';
-import { TouchableOpacity, View } from 'react-native';
+import { View } from 'react-native';
 import { ArrowUpRight, Plus } from '@finapp/ui/icons/native';
 import { ListBullets } from 'phosphor-react-native';
-import { Text, Typography, useTheme } from '@finapp/ui/native';
+import { Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 import { EntityIcon } from '../../finance/native/EntityIconPicker';
 import type { HomeListSummary } from '../types';
 import { HomeHeadingAction, HomePanel, HomeSectionHeading } from './HomeSectionHeading';
@@ -43,12 +43,17 @@ export function HomeLists({
       ) : lists.length ? (
         <View style={{ gap: 4 }}>
           {lists.slice(0, 3).map((list) => (
-            <TouchableOpacity
+            <Pressable
               key={list.id}
               accessibilityRole="button"
               onPress={() => onOpen(list.id)}
-              activeOpacity={0.75}
-              style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 11 }}
+              style={({ pressed }) => ({
+                minHeight: 56,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 11,
+                opacity: pressed ? 0.75 : 1,
+              })}
             >
               <View style={iconTile}>
                 <EntityIcon
@@ -68,22 +73,34 @@ export function HomeLists({
                 </Typography>
               </View>
               <ArrowUpRight size={15} color={tokens.foregroundMuted} />
-            </TouchableOpacity>
+            </Pressable>
           ))}
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             onPress={onCreate}
-            style={{ minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+            style={({ pressed }) => ({
+              minHeight: 42,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              opacity: pressed ? 0.2 : 1,
+            })}
           >
             <Plus size={16} color={tokens.foregroundMuted} />
             <Text style={{ color: tokens.foregroundMuted }}>New list</Text>
-          </TouchableOpacity>
+          </Pressable>
         </View>
       ) : (
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="button"
           onPress={onCreate}
-          style={{ minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+          style={({ pressed }) => ({
+            minHeight: 50,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            opacity: pressed ? 0.2 : 1,
+          })}
         >
           <View style={iconTile}>
             <ListBullets size={19} color={tokens.foregroundMuted} />
@@ -93,7 +110,7 @@ export function HomeLists({
             <Typography variant="caption">Collect transactions and share them.</Typography>
           </View>
           <ArrowUpRight size={15} color={tokens.foregroundMuted} />
-        </TouchableOpacity>
+        </Pressable>
       )}
     </HomePanel>
   );

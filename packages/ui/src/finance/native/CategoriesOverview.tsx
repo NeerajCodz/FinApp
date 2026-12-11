@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ScrollView, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BarChart3, Tag } from 'lucide-react-native';
 import { ArrowRight, Plus, MagnifyingGlass as Search } from '@finapp/ui/icons/native';
-import { Button, Input, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Input, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { formatTransactionDate } from '../datetime';
@@ -165,16 +165,17 @@ export function CategoriesOverview({
           {filters.map((item) => {
             const active = filter === item.value;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={item.value}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 onPress={() => setFilter(item.value)}
-                style={[
+                style={({ pressed }) => [
                   styles.filter,
                   {
                     borderColor: active ? tokens.foreground : tokens.borderSubtle,
                     backgroundColor: active ? tokens.foreground : 'transparent',
+                    opacity: pressed ? 0.2 : 1,
                   },
                 ]}
               >
@@ -187,7 +188,7 @@ export function CategoriesOverview({
                 >
                   {item.label}
                 </Typography>
-              </TouchableOpacity>
+              </Pressable>
             );
           })}
         </ScrollView>
@@ -229,12 +230,11 @@ export function CategoriesOverview({
               const kindColor = item.kind === 'income' ? tokens.income : tokens.expense;
               return (
                 <React.Fragment key={item.id}>
-                  <TouchableOpacity
+                  <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${item.name} category`}
-                    activeOpacity={0.72}
                     onPress={() => onOpenCategory(item.id)}
-                    style={styles.row}
+                    style={({ pressed }) => [styles.row, { opacity: pressed ? 0.72 : 1 }]}
                   >
                     <CategoryIcon label={item.name} icon={item.icon} />
                     <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -297,7 +297,7 @@ export function CategoriesOverview({
                       {formatMinor(value, item.currency)}
                     </Typography>
                     <ArrowRight size={17} color={tokens.foregroundSubtle} />
-                  </TouchableOpacity>
+                  </Pressable>
                   {index < visible.length - 1 && (
                     <View style={[styles.separator, { backgroundColor: tokens.borderSubtle }]} />
                   )}
@@ -323,10 +323,10 @@ export function CategoriesOverview({
             </Typography>
           </View>
         </View>
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="button"
           onPress={onOpenAnalytics}
-          style={styles.noteAction}
+          style={({ pressed }) => [styles.noteAction, { opacity: pressed ? 0.2 : 1 }]}
         >
           <Typography
             variant="small"
@@ -335,7 +335,7 @@ export function CategoriesOverview({
             Explore activity
           </Typography>
           <ArrowRight size={15} color={tokens.primary} />
-        </TouchableOpacity>
+        </Pressable>
       </View>
     </ScrollView>
   );

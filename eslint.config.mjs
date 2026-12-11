@@ -3,6 +3,13 @@ import tseslint from 'typescript-eslint';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 
+const restrictedTouchImports = [
+  'TouchableOpacity',
+  'TouchableHighlight',
+  'TouchableWithoutFeedback',
+  'TouchableNativeFeedback',
+];
+
 export default tseslint.config(
   {
     ignores: [
@@ -24,6 +31,38 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true },
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'react-native',
+              importNames: [...restrictedTouchImports, 'Pressable'],
+              message:
+                "Import Pressable from '@finapp/ui/native' instead of legacy Touchable* components or stock react-native Pressable.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // NativeWind-safe Pressable wrapper is the only file allowed to import stock Pressable from react-native.
+    files: ['packages/ui/src/native/Pressable.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'react-native',
+              importNames: restrictedTouchImports,
+              message:
+                "Import Pressable from '@finapp/ui/native' instead of legacy Touchable* components.",
+            },
+          ],
+        },
       ],
     },
   },

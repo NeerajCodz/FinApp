@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, Switch as NativeSwitch, TouchableOpacity, View } from 'react-native';
+import { Platform, Switch as NativeSwitch, View } from 'react-native';
 import { Pressable } from './Pressable';
 import { Check } from 'lucide-react-native';
 import { getTouchTargetStyle } from './touch-target';
@@ -19,13 +19,15 @@ export function Checkbox({
 }) {
   const { tokens } = useTheme();
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked }}
       onPress={() => onChange(!checked)}
-      activeOpacity={0.88}
-      style={getTouchTargetStyle({ flexDirection: 'row', alignItems: 'center', gap: 10 })}
+      style={({ pressed }) => [
+        getTouchTargetStyle({ flexDirection: 'row', alignItems: 'center', gap: 10 }),
+        { opacity: pressed ? 0.88 : 1 },
+      ]}
     >
       <View
         style={{
@@ -42,7 +44,7 @@ export function Checkbox({
         {!!checked && <Check size={15} strokeWidth={2.4} color={tokens.background} />}
       </View>
       <Text>{label}</Text>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 

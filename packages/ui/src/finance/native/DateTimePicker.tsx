@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { TextInput, TouchableOpacity, View } from 'react-native';
-import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
+import { TextInput, View } from 'react-native';
+import { Button, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 
 const weekdays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
@@ -90,20 +90,21 @@ export function DateTimePicker({
           return (
             <View key={index} style={{ width: '14.2857%', padding: 2 }}>
               {day > 0 && (
-                <TouchableOpacity
+                <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={new Date(year, month, day).toLocaleDateString(undefined, {
                     dateStyle: 'full',
                   })}
                   accessibilityState={{ selected: isSelected }}
                   onPress={() => chooseDay(day)}
-                  style={{
+                  style={({ pressed }) => ({
                     height: 42,
                     alignItems: 'center',
                     justifyContent: 'center',
                     borderRadius: 12,
                     backgroundColor: isSelected ? tokens.primary : 'transparent',
-                  }}
+                    opacity: pressed ? 0.2 : 1,
+                  })}
                 >
                   <Text
                     style={{
@@ -113,7 +114,7 @@ export function DateTimePicker({
                   >
                     {day}
                   </Text>
-                </TouchableOpacity>
+                </Pressable>
               )}
             </View>
           );
