@@ -7,6 +7,7 @@ import { assertCurrency, assertPositiveAmount } from '../shared/validators';
 import { publishMutationResult, recordSyncChange, replayMutationResult } from '../sync/common';
 import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
 import { isValidAlertPercent } from './limits';
+import { accumulateTransactionBalanceDelta, applyAccountBalanceDeltas } from '../accounts/balance';
 
 function assertAlertPercent(value: number | null | undefined) {
   if (value !== undefined && value !== null && !isValidAlertPercent(value))
@@ -312,6 +313,7 @@ async function trashCategoryTransactionPage(ctx: MutationCtx, args: CategoryTras
       q.eq('ownerId', args.userId).eq('categoryId', key),
     )
     .paginate({ numItems: CATEGORY_TRANSACTION_PAGE_SIZE, cursor: args.cursor });
+  const balanceDeltas = new Map<Id<'accounts'>, bigint>();
   for (const row of page.page) {
     if (row.deletedAt !== undefined || row.groupId !== undefined) continue;
     await ctx.db.patch(row._id, {
@@ -319,15 +321,11 @@ async function trashCategoryTransactionPage(ctx: MutationCtx, args: CategoryTras
       trashedWith: `category:${String(args.categoryId)}`,
       updatedAt: args.now,
     });
-    await recordSyncChange(
-      ctx,
-      args.userId,
-      'transactions',
-      String(row._id),
-      args.now,
-      await ctx.db.get(row._id),
-    );
+    const updated = await ctx.db.get(row._id);
+    accumulateTransactionBalanceDelta(ctx, balanceDeltas, row, updated);
+    await recordSyncChange(ctx, args.userId, 'transactions', String(row._id), args.now, updated);
   }
+  await applyAccountBalanceDeltas(ctx, balanceDeltas);
   const keyIndex = page.isDone ? args.keyIndex + 1 : args.keyIndex;
   const cursor = page.isDone ? null : page.continueCursor;
   if (keyIndex < args.keys.length) {
