@@ -702,10 +702,18 @@ export async function applyCloudChanges(
                   'expenseParticipants',
                   'transactionTags',
                 ].includes(table)
-              ? db.getFirstSync<{ id: string; payload: string }>(
-                  `SELECT id, payload FROM ${table} WHERE userId = ? AND ${hasCloudId ? '(id = ? OR cloudId = ?)' : 'id = ?'} LIMIT 1`,
-                  ...(hasCloudId ? [userId, localId, change.documentId] : [userId, localId]),
-                )
+              ? (db.getFirstSync<{ id: string; payload: string }>(
+                  `SELECT id, payload FROM ${table} WHERE userId = ? AND id = ? LIMIT 1`,
+                  userId,
+                  localId,
+                ) ??
+                (hasCloudId
+                  ? db.getFirstSync<{ id: string; payload: string }>(
+                      `SELECT id, payload FROM ${table} WHERE userId = ? AND cloudId = ? LIMIT 1`,
+                      userId,
+                      change.documentId,
+                    )
+                  : null))
               : null;
       const localVersion = db.getFirstSync<{
         clientUpdatedAt: number;
