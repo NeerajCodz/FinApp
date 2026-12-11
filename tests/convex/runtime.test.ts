@@ -757,6 +757,163 @@ describe('Convex public runtime functions', () => {
       categoryId,
     );
   });
+  it('bounds dashboard summary totals to the requested window while keeping global active recent rows', async () => {
+    const t = convexTest(schema, modules);
+    const userId = await t.run((ctx) =>
+      ctx.db.insert('users', {
+        emailVerificationTime: 1,
+        identityId: identity.subject,
+        email: identity.email,
+        name: identity.name,
+        defaultCurrency: 'INR',
+      }),
+    );
+    const owner = t.withIdentity(identity);
+    const accountId = await owner.mutation(api.accounts.mutations.create, {
+      name: 'Main account',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: 100000n,
+      isIncludedInTotal: true,
+    });
+    const day = 86_400_000;
+    const startAt = Date.UTC(2026, 4, 1);
+    const endAt = startAt + 30 * day;
+
+    await t.run(async (ctx) => {
+      const insertTx = (overrides: {
+        title: string;
+        type: 'expense' | 'income' | 'refund';
+        amountMinor: bigint;
+        currency?: string;
+        occurredAt: number;
+        status?: 'pending' | 'posted' | 'voided';
+        deletedAt?: number;
+      }) =>
+        ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: String(accountId),
+          type: overrides.type,
+          amountMinor: overrides.amountMinor,
+          currency: overrides.currency ?? 'INR',
+          title: overrides.title,
+          occurredAt: overrides.occurredAt,
+          status: overrides.status ?? 'posted',
+          createdAt: overrides.occurredAt,
+          updatedAt: overrides.occurredAt,
+          ...(overrides.deletedAt !== undefined ? { deletedAt: overrides.deletedAt } : {}),
+        });
+
+      await insertTx({
+        title: 'older-before-window',
+        type: 'expense',
+        amountMinor: 50000n,
+        occurredAt: startAt - 5 * day,
+      });
+      await insertTx({
+        title: 'window-start-expense',
+        type: 'expense',
+        amountMinor: 15000n,
+        occurredAt: startAt,
+      });
+      await insertTx({
+        title: 'window-refund',
+        type: 'refund',
+        amountMinor: 5000n,
+        occurredAt: startAt + 10 * day,
+      });
+      await insertTx({
+        title: 'window-income',
+        type: 'income',
+        amountMinor: 40000n,
+        occurredAt: startAt + 12 * day,
+      });
+      await insertTx({
+        title: 'window-pending',
+        type: 'expense',
+        amountMinor: 9999n,
+        occurredAt: startAt + 14 * day,
+        status: 'pending',
+      });
+      await insertTx({
+        title: 'window-voided',
+        type: 'expense',
+        amountMinor: 8888n,
+        occurredAt: startAt + 15 * day,
+        status: 'voided',
+      });
+      await insertTx({
+        title: 'window-deleted',
+        type: 'expense',
+        amountMinor: 7777n,
+        occurredAt: startAt + 16 * day,
+        deletedAt: startAt + 17 * day,
+      });
+      await insertTx({
+        title: 'window-usd-expense',
+        type: 'expense',
+        amountMinor: 5000n,
+        currency: 'USD',
+        occurredAt: startAt + 20 * day,
+      });
+      await insertTx({
+        title: 'at-end-boundary',
+        type: 'expense',
+        amountMinor: 20000n,
+        occurredAt: endAt,
+      });
+      await insertTx({
+        title: 'after-window-newest',
+        type: 'expense',
+        amountMinor: 30000n,
+        occurredAt: endAt + 2 * day,
+      });
+      await insertTx({
+        title: 'newest-pending-skipped',
+        type: 'expense',
+        amountMinor: 1111n,
+        occurredAt: endAt + 3 * day,
+        status: 'pending',
+      });
+      await insertTx({
+        title: 'newest-deleted-skipped',
+        type: 'expense',
+        amountMinor: 2222n,
+        occurredAt: endAt + 4 * day,
+        deletedAt: endAt + 5 * day,
+      });
+    });
+
+    const summary = await owner.query(api.dashboard.queries.summary, { startAt, endAt });
+    expect(summary?.currency).toBe('INR');
+    expect(summary?.incomeMinor).toBe(40000n);
+    expect(summary?.spentMinor).toBe(10000n);
+    expect(summary?.chart.reduce((total, value) => total + value, 0)).toBe(100);
+    expect(summary?.recent.map((row) => row.title)).toEqual([
+      'after-window-newest',
+      'at-end-boundary',
+      'window-usd-expense',
+      'window-income',
+    ]);
+
+    const historical = await owner.query(api.dashboard.queries.summary, {
+      startAt: startAt - 60 * day,
+      endAt: startAt - 30 * day,
+    });
+    expect(historical?.incomeMinor).toBe(0n);
+    expect(historical?.spentMinor).toBe(0n);
+    expect(historical?.chart).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(historical?.recent.map((row) => row.title)).toEqual([
+      'after-window-newest',
+      'at-end-boundary',
+      'window-usd-expense',
+      'window-income',
+    ]);
+
+    await expect(
+      owner.query(api.dashboard.queries.summary, { startAt: endAt, endAt: startAt }),
+    ).rejects.toThrow('INVALID_DATE_RANGE');
+  });
   it('keeps account detail and lifecycle actions owner-scoped', async () => {
     const t = convexTest(schema, modules);
     await t.run((ctx) =>
