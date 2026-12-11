@@ -82,7 +82,6 @@ export const timestamp = z
   .finite()
   .describe('Unix epoch milliseconds, e.g. 1767225600000 for 2026-01-01T00:00:00Z.');
 export const mutationId = z
-  .string()
   .uuid()
   .optional()
   .describe(

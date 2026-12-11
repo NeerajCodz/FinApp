@@ -6,7 +6,9 @@
  * (`finai.confirm` / `finai.cancel`), which the processor hands to `onDecide`. If the processor
  * rejects a payload, the strictly parsed tree is drawn with the same views instead.
  *
- * Catalog schemas use the zod v3 API (`zod/v3`), which A2UI's binder reads by type name.
+ * Catalog schemas intentionally remain on the zod v3 API (`zod/v3`) because `@a2ui/web_core`
+ * `0.16.1` reads Zod v3 type names at runtime; removing `zod/v3` waits for a Zod v4 compatible
+ * `@a2ui/web_core` release.
  */
 import React from 'react';
 import { z } from 'zod/v3';
@@ -40,8 +42,8 @@ import {
 
 const tone = z.enum(['positive', 'negative', 'neutral', 'accent']);
 // A2UI's shared schemas come from its own zod copy; keep them opaque to our zod types.
-const childList = CommonSchemas.ChildList as unknown as z.ZodTypeAny;
-const actionSchema = CommonSchemas.Action as unknown as z.ZodTypeAny;
+const childList = CommonSchemas.ChildList as unknown as z.ZodType;
+const actionSchema = CommonSchemas.Action as unknown as z.ZodType;
 
 type ImplProps<P> = {
   props: P;
@@ -52,7 +54,7 @@ type ImplProps<P> = {
  * Registers a component with the renderer. A2UI's types are tied to its own nested zod
  * copy, so the API is passed through `ComponentApi` and the props are typed by hand.
  */
-function define<P>(name: string, schema: z.ZodTypeAny, View: React.FC<ImplProps<P>>) {
+function define<P>(name: string, schema: z.ZodType, View: React.FC<ImplProps<P>>) {
   return createComponentImplementation(
     { name, schema } as unknown as ComponentApi,
     View as unknown as Parameters<typeof createComponentImplementation>[1],
