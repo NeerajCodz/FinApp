@@ -32,7 +32,6 @@ export interface GroupTransactionRangeResult {
       avatarId?: string;
       gender?: AvatarGender;
       avatarUrl: string | null;
-      avatarStorageId?: string;
     }>;
   };
   payersAndParticipants: Array<{
