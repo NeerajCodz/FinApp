@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRovingFocus } from './useRovingFocus';
 
 export type ToggleGroupOption = {
   value: string;
@@ -72,23 +73,46 @@ export function ToggleGroup(props: ToggleGroupProps) {
     setSelection(next);
   };
 
+  const singleSelectedIndex =
+    props.type === 'single' && selected[0] !== undefined
+      ? props.options.findIndex((item) => item.value === selected[0])
+      : -1;
+  const roving = useRovingFocus<HTMLButtonElement>({
+    count: props.options.length,
+    activeIndex: singleSelectedIndex,
+    isDisabled: (index) => Boolean(props.options[index]?.disabled),
+    orientation: 'both',
+    onActiveIndexChange: (index) => {
+      if (props.type !== 'single') return;
+      const option = props.options[index];
+      if (!option || option.disabled) return;
+      const max = props.maxSelected ?? 1;
+      if (max < 1) return;
+      setSelection([option.value]);
+    },
+  });
+
   return (
     <div
       role={props.type === 'single' ? 'radiogroup' : 'group'}
       aria-label={props.label}
+      onKeyDown={props.type === 'single' ? roving.onKeyDown : undefined}
       className={props.className}
       style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 8, ...props.style }}
     >
-      {props.options.map((option) => {
+      {props.options.map((option, index) => {
         const isSelected = selected.includes(option.value);
+        const rovingProps = props.type === 'single' ? roving.getItemProps(index) : undefined;
         return (
           <button
             key={option.value}
+            ref={rovingProps?.ref}
             type="button"
             role={props.type === 'single' ? 'radio' : undefined}
             aria-checked={props.type === 'single' ? isSelected : undefined}
             aria-pressed={props.type === 'multiple' ? isSelected : undefined}
             aria-label={typeof option.label === 'string' ? option.label : undefined}
+            tabIndex={rovingProps?.tabIndex}
             disabled={option.disabled}
             onClick={() => activate(option.value)}
             style={{

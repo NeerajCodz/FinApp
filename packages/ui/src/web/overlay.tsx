@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId, useRef } from 'react';
 import { Button } from './button';
 import { Typography } from './typography';
+import { useDialogFocus } from './useDialogFocus';
 
 export function Popover({
   visible,
@@ -50,55 +51,13 @@ function Overlay({
 }: OverlayProps & { kind: OverlayKind }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-  useEffect(() => {
-    if (!visible || typeof document === 'undefined') return;
-    const panel = panelRef.current;
-    const previousFocus =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    panel?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || !panel) return;
-      const focusable = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter(
-        (element) =>
-          !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true',
-      );
-      if (focusable.length === 0) {
-        event.preventDefault();
-        panel.focus();
-      } else if (event.shiftKey && document.activeElement === focusable[0]) {
-        event.preventDefault();
-        focusable[focusable.length - 1]?.focus();
-      } else if (document.activeElement === panel) {
-        event.preventDefault();
-        (event.shiftKey ? focusable[focusable.length - 1] : focusable[0])?.focus();
-      } else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
-        event.preventDefault();
-        focusable[0]?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
-    };
-  }, [visible]);
+  useDialogFocus({
+    open: visible,
+    containerRef: panelRef,
+    onClose,
+    initialFocus: 'container',
+    lockBodyScroll: true,
+  });
 
   if (!visible) return null;
   const role = kind === 'alert' ? 'alertdialog' : 'dialog';

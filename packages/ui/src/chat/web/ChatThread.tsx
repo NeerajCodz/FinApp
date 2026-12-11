@@ -643,6 +643,7 @@ function AiBody({ message }: { message: ChatMessage }) {
 }
 
 function Composer(c: ChatComposerProps) {
+  const mentionBaseId = React.useId();
   const fileRef = React.useRef<HTMLInputElement>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const canSend = !c.disabled && !!c.draft.trim();
@@ -657,6 +658,9 @@ function Composer(c: ChatComposerProps) {
   const active = c.mentions?.length ? activeMention(c.draft, caret ?? c.draft.length) : null;
   const options = active ? mentionMatches(c.mentions!, active.query) : [];
   const open = options.length > 0 && dismissed !== c.draft;
+  const activeHighlight = options.length > 0 ? Math.min(highlight, options.length - 1) : -1;
+  const mentionListboxId = `${mentionBaseId}-mentions`;
+  const mentionOptionId = (index: number) => `${mentionBaseId}-mention-${index}`;
   const focusAt = (position: number) =>
     requestAnimationFrame(() => {
       inputRef.current?.focus();
@@ -705,23 +709,30 @@ function Composer(c: ChatComposerProps) {
         </p>
       )}
       {open && (
-        <ul className={styles.mentions} role="listbox" aria-label="Mention suggestions">
+        <ul
+          id={mentionListboxId}
+          className={styles.mentions}
+          role="listbox"
+          aria-label="Mention suggestions"
+        >
           {options.map((option, index) => (
-            <li key={option.handle} role="option" aria-selected={index === highlight}>
-              <button
-                type="button"
-                className={cx(styles.mention, index === highlight && styles.mentionActive)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => choose(index)}
-              >
-                <span className={styles.aiAvatar} aria-hidden>
-                  <FinaiLogo size={16} />
-                </span>
-                <span>
-                  <strong>@{option.handle}</strong> {option.label}
-                  <small>{option.description}</small>
-                </span>
-              </button>
+            <li
+              key={option.handle}
+              id={mentionOptionId(index)}
+              role="option"
+              aria-selected={index === activeHighlight}
+              className={cx(styles.mention, index === activeHighlight && styles.mentionActive)}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setHighlight(index)}
+              onClick={() => choose(index)}
+            >
+              <span className={styles.aiAvatar} aria-hidden>
+                <FinaiLogo size={16} />
+              </span>
+              <span>
+                <strong>@{option.handle}</strong> {option.label}
+                <small>{option.description}</small>
+              </span>
             </li>
           ))}
         </ul>
@@ -779,9 +790,16 @@ function Composer(c: ChatComposerProps) {
             </button>
             <textarea
               ref={inputRef}
+              role={c.mentions?.length ? 'combobox' : undefined}
               aria-label="Message"
               aria-autocomplete={c.mentions?.length ? 'list' : undefined}
               aria-expanded={c.mentions?.length ? open : undefined}
+              aria-controls={c.mentions?.length && open ? mentionListboxId : undefined}
+              aria-activedescendant={
+                c.mentions?.length && open && activeHighlight >= 0
+                  ? mentionOptionId(activeHighlight)
+                  : undefined
+              }
               rows={1}
               value={c.draft}
               maxLength={CHAT_TEXT_LIMIT}
@@ -799,12 +817,12 @@ function Composer(c: ChatComposerProps) {
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();
                     const step = event.key === 'ArrowDown' ? 1 : -1;
-                    setHighlight((highlight + step + options.length) % options.length);
+                    setHighlight((activeHighlight + step + options.length) % options.length);
                     return;
                   }
                   if (event.key === 'Enter' || event.key === 'Tab') {
                     event.preventDefault();
-                    choose(highlight);
+                    if (activeHighlight >= 0) choose(activeHighlight);
                     return;
                   }
                   if (event.key === 'Escape') {

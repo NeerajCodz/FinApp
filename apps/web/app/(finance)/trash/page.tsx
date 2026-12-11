@@ -17,6 +17,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { SettingsGroup, SettingsHero, SettingsIconButton, SettingsShell } from '@finapp/ui/finance';
+import { useRovingFocus } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import styles from './trash.module.css';
@@ -59,12 +60,32 @@ function remaining(purgeAt: number | null, now: number) {
   return days <= 1 ? 'Deleted for good within a day' : `Deleted for good in ${days} days`;
 }
 
+const FILTER_KINDS = [
+  'all',
+  'transaction',
+  'account',
+  'category',
+  'goal',
+  'recurring',
+  'list',
+] as const;
+
 /** Trash: restore or permanently delete finance records and transaction lists. */
 export default function TrashPage() {
   const router = useRouter();
   const { userId, isConnected } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const [filter, setFilter] = React.useState<Kind | 'all'>('all');
+  const tabsId = React.useId();
+  const filterTabs = useRovingFocus<HTMLButtonElement>({
+    count: FILTER_KINDS.length,
+    activeIndex: FILTER_KINDS.findIndex((kind) => kind === filter),
+    orientation: 'horizontal',
+    onActiveIndexChange: (index) => {
+      const next = FILTER_KINDS[index];
+      if (next) setFilter(next);
+    },
+  });
   const data = useQuery(api.trash.list, live ? {} : 'skip');
   const restore = useMutation(api.trash.restore);
   const purge = useMutation(api.trash.purge);
@@ -162,22 +183,33 @@ export default function TrashPage() {
         }
       />
 
-      <div className={styles.filters} role="tablist" aria-label="Filter Trash" data-span>
-        {(['all', 'transaction', 'account', 'category', 'goal', 'recurring', 'list'] as const).map(
-          (kind) => (
+      <div
+        className={styles.filters}
+        role="tablist"
+        aria-label="Filter Trash"
+        onKeyDown={filterTabs.onKeyDown}
+        data-span
+      >
+        {FILTER_KINDS.map((kind, index) => {
+          const itemProps = filterTabs.getItemProps(index);
+          return (
             <button
               key={kind}
+              id={`${tabsId}-tab-${kind}`}
+              ref={itemProps.ref}
               type="button"
               role="tab"
               aria-selected={filter === kind}
+              aria-controls={`${tabsId}-panel`}
+              tabIndex={itemProps.tabIndex}
               data-active={filter === kind || undefined}
               onClick={() => setFilter(kind)}
             >
               {kind === 'all' ? 'All' : KIND_LABEL[kind]}
               <span>{kind === 'all' ? items.length : (counts[kind] ?? 0)}</span>
             </button>
-          ),
-        )}
+          );
+        })}
       </div>
 
       {message ? (
@@ -186,7 +218,12 @@ export default function TrashPage() {
         </p>
       ) : null}
 
-      <SettingsGroup span>
+      <SettingsGroup
+        span
+        id={`${tabsId}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-tab-${filter}`}
+      >
         {data === undefined ? (
           <p className={styles.empty}>
             {live ? 'Loading…' : 'Connect to the internet to open Trash.'}

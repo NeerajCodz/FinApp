@@ -19,7 +19,12 @@ const nativeAnalyticsExports = valueExports(
 );
 
 /** Non-component helpers exported next to the primitives. */
-const WEB_HELPERS = new Set(['getTouchTargetStyle']);
+const WEB_HELPERS = new Set([
+  'getTouchTargetStyle',
+  'useRovingFocus',
+  'useGridNavigation',
+  'useDialogFocus',
+]);
 const CHART_COMPONENTS = [...chartExports].filter((name) => /^[A-Z]/.test(name));
 
 describe('catalog', () => {
