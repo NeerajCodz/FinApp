@@ -1,7 +1,9 @@
 import { zipSync, strToU8 } from 'fflate';
 import { exportTables } from '../../../../convex/export/domain';
-import { exportCsv } from '../../../mobile/lib/export/csv';
+import { csvValue, exportCsv } from '../../../mobile/lib/export/csv';
 import type { LocalRecord } from '@/lib/offline/repository';
+
+export { csvValue };
 
 export type FinanceBackupTables = {
   accounts: readonly LocalRecord[];
