@@ -9,11 +9,16 @@ import './finance.css';
 import './mcp.css';
 import { Providers } from './providers';
 import { Analytics } from '@vercel/analytics/next';
+import { THEME_BOOTSTRAP_SCRIPT, THEME_COLORS } from '@/lib/theme-bootstrap';
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: THEME_COLORS.light },
+    { media: '(prefers-color-scheme: dark)', color: THEME_COLORS.dark },
+  ],
 };
 
 export const metadata: Metadata = {
@@ -64,6 +69,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       className={`${spaceGrotesk.variable} ${manrope.variable} ${sourceSerif.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
+      </head>
       <body>
         <Providers>{children}</Providers>
         <Analytics />
