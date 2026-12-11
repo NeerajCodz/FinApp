@@ -183,13 +183,25 @@ export function MemberBalanceBars({
   meId?: string | null;
   onPressMember?: (memberId: string) => void;
 }) {
+  const settleHintId = React.useId();
   const ratios = balanceBarRatios(balances);
   const myBalance = (meId ? balances[meId] : undefined) ?? 0n;
   const entries = Object.entries(balances).sort(([, left], [, right]) =>
     left === right ? 0 : left > right ? -1 : 1,
   );
+  const hasPressable = entries.some(
+    ([memberId, amount]) =>
+      !!onPressMember &&
+      memberId !== meId &&
+      ((amount < 0n && myBalance > 0n) || (amount > 0n && myBalance < 0n)),
+  );
   return (
     <div className={styles.bars}>
+      {hasPressable ? (
+        <span id={settleHintId} className="finapp-sr-only">
+          Settle balance
+        </span>
+      ) : null}
       {entries.map(([memberId, amount]) => {
         const person = personOf(people, memberId);
         const tone = amount > 0n ? 'income' : amount < 0n ? 'expense' : undefined;
@@ -239,7 +251,7 @@ export function MemberBalanceBars({
             key={memberId}
             type="button"
             className={styles.barRow}
-            aria-label={`Settle with ${person.name}`}
+            aria-describedby={settleHintId}
             onClick={() => onPressMember(memberId)}
           >
             {body}
