@@ -59,6 +59,8 @@ export function TransactionRow({
     display: 'flex',
     minWidth: 0,
     flex: 1,
+    alignSelf: 'stretch',
+    minHeight: 'var(--finapp-target-min, 24px)',
     alignItems: 'center',
     gap: 10,
     border: 0,
@@ -107,7 +109,17 @@ export function TransactionRow({
           aria-label={`Show category details for ${category ?? title}`}
           aria-expanded={detailsOpen}
           onClick={() => setDetailsOpen(true)}
-          style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer' }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minWidth: 'var(--finapp-target-min, 24px)',
+            minHeight: 'var(--finapp-target-min, 24px)',
+            border: 0,
+            padding: 0,
+            background: 'transparent',
+            cursor: 'pointer',
+          }}
         >
           <CategoryIcon label={category ?? title} icon={categoryIcon} />
         </button>

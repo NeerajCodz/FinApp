@@ -103,17 +103,25 @@ export function HoverCard({
         >
           <button
             type="button"
+            className="finapp-target"
             aria-label="Close additional information"
             onClick={() => setOpen(false)}
             style={{
               position: 'absolute',
-              insetBlockStart: 6,
-              insetInlineEnd: 8,
+              insetBlockStart: 4,
+              insetInlineEnd: 4,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              minWidth: 'var(--finapp-target-min, 24px)',
+              minHeight: 'var(--finapp-target-min, 24px)',
               border: 0,
-              padding: '2px 6px',
+              borderRadius: 6,
+              padding: 0,
               color: 'var(--finapp-foreground-muted)',
               background: 'transparent',
               font: 'inherit',
+              lineHeight: 1,
               cursor: 'pointer',
             }}
           >
