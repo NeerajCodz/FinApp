@@ -2,9 +2,16 @@
   box-sizing: border-box;
 }
 
+:root {
+  --finapp-chrome-top-offset: 72px;
+  --finapp-chrome-bottom-offset: 120px;
+}
+
 html {
   min-height: 100%;
   background: #000;
+  scroll-padding-top: var(--finapp-chrome-top-offset, 72px);
+  scroll-padding-bottom: var(--finapp-chrome-bottom-offset, 120px);
 }
 
 body {

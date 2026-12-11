@@ -17,6 +17,7 @@ import {
   Label,
   NativeSelect,
   PasswordField,
+  SearchField,
   QuestionnaireNew,
   RadioGroup,
   Select,
@@ -284,6 +285,36 @@ const [hidden, setHidden] = React.useState(false);
     Playground: ({ state }) => (
       <div className="sc-demo-col">
         <PasswordField aria-label="Password" error={bool(state, 'error')} />
+      </div>
+    ),
+  },
+  'search-field': {
+    code: `import { SearchField } from '@finapp/ui/web';
+
+<SearchField
+  accessibilityLabel="Search transactions"
+  placeholder="Search transactions"
+  value={query}
+  onChangeText={setQuery}
+/>`,
+    Preview: () => (
+      <div className="sc-demo-col">
+        <SearchField
+          accessibilityLabel="Search transactions"
+          placeholder="Search transactions"
+          defaultValue="Coffee"
+        />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-col">
+        <SearchField
+          accessibilityLabel="Search transactions"
+          placeholder="Search transactions"
+          defaultValue="Coffee"
+          clearable={bool(state, 'clearable', true)}
+          error={bool(state, 'error')}
+        />
       </div>
     ),
   },

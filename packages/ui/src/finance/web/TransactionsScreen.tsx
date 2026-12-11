@@ -1,15 +1,7 @@
 'use client';
 import React from 'react';
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  BarChart3,
-  ChevronRight,
-  Plus,
-  Search,
-  Wallet,
-} from 'lucide-react';
-import { Button, CustomSelect } from '@finapp/ui/web';
+import { ArrowDownRight, ArrowUpRight, BarChart3, ChevronRight, Plus, Wallet } from 'lucide-react';
+import { Button, CustomSelect, SearchField } from '@finapp/ui/web';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
 import type { TransactionType } from '../types';
@@ -210,16 +202,14 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
           <p className={styles.subtitle}>All your transactions in one place.</p>
         </div>
         <div className={styles.controls}>
-          <label className={styles.search}>
-            <Search size={19} />
-            <input
-              className={styles.input}
-              aria-label="Search transactions"
-              placeholder="Search transactions…"
-              value={p.query}
-              onChange={(e) => p.onQueryChange(e.target.value)}
-            />
-          </label>
+          <SearchField
+            className={styles.search}
+            accessibilityLabel="Search transactions"
+            placeholder="Search transactions…"
+            value={p.query}
+            onChangeText={p.onQueryChange}
+            iconSize={19}
+          />
           <CustomSelect
             aria-label="Filter transactions by type"
             value={p.typeFilter}

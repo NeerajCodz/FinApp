@@ -265,6 +265,29 @@ export const CATALOG: readonly CatalogEntry[] = [
     native: true,
   },
   {
+    slug: 'search-field',
+    title: 'Search Field',
+    exports: ['SearchField'],
+    category: 'Forms',
+    kind: 'component',
+    importPath: '@finapp/ui/web',
+    source: web('SearchField.tsx'),
+    description:
+      'Accessible search input with leading icon, optional clear button, and built-in focus-within ring.',
+    props: [
+      opt('onChangeText', '(value: string) => void', 'Called with the updated query text.'),
+      opt('onClear', '() => void', 'Called when the clear button is activated.'),
+      opt('clearable', 'boolean', 'Show clear button when non-empty.', 'true'),
+      opt('error', 'boolean', 'Error border styling.', 'false'),
+    ],
+    a11y: [
+      'Renders an <input type="search"> with a visible :focus-within ring using --finapp-ring.',
+      'The clear button has an accessible label and restores focus to the search input.',
+    ],
+    related: ['input'],
+    native: false,
+  },
+  {
     slug: 'textarea',
     title: 'Textarea',
     exports: ['Textarea'],
