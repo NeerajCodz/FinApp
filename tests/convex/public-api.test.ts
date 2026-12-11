@@ -278,10 +278,65 @@ describe('personal access tokens and the gateway', () => {
     expect(doc.status).toBe(200);
     expect(doc.json.openapi).toBe('3.1.0');
     expect(doc.json.paths['/transactions'].get.operationId).toBe('listTransactions');
+    expect(
+      doc.json.paths['/webhooks'].post.requestBody.content['application/json'].schema.properties
+        .url,
+    ).toEqual({
+      type: 'string',
+      format: 'uri',
+      maxLength: 2048,
+    });
+    expect(
+      doc.json.paths['/webhooks/{webhookId}'].patch.requestBody.content['application/json'].schema
+        .properties.url,
+    ).toEqual({
+      type: 'string',
+      format: 'uri',
+      maxLength: 2048,
+    });
   });
 });
 
 describe('webhooks', () => {
+  it('rejects malformed and oversized webhook URLs before private-IP checks', async () => {
+    const { pat, call } = await setup();
+    const { token } = await pat(ALL);
+    const oversizedUrl = `https://hooks.example.com/${'a'.repeat(2040)}`;
+    expect(oversizedUrl.length).toBeGreaterThan(2048);
+
+    const malformedCreate = await call(token, 'POST', '/webhooks', {
+      url: 'not-a-url',
+      events: ['transaction.created'],
+    });
+    expect(malformedCreate.status).toBe(400);
+    expect(malformedCreate.json.error.code).toBe('invalid_request');
+
+    const oversizedCreate = await call(token, 'POST', '/webhooks', {
+      url: oversizedUrl,
+      events: ['transaction.created'],
+    });
+    expect(oversizedCreate.status).toBe(400);
+    expect(oversizedCreate.json.error.code).toBe('invalid_request');
+
+    const created = await call(token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/valid',
+      events: ['transaction.created'],
+    });
+    expect(created.status).toBe(201);
+
+    const malformedUpdate = await call(token, 'PATCH', `/webhooks/${created.json.data.id}`, {
+      url: 'not-a-url',
+    });
+    expect(malformedUpdate.status).toBe(400);
+    expect(malformedUpdate.json.error.code).toBe('invalid_request');
+
+    const oversizedUpdate = await call(token, 'PATCH', `/webhooks/${created.json.data.id}`, {
+      url: oversizedUrl,
+    });
+    expect(oversizedUpdate.status).toBe(400);
+    expect(oversizedUpdate.json.error.code).toBe('invalid_request');
+  });
+
   it('rejects private targets and delivers signed events with a delivery log', async () => {
     const { t, pat, call } = await setup();
     const { token } = await pat(ALL);
