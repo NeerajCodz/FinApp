@@ -25,6 +25,7 @@ export const CLIENT_ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-typ
 /** How long a fetched metadata document is trusted before it's fetched again. */
 export const CIMD_CACHE_MS = 60 * 60_000;
 export const CIMD_MAX_BYTES = 16_384;
+export const JWKS_MAX_BYTES = 65_536;
 export const MAX_REDIRECT_URIS = 12;
 /** Refresh tokens live this long and rotate on every use. */
 export const REFRESH_TOKEN_TTL_MS = 60 * 24 * 60 * 60_000;
@@ -44,9 +45,30 @@ export function isIssuedClientId(value: string): boolean {
   return /^[a-f\d]{64}$/.test(value);
 }
 
+const PRIVATE_HOST_SUFFIXES = [
+  '.localhost',
+  '.local',
+  '.internal',
+  '.lan',
+  '.corp',
+  '.home.arpa',
+  '.intranet',
+  '.localdomain',
+] as const;
+
 function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === 'home.arpa' ||
+    PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
+  ) {
+    return true;
+  }
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true; // IPv4 literal
   if (host.includes(':')) return true; // IPv6 literal
   return !host.includes('.');
@@ -97,7 +119,12 @@ export function validJwksUri(value: unknown): value is string {
   try {
     const url = new URL(value);
     return (
-      url.protocol === 'https:' && !url.username && !url.password && !isPrivateHost(url.hostname)
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      url.port === '' &&
+      !isPrivateHost(url.hostname)
     );
   } catch {
     return false;

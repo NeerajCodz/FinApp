@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import schema from '../../convex/schema';
 import {
   isCimdClientId,
+  JWKS_MAX_BYTES,
   parseCimdDocument,
   readClientCredentials,
   selectCimdAuthMethod,
+  validJwksUri,
 } from '../../convex/shared/mcpClients';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
@@ -16,7 +19,11 @@ const verifier = 'v'.repeat(43);
 
 const challenge = createHash('sha256').update(verifier).digest('base64url');
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 async function setup() {
   const t = convexTest(schema, modules);
@@ -195,8 +202,169 @@ describe('client ID metadata documents', () => {
     expect(isCimdClientId('https://chatgpt.com/')).toBe(false);
     expect(isCimdClientId('http://chatgpt.com/oauth/client.json')).toBe(false);
     expect(isCimdClientId('https://127.0.0.1/client.json')).toBe(false);
+    expect(isCimdClientId('https://127.0.0.1./client.json')).toBe(false);
+    expect(isCimdClientId('https://[::1]/client.json')).toBe(false);
     expect(isCimdClientId('https://localhost/client.json')).toBe(false);
+    expect(isCimdClientId('https://localhost./client.json')).toBe(false);
+    expect(isCimdClientId('https://sub.localhost./client.json')).toBe(false);
+    expect(isCimdClientId('https://service.local/client.json')).toBe(false);
+    expect(isCimdClientId('https://service.internal/client.json')).toBe(false);
+    expect(isCimdClientId('https://service.internal./client.json')).toBe(false);
+    expect(isCimdClientId('https://service.lan/client.json')).toBe(false);
+    expect(isCimdClientId('https://service.corp/client.json')).toBe(false);
+    expect(isCimdClientId('https://service.home.arpa/client.json')).toBe(false);
+    expect(isCimdClientId('https://home.arpa/client.json')).toBe(false);
+    expect(isCimdClientId('https://service.intranet/client.json')).toBe(false);
+    expect(isCimdClientId('https://service.localdomain/client.json')).toBe(false);
     expect(isCimdClientId('https://chatgpt.com:8443/client.json')).toBe(false);
+  });
+
+  it('validates JWKS URIs and rejects private hosts, non-443 ports, and fragments', () => {
+    expect(validJwksUri('https://chatgpt.com/oauth/jwks.json')).toBe(true);
+    expect(validJwksUri('https://example.com:443/jwks.json')).toBe(true);
+    expect(validJwksUri('http://example.com/jwks.json')).toBe(false);
+    expect(validJwksUri('https://localhost./jwks.json')).toBe(false);
+    expect(validJwksUri('https://sub.localhost./jwks.json')).toBe(false);
+    expect(validJwksUri('https://127.0.0.1./jwks.json')).toBe(false);
+    expect(validJwksUri('https://service.internal/jwks.json')).toBe(false);
+    expect(validJwksUri('https://service.lan/jwks.json')).toBe(false);
+    expect(validJwksUri('https://service.corp/jwks.json')).toBe(false);
+    expect(validJwksUri('https://service.home.arpa/jwks.json')).toBe(false);
+    expect(validJwksUri('https://service.intranet/jwks.json')).toBe(false);
+    expect(validJwksUri('https://service.localdomain/jwks.json')).toBe(false);
+    expect(validJwksUri('https://example.com:8443/jwks.json')).toBe(false);
+    expect(validJwksUri('https://example.com/jwks.json#fragment')).toBe(false);
+    expect(validJwksUri('https://user:pass@example.com/jwks.json')).toBe(false);
+  });
+
+  it('rejects private, trailing-dot, and non-443 jwksUri values during DCR', async () => {
+    const { t } = await setup();
+    const unsafeJwksUris = [
+      'https://localhost./client.json',
+      'https://sub.localhost./jwks.json',
+      'https://service.internal/client.json',
+      'https://service.lan/jwks.json',
+      'https://service.home.arpa/jwks.json',
+      'https://example.com:8443/jwks.json',
+      'https://example.com/jwks.json#frag',
+    ];
+    for (const jwksUri of unsafeJwksUris) {
+      await expect(
+        t.mutation(api.mcpOAuth.registerClient, {
+          clientName: 'Unsafe JWKS client',
+          redirectUris: [redirectUri],
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwksUri,
+        }),
+      ).rejects.toThrow('INVALID_CLIENT_METADATA');
+    }
+
+    const valid = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Valid JWKS client',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'private_key_jwt',
+      jwksUri: 'https://chatgpt.com/oauth/jwks.json',
+    });
+    expect(valid.jwks_uri).toBe('https://chatgpt.com/oauth/jwks.json');
+  });
+
+  it('blocks outbound fetch when a stored private_key_jwt client has an unsafe jwksUri', async () => {
+    const { t } = await setup();
+    const clientIdHex = 'b'.repeat(64);
+    await t.run((ctx) =>
+      ctx.db.insert('mcpOAuthClients', {
+        clientId: clientIdHex,
+        clientName: 'Legacy Unsafe Client',
+        redirectUris: [redirectUri],
+        createdAt: Date.now(),
+        registration: 'dcr',
+        tokenEndpointAuthMethod: 'private_key_jwt',
+        jwksUri: 'https://localhost.:8443/ssrf-canary-jwks.json',
+      }),
+    );
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.example');
+
+    await expect(
+      t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+        code: 'a'.repeat(64),
+        clientId: clientIdHex,
+        redirectUri,
+        codeVerifier: verifier,
+        clientAssertion: 'header.payload.signature',
+      }),
+    ).rejects.toThrow('INVALID_CLIENT');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('enforces redirect: error and response size cap when fetching remote JWKS', async () => {
+    const { t, authorize } = await setup();
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    const jwk = await exportJWK(publicKey);
+    const jwksBody = JSON.stringify({ keys: [{ ...jwk, kid: 'k1', use: 'sig', alg: 'ES256' }] });
+    const registration = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Assertion client',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'private_key_jwt',
+      jwksUri: 'https://example.com/oauth/jwks.json',
+    });
+    vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.example');
+
+    const signAssertion = (jti: string) =>
+      new SignJWT({})
+        .setProtectedHeader({ alg: 'ES256', kid: 'k1' })
+        .setIssuer(registration.client_id)
+        .setSubject(registration.client_id)
+        .setAudience('https://finapp.example/oauth/token')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .setJti(jti)
+        .sign(privateKey);
+
+    // Oversized JWKS payload fails closed with INVALID_CLIENT.
+    const oversizedFetch = vi.fn().mockResolvedValue(
+      new Response('x'.repeat(JWKS_MAX_BYTES + 1), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', oversizedFetch);
+    const code1 = await authorize(registration.client_id);
+    await expect(
+      t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+        code: code1,
+        clientId: registration.client_id,
+        redirectUri,
+        codeVerifier: verifier,
+        clientAssertion: await signAssertion('jti-oversized'),
+      }),
+    ).rejects.toThrow('INVALID_CLIENT');
+    expect(oversizedFetch).toHaveBeenCalledWith(
+      'https://example.com/oauth/jwks.json',
+      expect.objectContaining({ method: 'GET', redirect: 'error' }),
+    );
+
+    // Valid JWKS response succeeds and passes redirect: 'error'.
+    const validFetch = vi.fn().mockResolvedValue(
+      new Response(jwksBody, {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', validFetch);
+    const grant = await t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+      code: code1,
+      clientId: registration.client_id,
+      redirectUri,
+      codeVerifier: verifier,
+      clientAssertion: await signAssertion('jti-valid'),
+    });
+    expect(grant.refreshToken).toEqual(expect.any(String));
+    expect(validFetch).toHaveBeenCalledWith(
+      'https://example.com/oauth/jwks.json',
+      expect.objectContaining({ method: 'GET', redirect: 'error' }),
+    );
   });
 
   it('picks the auth method from the intersection, preferring the singular choice', () => {
