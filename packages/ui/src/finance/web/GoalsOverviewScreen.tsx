@@ -198,7 +198,7 @@ export function GoalsOverviewScreen(p: GoalsOverviewScreenProps) {
                             : 'No target date'}
                         </span>
                       </div>
-                      <Bar value={g.percent} />
+                      <Bar value={g.percent} label={`${g.name} progress`} />
                       <div className={s.between}>
                         <span className={s.muted}>{g.percent}%</span>
                         <Button variant="outline" onPress={() => p.onOpen(g.id)}>
@@ -223,7 +223,11 @@ export function GoalsOverviewScreen(p: GoalsOverviewScreenProps) {
                 {same ? (
                   <div className={s.ringLayout}>
                     <Ring
-                      segments={p.goals.map((g) => ({ amount: g.saved, color: g.color }))}
+                      segments={p.goals.map((g) => ({
+                        amount: g.saved,
+                        color: g.color,
+                        name: g.name,
+                      }))}
                       value={formatMinor(p.totalSaved ?? 0n, currency)}
                       label="Total saved"
                       detail={`${targets > 0n ? Number(((p.totalSaved ?? 0n) * 100n) / targets) : 0}% of target`}

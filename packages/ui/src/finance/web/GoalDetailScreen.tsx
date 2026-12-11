@@ -167,7 +167,7 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
           <div className={s.two}>
             <div className={s.stack}>
               <Panel title="Goal progress">
-                <Bar value={g.percent} large />
+                <Bar value={g.percent} large label={`${g.name} progress`} />
                 <div className={s.between}>
                   <span>
                     <strong>{formatMinor(g.saved, g.currency)}</strong>

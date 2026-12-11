@@ -23,6 +23,7 @@
   outline: 2px solid var(--finapp-primary);
   outline-offset: 4px;
   border-radius: 8px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--finapp-primary) 16%, transparent);
 }
 
 .inline {
@@ -362,11 +363,47 @@ button.donutLegendRow {
 
 /* ---------- Heatmap ---------- */
 
+.heatmapWrap {
+  position: relative;
+  max-width: 100%;
+}
+
 .heatmap {
   display: grid;
   gap: 8px;
   max-width: 100%;
+  padding: 6px;
+  margin: -6px;
   overflow-x: auto;
+}
+
+.heatTooltip {
+  position: absolute;
+  top: -6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 10px;
+  background: var(--finapp-popover);
+  box-shadow: 0 12px 32px #00000040; /* theme-exempt: elevation */
+  color: var(--finapp-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+
+.heatTooltip strong {
+  color: var(--finapp-foreground-muted);
+  font-weight: 600;
+}
+
+.heatTooltip b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .heatScale {

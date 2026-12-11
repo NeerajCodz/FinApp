@@ -74,28 +74,38 @@ export function Metrics({
     </section>
   );
 }
+export type BarProps = {
+  value: number;
+  large?: boolean;
+  tone?: string;
+} & (
+  | { label: string; 'aria-label'?: string; 'aria-labelledby'?: string }
+  | { label?: string; 'aria-label': string; 'aria-labelledby'?: string }
+  | { label?: string; 'aria-label'?: string; 'aria-labelledby': string }
+);
+
 export function Bar({
   value,
   large = false,
   tone,
-}: {
-  value: number;
-  large?: boolean;
-  tone?: string;
-}) {
+  label,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+}: BarProps) {
+  const clamped = Math.max(0, Math.min(100, value));
   return (
     <div
       className={`${s.bar} ${large ? s.largeBar : ''}`}
       role="progressbar"
-      aria-valuenow={Math.max(0, Math.min(100, value))}
+      aria-valuenow={clamped}
       aria-valuemin={0}
       aria-valuemax={100}
+      aria-label={ariaLabel ?? label}
+      aria-labelledby={ariaLabelledBy}
     >
       <div
         className={s.barFill}
-        style={
-          { width: `${Math.max(0, Math.min(100, value))}%`, '--fill': tone } as React.CSSProperties
-        }
+        style={{ width: `${clamped}%`, '--fill': tone } as React.CSSProperties}
       />
     </div>
   );
