@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { ApiScope } from '@convex/publicApi/scopes';
 import { SettingsGroup, SettingsLink } from '@finapp/ui/finance';
+import { FormMessage } from '@finapp/ui/web';
 import { errorText, ScopeChips, ScopePicker, SecretReveal, when } from './shared';
 import styles from './developer.module.css';
 
@@ -121,7 +122,9 @@ export function AppsSection({ live }: { live: boolean }) {
           </div>
         </div>
       )}
-      {message ? <p className={styles.message}>{message}</p> : null}
+      <FormMessage variant="error" className={styles.message}>
+        {message}
+      </FormMessage>
       {apps === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage apps'} />
       ) : apps.length ? (
