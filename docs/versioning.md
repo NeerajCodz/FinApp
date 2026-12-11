@@ -38,8 +38,10 @@ bun run version:build android        # only when shipping a new store build with
 ```
 
 Merge to `main`. The **Release** workflow tags `finapp-v…`, `web-v…`, `mobile-v…`, `ui-v…`,
-`backend-v…` and publishes a GitHub release from the `CHANGELOG.md` section, with the root
-`version.json` (as committed at the tag) attached as an asset.
+`backend-v…` and publishes a GitHub release from the `CHANGELOG.md` section, attaching the root
+`version.json` (as committed at the tag), its `version.json.sha256` checksum, and GitHub build
+provenance attestations for both files. Verify them locally with `sha256sum -c version.json.sha256`
+and `gh attestation verify <file> --repo NeerajCodz/FinApp`.
 
 ## Convex production deployment
 
@@ -70,6 +72,10 @@ the `finapp-v<version>` release:
 - `finapp-v1_8_0.apk`: universal
 - `finapp-v1_8_0-arm64-v8a.apk`, `-armeabi-v7a.apk`, `-x86_64.apk`, `-x86.apk`: one per architecture
 - `SHA256SUMS.txt`
+
+It also publishes GitHub build provenance attestations for the five APKs and `SHA256SUMS.txt`,
+verifiable with `sha256sum -c SHA256SUMS.txt` and
+`gh attestation verify <file> --repo NeerajCodz/FinApp`.
 
 It needs the `EXPO_TOKEN` repository secret.
 
