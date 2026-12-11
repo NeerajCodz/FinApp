@@ -79,7 +79,7 @@ function cleanText(value: string | undefined, max: number, error: string) {
 
 async function signedIn(ctx: MutationCtx) {
   const user = await requireUser(ctx);
-  if (!isActiveUser(user)) throw new Error('AUTH_REQUIRED');
+  if (!user || !(await isActiveUser(ctx, user))) throw new Error('AUTH_REQUIRED');
   return user;
 }
 
@@ -121,7 +121,7 @@ export const listMyApps = query({
   args: {},
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
-    if (!isActiveUser(user)) return [];
+    if (!user || !(await isActiveUser(ctx, user))) return [];
     const apps = await ctx.db
       .query('developerApps')
       .withIndex('by_owner', (index) => index.eq('ownerId', user._id))
@@ -291,7 +291,7 @@ export const listConnectedApps = query({
   args: {},
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
-    if (!isActiveUser(user)) return [];
+    if (!user || !(await isActiveUser(ctx, user))) return [];
     const grants = await ctx.db
       .query('developerAppGrants')
       .withIndex('by_user_createdAt', (index) => index.eq('userId', user._id))
@@ -477,7 +477,7 @@ export const exchangeCode = internalMutation({
       oauthError('invalid_grant');
     await ctx.db.patch(code._id, { consumedAt: Date.now() });
     const user = await ctx.db.get(code.userId);
-    if (!isActiveUser(user)) oauthError('invalid_grant');
+    if (!(await isActiveUser(ctx, user))) oauthError('invalid_grant');
     const grantId = await ctx.db.insert('developerAppGrants', {
       appId: app._id,
       userId: code.userId,
@@ -551,7 +551,7 @@ export const refresh = internalMutation({
     )
       oauthError('invalid_grant');
     const user = await ctx.db.get(grant.userId);
-    if (!isActiveUser(user)) oauthError('invalid_grant');
+    if (!(await isActiveUser(ctx, user))) oauthError('invalid_grant');
     return issueTokens(ctx, grant._id, digest);
   },
 });
