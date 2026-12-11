@@ -119,7 +119,9 @@ function validateGroupIcon(icon: string | undefined) {
       ? !/^lucide:[A-Z][A-Za-z0-9]*$/.test(icon)
       : icon.startsWith('phosphor:')
         ? !/^phosphor:[A-Z][A-Za-z0-9]*$/.test(icon)
-        : !icon.trim() || icon.length > 16 || /[\u0000-\u001f]/.test(icon)
+        : !icon.trim() ||
+          icon.length > 16 ||
+          Array.from(icon).some((char) => char.charCodeAt(0) <= 0x1f)
   )
     throw new Error('INVALID_GROUP_ICON');
 }

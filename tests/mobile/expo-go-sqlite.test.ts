@@ -113,7 +113,6 @@ vi.mock('expo-crypto', async () => {
 });
 
 vi.mock('expo-sqlite', () => {
-  type Row = { id: string; payload: string };
   type State = { rows: [string, string][]; outbox: [string, string][] };
   const createDatabase = (initialState: State = { rows: [], outbox: [] }) => {
     const rows = new Map(initialState.rows);
