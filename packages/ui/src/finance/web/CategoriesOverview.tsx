@@ -85,7 +85,7 @@ export function CategoriesOverview({
   const recentSpendLabel = formatMinor(summary.recentSpendMinor, defaultCurrency);
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div>
           <Typography variant="title">Categories</Typography>
@@ -266,7 +266,7 @@ export function CategoriesOverview({
           Explore activity <ArrowRight size={15} aria-hidden="true" />
         </button>
       </aside>
-    </main>
+    </div>
   );
 }
 

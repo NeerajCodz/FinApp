@@ -17,6 +17,7 @@ export default function RouteError({
 
   return (
     <RouteStatus
+      contained
       title="Something went wrong here."
       description="Your saved financial data is safe. Try again, or head back to your dashboard."
       detail={error.digest}

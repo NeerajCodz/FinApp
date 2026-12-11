@@ -32,7 +32,7 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
   const people = (p.people ?? []).filter((person) => matchesHubSearch(person, query));
   const groups = (p.groups ?? []).filter((group) => matchesHubSearch(group, query));
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div>
           <span className={styles.eyebrow}>YOUR NETWORK</span>
@@ -183,6 +183,6 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
           />
         )}
       </section>
-    </main>
+    </div>
   );
 }

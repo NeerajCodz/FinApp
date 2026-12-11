@@ -51,7 +51,7 @@ export function QuickFormLayout({
   onSubmit?: (event: React.FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <main className={s.page}>
+    <div className={s.page}>
       {header}
       <form
         className={s.body}
@@ -62,7 +62,7 @@ export function QuickFormLayout({
         <div style={{ flex: '0 0 auto', marginTop: 'auto' }} />
         <footer className={s.footer}>{footer}</footer>
       </form>
-    </main>
+    </div>
   );
 }
 

@@ -98,7 +98,7 @@ export function CategoryFormScreen({
     </>
   );
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <button className={styles.back} type="button" onClick={onBack}>
         <ArrowLeft size={18} /> {edit ? 'Back to categories' : 'Categories › New category'}
       </button>
@@ -335,6 +335,6 @@ export function CategoryFormScreen({
           </div>
         )}
       </form>
-    </main>
+    </div>
   );
 }

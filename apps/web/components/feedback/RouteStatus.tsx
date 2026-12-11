@@ -11,6 +11,7 @@ type RouteStatusProps = {
   detail?: string;
   action?: ReactNode;
   scene?: IllustrationScene;
+  contained?: boolean;
 };
 
 const shell: React.CSSProperties = {
@@ -30,10 +31,13 @@ export function RouteStatus({
   detail,
   action,
   scene = 'error',
+  contained = false,
 }: RouteStatusProps) {
+  const Container = contained ? 'div' : 'main';
   return (
-    <main role="alert" style={shell}>
+    <Container style={shell}>
       <div
+        role="alert"
         style={{
           display: 'grid',
           gap: 14,
@@ -55,7 +59,7 @@ export function RouteStatus({
           </Link>
         </div>
       </div>
-    </main>
+    </Container>
   );
 }
 

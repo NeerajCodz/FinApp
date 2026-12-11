@@ -88,6 +88,7 @@ export {
   type SidebarProps,
   type SidebarSlotProps,
 } from './Sidebar';
+export { SkipLink, type SkipLinkProps } from './SkipLink';
 export { Spinner, type SpinnerProps } from './Spinner';
 export { ThinkingOrb, type ThinkingOrbProps, type ThinkingOrbState } from './ThinkingOrb';
 export { Table, type TableColumn, type TableProps } from './Table';

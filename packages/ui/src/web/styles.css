@@ -1234,3 +1234,36 @@
   background: var(--finapp-primary);
   color: var(--finapp-primary-foreground);
 }
+
+.finapp-skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 1000;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--finapp-primary);
+  color: var(--finapp-primary-foreground);
+  font-family: var(--finapp-font-brand);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+.finapp-skip-link:focus,
+.finapp-skip-link:focus-visible {
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  outline: 2px solid var(--finapp-ring);
+  outline-offset: 2px;
+}
