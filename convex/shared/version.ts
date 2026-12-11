@@ -26,7 +26,7 @@ export const BACKEND_INFO = {
   version: '1.13.4',
   apiVersion: 1,
   schemaVersion: 12,
-  minimumMobileVersion: '1.11.0',
+  minimumMobileVersion: '1.13.1',
   minimumWebVersion: '1.11.0',
 } as const;
 

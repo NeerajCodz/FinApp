@@ -131,33 +131,3 @@ export const markRead = mutation({
     return { lastReadAt: await advanceReadPointer(ctx, scope, user._id, readAt) };
   },
 });
-
-/** Compatibility wrapper: marks a DM and everything before it as read. */
-export const markDirectSeen = mutation({
-  args: { messageId: v.id('directMessages') },
-  handler: async (ctx, { messageId }) => {
-    const user = await requireUser(ctx);
-    if (!user) throw new Error('AUTH_REQUIRED');
-    const message = await ctx.db.get(messageId);
-    if (!message) throw new Error('MESSAGE_UNAVAILABLE');
-    const scope = await requireScopeAccess(ctx, 'direct', message.conversationId, user._id);
-    if (message.senderId !== user._id)
-      await advanceReadPointer(ctx, scope, user._id, message.createdAt);
-    return null;
-  },
-});
-
-/** Compatibility wrapper: marks a group message and everything before it as read. */
-export const markGroupSeen = mutation({
-  args: { messageId: v.id('groupMessages') },
-  handler: async (ctx, { messageId }) => {
-    const user = await requireUser(ctx);
-    if (!user) throw new Error('AUTH_REQUIRED');
-    const message = await ctx.db.get(messageId);
-    if (!message) throw new Error('MESSAGE_UNAVAILABLE');
-    const scope = await requireScopeAccess(ctx, 'group', message.groupId, user._id);
-    if (message.senderId !== user._id)
-      await advanceReadPointer(ctx, scope, user._id, message.createdAt);
-    return null;
-  },
-});

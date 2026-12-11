@@ -202,15 +202,12 @@ describe('chat pins', () => {
 describe('read pointers and unread counts', () => {
   it('tracks DM seen state and unread counts with one pointer per reader', async () => {
     const { t, ids, owner, member } = await fixture();
-    const sent = [];
     for (const text of ['one', 'two', 'three']) {
       tick();
-      sent.push(
-        await owner.mutation(api.directMessages.mutations.sendText, {
-          conversationId: ids.conversationId,
-          text,
-        }),
-      );
+      await owner.mutation(api.directMessages.mutations.sendText, {
+        conversationId: ids.conversationId,
+        text,
+      });
     }
     const listFor = async (who: typeof owner) =>
       (await who.query(api.directMessages.queries.listConversations, {}))[0]!;
@@ -218,22 +215,26 @@ describe('read pointers and unread counts', () => {
     expect((await listFor(owner)).unreadCount).toBe(0);
     expect((await listFor(owner)).lastMessage?.seen).toBe(false);
 
-    const messages = await member.query(api.directMessages.queries.messages, {
+    const page = await member.query(api.directMessages.queries.messagesPage, {
       conversationId: ids.conversationId,
+      paginationOpts: { numItems: 20, cursor: null },
     });
+    const messages = [...page.page].reverse();
     await member.mutation(api.presence.mutations.markRead, {
       scopeType: 'direct',
       scopeId: ids.conversationId,
       readAt: messages[1]!.createdAt,
     });
     expect((await listFor(member)).unreadCount).toBe(1);
-    expect(
-      (
-        await owner.query(api.directMessages.queries.messages, {
-          conversationId: ids.conversationId,
-        })
-      ).map((message) => message.seen),
-    ).toEqual([true, true, false]);
+    const midMeta = await owner.query(api.directMessages.queries.conversationMeta, {
+      conversationId: ids.conversationId,
+    });
+    expect(midMeta?.peerLastReadAt).toBe(messages[1]!.createdAt);
+    expect(messages.map((message) => (midMeta?.peerLastReadAt ?? 0) >= message.createdAt)).toEqual([
+      true,
+      true,
+      false,
+    ]);
 
     // Pointers never move backwards.
     await member.mutation(api.presence.mutations.markRead, {
@@ -241,7 +242,11 @@ describe('read pointers and unread counts', () => {
       scopeId: ids.conversationId,
       readAt: 0,
     });
-    await member.mutation(api.presence.mutations.markDirectSeen, { messageId: sent[2]! });
+    await member.mutation(api.presence.mutations.markRead, {
+      scopeType: 'direct',
+      scopeId: ids.conversationId,
+      readAt: messages[2]!.createdAt,
+    });
     const meta = await owner.query(api.directMessages.queries.conversationMeta, {
       conversationId: ids.conversationId,
     });
