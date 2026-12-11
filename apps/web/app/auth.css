@@ -337,6 +337,10 @@ form.auth-form {
 .auth-form .finapp-otp:focus-within .finapp-otp__cell {
   border-color: #b7ff4a80;
 }
+.auth-form .finapp-otp.is-error .finapp-otp__cell,
+.auth-form .finapp-otp:has(.finapp-otp__input[aria-invalid='true']) .finapp-otp__cell {
+  border-color: #ff9898;
+}
 /* Existing verification, recovery, and onboarding pages can keep their single-column shell. */
 .auth-layout > .auth-content {
   display: flex;

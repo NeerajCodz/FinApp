@@ -9,7 +9,9 @@ import {
   Checkbox,
   Combobox,
   CustomSelect,
+  Field,
   FilterOptionPopover,
+  FormMessage,
   IconButton,
   Input,
   InputGroup,
@@ -269,6 +271,53 @@ const [hidden, setHidden] = React.useState(false);
       </div>
     ),
     Playground: ({ state }) => <Label>{str(state, 'children', 'Merchant')}</Label>,
+  },
+  field: {
+    code: `import { Field, Input, Label } from '@finapp/ui/web';
+
+<Field helperText="We will email a six-digit code." error="Enter a valid email address.">
+  <Label>Email address</Label>
+  <Input type="email" placeholder="you@example.com" />
+</Field>`,
+    Preview: () => (
+      <div className="sc-demo-col">
+        <Field helperText="We will email a six-digit code." error="Enter a valid email address.">
+          <Label>Email address</Label>
+          <Input type="email" placeholder="you@example.com" />
+        </Field>
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-col">
+        <Field
+          helperText="Use at least eight characters."
+          invalid={bool(state, 'invalid')}
+          error={bool(state, 'invalid') ? 'Enter a valid value.' : ''}
+        >
+          <Label>Email address</Label>
+          <Input type="email" placeholder="you@example.com" />
+        </Field>
+      </div>
+    ),
+  },
+  'form-message': {
+    code: `import { FormMessage } from '@finapp/ui/web';
+
+<FormMessage variant="error">Enter a valid email address.</FormMessage>
+<FormMessage variant="status">Code sent to you@example.com.</FormMessage>`,
+    Preview: () => (
+      <div className="sc-demo-col">
+        <FormMessage variant="error">Enter a valid email address.</FormMessage>
+        <FormMessage variant="status">Code sent to you@example.com.</FormMessage>
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <FormMessage variant={pick<'error' | 'status'>(state, 'variant', 'error')}>
+        {pick<'error' | 'status'>(state, 'variant', 'error') === 'error'
+          ? 'Enter a valid email address.'
+          : 'Code sent to you@example.com.'}
+      </FormMessage>
+    ),
   },
   'password-field': {
     code: `import { Label, PasswordField } from '@finapp/ui/web';

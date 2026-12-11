@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { formatAuthError, isValidAuthEmail } from '@convex/shared/authErrors';
-import { Button, Input, InputOTP, Label, PasswordField } from '@finapp/ui/web';
+import { Button, Field, FormMessage, Input, InputOTP, Label, PasswordField } from '@finapp/ui/web';
 import { AuthFrame } from './AuthFrame';
 
 export function ForgotPasswordForm({ initialEmail = '' }: { initialEmail?: string }) {
@@ -15,6 +15,8 @@ export function ForgotPasswordForm({ initialEmail = '' }: { initialEmail?: strin
   const [requested, setRequested] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const requestErrorId = useId();
+  const resetErrorId = useId();
   const { signIn } = useAuthActions();
   const router = useRouter();
 
@@ -79,53 +81,60 @@ export function ForgotPasswordForm({ initialEmail = '' }: { initialEmail?: strin
     >
       {!requested ? (
         <form method="post" onSubmit={requestCode}>
-          <div className="auth-field">
-            <Label htmlFor="email">Email address</Label>
+          <Field
+            id="email"
+            className="auth-field"
+            invalid={Boolean(error)}
+            describedBy={error ? requestErrorId : undefined}
+          >
+            <Label>Email address</Label>
             <Input
-              id="email"
               type="email"
               autoComplete="email"
               autoCapitalize="none"
               placeholder="you@example.com"
               value={email}
               onChangeText={setEmail}
-              error={Boolean(error)}
               required
             />
-          </div>
-          {error && (
-            <p className="auth-error" role="alert" aria-live="polite">
-              {error}
-            </p>
-          )}
+          </Field>
+          <FormMessage id={requestErrorId} variant="error" className="auth-error">
+            {error}
+          </FormMessage>
           <Button type="submit" size="lg" disabled={pending || !email.trim()} aria-busy={pending}>
             {pending ? 'Sending code…' : 'Send reset code'}
           </Button>
         </form>
       ) : (
         <form method="post" onSubmit={resetPassword}>
-          <div className="auth-field">
-            <span className="auth-label">Six-digit code</span>
+          <Field
+            className="auth-field"
+            invalid={Boolean(error)}
+            describedBy={error ? resetErrorId : undefined}
+          >
+            <Label>Six-digit code</Label>
             <InputOTP value={code} onChangeText={setCode} />
-          </div>
-          <div className="auth-field">
-            <Label htmlFor="new-password">New password</Label>
+          </Field>
+          <Field
+            id="new-password"
+            className="auth-field"
+            helperText="Use at least eight characters."
+            helperClassName="auth-helper"
+            invalid={Boolean(error)}
+            describedBy={error ? resetErrorId : undefined}
+          >
+            <Label>New password</Label>
             <PasswordField
-              id="new-password"
               autoComplete="new-password"
               placeholder="At least eight characters"
               value={password}
               onChangeText={setPassword}
-              error={Boolean(error)}
               required
             />
-            <span className="auth-helper">Use at least eight characters.</span>
-          </div>
-          {error && (
-            <p className="auth-error" role="alert" aria-live="polite">
-              {error}
-            </p>
-          )}
+          </Field>
+          <FormMessage id={resetErrorId} variant="error" className="auth-error">
+            {error}
+          </FormMessage>
           <Button
             type="submit"
             size="lg"

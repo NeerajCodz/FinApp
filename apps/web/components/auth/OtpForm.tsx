@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { formatAuthError } from '@convex/shared/authErrors';
-import { Button, InputOTP } from '@finapp/ui/web';
+import { Button, Field, FormMessage, InputOTP, Label } from '@finapp/ui/web';
 import { AuthFrame } from './AuthFrame';
 
 export function EmailVerificationForm({
@@ -17,6 +17,7 @@ export function EmailVerificationForm({
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const errorId = useId();
   const { signIn } = useAuthActions();
   const router = useRouter();
 
@@ -55,15 +56,17 @@ export function EmailVerificationForm({
       }
     >
       <form method="post" onSubmit={submit}>
-        <div className="auth-field">
-          <span className="auth-label">Six-digit code</span>
+        <Field
+          className="auth-field"
+          invalid={Boolean(error)}
+          describedBy={error ? errorId : undefined}
+        >
+          <Label>Six-digit code</Label>
           <InputOTP value={code} onChangeText={setCode} />
-        </div>
-        {error && (
-          <p className="auth-error" role="alert" aria-live="polite">
-            {error}
-          </p>
-        )}
+        </Field>
+        <FormMessage id={errorId} variant="error" className="auth-error">
+          {error}
+        </FormMessage>
         <Button
           type="submit"
           size="lg"
@@ -81,6 +84,7 @@ export function TwoFactorVerificationForm({ challengeId }: { challengeId: string
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const errorId = useId();
   const { signIn } = useAuthActions();
   const router = useRouter();
 
@@ -116,15 +120,17 @@ export function TwoFactorVerificationForm({ challengeId }: { challengeId: string
       }
     >
       <form method="post" onSubmit={submit}>
-        <div className="auth-field">
-          <span className="auth-label">Six-digit code</span>
+        <Field
+          className="auth-field"
+          invalid={Boolean(error)}
+          describedBy={error ? errorId : undefined}
+        >
+          <Label>Six-digit code</Label>
           <InputOTP value={code} onChangeText={setCode} />
-        </div>
-        {error && (
-          <p className="auth-error" role="alert" aria-live="polite">
-            {error}
-          </p>
-        )}
+        </Field>
+        <FormMessage id={errorId} variant="error" className="auth-error">
+          {error}
+        </FormMessage>
         <Button
           type="submit"
           size="lg"
