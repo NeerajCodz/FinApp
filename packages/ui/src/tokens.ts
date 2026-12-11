@@ -140,11 +140,13 @@ export function createTokens(mode: ThemeMode = 'dark', accentValue: string = 'vo
         : '#4B5563';
   const primary = isDark ? savedAccent : lightAccent;
   const primaryForeground = contrastForeground(primary);
+  const destructive = isDark ? '#FF5C5C' : '#B91C1C';
+  const destructiveForeground = contrastForeground(destructive);
   const foreground = isDark ? '#FFFFFF' : '#000000';
   const inverseOpacity = {
     strong: isDark ? neutralOpacity.white80 : '#000000CC',
     muted: isDark ? neutralOpacity.white64 : '#000000A3',
-    subtle: isDark ? neutralOpacity.white48 : '#0000007A',
+    subtle: isDark ? neutralOpacity.white48 : '#00000099',
     disabled: isDark ? neutralOpacity.white32 : '#00000052',
     border: isDark ? neutralOpacity.white12 : '#0000001F',
     borderSubtle: isDark ? neutralOpacity.white8 : '#00000014',
@@ -173,8 +175,8 @@ export function createTokens(mode: ThemeMode = 'dark', accentValue: string = 'vo
     mutedForeground: inverseOpacity.subtle,
     accent: primary,
     accentForeground: primaryForeground,
-    destructive: '#FF5C5C',
-    destructiveForeground: '#FFFFFF',
+    destructive,
+    destructiveForeground,
     border: inverseOpacity.border,
     borderSubtle: inverseOpacity.borderSubtle,
     input: inverseOpacity.surfaceSubtle,

@@ -26,7 +26,7 @@ export function Button({
     secondary: { backgroundColor: tokens.secondary, color: tokens.secondaryForeground },
     outline: { backgroundColor: 'transparent', color: tokens.foreground },
     ghost: { backgroundColor: 'transparent', color: tokens.foregroundMuted },
-    destructive: { backgroundColor: withAlpha(tokens.destructive, 0.1), color: tokens.destructive },
+    destructive: { backgroundColor: tokens.destructive, color: tokens.destructiveForeground },
   } as const;
   const disabledColors = {
     primary: {

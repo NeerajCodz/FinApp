@@ -336,7 +336,7 @@
   color: var(--finance-muted, #9da19c);
 }
 .limitStats strong {
-  color: var(--finance-foreground, #f0f2ed);
+  color: var(--finance-text, var(--finapp-foreground));
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
 }
