@@ -44,9 +44,16 @@ Merge to `main`. The **Release** workflow tags `finapp-v…`, `web-v…`, `mobil
 ## Convex production deployment
 
 The **Deploy Convex** workflow deploys the root Convex backend on every push to
-`main` (including merged pull requests), independently of release tags and
-frontend or APK builds. It uses the pinned Bun version and frozen lockfile.
-Production deployments are serialized, and superseded commits are skipped.
+`main` (including merged pull requests) and on manual `workflow_dispatch` runs
+against `main`, independently of release tags and frontend or APK builds. It uses
+the pinned Bun version and frozen lockfile.
+
+Before deploying, an isolated `verify` job runs without production deploy
+credentials and validates `bun run version:check`, `bun run typecheck:mobile`
+(covering `convex/**/*.ts`), `bun run test:convex`, and dry-run Convex codegen
+(`bunx convex codegen --system-udfs --dry-run --typecheck disable`). Only when
+`verify` succeeds does the `deploy` job run with `CONVEX_DEPLOY_KEY`. Production
+deployments are serialized, and superseded commits are skipped.
 
 One-time setup:
 
