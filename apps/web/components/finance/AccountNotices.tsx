@@ -109,9 +109,23 @@ export function AnnouncementBanner() {
           </div>
           <button
             type="button"
+            className="finapp-target"
             aria-label="Dismiss announcement"
             onClick={() => setDismissed((current) => [...current, String(item.id)])}
-            style={{ background: 'none', border: 0, color: 'inherit', padding: 2 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flex: 'none',
+              minWidth: 'var(--finapp-target-min, 24px)',
+              minHeight: 'var(--finapp-target-min, 24px)',
+              background: 'none',
+              border: 0,
+              borderRadius: 6,
+              color: 'inherit',
+              padding: 0,
+              cursor: 'pointer',
+            }}
           >
             <X size={16} aria-hidden />
           </button>
