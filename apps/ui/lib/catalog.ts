@@ -1068,7 +1068,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     category: 'Overlays',
     kind: 'component',
     importPath: '@finapp/ui/web',
-    source: web('index.tsx'),
+    source: web('Tooltip.tsx'),
     description: 'Short label on hover and focus.',
     props: [
       req('label', 'string', 'Tooltip text.'),
