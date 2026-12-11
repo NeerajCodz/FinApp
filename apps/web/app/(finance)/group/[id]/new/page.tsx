@@ -9,11 +9,11 @@ export default function NewGroupExpensePage() {
   return (
     <React.Suspense
       fallback={
-        <main className="finance-page finance-page--narrow">
+        <div className="finance-page finance-page--narrow">
           <p className="finance-muted" role="status">
             Opening group expense form…
           </p>
-        </main>
+        </div>
       }
     >
       <NewSplitForm fixedGroupId={id} />

@@ -218,7 +218,7 @@ export default function DirectConversationPage() {
   }
 
   return (
-    <main
+    <div
       style={{
         position: 'fixed',
         inset: 0,
@@ -338,6 +338,6 @@ export default function DirectConversationPage() {
           }}
         />
       )}
-    </main>
+    </div>
   );
 }

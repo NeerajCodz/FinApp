@@ -78,7 +78,13 @@ function GroupInvitationContent() {
 
 export default function GroupInvitationPage() {
   return (
-    <React.Suspense fallback={<main role="status">Checking invitation…</main>}>
+    <React.Suspense
+      fallback={
+        <main>
+          <div role="status">Checking invitation…</div>
+        </main>
+      }
+    >
       <GroupInvitationContent />
     </React.Suspense>
   );

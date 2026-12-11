@@ -219,7 +219,7 @@ export function ListsIndexScreen() {
   }
 
   return (
-    <main className={s.page} style={vars}>
+    <div className={s.page} style={vars}>
       <PageHeading
         title="Lists"
         subtitle="Keep related transactions together and share access when you need to."
@@ -365,7 +365,7 @@ export function ListsIndexScreen() {
           }
         />
       )}
-    </main>
+    </div>
   );
 }
 
@@ -377,7 +377,7 @@ export function ArchivedListsScreen() {
   const removeForMe = useMutation(api.lists.lifecycle.removeForMe);
   const [error, setError] = useState('');
   return (
-    <main className={s.page} style={vars}>
+    <div className={s.page} style={vars}>
       <PageHeading
         title="Archived lists"
         subtitle="Archived lists are hidden from your main directory."
@@ -441,7 +441,7 @@ export function ArchivedListsScreen() {
       ) : (
         <EmptyState title="Nothing archived" detail="Lists you archive will appear here." />
       )}
-    </main>
+    </div>
   );
 }
 
@@ -536,19 +536,19 @@ export function ListFormScreen({ listId }: { listId?: string }) {
 
   if (id && list === undefined)
     return (
-      <main className={s.page} style={vars}>
+      <div className={s.page} style={vars}>
         <section className={s.surface}>Loading list…</section>
-      </main>
+      </div>
     );
   if (id && (!list || listRole(list) !== 'owner'))
     return (
-      <main className={s.page} style={vars}>
+      <div className={s.page} style={vars}>
         <section className={s.surface}>This list can’t be edited from this account.</section>
-      </main>
+      </div>
     );
 
   return (
-    <main className={s.page} style={vars}>
+    <div className={s.page} style={vars}>
       <PageHeading
         title={id ? 'Edit list' : 'New list'}
         subtitle={
@@ -696,7 +696,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
           </section>
         ) : null}
       </form>
-    </main>
+    </div>
   );
 }
 
@@ -1393,18 +1393,18 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
 
   if (list === undefined)
     return (
-      <main className={`${s.page} ${s.loadingPage}`} style={vars}>
+      <div className={`${s.page} ${s.loadingPage}`} style={vars}>
         <section className={s.loadingState} role="status">
           <Illustration scene="invitation" size={180} />
           <strong>{linkToken ? 'Opening shared list…' : 'Loading list…'}</strong>
         </section>
-      </main>
+      </div>
     );
   if (!list)
     return (
-      <main className={s.page} style={vars}>
+      <div className={s.page} style={vars}>
         <section className={s.surface}>This list isn’t available to your account.</section>
-      </main>
+      </div>
     );
 
   const owner = listRole(list) === 'owner';
@@ -1454,7 +1454,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   }
 
   return (
-    <main className={s.page} style={vars}>
+    <div className={s.page} style={vars}>
       <header className={`${s.heading} ${s.detailHeading}`}>
         <div className={s.detailTitleRow}>
           <Button
@@ -1585,6 +1585,6 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         open={addOpen}
         onClose={() => setAddOpen(false)}
       />
-    </main>
+    </div>
   );
 }

@@ -245,7 +245,7 @@ export function CategoryDetailScreen({
     period === 'week' ? 'This week' : period === 'year' ? 'This year' : 'This month';
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.titleBlock}>
           <button
@@ -710,7 +710,7 @@ export function CategoryDetailScreen({
           Keep category
         </Button>
       </Sheet>
-    </main>
+    </div>
   );
 }
 

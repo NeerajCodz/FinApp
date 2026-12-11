@@ -203,7 +203,7 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
     },
   ];
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div>
           <h1 className={styles.heading}>Transactions</h1>
@@ -300,6 +300,6 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
       <button className={styles.fab} onClick={p.onCreate} aria-label="Add transaction">
         <Plus size={30} />
       </button>
-    </main>
+    </div>
   );
 }

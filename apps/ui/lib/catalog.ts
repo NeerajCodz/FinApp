@@ -1217,6 +1217,28 @@ export const CATALOG: readonly CatalogEntry[] = [
     native: true,
   },
   {
+    slug: 'skip-link',
+    title: 'Skip Link',
+    exports: ['SkipLink'],
+    category: 'Navigation',
+    kind: 'component',
+    importPath: '@finapp/ui/web',
+    source: web('SkipLink.tsx'),
+    description:
+      'Visually hidden bypass link revealed on keyboard focus so users can jump straight to the primary <main> landmark.',
+    props: [
+      opt('href', 'string', 'Fragment target for the primary landmark.', "'#main'"),
+      opt('children', 'React.ReactNode', 'Link label.', "'Skip to content'"),
+      className,
+      style,
+    ],
+    a11y: [
+      'Follows WCAG 2.2 Technique G1: remains hidden until focused and renders above sticky chrome.',
+      'Pair with <main id="main" tabIndex={-1}> so activating the link moves keyboard focus.',
+    ],
+    related: ['sidebar', 'navigation-menu'],
+  },
+  {
     slug: 'section-header',
     title: 'Section Header',
     exports: ['SectionHeader'],

@@ -98,9 +98,13 @@ function ApplicationProviders({ children }: { children: ReactNode }) {
   if (!client) {
     return (
       <ThemeProvider>
-        <main className="configuration-error" role="alert">
-          <h1>Finapp needs a Convex deployment URL.</h1>
-          <p>Set NEXT_PUBLIC_CONVEX_URL to a valid Convex HTTP endpoint in the app environment.</p>
+        <main className="configuration-error">
+          <div role="alert">
+            <h1>Finapp needs a Convex deployment URL.</h1>
+            <p>
+              Set NEXT_PUBLIC_CONVEX_URL to a valid Convex HTTP endpoint in the app environment.
+            </p>
+          </div>
         </main>
       </ThemeProvider>
     );

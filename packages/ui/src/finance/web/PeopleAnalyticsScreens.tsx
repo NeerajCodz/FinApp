@@ -98,7 +98,7 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
   const owedGroups = p.groups.filter((group) => group.balanceTone === 'positive');
   const owingGroups = p.groups.filter((group) => group.balanceTone === 'negative');
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <Header
         title="People analytics"
         subtitle="Your conversations, groups and shared balances."
@@ -187,7 +187,7 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
           <p className={styles.muted}>{p.people === undefined ? 'Loading…' : 'No people yet.'}</p>
         )}
       </section>
-    </main>
+    </div>
   );
 }
 
@@ -225,19 +225,19 @@ const shortDate = (at: number) =>
 export function PersonAnalyticsScreen(p: PersonAnalyticsScreenProps) {
   if (p.data === undefined)
     return (
-      <main className={styles.page} aria-busy="true">
+      <div className={styles.page} aria-busy="true">
         <p className={styles.muted}>Loading analytics…</p>
-      </main>
+      </div>
     );
   if (p.data === null)
     return (
-      <main className={styles.page}>
+      <div className={styles.page}>
         <Header title="Analytics" subtitle="Not available" onBack={p.onBack} />
         <p className={styles.muted}>
           Analytics are available for people you&apos;re friends with, message, or share a group
           with.
         </p>
-      </main>
+      </div>
     );
   const d = p.data;
   const sent = d.days.reduce((sum, day) => sum + day.sent, 0);
@@ -267,7 +267,7 @@ export function PersonAnalyticsScreen(p: PersonAnalyticsScreenProps) {
     }));
   const since = d.friendsSince ?? d.conversationSince;
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <Header
         title={d.profile.displayName}
         subtitle={[d.profile.username ? `@${d.profile.username}` : '', status]
@@ -370,6 +370,6 @@ export function PersonAnalyticsScreen(p: PersonAnalyticsScreenProps) {
           )}
         </section>
       </div>
-    </main>
+    </div>
   );
 }
