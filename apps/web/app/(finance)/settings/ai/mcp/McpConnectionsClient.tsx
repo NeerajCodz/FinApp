@@ -13,10 +13,10 @@ import {
   LayoutDashboard,
   PlugZap,
   Power,
-  Search,
   ShieldAlert,
   Unplug,
 } from 'lucide-react';
+import { SearchField } from '@finapp/ui/web';
 import {
   SettingsGroup,
   SettingsHero,
@@ -279,15 +279,14 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
         description={`${tools.length - blocked.size} of ${tools.length} tools available. Blocked tools are hidden from every app.`}
       >
         <div className={styles.toolbar}>
-          <label className={styles.search}>
-            <Search size={16} aria-hidden />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder="Search tools"
-              aria-label="Search tools"
-            />
-          </label>
+          <SearchField
+            className={styles.search}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search tools"
+            accessibilityLabel="Search tools"
+            iconSize={16}
+          />
           <button
             type="button"
             className={styles.secondary}

@@ -1,7 +1,7 @@
 'use client';
 
-import { ChartNoAxesCombined, Plus, Search, X } from 'lucide-react';
-import { Input, Typography } from '@finapp/ui/web';
+import { ChartNoAxesCombined, Plus } from 'lucide-react';
+import { SearchField, Typography } from '@finapp/ui/web';
 
 export function ActivityHeader({
   query,
@@ -25,20 +25,15 @@ export function ActivityHeader({
         </Typography>
       </div>
       <div className="activity-header-actions">
-        <label className="activity-search">
-          <Search size={17} aria-hidden="true" />
-          <Input
-            accessibilityLabel="Search transactions"
-            onChangeText={onQueryChange}
-            placeholder="Search transactions"
-            value={query}
-          />
-          {query && (
-            <button type="button" aria-label="Clear search" onClick={onClearQuery}>
-              <X size={15} />
-            </button>
-          )}
-        </label>
+        <SearchField
+          className="activity-search"
+          accessibilityLabel="Search transactions"
+          onChangeText={onQueryChange}
+          onClear={onClearQuery}
+          placeholder="Search transactions"
+          value={query}
+          iconSize={17}
+        />
         <button
           className="activity-analytics-icon"
           type="button"

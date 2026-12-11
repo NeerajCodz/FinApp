@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, BarChart3, Plus, Search, Tag } from 'lucide-react';
-import { Button, Input, Typography } from '@finapp/ui/web';
+import { ArrowRight, BarChart3, Plus, Tag } from 'lucide-react';
+import { Button, SearchField, Typography } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { formatTransactionDate } from '../datetime';
 import { CategoryIcon } from './CategoryIcon';
@@ -94,16 +94,14 @@ export function CategoriesOverview({
           </p>
         </div>
         <div className={styles.actions}>
-          <label className={styles.search}>
-            <Search size={17} aria-hidden="true" />
-            <Input
-              type="search"
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search categories"
-              accessibilityLabel="Search categories"
-            />
-          </label>
+          <SearchField
+            className={styles.search}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search categories"
+            accessibilityLabel="Search categories"
+            iconSize={17}
+          />
           <Button variant="outline" onPress={onOpenAnalytics} className={styles.analyticsAction}>
             <BarChart3 size={16} aria-hidden="true" />
             Category analytics

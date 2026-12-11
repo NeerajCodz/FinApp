@@ -1,7 +1,7 @@
 import React from 'react';
-import { Bell, CalendarDays, Search, ShieldCheck } from 'lucide-react';
+import { Bell, CalendarDays, ShieldCheck } from 'lucide-react';
 import type { HomeAccountOption } from '../types';
-import { CustomSelect } from '@finapp/ui/web';
+import { CustomSelect, SearchField } from '@finapp/ui/web';
 import { homeCopy } from '../copy';
 
 const copy = homeCopy.header;
@@ -67,16 +67,14 @@ export function HomeHeader({
             </option>
           ))}
         </CustomSelect>
-        <label className="finance-home-search">
-          <Search size={16} aria-hidden="true" />
-          <span className="finance-sr-only">{copy.searchLabel}</span>
-          <input
-            aria-label={copy.searchLabel}
-            placeholder={copy.searchPlaceholder}
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-          />
-        </label>
+        <SearchField
+          className="finance-home-search"
+          accessibilityLabel={copy.searchLabel}
+          placeholder={copy.searchPlaceholder}
+          value={search}
+          onChangeText={onSearchChange}
+          iconSize={16}
+        />
         <div className="finance-home-status-actions">
           {onOpenNotifications && (
             <button

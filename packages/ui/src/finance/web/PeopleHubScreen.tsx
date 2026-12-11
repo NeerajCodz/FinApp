@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { CaretRight, ChartBar, MagnifyingGlass } from '@phosphor-icons/react';
+import { SearchField } from '@finapp/ui/web';
 import { PersonAvatar, Tile } from './GroupUI';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import {
@@ -49,16 +50,14 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
         </button>
       </header>
 
-      <label className={styles.search}>
-        <MagnifyingGlass size={18} aria-hidden />
-        <span className="finance-sr-only">Search people and groups</span>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-          placeholder="Search people and groups"
-          aria-label="Search people and groups"
-        />
-      </label>
+      <SearchField
+        className={styles.search}
+        icon={<MagnifyingGlass size={18} aria-hidden />}
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search people and groups"
+        accessibilityLabel="Search people and groups"
+      />
 
       <section aria-labelledby="hub-people">
         <button type="button" className={styles.sectionTitle} onClick={p.onOpenPeople}>

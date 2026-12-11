@@ -28,6 +28,7 @@ export {
   type InputProps,
 } from './fields';
 export { PasswordField } from './PasswordField';
+export { SearchField, type SearchFieldProps } from './SearchField';
 export {
   Checkbox,
   RadioGroup,

@@ -13,7 +13,16 @@ export type { SocialProfileSummary, SocialRelationshipStatus } from '../social';
 export { FinanceBrand } from './FinanceBrand';
 export { FinappLogo } from './FinappLogo';
 export { LockPinInput, LockScreen, type LockScreenPerson } from './LockScreen';
-export { FinanceWorkspace } from './FinanceWorkspace';
+export {
+  CHROME_BOTTOM_SELECTOR,
+  CHROME_SCROLL_SAFETY_MARGIN_PX,
+  CHROME_TOP_SELECTOR,
+  FinanceWorkspace,
+  computeChromeScrollOffsets,
+  useChromeScrollPadding,
+  type ChromeElementMeasurement,
+  type ChromeRegion,
+} from './FinanceWorkspace';
 export { resolveDefaultCurrency, type CurrencyPreferenceRecord } from '../defaultCurrency';
 export {
   AccountsIndexView,

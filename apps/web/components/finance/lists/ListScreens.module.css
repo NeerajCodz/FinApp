@@ -608,10 +608,14 @@
   cursor: pointer;
 }
 
-.menuItem:hover,
+.menuItem:hover {
+  background: var(--finapp-surface-subtle);
+}
+
 .menuItem:focus-visible {
   background: var(--finapp-surface-subtle);
-  outline: none;
+  outline: 2px solid var(--finapp-ring);
+  outline-offset: -2px;
 }
 
 .danger {

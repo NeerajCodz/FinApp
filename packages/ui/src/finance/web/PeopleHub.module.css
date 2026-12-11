@@ -48,29 +48,10 @@
 }
 
 .search {
-  display: flex;
-  align-items: center;
   gap: 10px;
   height: 46px;
   padding: 0 14px;
-  border: 1px solid var(--finapp-border-subtle);
   border-radius: 14px;
-  background: var(--finapp-surface-subtle);
-  color: var(--finapp-foreground-muted);
-}
-
-.search:focus-within {
-  border-color: var(--finapp-primary);
-}
-
-.search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--finapp-foreground);
-  font: inherit;
 }
 
 .sectionTitle {
