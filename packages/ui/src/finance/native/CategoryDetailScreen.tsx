@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ScrollView, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable } from '../../native/Pressable';
 import {
@@ -398,14 +398,17 @@ export function CategoryDetailScreen({
               </View>
               <View style={[styles.switches, { backgroundColor: tokens.surfaceSubtle }]}>
                 {(['week', 'month', 'year'] as const).map((item) => (
-                  <TouchableOpacity
+                  <Pressable
                     key={item}
                     accessibilityRole="button"
                     accessibilityState={{ selected: period === item }}
                     onPress={() => setPeriod(item)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.switch,
-                      { backgroundColor: period === item ? tokens.primary : 'transparent' },
+                      {
+                        backgroundColor: period === item ? tokens.primary : 'transparent',
+                        opacity: pressed ? 0.2 : 1,
+                      },
                     ]}
                   >
                     <Typography
@@ -416,20 +419,23 @@ export function CategoryDetailScreen({
                     >
                       {item[0]!.toUpperCase() + item.slice(1)}
                     </Typography>
-                  </TouchableOpacity>
+                  </Pressable>
                 ))}
               </View>
             </View>
             <View style={styles.typeSwitch}>
               {(['expense', 'income'] as const).map((item) => (
-                <TouchableOpacity
+                <Pressable
                   key={item}
                   accessibilityRole="button"
                   accessibilityState={{ selected: chartType === item }}
                   onPress={() => setChartType(item)}
-                  style={[
+                  style={({ pressed }) => [
                     styles.typeOption,
-                    { borderColor: chartType === item ? tokens.primary : tokens.borderSubtle },
+                    {
+                      borderColor: chartType === item ? tokens.primary : tokens.borderSubtle,
+                      opacity: pressed ? 0.2 : 1,
+                    },
                   ]}
                 >
                   <Typography
@@ -438,7 +444,7 @@ export function CategoryDetailScreen({
                   >
                     {item === 'expense' ? 'Expenses' : 'Income'}
                   </Typography>
-                </TouchableOpacity>
+                </Pressable>
               ))}
             </View>
             {inPeriod.length ? (

@@ -17,8 +17,6 @@ const { routerMock, crashCaptureMock, pathnameState } = vi.hoisted(() => ({
 vi.mock('react-native', () => ({
   Text: ({ children, ...props }: Record<string, unknown>) =>
     React.createElement('RNText', props, children as React.ReactNode),
-  TouchableOpacity: ({ children, ...props }: Record<string, unknown>) =>
-    React.createElement('TouchableOpacity', props, children as React.ReactNode),
   View: ({ children, ...props }: Record<string, unknown>) =>
     React.createElement('View', props, children as React.ReactNode),
 }));
@@ -29,6 +27,8 @@ vi.mock('expo-router', () => ({
 }));
 
 vi.mock('@finapp/ui/native', () => ({
+  Pressable: ({ children, ...props }: Record<string, unknown>) =>
+    React.createElement('Pressable', props, children as React.ReactNode),
   useTheme: () => ({ tokens: createTokens('dark') }),
 }));
 
