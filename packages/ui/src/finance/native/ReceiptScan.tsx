@@ -22,6 +22,7 @@ import { Illustration } from '@finapp/ui/illustrations';
 import { withAlpha } from '../../tokens';
 import { Pressable } from '../../native/Pressable';
 import type { ReceiptField, ReceiptScanPhase } from '../../ai/receiptScan';
+import type { ReceiptReview } from '../types';
 
 export type ReceiptScanCardProps = {
   phase: ReceiptScanPhase;
@@ -203,11 +204,7 @@ const fieldLabels: Record<ReceiptField, string> = {
   items: 'items',
 };
 
-export type ReceiptReview = {
-  fields: readonly ReceiptField[];
-  itemIds: readonly string[];
-  warnings: readonly string[];
-};
+export type { ReceiptReview };
 
 /** "Check the highlighted details" notice after a scan. */
 export function ReceiptReviewNotice({

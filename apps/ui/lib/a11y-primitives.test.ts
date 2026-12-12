@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ColumnChart, DonutChart, Heatmap, LineChart, Meter } from '@finapp/ui/charts';
 import { Bar } from '../../../packages/ui/src/finance/web/GoalsParts';
-import { HomeFlowLimits } from '../../../packages/ui/src/home/web/HomeFlowLimits';
+import { HomeCategoryLimits } from '../../../packages/ui/src/home/web/HomeCategoryLimits';
 import { Progress, ThemeProvider } from '@finapp/ui/web';
 
 function renderWithTheme(node: React.ReactElement): string {
@@ -152,7 +152,7 @@ describe('chart, progressbar, and meter accessibility primitives', () => {
     expect(decorative).toContain('aria-hidden="true"');
 
     const homeLimits = renderWithTheme(
-      React.createElement(HomeFlowLimits, {
+      React.createElement(HomeCategoryLimits, {
         currency: 'INR',
         onOpenCategory: () => {},
         onSeeAllCategories: () => {},
@@ -165,6 +165,7 @@ describe('chart, progressbar, and meter accessibility primitives', () => {
             currency: 'INR',
           },
           cashFlow: [],
+          categories: [],
           categoryLimits: [
             {
               id: 'cat-1',
