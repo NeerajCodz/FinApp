@@ -1,20 +1,54 @@
 'use client';
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId, useRef } from 'react';
 import { Button } from './button';
+import { useModalFocusTrap, usePopoverDismiss } from './focus-hooks';
 import { Typography } from './typography';
+
+export type PopoverProps = {
+  visible: boolean;
+  children: React.ReactNode;
+  className?: string;
+  onClose?: () => void;
+  triggerRef?: React.RefObject<HTMLElement | null>;
+  role?: React.AriaRole;
+  ariaLabel?: string;
+  autoFocus?: boolean;
+};
 
 export function Popover({
   visible,
   children,
   className,
-}: {
-  visible: boolean;
-  children: React.ReactNode;
-  className?: string;
-}) {
+  onClose,
+  triggerRef,
+  role,
+  ariaLabel,
+  autoFocus = false,
+}: PopoverProps) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  usePopoverDismiss({
+    open: visible,
+    popoverRef,
+    onClose,
+    triggerRef,
+    role,
+    autoFocus,
+  });
+
   if (!visible) return null;
-  return <div className={['finapp-popover', className].filter(Boolean).join(' ')}>{children}</div>;
+  return (
+    <div
+      ref={popoverRef}
+      role={role}
+      aria-label={ariaLabel}
+      tabIndex={autoFocus ? -1 : undefined}
+      className={['finapp-popover', className].filter(Boolean).join(' ')}
+    >
+      {children}
+    </div>
+  );
 }
 
 type OverlayProps = {
@@ -23,6 +57,8 @@ type OverlayProps = {
   children: React.ReactNode;
   title?: string;
   className?: string;
+  descriptionId?: string;
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
 };
 
 export type AlertDialogProps = {
@@ -46,64 +82,27 @@ function Overlay({
   children,
   title = 'Actions',
   className,
+  descriptionId,
+  initialFocusRef,
   kind,
 }: OverlayProps & { kind: OverlayKind }) {
+  const overlayRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-  useEffect(() => {
-    if (!visible || typeof document === 'undefined') return;
-    const panel = panelRef.current;
-    const previousFocus =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    panel?.focus();
 
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || !panel) return;
-      const focusable = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter(
-        (element) =>
-          !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true',
-      );
-      if (focusable.length === 0) {
-        event.preventDefault();
-        panel.focus();
-      } else if (event.shiftKey && document.activeElement === focusable[0]) {
-        event.preventDefault();
-        focusable[focusable.length - 1]?.focus();
-      } else if (document.activeElement === panel) {
-        event.preventDefault();
-        (event.shiftKey ? focusable[focusable.length - 1] : focusable[0])?.focus();
-      } else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
-        event.preventDefault();
-        focusable[0]?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
-    };
-  }, [visible]);
+  useModalFocusTrap({
+    visible,
+    overlayRef,
+    panelRef,
+    onClose,
+    initialFocusRef,
+  });
 
   if (!visible) return null;
   const role = kind === 'alert' ? 'alertdialog' : 'dialog';
   return (
     <div
+      ref={overlayRef}
       className={`finapp-overlay finapp-overlay--${kind}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -115,6 +114,7 @@ function Overlay({
         role={role}
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={descriptionId}
         tabIndex={-1}
         className={['finapp-overlay__panel', className].filter(Boolean).join(' ')}
       >
@@ -159,17 +159,31 @@ export function AlertDialog({
   onConfirm,
   className,
 }: AlertDialogProps) {
+  const descriptionId = useId();
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const confirm = async () => {
     await onConfirm?.();
     onClose();
   };
 
   return (
-    <Overlay visible={visible} onClose={onClose} title={title} className={className} kind="alert">
-      {description ? <Typography variant="body">{description}</Typography> : null}
+    <Overlay
+      visible={visible}
+      onClose={onClose}
+      title={title}
+      className={className}
+      descriptionId={description ? descriptionId : undefined}
+      initialFocusRef={cancelButtonRef}
+      kind="alert"
+    >
+      {description ? (
+        <Typography variant="body" id={descriptionId}>
+          {description}
+        </Typography>
+      ) : null}
       {children}
       <div className="finapp-alert-dialog__actions">
-        <Button variant="outline" size="sm" onPress={onClose}>
+        <Button ref={cancelButtonRef} variant="outline" size="sm" onPress={onClose}>
           {cancelLabel}
         </Button>
         <Button variant={destructive ? 'destructive' : 'primary'} size="sm" onPress={confirm}>
