@@ -2,16 +2,15 @@
 
 import type React from 'react';
 import { useEffect, useRef } from 'react';
-
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-const activeDialogStack: symbol[] = [];
+import {
+  getVisibleFocusableElements,
+  isTopmostActiveOverlay,
+  popActiveOverlay,
+  pushActiveOverlay,
+} from './focus-hooks';
 
 export function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (element) => !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true',
-  );
+  return getVisibleFocusableElements(container);
 }
 
 export type UseDialogFocusOptions = {
@@ -42,7 +41,7 @@ export function useDialogFocus({
     if (!open || typeof document === 'undefined') return;
     const container = containerRef.current;
     const dialogId = Symbol('dialog');
-    activeDialogStack.push(dialogId);
+    pushActiveOverlay(dialogId, container);
 
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -62,8 +61,8 @@ export function useDialogFocus({
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      // Only the topmost open dialog handles Escape and Tab trapping.
-      if (activeDialogStack[activeDialogStack.length - 1] !== dialogId) return;
+      // Only the topmost open dialog/overlay handles Escape and Tab trapping.
+      if (!isTopmostActiveOverlay(dialogId)) return;
 
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -100,10 +99,7 @@ export function useDialogFocus({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      const stackIndex = activeDialogStack.lastIndexOf(dialogId);
-      if (stackIndex >= 0) {
-        activeDialogStack.splice(stackIndex, 1);
-      }
+      popActiveOverlay(dialogId);
       if (lockBodyScroll && previousOverflow !== null) {
         document.body.style.overflow = previousOverflow;
       }

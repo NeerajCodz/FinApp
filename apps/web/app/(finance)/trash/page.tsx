@@ -6,6 +6,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import {
   CalendarClock,
+  CloudOff,
   Landmark,
   List,
   ReceiptText,
@@ -16,7 +17,14 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
-import { SettingsGroup, SettingsHero, SettingsIconButton, SettingsShell } from '@finapp/ui/finance';
+import {
+  OfflineStateNotice,
+  SettingsGroup,
+  SettingsHero,
+  SettingsIconButton,
+  SettingsShell,
+  resolveOnlineQueryState,
+} from '@finapp/ui/finance';
 import { useRovingFocus } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -73,13 +81,14 @@ const FILTER_KINDS = [
 /** Trash: restore or permanently delete finance records and transaction lists. */
 export default function TrashPage() {
   const router = useRouter();
-  const { userId, isConnected } = useBrowserSync();
+  const { userId, isConnected, retryNow } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const [filter, setFilter] = React.useState<Kind | 'all'>('all');
   const tabsId = React.useId();
   const filterTabs = useRovingFocus<HTMLButtonElement>({
     count: FILTER_KINDS.length,
     activeIndex: FILTER_KINDS.findIndex((kind) => kind === filter),
+    isDisabled: () => !isConnected,
     orientation: 'horizontal',
     onActiveIndexChange: (index) => {
       const next = FILTER_KINDS[index];
@@ -101,7 +110,12 @@ export default function TrashPage() {
         description="Sign in to restore or permanently delete what you removed."
       />
     );
-  const items = data?.items ?? [];
+  const trashState = resolveOnlineQueryState({
+    isConnected,
+    data,
+    isEmpty: (value) => value.items.length === 0,
+  });
+  const items = trashState === 'ready' ? (data?.items ?? []) : [];
   const counts = items.reduce<Record<string, number>>((acc, item) => {
     acc[item.kind] = (acc[item.kind] ?? 0) + 1;
     return acc;
@@ -140,15 +154,23 @@ export default function TrashPage() {
       wide
     >
       <SettingsHero
-        icon={<Trash2 size={24} />}
+        icon={trashState === 'offline' ? <CloudOff size={24} /> : <Trash2 size={24} />}
         title={
-          items.length
-            ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in Trash`
-            : 'Trash is empty'
+          trashState === 'offline'
+            ? 'Trash unavailable offline'
+            : trashState === 'loading'
+              ? 'Loading Trash…'
+              : items.length
+                ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in Trash`
+                : 'Trash is empty'
         }
-        description="Restore brings an item back exactly as it was. Chat messages aren’t kept in Trash."
+        description={
+          trashState === 'offline'
+            ? 'Your deleted items are safe in the cloud. Connect to the internet to view, restore, or permanently delete them.'
+            : 'Restore brings an item back exactly as it was. Chat messages aren’t kept in Trash.'
+        }
         action={
-          items.length ? (
+          trashState === 'ready' && items.length ? (
             <button
               type="button"
               className={styles.danger}
@@ -187,6 +209,8 @@ export default function TrashPage() {
         className={styles.filters}
         role="tablist"
         aria-label="Filter Trash"
+        aria-disabled={!isConnected || undefined}
+        data-offline={!isConnected || undefined}
         onKeyDown={filterTabs.onKeyDown}
         data-span
       >
@@ -199,14 +223,21 @@ export default function TrashPage() {
               ref={itemProps.ref}
               type="button"
               role="tab"
-              aria-selected={filter === kind}
+              disabled={!isConnected}
+              aria-selected={isConnected && filter === kind}
               aria-controls={`${tabsId}-panel`}
               tabIndex={itemProps.tabIndex}
-              data-active={filter === kind || undefined}
+              data-active={(isConnected && filter === kind) || undefined}
               onClick={() => setFilter(kind)}
             >
               {kind === 'all' ? 'All' : KIND_LABEL[kind]}
-              <span>{kind === 'all' ? items.length : (counts[kind] ?? 0)}</span>
+              <span>
+                {trashState === 'offline' || trashState === 'loading'
+                  ? '—'
+                  : kind === 'all'
+                    ? items.length
+                    : (counts[kind] ?? 0)}
+              </span>
             </button>
           );
         })}
@@ -224,9 +255,16 @@ export default function TrashPage() {
         role="tabpanel"
         aria-labelledby={`${tabsId}-tab-${filter}`}
       >
-        {data === undefined ? (
-          <p className={styles.empty}>
-            {live ? 'Loading…' : 'Connect to the internet to open Trash.'}
+        {trashState === 'offline' ? (
+          <OfflineStateNotice
+            title="You are offline"
+            description="Trash needs an internet connection to load deleted items."
+            onRetry={retryNow}
+            compact
+          />
+        ) : trashState === 'loading' ? (
+          <p className={styles.empty} role="status">
+            Loading…
           </p>
         ) : visible.length ? (
           visible.map((item) => {

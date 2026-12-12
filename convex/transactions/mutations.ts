@@ -1,11 +1,17 @@
 import { mutation, type MutationCtx } from '../_generated/server';
-import type { Id } from '../_generated/dataModel';
+import type { Doc, Id } from '../_generated/dataModel';
 import { v } from 'convex/values';
 import { DomainError } from '../shared/errors';
 import { requireUser } from '../shared/auth';
 import { requireOwner } from '../shared/permissions';
 import { assertCurrency, assertPositiveAmount } from '../shared/validators';
 import { assertAccountCanReceiveTransaction, type AccountDraft } from '../accounts/mutations';
+import {
+  accumulateTransactionBalanceDelta,
+  applyAccountBalanceDeltas,
+  applyTransactionBalanceDelta,
+  type BalanceAffectingTransaction,
+} from '../accounts/balance';
 import { assertMutationAvailable, transactionSignedAmount } from './domain';
 import { getMutationReceipt, recordSyncChange, storeMutationReceipt } from '../sync/common';
 import { createNotification } from '../notifications/mutations';
@@ -178,6 +184,7 @@ export const create = mutation({
       ...(items ? { items } : {}),
     };
     const transactionId = await ctx.db.insert('transactions', record);
+    await applyTransactionBalanceDelta(ctx, null, record);
     const updatedAt = record.updatedAt;
     const revision = await recordSyncChange(
       ctx,
@@ -324,6 +331,7 @@ export const update = mutation({
     await ctx.db.patch(args.transactionId, patch);
     const updated = await ctx.db.get(args.transactionId);
     if (!updated) throw new DomainError('INSUFFICIENT_PERMISSION');
+    await applyTransactionBalanceDelta(ctx, transaction, updated);
     const revision = await recordSyncChange(
       ctx,
       user._id,
@@ -378,6 +386,7 @@ export const softDelete = mutation({
     await ctx.db.patch(args.transactionId, { deletedAt, updatedAt: deletedAt });
     const updated = await ctx.db.get(args.transactionId);
     if (!updated) throw new DomainError('INSUFFICIENT_PERMISSION');
+    await applyTransactionBalanceDelta(ctx, transaction, updated);
     const revision = await recordSyncChange(
       ctx,
       user._id,
@@ -726,10 +735,17 @@ export const bulkAdd = mutation({
     if (errors.size) return bulkFailure('add', args.transactions.length, errors, rowContext);
 
     const results: BulkResult['results'] = [];
+    const balanceDeltas = new Map<Id<'accounts'>, bigint>();
     for (let index = 0; index < prepared.length; index++) {
       const row = prepared[index]!;
       if (!row) throw new Error('BULK_PREFLIGHT_FAILED');
       const transactionId = await ctx.db.insert('transactions', row.record as never);
+      accumulateTransactionBalanceDelta(
+        ctx,
+        balanceDeltas,
+        null,
+        row.record as unknown as BalanceAffectingTransaction,
+      );
       const updatedAt = (row.record.updatedAt as number) ?? Date.now();
       const revision = await recordSyncChange(
         ctx,
@@ -777,6 +793,7 @@ export const bulkAdd = mutation({
         currency: row.currency,
       });
     }
+    await applyAccountBalanceDeltas(ctx, balanceDeltas);
     const result: BulkResult = {
       ok: true,
       operation: 'add',
@@ -872,6 +889,7 @@ export const bulkEdit = mutation({
 
     const prepared: Array<{
       transactionId: Id<'transactions'>;
+      before: Doc<'transactions'>;
       key: string;
       title: string;
       patch: Record<string, unknown>;
@@ -950,6 +968,7 @@ export const bulkEdit = mutation({
         const updatedAt = Date.now();
         prepared[index] = {
           transactionId: row.transactionId,
+          before: transaction,
           key: keys[index]!,
           title: row.title.trim(),
           amountMinor: row.amountMinor,
@@ -983,12 +1002,14 @@ export const bulkEdit = mutation({
     if (errors.size) return bulkFailure('edit', args.transactions.length, errors, rowContext);
 
     const results: BulkResult['results'] = [];
+    const balanceDeltas = new Map<Id<'accounts'>, bigint>();
     for (let index = 0; index < prepared.length; index++) {
       const row = prepared[index]!;
       if (!row) throw new Error('BULK_PREFLIGHT_FAILED');
       await ctx.db.patch(row.transactionId, row.patch as never);
       const updated = await ctx.db.get(row.transactionId);
       if (!updated) throw new DomainError('INSUFFICIENT_PERMISSION');
+      accumulateTransactionBalanceDelta(ctx, balanceDeltas, row.before, updated);
       const updatedAt = updated.updatedAt;
       const revision = await recordSyncChange(
         ctx,
@@ -1020,6 +1041,7 @@ export const bulkEdit = mutation({
         changedFields: row.changedFields,
       });
     }
+    await applyAccountBalanceDeltas(ctx, balanceDeltas);
     const result: BulkResult = {
       ok: true,
       operation: 'edit',
@@ -1114,12 +1136,14 @@ export const bulkTrash = mutation({
 
     const now = Date.now();
     const results: BulkResult['results'] = [];
+    const balanceDeltas = new Map<Id<'accounts'>, bigint>();
     for (let index = 0; index < args.transactionIds.length; index++) {
       const transactionId = args.transactionIds[index]!;
       const transaction = transactions[index]!;
       await ctx.db.patch(transactionId, { deletedAt: now, updatedAt: now });
       const updated = await ctx.db.get(transactionId);
       if (!updated) throw new DomainError('INSUFFICIENT_PERMISSION');
+      accumulateTransactionBalanceDelta(ctx, balanceDeltas, transaction, updated);
       const revision = await recordSyncChange(
         ctx,
         user._id,
@@ -1149,6 +1173,7 @@ export const bulkTrash = mutation({
         currency: transaction.currency,
       });
     }
+    await applyAccountBalanceDeltas(ctx, balanceDeltas);
     const result: BulkResult = {
       ok: true,
       operation: 'trash',

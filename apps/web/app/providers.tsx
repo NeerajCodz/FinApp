@@ -97,7 +97,7 @@ function ApplicationProviders({ children }: { children: ReactNode }) {
 
   if (!client) {
     return (
-      <ThemeProvider>
+      <ThemeProvider syncDocumentRoot>
         <main className="configuration-error" role="alert">
           <h1>Finapp needs a Convex deployment URL.</h1>
           <p>Set NEXT_PUBLIC_CONVEX_URL to a valid Convex HTTP endpoint in the app environment.</p>
@@ -109,7 +109,7 @@ function ApplicationProviders({ children }: { children: ReactNode }) {
   return (
     <ConvexAuthProvider client={client}>
       <CrashReporting />
-      <ThemeProvider>
+      <ThemeProvider syncDocumentRoot>
         <BrowserSyncProvider>
           <AccentSync>{children}</AccentSync>
           <ThemedToaster />
@@ -121,6 +121,11 @@ function ApplicationProviders({ children }: { children: ReactNode }) {
 
 export function Providers({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  if (pathname === '/') return <ThemeProvider forcedMode="dark">{children}</ThemeProvider>;
+  if (pathname === '/')
+    return (
+      <ThemeProvider forcedMode="dark" syncDocumentRoot>
+        {children}
+      </ThemeProvider>
+    );
   return <ApplicationProviders>{children}</ApplicationProviders>;
 }

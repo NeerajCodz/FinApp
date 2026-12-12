@@ -9,42 +9,33 @@ import {
   homeSectionOrder,
   parseHomeCustomDate,
 } from '../../packages/ui/src/home/copy';
+import {
+  desktopSidebarNavigation,
+  financeDestinations,
+  mobileTabNavigation,
+  profileWorkspaceItems,
+} from '../../packages/ui/src/navigation';
 
+const root = new URL('../../', import.meta.url);
 const home = new URL('../../packages/ui/src/home/', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, home), 'utf8');
+const readFromRoot = (path: string) => readFileSync(new URL(path, root), 'utf8');
 const platforms = ['web', 'native'] as const;
 
 /** The copy keys each section component must render, on both platforms. */
 const sectionFiles: Record<string, { file: string; keys: string[] }> = {
   header: { file: 'HomeHeader.tsx', keys: ['eyebrow', 'title', 'subtitle', 'allAccounts'] },
-  metrics: { file: 'HomeMetrics.tsx', keys: ['balance', 'spent', 'income', 'net', 'bills'] },
-  cashFlow: { file: 'HomeFlowLimits.tsx', keys: ['eyebrow', 'title', 'action'] },
-  categoryLimits: {
-    file: 'HomeFlowLimits.tsx',
-    keys: ['eyebrow', 'title', 'action', 'emptyTitle', 'emptyDescription', 'emptyAction'],
-  },
-  people: {
-    file: 'HomePeople.tsx',
-    keys: ['eyebrow', 'title', 'loading', 'error', 'count', 'emptyTitle', 'emptyDescription'],
-  },
+  metrics: { file: 'HomeMetrics.tsx', keys: ['balance', 'spent', 'income', 'net'] },
   recent: {
     file: 'HomeRecent.tsx',
     keys: ['eyebrow', 'title', 'action', 'pending', 'emptyTitle', 'emptyDescription'],
   },
-  groups: {
-    file: 'HomeGroupsBills.tsx',
-    keys: ['eyebrow', 'title', 'action', 'members', 'spent', 'emptyTitle', 'emptyAction'],
-  },
   bills: {
-    file: 'HomeGroupsBills.tsx',
+    file: 'HomeRecurring.tsx',
     keys: ['eyebrow', 'title', 'action', 'emptyTitle', 'emptyDescription', 'emptyAction'],
   },
-  goals: {
-    file: 'HomeGoalsCategories.tsx',
-    keys: ['eyebrow', 'title', 'action', 'emptyTitle', 'emptyDescription', 'emptyAction'],
-  },
-  categories: {
-    file: 'HomeGoalsCategories.tsx',
+  categoryLimits: {
+    file: 'HomeCategoryLimits.tsx',
     keys: ['eyebrow', 'title', 'action', 'emptyTitle', 'emptyDescription', 'emptyAction'],
   },
 };
@@ -56,19 +47,18 @@ function copyAlias(source: string, section: string): string {
 }
 
 describe('home dashboard web/native parity', () => {
-  it('renders the sections in the same order on web and native', () => {
+  it('renders the five sections in the same order on web and native', () => {
     const order = (platform: string) =>
       [...read(`${platform}/HomeDashboard.tsx`).matchAll(/<(Home\w+)\b/g)].map((m) => m[1]);
     expect(order('native')).toEqual(order('web'));
     expect(order('web')).toEqual([
       'HomeHeader',
       'HomeMetrics',
-      'HomeFlowLimits',
-      'HomePeople',
       'HomeRecent',
-      'HomeGroupsBills',
-      'HomeGoalsCategories',
+      'HomeRecurring',
+      'HomeCategoryLimits',
     ]);
+    expect(homeSectionOrder).toEqual(['header', 'metrics', 'recent', 'bills', 'categoryLimits']);
     expect(homeSectionOrder).toHaveLength(Object.keys(sectionFiles).length);
   });
 
@@ -94,6 +84,7 @@ describe('home dashboard web/native parity', () => {
       'No shared groups yet',
       'No category limits yet',
       'Spend by category',
+      'Recurring & bills',
     ];
     for (const platform of platforms)
       for (const { file } of Object.values(sectionFiles)) {
@@ -103,23 +94,51 @@ describe('home dashboard web/native parity', () => {
       }
   });
 
-  it('shows five overview metrics in a fixed order', () => {
-    expect(homeMetricOrder).toEqual(['balance', 'spent', 'income', 'net', 'bills']);
-    expect(homeCopy.metrics.bills.note(3)).toBe('3 due in the next 30 days');
-  });
-
-  it('routes the Lists shortcut to the directory on web and native', () => {
+  it('shows four overview metrics in a fixed order without shortcuts or duplicate bills', () => {
+    expect(homeMetricOrder).toEqual(['balance', 'spent', 'income', 'net']);
     for (const platform of platforms) {
-      expect(read(`${platform}/HomeDashboard.tsx`)).toContain('onOpenLists={props.onSeeAllLists}');
-      expect(read(`${platform}/HomeMetrics.tsx`)).toMatch(
-        /label: 'Lists'[^}]*onPress: onOpenLists/,
-      );
+      const source = read(`${platform}/HomeMetrics.tsx`);
+      expect(source).not.toContain('Quick access');
+      expect(source).not.toContain('upcomingBillsMinor');
+      expect(source).not.toContain('ListMusic');
     }
   });
 
-  it('routes cash flow to Analytics on native', () => {
-    expect(read('native/HomeFlowLimits.tsx')).toContain('onOpenAnalytics');
-    expect(read('native/HomeDashboard.tsx')).toContain('onOpenAnalytics={props.onOpenAnalytics}');
+  it('uses unified Recurring terminology and standardized navigation icons', () => {
+    expect(homeCopy.bills.title).toBe('Recurring');
+    expect(financeDestinations.recurring.label).toBe('Recurring');
+    expect(financeDestinations.categories.icon).toBe('tags');
+    expect(financeDestinations.lists.icon).toBe('list');
+    expect(mobileTabNavigation.map((item) => item.label)).toEqual([
+      'Home',
+      'Activity',
+      'People',
+      'Profile',
+    ]);
+    expect(desktopSidebarNavigation.map((item) => item.label)).toContain('Recurring');
+    expect(profileWorkspaceItems.map((item) => item.label)).toEqual([
+      'Accounts',
+      'Categories',
+      'Goals',
+      'Recurring',
+      'Lists',
+      'Analytics',
+      'Trash',
+    ]);
+    expect(readFromRoot('apps/web/components/finance/FinanceShell.tsx')).not.toContain('ListMusic');
+    expect(readFromRoot('apps/web/app/(finance)/profile/page.tsx')).toContain(
+      'profileWorkspaceItems',
+    );
+    expect(readFromRoot('apps/mobile/app/(tabs)/profile.tsx')).toContain('profileWorkspaceItems');
+  });
+
+  it('does not subscribe to api.lists.queries.mine on web or mobile Home entry screens', () => {
+    expect(readFromRoot('apps/web/app/(finance)/dashboard/page.tsx')).not.toContain(
+      'api.lists.queries.mine',
+    );
+    expect(readFromRoot('apps/mobile/app/(tabs)/index.tsx')).not.toContain(
+      'api.lists.queries.mine',
+    );
   });
 });
 
