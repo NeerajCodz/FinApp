@@ -51,7 +51,7 @@ export default function GroupHomeScreen() {
   const cloudGroupId = groupIdentity;
   const canUseGroupChat = isConnected && Boolean(cloudGroupId);
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     canUseGroupChat ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const chatMessages = useQuery(
