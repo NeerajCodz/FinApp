@@ -22,10 +22,12 @@ bunx convex codegen --system-udfs --dry-run --typecheck disable
 
 ### Full Repository Validation (`CI`)
 
-Run the full validation suite matching `.github/workflows/ci.yml`:
+Run lint and full validation checks matching `.github/workflows/ci.yml` before opening or updating a pull request:
 
 ```sh
+bun run lint
 bun run validate
 ```
 
-`bun run validate` runs `version:check`, `typecheck`, `test`, `lint`, `format:check`, and `expo:doctor`.
+- `bun run lint`: Runs ESLint across `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`. Generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`.
+- `bun run validate`: Runs the full local validation suite: `version:check`, `typecheck`, `test`, `lint`, `format:check`, and `expo:doctor`.
