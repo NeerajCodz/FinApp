@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, View, TouchableOpacity } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { ArrowLeft, CalendarDays, Wallet } from '@finapp/ui/icons/native';
 import {
   ArrowDownRight,
@@ -10,7 +10,7 @@ import {
   Search,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Input, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Card, Input, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { nextOccurrence, type Recurrence } from '@convex/recurring/domain';
@@ -462,12 +462,12 @@ export function RecurringIndexView({
             {(['all', 'expenses', 'income', 'active'] as const).map((item) => {
               const selected = filter === item;
               return (
-                <TouchableOpacity
+                <Pressable
                   key={item}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => setFilter(item)}
-                  style={{
+                  style={({ pressed }) => ({
                     minHeight: 46,
                     justifyContent: 'center',
                     paddingHorizontal: 20,
@@ -475,7 +475,8 @@ export function RecurringIndexView({
                     borderRadius: 10,
                     borderColor: selected ? tokens.foreground : tokens.borderSubtle,
                     backgroundColor: selected ? tokens.foreground : tokens.surfaceRaised,
-                  }}
+                    opacity: pressed ? 0.2 : 1,
+                  })}
                 >
                   <Typography
                     style={{
@@ -485,7 +486,7 @@ export function RecurringIndexView({
                   >
                     {item[0]!.toUpperCase() + item.slice(1)} ({filterCount(item)})
                   </Typography>
-                </TouchableOpacity>
+                </Pressable>
               );
             })}
           </View>
@@ -513,20 +514,20 @@ export function RecurringIndexView({
                 const at = upcoming(rule, now, 1)[0] ?? rule.nextOccurrence;
                 const income = rule.template?.type === 'income';
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={rule.id}
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${rule.name || 'recurring reminder'}`}
-                    activeOpacity={0.72}
                     onPress={() => onOpen(rule.id)}
-                    style={{
+                    style={({ pressed }) => ({
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 10,
                       paddingVertical: 13,
                       borderTopWidth: 1,
                       borderColor: tokens.borderSubtle,
-                    }}
+                      opacity: pressed ? 0.72 : 1,
+                    })}
                   >
                     <View
                       style={{
@@ -581,20 +582,21 @@ export function RecurringIndexView({
                         {income ? '+' : '−'}
                         {value ?? '—'}
                       </Typography>
-                      <TouchableOpacity
+                      <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`${rule.enabled ? 'Pause' : 'Resume'} ${rule.name || 'reminder'}`}
                         disabled={pending}
                         onPress={() => onToggle(rule)}
                         hitSlop={8}
-                        style={{
+                        style={({ pressed }) => ({
                           paddingHorizontal: 9,
                           paddingVertical: 3,
                           borderRadius: 999,
                           backgroundColor: rule.enabled
                             ? `${tokens.income}24`
                             : `${tokens.warning}24`,
-                        }}
+                          opacity: pressed ? 0.2 : 1,
+                        })}
                       >
                         <Typography
                           variant="caption"
@@ -602,10 +604,10 @@ export function RecurringIndexView({
                         >
                           {rule.enabled ? 'Active' : 'Paused'}
                         </Typography>
-                      </TouchableOpacity>
+                      </Pressable>
                     </View>
                     <ChevronRight size={17} color={tokens.foregroundSubtle} />
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               })}
             </View>
@@ -626,13 +628,12 @@ export function RecurringIndexView({
         </View>
       </ScrollView>
       {!adding && (
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="button"
           accessibilityLabel="Add recurring reminder"
           disabled={loading || !!error || pending}
           onPress={() => setAdding(true)}
-          activeOpacity={0.8}
-          style={{
+          style={({ pressed }) => ({
             position: 'absolute',
             right: 20,
             bottom: insets.bottom + 24,
@@ -642,11 +643,11 @@ export function RecurringIndexView({
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: tokens.primary,
-            opacity: loading || !!error || pending ? 0.5 : 1,
-          }}
+            opacity: loading || !!error || pending ? 0.5 : pressed ? 0.8 : 1,
+          })}
         >
           <Plus size={30} color={tokens.primaryForeground} />
-        </TouchableOpacity>
+        </Pressable>
       )}
     </View>
   );
@@ -673,18 +674,24 @@ export function RecurringDetailView({
     gap: 16,
   };
   const backButton = (label: string) => (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onBack}
       hitSlop={8}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        alignSelf: 'flex-start',
+        opacity: pressed ? 0.2 : 1,
+      })}
     >
       <ArrowLeft size={17} color={tokens.foregroundMuted} />
       <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
         {label}
       </Typography>
-    </TouchableOpacity>
+    </Pressable>
   );
   const panelStyle = {
     padding: 18,

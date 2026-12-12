@@ -1,6 +1,6 @@
 import React from 'react';
-import { TouchableOpacity, View } from 'react-native';
-import { Typography, useTheme } from '@finapp/ui/native';
+import { View } from 'react-native';
+import { Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { Meter } from '../../charts/native';
 import { FinanceEmptyState } from '../../finance/native/FinanceEmptyState';
@@ -44,12 +44,11 @@ export function HomeCategoryLimits({
           const percent =
             limit.limitMinor > 0n ? Number((limit.spentMinor * 100n) / limit.limitMinor) : 0;
           return (
-            <TouchableOpacity
+            <Pressable
               key={limit.id}
               accessibilityRole="button"
               onPress={() => onOpenCategory(limit.id)}
-              activeOpacity={0.75}
-              style={{ paddingVertical: 8, gap: 7 }}
+              style={({ pressed }) => ({ paddingVertical: 8, gap: 7, opacity: pressed ? 0.75 : 1 })}
             >
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                 <Typography variant="body" numberOfLines={1} style={{ flex: 1 }}>
@@ -68,7 +67,7 @@ export function HomeCategoryLimits({
                 {formatMinor(limit.spentMinor, limit.currency)} of{' '}
                 {formatMinor(limit.limitMinor, limit.currency)}
               </Typography>
-            </TouchableOpacity>
+            </Pressable>
           );
         })
       ) : data.categories.length ? (
@@ -77,12 +76,17 @@ export function HomeCategoryLimits({
             ? Math.max(0, (Number(category.amountMinor) / maxCategory) * 100)
             : 0;
           return (
-            <TouchableOpacity
+            <Pressable
               key={category.id}
               accessibilityRole="button"
               onPress={() => onOpenCategory(category.id)}
-              activeOpacity={0.75}
-              style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+              style={({ pressed }) => ({
+                minHeight: 52,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                opacity: pressed ? 0.75 : 1,
+              })}
             >
               <View
                 style={{
@@ -123,7 +127,7 @@ export function HomeCategoryLimits({
                   />
                 </View>
               </View>
-            </TouchableOpacity>
+            </Pressable>
           );
         })
       ) : (

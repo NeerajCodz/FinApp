@@ -24,3 +24,6 @@ apps/ui/tsconfig.tsbuildinfo
 
 apps/admin/.next/
 apps/admin/node_modules/
+
+# Generated incremental TypeScript build metadata.
+**/*.tsbuildinfo

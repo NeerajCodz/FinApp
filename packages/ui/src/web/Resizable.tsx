@@ -104,7 +104,9 @@ export function Resizable({
         style={{
           position: 'relative',
           flex: '0 0 auto',
-          [horizontal ? 'width' : 'height']: 12,
+          [horizontal ? 'width' : 'height']: 'var(--finapp-target-min, 24px)',
+          minWidth: 'var(--finapp-target-min, 24px)',
+          minHeight: 'var(--finapp-target-min, 24px)',
           cursor: horizontal ? 'col-resize' : 'row-resize',
           touchAction: 'none',
           display: 'grid',

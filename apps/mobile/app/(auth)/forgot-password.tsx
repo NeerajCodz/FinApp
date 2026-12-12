@@ -60,14 +60,21 @@ export default function ForgotPasswordScreen() {
     if (errors.code || errors.password) return;
     setPending(true);
     setError('');
+    const normalizedEmail = email.trim().toLowerCase();
     const form = new FormData();
-    form.append('email', email.trim().toLowerCase());
+    form.append('email', normalizedEmail);
     form.append('code', code);
     form.append('newPassword', password);
     form.append('flow', 'reset-verification');
     try {
       const result = await signIn('password', form);
-      if (!result.signingIn) throw new Error('That code could not be verified.');
+      if (!result.signingIn) {
+        toast.success('Password updated', {
+          description: 'Sign in with your new password to continue.',
+        });
+        router.replace({ pathname: '/(auth)/sign-in', params: { email: normalizedEmail } });
+        return;
+      }
       toast.success('Password updated');
       router.replace('/(tabs)');
     } catch (cause) {
