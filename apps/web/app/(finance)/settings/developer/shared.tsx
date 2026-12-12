@@ -89,7 +89,7 @@ export function ScopePicker({
         if (!scopes.length) return null;
         return (
           <fieldset key={group.resource} className={styles.scope}>
-            <strong>{group.label}</strong>
+            <legend>{group.label}</legend>
             {scopes.map((scope) => (
               <label key={scope}>
                 <input

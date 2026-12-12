@@ -12,6 +12,7 @@ export default tseslint.config(
       'apps/mobile/assets/**',
       'apps/mobile/dist/**',
       'apps/mobile/android/**',
+      'convex/_generated/**',
       '**/*.config.js',
     ],
   },

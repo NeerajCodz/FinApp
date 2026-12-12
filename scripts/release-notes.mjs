@@ -14,6 +14,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import process from 'node:process';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = process.argv[2] ?? join(root, 'version.json');
@@ -132,7 +133,7 @@ out.push(
     `| API / schema | ${manifest.compatibility.apiVersion} / ${manifest.compatibility.schemaVersion} |`,
     `| Minimum mobile / web | ${manifest.compatibility.minimumMobileVersion} / ${manifest.compatibility.minimumWebVersion} |`,
   ].join('\n'),
-  `The full manifest is attached as [\`version.json\`](https://github.com/NeerajCodz/FinApp/releases/download/finapp-v${manifest.version}/version.json).`,
+  `The full manifest is attached as [\`version.json\`](${download('version.json')}) ([\`version.json.sha256\`](${download('version.json.sha256')})). Verify release artifacts with \`gh attestation verify <file> --repo NeerajCodz/FinApp\`.`,
 );
 
 process.stdout.write(`${escapeMentions(out.join('\n\n'))}\n`);

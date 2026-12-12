@@ -30,12 +30,25 @@ type IsolationRecord = {
 
 type OverlayStackEntry = {
   id: symbol;
-  panel: HTMLElement;
+  panel: HTMLElement | null;
 };
 
 const activeOverlayStack: OverlayStackEntry[] = [];
 const isolationRecords = new Map<HTMLElement, IsolationRecord>();
 let savedBodyOverflow: string | null = null;
+
+export function pushActiveOverlay(id: symbol, panel: HTMLElement | null): void {
+  activeOverlayStack.push({ id, panel });
+}
+
+export function popActiveOverlay(id: symbol): void {
+  const stackIndex = activeOverlayStack.findIndex((entry) => entry.id === id);
+  if (stackIndex >= 0) activeOverlayStack.splice(stackIndex, 1);
+}
+
+export function isTopmostActiveOverlay(id: symbol): boolean {
+  return activeOverlayStack[activeOverlayStack.length - 1]?.id === id;
+}
 
 function isNodeInert(element: HTMLElement): boolean {
   return element.hasAttribute('inert') || (element as InertHTMLElement).inert === true;
@@ -154,7 +167,7 @@ export function attachModalFocusTrap({
     savedBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
   }
-  activeOverlayStack.push({ id: entryId, panel: panelElement });
+  pushActiveOverlay(entryId, panelElement);
 
   const isolatedSiblings = isolateBackgroundSiblings(overlayElement);
 
@@ -171,7 +184,7 @@ export function attachModalFocusTrap({
     panelElement.focus();
   }
 
-  const isTopmost = () => activeOverlayStack[activeOverlayStack.length - 1]?.id === entryId;
+  const isTopmost = () => isTopmostActiveOverlay(entryId);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!isTopmost()) return;
@@ -213,8 +226,7 @@ export function attachModalFocusTrap({
   return () => {
     document.removeEventListener('keydown', onKeyDown);
 
-    const stackIndex = activeOverlayStack.findIndex((entry) => entry.id === entryId);
-    if (stackIndex >= 0) activeOverlayStack.splice(stackIndex, 1);
+    popActiveOverlay(entryId);
 
     for (const sibling of isolatedSiblings) {
       restoreElement(sibling);
