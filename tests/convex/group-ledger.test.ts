@@ -126,6 +126,119 @@ describe('group ledger integrity', () => {
     ]);
   });
 
+  it('ranks frequent people across groups while excluding archived groups, old expenses, and non-participant splits', async () => {
+    const { t, ids, as, accounts, groupId, equal } = await setupGroup();
+    const now = Date.now();
+    const secondGroupId = await as('owner').mutation(api.groups.mutations.create, {
+      name: 'Trip',
+      currency: 'INR',
+      memberUsernames: [],
+    });
+    const archivedGroupId = await as('owner').mutation(api.groups.mutations.create, {
+      name: 'Old Trip',
+      currency: 'INR',
+      memberUsernames: [],
+    });
+    await t.run(async (ctx) => {
+      for (const userId of [ids.admin, ids.member, ids.late]) {
+        await ctx.db.insert('groupMembers', {
+          groupId: secondGroupId,
+          userId,
+          role: 'member',
+          joinedAt: now,
+        });
+      }
+      await ctx.db.insert('groupMembers', {
+        groupId: archivedGroupId,
+        userId: ids.late,
+        role: 'member',
+        joinedAt: now,
+      });
+    });
+
+    const add = (
+      targetGroupId: Id<'groups'>,
+      payer: Person,
+      amountMinor: bigint,
+      participants: Id<'users'>[],
+      occurredAt = now,
+    ) =>
+      as(payer).mutation(api.groups.mutations.addExpense, {
+        groupId: targetGroupId,
+        accountId: accounts[payer],
+        title: 'Shared',
+        amountMinor,
+        currency: 'INR',
+        occurredAt,
+        participants: equal(amountMinor, participants),
+      });
+
+    // Active group 1: one qualifying split with admin, one non-participant split, one older than 90 days.
+    await add(groupId, 'owner', 200n, [ids.owner, ids.admin], now - 1_000);
+    await add(groupId, 'admin', 400n, [ids.admin, ids.member], now - 2_000);
+    await add(groupId, 'owner', 600n, [ids.owner, ids.member], now - 91 * 86_400_000);
+
+    // Active group 2: admin reaches count=2 (300n), member count=1 (500n), late count=1 (300n).
+    await add(secondGroupId, 'owner', 400n, [ids.owner, ids.admin], now - 3_000);
+    await add(secondGroupId, 'owner', 1000n, [ids.owner, ids.member], now - 4_000);
+    await add(secondGroupId, 'owner', 600n, [ids.owner, ids.late], now - 5_000);
+
+    // Archived group: should be ignored completely.
+    await add(archivedGroupId, 'owner', 2000n, [ids.owner, ids.late], now - 6_000);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(archivedGroupId, { archivedAt: now });
+    });
+
+    expect(await as('owner').query(api.dashboard.queries.frequentPeople, {})).toMatchObject([
+      { id: String(ids.admin), transactionCount: 2, amountMinor: 300n },
+      { id: String(ids.member), transactionCount: 1, amountMinor: 500n },
+      { id: String(ids.late), transactionCount: 1, amountMinor: 300n },
+    ]);
+  });
+
+  it('breaks frequent people ties by id and returns empty for users without active memberships', async () => {
+    const { t, ids, as, accounts, groupId, equal } = await setupGroup();
+    const now = Date.now();
+
+    // User with no group memberships returns empty immediately.
+    expect(await as('late').query(api.dashboard.queries.frequentPeople, {})).toEqual([]);
+
+    await as('owner').mutation(api.groups.mutations.addExpense, {
+      groupId,
+      accountId: accounts.owner,
+      title: 'Split A',
+      amountMinor: 400n,
+      currency: 'INR',
+      occurredAt: now - 1_000,
+      participants: equal(400n, [ids.owner, ids.admin]),
+    });
+    await as('owner').mutation(api.groups.mutations.addExpense, {
+      groupId,
+      accountId: accounts.owner,
+      title: 'Split B',
+      amountMinor: 400n,
+      currency: 'INR',
+      occurredAt: now - 2_000,
+      participants: equal(400n, [ids.owner, ids.member]),
+    });
+
+    const expectedOrder = [String(ids.admin), String(ids.member)].sort((left, right) =>
+      left.localeCompare(right),
+    );
+    const result = await as('owner').query(api.dashboard.queries.frequentPeople, {});
+    expect(result.map((person) => person.id)).toEqual(expectedOrder);
+    expect(result).toMatchObject([
+      { id: expectedOrder[0], transactionCount: 1, amountMinor: 200n },
+      { id: expectedOrder[1], transactionCount: 1, amountMinor: 200n },
+    ]);
+
+    // Archiving all groups returns empty.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(groupId, { archivedAt: now });
+    });
+    expect(await as('owner').query(api.dashboard.queries.frequentPeople, {})).toEqual([]);
+  });
+
   it('keeps settlements as payments when an expense is edited afterwards', async () => {
     const { t, ids, as, accounts, groupId, equal, addExpense } = await setupGroup();
     const expenseId = await addExpense('owner', 'Groceries', 3000n, [ids.owner, ids.member]);

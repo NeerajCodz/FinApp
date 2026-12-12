@@ -128,19 +128,36 @@ export function isAiProviderId(value: unknown): value is AiProviderId {
   return typeof value === 'string' && (AI_PROVIDER_IDS as readonly string[]).includes(value);
 }
 
-/** A custom base URL: HTTPS, a public hostname, no credentials or fragment. */
+const RESERVED_HOST_SUFFIXES = [
+  '.localhost',
+  '.local',
+  '.internal',
+  '.lan',
+  '.corp',
+  '.home.arpa',
+  '.localdomain',
+] as const;
+
+/** A custom base URL: HTTPS on port 443, a public hostname, no credentials, query, or fragment. */
 export function validCustomBaseUrl(value: string): boolean {
   if (!value || value.length > AI_KEY_LIMITS.baseUrl) return false;
   try {
     const url = new URL(value);
-    const host = url.hostname.toLowerCase();
+    const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+    const isReservedHost =
+      host === 'localhost' ||
+      RESERVED_HOST_SUFFIXES.some((suffix) => host === suffix.slice(1) || host.endsWith(suffix));
     return (
       url.protocol === 'https:' &&
+      (url.port === '' || url.port === '443') &&
       !url.username &&
       !url.password &&
+      !url.search &&
+      !url.href.includes('?') &&
       !url.hash &&
       host.includes('.') &&
-      host !== 'localhost' &&
+      !host.split('.').some((label) => !label) &&
+      !isReservedHost &&
       !/^\d{1,3}(\.\d{1,3}){3}$/.test(host) &&
       !host.includes(':')
     );
