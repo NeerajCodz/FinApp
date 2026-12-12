@@ -1,14 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { Input, type InputProps } from './fields';
+import { Input, useFieldContext, type InputProps } from './fields';
 export function PasswordField(props: Omit<InputProps, 'type'>) {
   const [visible, setVisible] = useState(false);
+  const field = useFieldContext();
+  const resolvedId = props.id ?? field?.id;
   return (
     <div style={{ position: 'relative', minWidth: 0 }}>
       <Input
         {...props}
+        id={resolvedId}
         type={visible ? 'text' : 'password'}
         style={{ paddingRight: 54, ...props.style }}
       />
@@ -16,7 +19,7 @@ export function PasswordField(props: Omit<InputProps, 'type'>) {
         type="button"
         onClick={() => setVisible((current) => !current)}
         aria-label={visible ? 'Hide password' : 'Show password'}
-        aria-controls={props.id}
+        aria-controls={resolvedId}
         aria-pressed={visible}
         disabled={props.disabled}
         style={{

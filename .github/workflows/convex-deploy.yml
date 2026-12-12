@@ -9,11 +9,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: convex-production
-  cancel-in-progress: false
-
 jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
   verify:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -36,10 +36,13 @@ jobs:
         run: bunx convex codegen --system-udfs --dry-run --typecheck disable
 
   deploy:
-    needs: verify
+    needs: [validate, verify]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: convex-production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:

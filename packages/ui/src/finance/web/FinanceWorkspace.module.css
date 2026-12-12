@@ -109,12 +109,16 @@
 }
 .main {
   min-width: 0;
+  scroll-padding-top: var(--finapp-chrome-top-offset, 72px);
+  scroll-padding-bottom: var(--finapp-chrome-bottom-offset, 120px);
 }
 .content {
   width: 100%;
   max-width: 1480px;
   margin: 0 auto;
   padding: 24px 32px 32px;
+  scroll-padding-top: var(--finapp-chrome-top-offset, 72px);
+  scroll-padding-bottom: var(--finapp-chrome-bottom-offset, 120px);
 }
 .mobileHeader {
   display: none;

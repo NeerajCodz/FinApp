@@ -15,7 +15,6 @@ import { trackUsage } from './admin/usage';
 import {
   isConfidentialSecretMethod,
   isIssuedClientId,
-  isTokenEndpointAuthMethod,
   isValidClientId,
   MAX_REDIRECT_URIS,
   REFRESH_TOKEN_TTL_MS,

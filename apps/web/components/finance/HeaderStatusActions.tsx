@@ -24,9 +24,44 @@ export function HeaderStatusActions({ unread }: { unread: number }) {
     conflicts,
     retryNow,
     retryEntry,
+    discardEntry,
     resolveConflict,
+    read,
   } = useBrowserSync();
   const [open, setOpen] = React.useState(false);
+  const [lookup, setLookup] = React.useState<{
+    accounts: Record<string, string>;
+    categories: Record<string, string>;
+    groups: Record<string, string>;
+  }>({ accounts: {}, categories: {}, groups: {} });
+  React.useEffect(() => {
+    if (!open || !userId || (failedEntries.length === 0 && conflicts.length === 0)) return;
+    let active = true;
+    void Promise.all([read('account'), read('category'), read('group')])
+      .then(([accounts, categories, groups]) => {
+        if (!active) return;
+        const mapNames = (rows: readonly Record<string, unknown>[]) => {
+          const result: Record<string, string> = {};
+          for (const row of rows) {
+            const name = typeof row.name === 'string' ? row.name : undefined;
+            if (!name) continue;
+            for (const key of [row.id, row._id, row.cloudId]) {
+              if (typeof key === 'string' && key) result[key] = name;
+            }
+          }
+          return result;
+        };
+        setLookup({
+          accounts: mapNames(accounts),
+          categories: mapNames(categories),
+          groups: mapNames(groups),
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [conflicts.length, failedEntries.length, open, read, userId]);
   const attention = Boolean(syncError) || failedEntries.length > 0 || conflicts.length > 0;
   const SyncIcon = !isConnected ? CloudOff : attention ? CloudAlert : isSyncing ? RefreshCw : Cloud;
   const syncLabel = !isConnected
@@ -76,9 +111,11 @@ export function HeaderStatusActions({ unread }: { unread: number }) {
         failedEntries={failedEntries}
         conflicts={conflicts}
         syncError={syncError}
+        lookup={lookup}
         onClose={() => setOpen(false)}
         onRetry={() => void retryNow()}
         onRetryEntry={(localId) => void retryEntry(localId)}
+        onDiscardEntry={(localId) => void discardEntry(localId)}
         onResolveConflict={(conflictId, winner) => void resolveConflict(conflictId, winner)}
         onOpenSettings={() => {
           setOpen(false);
