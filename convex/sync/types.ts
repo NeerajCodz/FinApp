@@ -35,11 +35,6 @@ export interface GroupTransactionRangeResult {
       avatarStorageId?: string;
     }>;
   };
-  payersAndParticipants: Array<{
-    transactionId: Id<'transactions'>;
-    payers: Doc<'expensePayers'>[];
-    participants: Doc<'expenseParticipants'>[];
-  }>;
 }
 
 export interface GroupSettlementRangeResult {

@@ -1,4 +1,4 @@
-import React, { Component, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Share, ScrollView, TouchableOpacity, View } from 'react-native';
 import {
   aggregateAnalytics,
@@ -23,7 +23,7 @@ import {
 } from '@finapp/ui/analytics';
 import { Meter } from '@finapp/ui/charts';
 import { FinanceEmptyState, TransactionRow } from '@finapp/ui/finance';
-import { Button, Empty, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Empty, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
 import { spendingContribution } from '@/lib/analytics-spending';
 import { exportCsv } from '@/lib/export/csv';
@@ -39,6 +39,7 @@ import {
   transactionRow,
 } from '@/lib/ledger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { ScreenErrorBoundary } from '@/components/AppErrorBoundary';
 
 const periodOptions = [
   { label: 'Week', value: 'week' },
@@ -46,29 +47,9 @@ const periodOptions = [
   { label: 'Year', value: 'year' },
 ];
 
-type AnalyticsProps = { children: React.ReactNode };
-type AnalyticsState = { hasError: boolean };
 type AnalyticsType = 'all' | 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment';
 
 type FilterOption = { id: string; label: string };
-
-class AnalyticsErrorBoundary extends Component<AnalyticsProps, AnalyticsState> {
-  state: AnalyticsState = { hasError: false };
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-  render() {
-    if (this.state.hasError)
-      return (
-        <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 12 }}>
-          <Typography variant="heading">Analytics couldn’t load</Typography>
-          <Text>Check your saved data and try again.</Text>
-          <Button onPress={() => this.setState({ hasError: false })}>Try again</Button>
-        </View>
-      );
-    return this.props.children;
-  }
-}
 
 const categoryChartTypes = [
   { value: 'donut', label: 'Donut' },
@@ -1381,8 +1362,8 @@ function AnalyticsContent() {
 
 export default function AnalyticsScreen() {
   return (
-    <AnalyticsErrorBoundary>
+    <ScreenErrorBoundary>
       <AnalyticsContent />
-    </AnalyticsErrorBoundary>
+    </ScreenErrorBoundary>
   );
 }
