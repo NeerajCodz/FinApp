@@ -11,6 +11,8 @@ import {
   ChartColumn as LucideChartBar,
   MessageCircle as LucideChatCircle,
   Target as LucideTarget,
+  Tags as LucideTags,
+  Trash2 as LucideTrash2,
   CalendarClock as LucideCalendarClock,
   CalendarDays as LucideCalendarDays,
   Car as LucideCar,
@@ -28,6 +30,7 @@ import {
   KeyRound as LucideLockKey,
   Filter as LucideFilter,
   Landmark as LucideLandmark,
+  List as LucideList,
   ListMusic as LucideListMusic,
   MoreHorizontal as LucideMoreHorizontal,
   LoaderCircle as LucideLoaderCircle,
@@ -93,6 +96,7 @@ export const MagnifyingGlass = withWeight(LucideMagnifyingGlass);
 export const NotePencil = withWeight(LucideNotePencil);
 export const Palette = withWeight(LucidePalette);
 export const Landmark = withWeight(LucideLandmark);
+export const List = withWeight(LucideList);
 export const ListMusic = withWeight(LucideListMusic);
 export const Phone = withWeight(LucidePhone);
 export const PiggyBank = withWeight(LucidePiggyBank);
@@ -113,3 +117,5 @@ export const Utensils = withWeight(LucideUtensils);
 export const ChartBar = withWeight(LucideChartBar);
 export const ChatCircle = withWeight(LucideChatCircle);
 export const Target = withWeight(LucideTarget);
+export const Tags = withWeight(LucideTags);
+export const Trash2 = withWeight(LucideTrash2);
