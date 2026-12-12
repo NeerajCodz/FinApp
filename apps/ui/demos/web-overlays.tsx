@@ -43,6 +43,7 @@ import {
   ScrollArea,
   SectionHeader,
   Sheet,
+  SkipLink,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -584,6 +585,24 @@ import { ThemedFrame } from '@/components/docs/themed-frame';
           { label: 'Accounts', current: true },
         ]}
       />
+    ),
+  },
+  'skip-link': {
+    code: `import { SkipLink } from '@finapp/ui/web';
+
+<SkipLink href="#main" />`,
+    Preview: () => (
+      <div style={{ display: 'grid', gap: 8 }}>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--finapp-foreground-muted)' }}>
+          Press Tab into this preview to reveal the fixed top-left skip link.
+        </p>
+        <SkipLink href="#main" />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <SkipLink href={str(state, 'href') || '#main'}>
+        {str(state, 'children') || 'Skip to content'}
+      </SkipLink>
     ),
   },
   menubar: {

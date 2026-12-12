@@ -183,7 +183,7 @@ export function AccountFormScreen({
     />
   );
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <button type="button" className={styles.back} onClick={onBack}>
         <ArrowLeft size={18} /> Accounts {edit && <span>› {title} › Edit</span>}
       </button>
@@ -498,6 +498,6 @@ export function AccountFormScreen({
           </div>
         )}
       </form>
-    </main>
+    </div>
   );
 }

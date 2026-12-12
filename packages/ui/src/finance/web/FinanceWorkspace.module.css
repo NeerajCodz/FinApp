@@ -120,6 +120,14 @@
   scroll-padding-top: var(--finapp-chrome-top-offset, 72px);
   scroll-padding-bottom: var(--finapp-chrome-bottom-offset, 120px);
 }
+.content > main[tabindex='-1']:focus:not(:focus-visible) {
+  outline: none;
+}
+.content > main[tabindex='-1']:focus-visible {
+  outline: 2px solid var(--finapp-ring);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
 .mobileHeader {
   display: none;
 }

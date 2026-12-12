@@ -54,13 +54,13 @@ export type TransactionDetailScreenProps = {
 export function TransactionDetailScreen(p: TransactionDetailScreenProps) {
   if (p.loading)
     return (
-      <main className={styles.page}>
+      <div className={styles.page}>
         <p role="status">Loading transaction…</p>
-      </main>
+      </div>
     );
   if (p.error || p.unavailable || p.missingId)
     return (
-      <main className={styles.page}>
+      <div className={styles.page}>
         <button className={styles.back} onClick={p.onBack}>
           <ArrowLeft size={17} />
           Back to transactions
@@ -85,7 +85,7 @@ export function TransactionDetailScreen(p: TransactionDetailScreenProps) {
             </Button>
           )}
         </section>
-      </main>
+      </div>
     );
   const details = [
     ['Category', p.category],
@@ -99,7 +99,7 @@ export function TransactionDetailScreen(p: TransactionDetailScreenProps) {
     ...(p.merchant ? [['Merchant / Payee', p.merchant]] : []),
   ];
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <button className={styles.back} onClick={p.onBack}>
         <ArrowLeft size={17} />
         Back to transactions
@@ -195,6 +195,6 @@ export function TransactionDetailScreen(p: TransactionDetailScreenProps) {
           <TransactionTable items={p.relatedTransactions ?? []} onSelect={p.onOpenTransaction} />
         </div>
       </section>
-    </main>
+    </div>
   );
 }

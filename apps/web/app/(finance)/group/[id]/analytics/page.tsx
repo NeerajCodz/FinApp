@@ -103,23 +103,23 @@ export default function GroupAnalyticsPage() {
 
   if (!userId)
     return (
-      <main className="finance-page finance-page--wide">
+      <div className="finance-page finance-page--wide">
         <h1>Group analytics</h1>
         <p>Sign in to view saved group records.</p>
         <Link className="finance-secondary-action" href="/sign-in">
           Sign in
         </Link>
-      </main>
+      </div>
     );
   if (groupsLoading)
     return (
-      <main className="finance-page finance-page--wide">
+      <div className="finance-page finance-page--wide">
         <p role="status">Loading group analytics…</p>
-      </main>
+      </div>
     );
   if (!group)
     return (
-      <main className="finance-page finance-page--wide">
+      <div className="finance-page finance-page--wide">
         <Link className="finance-secondary-action" href="/groups">
           ← All groups
         </Link>
@@ -131,7 +131,7 @@ export default function GroupAnalyticsPage() {
               : 'This group is not saved on this device.'}
           </p>
         </section>
-      </main>
+      </div>
     );
 
   const expenses = transactions.filter(
@@ -194,7 +194,7 @@ export default function GroupAnalyticsPage() {
             : '';
 
   return (
-    <main
+    <div
       className="finance-page finance-page--wide"
       style={{
         display: 'grid',
@@ -355,6 +355,6 @@ export default function GroupAnalyticsPage() {
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }

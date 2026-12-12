@@ -22,7 +22,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Avatar, Sheet } from '@finapp/ui/web';
+import { Avatar, Sheet, SkipLink } from '@finapp/ui/web';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
 import {
@@ -244,6 +244,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
 
   return (
     <QuickAddContext.Provider value={openQuickAdd}>
+      <SkipLink href="#main" />
       <FinanceWorkspace
         onAdd={openQuickAdd}
         brandLink={
@@ -354,7 +355,9 @@ export function FinanceShell({ children }: { children: ReactNode }) {
           />
         }
       >
-        <main>{children}</main>
+        <main id="main" tabIndex={-1}>
+          {children}
+        </main>
       </FinanceWorkspace>
       <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">
         <QuickAddActions onClose={closeQuickAdd} usageMode={usageMode} />
