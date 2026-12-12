@@ -1,5 +1,5 @@
 import { formatMinor, parseMinor } from '@convex/shared/money';
-export { formatMinor, parseMinor } from '@convex/shared/money';
+export { formatMinor, minorDigits, parseMinor } from '@convex/shared/money';
 
 export function formatMinorSafe(value: bigint | null | undefined, currency: string): string {
   if (value === null || value === undefined) return '—';
