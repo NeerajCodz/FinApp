@@ -43,17 +43,11 @@
   flex-wrap: wrap;
 }
 .search {
-  position: relative;
-}
-.search svg {
-  position: absolute;
-  left: 14px;
-  top: 14px;
-  color: var(--finapp-foreground-muted);
-}
-.search input {
-  padding-left: 43px;
   width: 250px;
+  min-height: 46px;
+  border-color: var(--finance-line);
+  border-radius: 8px;
+  background: var(--finapp-surface);
 }
 .input,
 .page select,

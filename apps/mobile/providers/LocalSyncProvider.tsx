@@ -18,6 +18,8 @@ import type {
 } from '@/local/repository';
 import {
   applyCloudChanges,
+  discardFailedEntry,
+  getLocalRecord,
   getLocalSyncStatus,
   getSyncCursor,
   getSyncWindow,
@@ -78,6 +80,7 @@ const LocalSyncContext = React.createContext<{
   syncError: string | null;
   retryNow: () => Promise<void>;
   retryEntry: (localId: string) => Promise<void>;
+  discardEntry: (localId: string) => Promise<void>;
   resolveConflict: (conflictId: string, winner: 'local' | 'cloud') => Promise<void>;
   syncWindow: LocalSyncWindow;
   setSyncWindow: (days: LocalSyncWindow) => Promise<void>;
@@ -512,6 +515,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
   const [syncWindow, setSyncWindowState] = React.useState<LocalSyncWindow>(30);
   const [isSyncing, setIsSyncing] = React.useState(false);
   const [syncError, setSyncError] = React.useState<string | null>(null);
+  const [nextRetryAt, setNextRetryAt] = React.useState<number | null>(null);
   const accountSnapshotsStale = React.useRef(false);
   const running = React.useRef(false);
   const previousReminderUserId = React.useRef<string | null>(null);
@@ -584,6 +588,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       setSyncWindowState(30);
       setFailedEntries([]);
       setConflicts([]);
+      setNextRetryAt(null);
       setStatusUserId(null);
       return;
     }
@@ -601,6 +606,10 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
           setSyncWindowState(nextWindow);
           setFailedEntries(entries.filter((entry) => entry.status === 'failed'));
           setConflicts(conflictRecords.filter((conflict) => conflict.resolvedAt === null));
+          const retryTimes = entries
+            .filter((entry) => entry.status === 'pending' && entry.nextRetryAt !== undefined)
+            .map((entry) => entry.nextRetryAt as number);
+          setNextRetryAt(retryTimes.length > 0 ? Math.min(...retryTimes) : null);
         }
       });
     };
@@ -863,7 +872,25 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         await bootstrap(userId, await getSyncWindow(userId));
       else await resnapshotLegacyCursor(userId);
       await pullChanges(userId);
-      await syncOutbox(userId, await listOutbox(userId), (entry) => runOutboxEntry(userId, entry));
+      await syncOutbox(userId, await listOutbox(userId), (entry) => runOutboxEntry(userId, entry), {
+        resolveConflictRecord: async (entry) => {
+          if (!entry.entityType || !entry.recordId) return null;
+          try {
+            await pullChanges(userId);
+          } catch {
+            /* Fall back to local snapshot if pulling latest cloud record fails. */
+          }
+          const openConflicts = (await readConflicts(userId)).filter(
+            (conflict) => conflict.resolvedAt === null,
+          );
+          const matched = openConflicts.find(
+            (conflict) =>
+              conflict.entityType === entry.entityType && conflict.recordId === entry.recordId,
+          );
+          if (matched) return matched.cloudRecord;
+          return getLocalRecord(userId, entry.entityType as LocalEntity, entry.recordId);
+        },
+      });
       await pullChanges(userId);
       await repairAccountSnapshots(userId, fetchAccountPage);
     } catch (error) {
@@ -895,6 +922,15 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       await flush();
     },
     [flush, userId],
+  );
+
+  const discardEntry = React.useCallback(
+    async (localId: string) => {
+      if (!userId || running.current) return;
+      await discardFailedEntry(userId, localId);
+      if (validatedOnline) await flush();
+    },
+    [flush, userId, validatedOnline],
   );
 
   const chooseConflictVersion = React.useCallback(
@@ -980,6 +1016,15 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     },
     [convex, userId, validatedOnline],
   );
+
+  React.useEffect(() => {
+    if (!userId || !validatedOnline || nextRetryAt === null) return;
+    const delay = Math.max(0, nextRetryAt - Date.now());
+    const timer = setTimeout(() => {
+      void flush();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [flush, nextRetryAt, userId, validatedOnline]);
 
   React.useEffect(() => {
     if (!userId || !validatedOnline || scopedStatus.pending === 0) return;
@@ -1289,6 +1334,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         syncError: statusUserId === userId ? syncError : null,
         retryNow,
         retryEntry,
+        discardEntry,
         resolveConflict: chooseConflictVersion,
         syncWindow,
         setSyncWindow: changeWindow,

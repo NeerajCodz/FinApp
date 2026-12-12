@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal, ScrollView, TouchableOpacity, View } from 'react-native';
+import { Modal, ScrollView, View } from 'react-native';
 import { Pressable } from './Pressable';
 import { Filter } from '@finapp/ui/icons/native';
 import { Typography } from './typography';
@@ -15,19 +15,20 @@ function FilterGroup({ group }: { group: QuickFilterGroup }) {
         {group.options.map((option) => {
           const selected = option.value === group.value;
           return (
-            <TouchableOpacity
+            <Pressable
               key={option.value}
               accessibilityRole="button"
               accessibilityState={{ selected }}
               onPress={() => group.onChange(option.value)}
-              style={{
+              style={({ pressed }) => ({
                 borderRadius: 18,
                 borderWidth: 1,
                 borderColor: selected ? tokens.primary : tokens.borderSubtle,
                 backgroundColor: selected ? tokens.surfaceSubtle : 'transparent',
                 paddingHorizontal: 11,
                 paddingVertical: 8,
-              }}
+                opacity: pressed ? 0.2 : 1,
+              })}
             >
               <Typography
                 variant="caption"
@@ -35,7 +36,7 @@ function FilterGroup({ group }: { group: QuickFilterGroup }) {
               >
                 {option.label}
               </Typography>
-            </TouchableOpacity>
+            </Pressable>
           );
         })}
       </View>
@@ -49,12 +50,12 @@ export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGr
   const close = () => setOpen(false);
   return (
     <>
-      <TouchableOpacity
+      <Pressable
         accessibilityRole="button"
         accessibilityLabel="Filter"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(true)}
-        style={{
+        style={({ pressed }) => ({
           minHeight: 36,
           flexDirection: 'row',
           alignItems: 'center',
@@ -62,11 +63,12 @@ export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGr
           borderBottomWidth: 1,
           borderBottomColor: tokens.foregroundMuted,
           paddingHorizontal: 2,
-        }}
+          opacity: pressed ? 0.2 : 1,
+        })}
       >
         <Filter size={15} color={tokens.foreground} />
         <Typography variant="small">Filter</Typography>
-      </TouchableOpacity>
+      </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }}>
           <Pressable
@@ -104,34 +106,36 @@ export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGr
               }}
             >
               <Typography variant="heading">Filters</Typography>
-              <TouchableOpacity
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close filters"
                 onPress={close}
+                style={({ pressed }) => ({ opacity: pressed ? 0.2 : 1 })}
               >
                 <Typography variant="bodyLarge">×</Typography>
-              </TouchableOpacity>
+              </Pressable>
             </View>
             <ScrollView contentContainerStyle={{ gap: 18 }} showsVerticalScrollIndicator={false}>
               {groups.map((group) => (
                 <FilterGroup key={group.id} group={group} />
               ))}
             </ScrollView>
-            <TouchableOpacity
+            <Pressable
               accessibilityRole="button"
               onPress={close}
-              style={{
+              style={({ pressed }) => ({
                 alignSelf: 'flex-end',
                 borderRadius: 10,
                 backgroundColor: tokens.primary,
                 paddingHorizontal: 15,
                 paddingVertical: 10,
-              }}
+                opacity: pressed ? 0.2 : 1,
+              })}
             >
               <Typography variant="small" style={{ color: tokens.primaryForeground }}>
                 Done
               </Typography>
-            </TouchableOpacity>
+            </Pressable>
           </View>
         </View>
       </Modal>

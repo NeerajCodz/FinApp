@@ -1,7 +1,7 @@
 import React from 'react';
-import { Text as RNText, TouchableOpacity, View } from 'react-native';
+import { Text as RNText, View } from 'react-native';
 import { createTokens, type ThemeTokens } from '@finapp/ui/tokens';
-import { useTheme } from '@finapp/ui/native';
+import { Pressable, useTheme } from '@finapp/ui/native';
 import { Illustration } from '@finapp/ui/illustrations';
 import { router, usePathname } from 'expo-router';
 import { crashReporter } from '@/lib/crash';
@@ -160,11 +160,11 @@ export function ErrorFallbackView({
         </RNText>
       ) : null}
       <View style={{ width: '100%', maxWidth: 360, marginTop: 32, gap: 12 }}>
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="button"
-          activeOpacity={0.8}
           onPress={handleGoHome}
-          style={{
+          style={({ pressed }) => ({
+            opacity: pressed ? 0.8 : 1,
             width: '100%',
             minHeight: 48,
             borderRadius: 14,
@@ -172,7 +172,7 @@ export function ErrorFallbackView({
             backgroundColor: tokens.primary,
             alignItems: 'center',
             justifyContent: 'center',
-          }}
+          })}
         >
           <RNText
             style={{
@@ -184,13 +184,13 @@ export function ErrorFallbackView({
           >
             Go home
           </RNText>
-        </TouchableOpacity>
+        </Pressable>
         <View style={{ flexDirection: 'row', gap: 12, width: '100%' }}>
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
-            activeOpacity={0.78}
             onPress={retry}
-            style={{
+            style={({ pressed }) => ({
+              opacity: pressed ? 0.78 : 1,
               flex: 1,
               minHeight: 48,
               borderRadius: 14,
@@ -200,7 +200,7 @@ export function ErrorFallbackView({
               paddingHorizontal: 16,
               alignItems: 'center',
               justifyContent: 'center',
-            }}
+            })}
           >
             <RNText
               style={{
@@ -212,13 +212,13 @@ export function ErrorFallbackView({
             >
               Try again
             </RNText>
-          </TouchableOpacity>
+          </Pressable>
           {showGoBack ? (
-            <TouchableOpacity
+            <Pressable
               accessibilityRole="button"
-              activeOpacity={0.78}
               onPress={handleGoBack}
-              style={{
+              style={({ pressed }) => ({
+                opacity: pressed ? 0.78 : 1,
                 flex: 1,
                 minHeight: 48,
                 borderRadius: 14,
@@ -228,7 +228,7 @@ export function ErrorFallbackView({
                 paddingHorizontal: 16,
                 alignItems: 'center',
                 justifyContent: 'center',
-              }}
+              })}
             >
               <RNText
                 style={{
@@ -240,20 +240,20 @@ export function ErrorFallbackView({
               >
                 Go back
               </RNText>
-            </TouchableOpacity>
+            </Pressable>
           ) : null}
         </View>
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="button"
-          activeOpacity={0.7}
           onPress={handleReportProblem}
-          style={{
+          style={({ pressed }) => ({
+            opacity: pressed ? 0.7 : 1,
             minHeight: 48,
             paddingHorizontal: 16,
             alignSelf: 'center',
             alignItems: 'center',
             justifyContent: 'center',
-          }}
+          })}
         >
           <RNText
             style={{
@@ -265,7 +265,7 @@ export function ErrorFallbackView({
           >
             Report this problem
           </RNText>
-        </TouchableOpacity>
+        </Pressable>
       </View>
     </View>
   );

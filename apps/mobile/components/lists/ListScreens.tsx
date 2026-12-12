@@ -1,12 +1,12 @@
 import React from 'react';
-import { ScrollView, Switch, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Switch, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { ArrowLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 import { EntityColorPicker, EntityIcon, EntityIconPicker } from '@finapp/ui/finance';
 import { listRole } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
@@ -61,14 +61,14 @@ function ListHeader({
     >
       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         {back ? (
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
             onPress={back}
-            style={{ padding: 4 }}
+            style={({ pressed }) => ({ padding: 4, opacity: pressed ? 0.2 : 1 })}
           >
             <ArrowLeft size={20} color={tokens.foregroundMuted} />
-          </TouchableOpacity>
+          </Pressable>
         ) : null}
         <View style={{ flex: 1, gap: 3 }}>
           <Typography variant="title" numberOfLines={1}>
@@ -362,13 +362,12 @@ export function ListFormScreen({ listId }: { listId?: string }) {
           filtered.map((item) => {
             const selected = selectedIds.includes(item.id);
             return (
-              <TouchableOpacity
+              <Pressable
                 key={item.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: selected }}
                 onPress={() => toggle(item.id)}
-                activeOpacity={0.75}
-                style={{
+                style={({ pressed }) => ({
                   minHeight: 58,
                   borderRadius: 11,
                   padding: 9,
@@ -376,7 +375,8 @@ export function ListFormScreen({ listId }: { listId?: string }) {
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 10,
-                }}
+                  opacity: pressed ? 0.75 : 1,
+                })}
               >
                 <View
                   style={{
@@ -406,7 +406,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
                 <Typography variant="small" numberOfLines={1}>
                   {formatMinor(item.amountMinor, item.currency)}
                 </Typography>
-              </TouchableOpacity>
+              </Pressable>
             );
           })
         ) : (
