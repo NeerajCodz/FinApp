@@ -85,7 +85,7 @@ export function CategoriesOverview({
   const recentSpendLabel = formatMinor(summary.recentSpendMinor, defaultCurrency);
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div>
           <Typography variant="title">Categories</Typography>
@@ -239,6 +239,7 @@ export function CategoriesOverview({
                           warnAt={(item.limitAlertPercent ?? 80) / 100}
                           label={`${isOver ? 'Over · ' : ''}${activePercent}% of ${formatMinor(item.monthlyLimitMinor, item.currency)}`}
                           thin
+                          decorative
                         />
                       )}
                     </span>
@@ -264,7 +265,7 @@ export function CategoriesOverview({
           Explore activity <ArrowRight size={15} aria-hidden="true" />
         </button>
       </aside>
-    </main>
+    </div>
   );
 }
 

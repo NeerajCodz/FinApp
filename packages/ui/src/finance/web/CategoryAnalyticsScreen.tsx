@@ -319,7 +319,7 @@ export function CategoryAnalyticsScreen({
   const allPerformance = [...categoryRows].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div>
           <Typography variant="title">Category analytics</Typography>
@@ -567,6 +567,7 @@ export function CategoryAnalyticsScreen({
                               ? `${formatMinor(item.monthSpent - item.limitMinor!, item.currency)} over`
                               : `${formatMinor(item.limitMinor! - item.monthSpent, item.currency)} left`
                           }
+                          decorative
                         />
                       </span>
                     </button>
@@ -727,7 +728,7 @@ export function CategoryAnalyticsScreen({
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }
 

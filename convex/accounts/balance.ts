@@ -3,7 +3,7 @@ import type { MutationCtx } from '../_generated/server';
 
 export type BalanceAffectingTransaction = {
   ownerId?: Id<'users'>;
-  accountId: Id<'accounts'>;
+  accountId?: Id<'accounts'>;
   transferAccountId?: string;
   type: 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment';
   amountMinor: bigint;
@@ -38,11 +38,13 @@ function addTransactionContribution(
 ): void {
   if (!transaction || transaction.status !== 'posted' || transaction.deletedAt !== undefined)
     return;
-  const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
-  const sourceDelta = outgoing
-    ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
-    : transaction.amountMinor;
-  addDelta(deltas, transaction.accountId, sourceDelta * sign);
+  if (transaction.accountId) {
+    const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
+    const sourceDelta = outgoing
+      ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
+      : transaction.amountMinor;
+    addDelta(deltas, transaction.accountId, sourceDelta * sign);
+  }
   if (transaction.type === 'transfer' && transaction.transferAccountId) {
     const destinationId = ctx.db.normalizeId('accounts', transaction.transferAccountId);
     if (destinationId) addDelta(deltas, destinationId, transaction.amountMinor * sign);

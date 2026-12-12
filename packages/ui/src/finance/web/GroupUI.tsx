@@ -9,7 +9,7 @@ export { s };
 export function GroupPage({ children }: { children: React.ReactNode }) {
   const { tokens: t } = useTheme();
   return (
-    <main
+    <div
       className={s.page}
       style={
         {
@@ -25,7 +25,7 @@ export function GroupPage({ children }: { children: React.ReactNode }) {
       }
     >
       {children}
-    </main>
+    </div>
   );
 }
 export function Tile({

@@ -1,6 +1,6 @@
 import { Password } from '@convex-dev/auth/providers/Password';
 import type { ConvexCredentialsUserConfig } from '@convex-dev/auth/providers/ConvexCredentials';
-import { convexAuth, retrieveAccount } from '@convex-dev/auth/server';
+import { convexAuth, invalidateSessions, retrieveAccount } from '@convex-dev/auth/server';
 import type { DataModel } from './_generated/dataModel';
 import type { Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
@@ -290,8 +290,9 @@ const usernameAuthorize: PasswordOptions['authorize'] = async (params, ctx) => {
 };
 
 /**
- * Blocks banned or suspended accounts at sign-in and writes sign-ins (and failures, hashed) to
- * the admin security log (convex/admin/account.ts).
+ * Blocks banned or suspended accounts on any session-issuing flow, prevents password resets from
+ * bypassing MFA, and writes sign-ins (and failures, hashed) to the admin security log
+ * (convex/admin/account.ts).
  */
 const guardedAuthorize: PasswordOptions['authorize'] = async (params, ctx) => {
   const signingIn = params.flow === 'signIn' || params.flow === 'twoFactorVerification';
@@ -310,18 +311,27 @@ const guardedAuthorize: PasswordOptions['authorize'] = async (params, ctx) => {
       });
     throw cause;
   }
-  if (!signingIn) return result;
   if (!result) {
-    await ctx.runMutation(internal.admin.account.recordSignIn, { ok: false });
+    if (signingIn) await ctx.runMutation(internal.admin.account.recordSignIn, { ok: false });
     return result;
   }
   if (!(await ctx.runQuery(internal.admin.account.signInAllowed, { userId: result.userId }))) {
+    await invalidateSessions(ctx, { userId: result.userId });
     await ctx.runMutation(internal.admin.account.recordSignIn, {
       userId: result.userId,
       ok: false,
       blocked: true,
     });
     throw new ConvexError({ code: 'ACCOUNT_SUSPENDED' });
+  }
+  if (params.flow === 'reset-verification') {
+    const twoFactorEnabled = await ctx.runQuery(internal.users.queries.twoFactorEnabledForUser, {
+      userId: result.userId,
+    });
+    if (twoFactorEnabled) {
+      await invalidateSessions(ctx, { userId: result.userId });
+      return null;
+    }
   }
   await ctx.runMutation(internal.admin.account.recordSignIn, { userId: result.userId, ok: true });
   return result;

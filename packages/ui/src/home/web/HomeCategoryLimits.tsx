@@ -58,6 +58,7 @@ export function HomeCategoryLimits({
                   max={Number(limit.limitMinor)}
                   warnAt={limit.alertPercent / 100}
                   thin
+                  decorative
                 />
                 <small>
                   {formatMinor(limit.spentMinor, limit.currency)} of{' '}

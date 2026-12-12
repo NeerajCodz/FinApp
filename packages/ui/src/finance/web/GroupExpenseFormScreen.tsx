@@ -88,6 +88,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
     selectedGroup,
     category,
     account,
+    accountNeeded,
     methodMeta,
     flagged,
     showNote,
@@ -255,6 +256,14 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
               placeholder="Account"
               disabled
             />
+          ) : !accountNeeded ? (
+            <FieldChip
+              label="Account"
+              icon={<Wallet size={18} />}
+              value="Not needed"
+              placeholder="Account"
+              disabled
+            />
           ) : (
             <FieldChip
               label="Account"
@@ -305,7 +314,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             onPress={() => c.setItemize(!c.itemize)}
           />
         </ExtraTiles>
-        {groupReady && !p.accountLocked && !p.accounts.length ? (
+        {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
           <InlineError text={`No ${p.currency} account.`} />
         ) : null}
         {groupReady ? (
@@ -474,13 +483,6 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
 function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
   const c = p.composer;
   const multiple = c.payerIds.length > 1;
-  if (!p.payerEditable)
-    return (
-      <div className={s.stack}>
-        <strong>You paid {formatMinorSafe(c.draft.totalMinor, p.currency)}</strong>
-        <p className={s.muted}>Change the payer after saving, with Edit.</p>
-      </div>
-    );
   return (
     <div className={s.stack}>
       <Switch
@@ -512,12 +514,14 @@ function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
                   multiple ? c.togglePayer(member.userId) : c.set('payerIds', [member.userId])
                 }
               >
-                <PersonAvatar
-                  name={member.name}
-                  url={member.avatarUrl}
-                  avatarId={member.avatarId}
-                  size={30}
-                />
+                <div style={{ flex: 'none', display: 'flex' }}>
+                  <PersonAvatar
+                    name={member.name}
+                    url={member.avatarUrl}
+                    avatarId={member.avatarId}
+                    size={30}
+                  />
+                </div>
                 <span>{member.name}</span>
                 {selected && !multiple ? <Check size={18} aria-hidden /> : null}
               </button>

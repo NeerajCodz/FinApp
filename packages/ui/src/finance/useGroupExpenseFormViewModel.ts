@@ -1,5 +1,5 @@
 import React from 'react';
-import type { GroupExpenseMethod } from './groupExpenseDraft';
+import { requiresPayerAccount, type GroupExpenseMethod } from './groupExpenseDraft';
 import type { ExpenseComposer } from './useExpenseComposer';
 import type { AttachSource, QuickAttachment, ReceiptReview } from './types';
 
@@ -42,11 +42,8 @@ export type GroupExpenseFormScreenProps = {
   members: readonly GroupExpenseMemberOption[];
   currentUserId?: string | null;
   composer: ExpenseComposer;
-  /**
-   * New expenses are recorded with you as the payer (that is what the server accepts when
-   * adding). Choosing someone else, or several payers, is available when editing.
-   */
-  payerEditable: boolean;
+  /** Whether the payer can be changed (always enabled for group expense creation and editing). */
+  payerEditable?: boolean;
   /** Offline: the change is saved on this device and syncs later. */
   offline?: boolean;
   error?: string;
@@ -101,6 +98,12 @@ export function deriveGroupExpenseFormViewModel(
   const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
   const category = p.categories?.find((item) => item.id === c.categoryId);
   const account = p.accounts.find((item) => item.id === c.accountId);
+  const accountNeeded = requiresPayerAccount({
+    payerIds: c.payerIds,
+    payerAmounts: c.payerAmounts,
+    currency: p.currency,
+    currentUserId: p.currentUserId,
+  });
   const methodMeta = splitMethodMeta.find((item) => item.value === c.method) ?? splitMethodMeta[0]!;
   const flagged = (field: ReceiptReview['fields'][number]) =>
     Boolean(p.review?.fields.includes(field));
@@ -132,6 +135,7 @@ export function deriveGroupExpenseFormViewModel(
     selectedGroup,
     category,
     account,
+    accountNeeded,
     methodMeta,
     flagged,
     showNote,

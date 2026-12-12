@@ -7,7 +7,6 @@ import {
   Share,
   Switch,
   TextInput,
-  TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -37,6 +36,7 @@ import {
   Button,
   FilterSheet,
   NativeSelect,
+  Pressable,
   Sheet,
   Text,
   Typography,
@@ -198,14 +198,14 @@ function ListHeader({
     >
       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         {back ? (
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
             onPress={back}
-            style={{ padding: 5 }}
+            style={({ pressed }) => ({ padding: 5, opacity: pressed ? 0.2 : 1 })}
           >
             <ArrowLeft size={18} color={tokens.foregroundMuted} />
-          </TouchableOpacity>
+          </Pressable>
         ) : null}
         {leading}
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -237,13 +237,13 @@ function IconAction({
 }) {
   const { tokens } = useTheme();
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={{
+      style={({ pressed }) => ({
         width: 38,
         height: 38,
         borderRadius: 12,
@@ -251,10 +251,11 @@ function IconAction({
         borderColor: tokens.borderSubtle,
         alignItems: 'center',
         justifyContent: 'center',
-      }}
+        opacity: pressed ? 0.2 : 1,
+      })}
     >
       {children}
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
@@ -292,13 +293,14 @@ function SearchField({
         style={{ flex: 1, minWidth: 0, paddingVertical: 10, color: tokens.foreground }}
       />
       {value ? (
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="button"
           accessibilityLabel="Clear search"
           onPress={() => onChangeText('')}
+          style={({ pressed }) => ({ opacity: pressed ? 0.2 : 1 })}
         >
           <X size={15} color={tokens.foregroundMuted} />
-        </TouchableOpacity>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -434,18 +436,18 @@ export function ListsIndexScreen() {
                 gap: 12,
               }}
             >
-              <TouchableOpacity
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={list.name + ', ' + list.transactionCount + ' transactions'}
                 onPress={() => router.push(('/lists/' + encodeURIComponent(list.id)) as never)}
-                activeOpacity={0.75}
-                style={{
+                style={({ pressed }) => ({
                   flex: 1,
                   minWidth: 0,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 12,
-                }}
+                  opacity: pressed ? 0.75 : 1,
+                })}
               >
                 <ListIcon
                   icon={list.icon}
@@ -464,7 +466,7 @@ export function ListsIndexScreen() {
                   </Typography>
                 </View>
                 <ArrowUpRight size={17} color={tokens.foregroundMuted} />
-              </TouchableOpacity>
+              </Pressable>
               <IconAction
                 label={'Actions for ' + list.name}
                 onPress={() => setActionsFor(list as unknown as ListRecord)}
@@ -604,9 +606,16 @@ export function ListsArchiveScreen() {
               backgroundColor: tokens.surfaceRaised,
             }}
           >
-            <TouchableOpacity
+            <Pressable
               onPress={() => router.push(('/lists/' + encodeURIComponent(list.id)) as never)}
-              style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 11 }}
+              style={({ pressed }) => ({
+                flex: 1,
+                minWidth: 0,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 11,
+                opacity: pressed ? 0.2 : 1,
+              })}
             >
               <ListIcon icon={list.icon} color={list.color} shared={isListShared(list)} size={44} />
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -615,7 +624,7 @@ export function ListsArchiveScreen() {
                 </Typography>
                 <Typography variant="caption">{list.transactionCount} transactions</Typography>
               </View>
-            </TouchableOpacity>
+            </Pressable>
             <Button
               size="sm"
               variant="outline"
@@ -1259,19 +1268,20 @@ function AddTransactionsSheet({
           rows.map((transaction) => {
             const checked = selected.includes(transaction.id);
             return (
-              <TouchableOpacity
+              <Pressable
                 key={transaction.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked }}
                 onPress={() => toggle(transaction.id)}
-                style={{
+                style={({ pressed }) => ({
                   minHeight: 58,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 10,
                   borderBottomWidth: 1,
                   borderBottomColor: tokens.borderSubtle,
-                }}
+                  opacity: pressed ? 0.2 : 1,
+                })}
               >
                 <View
                   style={{
@@ -1299,7 +1309,7 @@ function AddTransactionsSheet({
                 <Typography variant="small">
                   {formatMinor(transaction.amountMinor, transaction.currency)}
                 </Typography>
-              </TouchableOpacity>
+              </Pressable>
             );
           })
         ) : (
@@ -1361,7 +1371,7 @@ function ListTransactionRow({
 
   return (
     <View {...pan.panHandlers}>
-      <TouchableOpacity
+      <Pressable
         accessibilityRole={selecting ? 'checkbox' : 'button'}
         accessibilityLabel={label}
         accessibilityHint={
@@ -1389,10 +1399,10 @@ function ListTransactionRow({
         onPress={onPress}
         onLongPress={removable && !selecting ? onSelect : undefined}
         disabled={selecting && !removable}
-        activeOpacity={0.7}
+        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       >
         {children}
-      </TouchableOpacity>
+      </Pressable>
     </View>
   );
 }

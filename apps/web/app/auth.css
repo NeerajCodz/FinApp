@@ -4,11 +4,12 @@
   --finapp-foreground: #fff;
   --finapp-foreground-muted: #b5b5b0;
   --finapp-foreground-subtle: #90918a;
-  --finapp-foreground-disabled: #73766e;
+  --finapp-foreground-disabled: #8a8d84;
   --finapp-primary: #b7ff4a;
   --finapp-primary-foreground: #050505;
   --finapp-border: #ffffff24;
   --finapp-border-subtle: #ffffff12;
+  --finapp-border-control: #757575;
   --finapp-input: #ffffff05;
   --finapp-ring: #b7ff4a;
   --finapp-surface-raised: #151613;
@@ -171,6 +172,10 @@ form.auth-form {
   gap: 8px 12px;
 }
 .auth-label-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
+  margin-block: -2px;
   color: #b5b5b0;
   font-size: 0.75rem;
   text-decoration: none;
@@ -185,7 +190,7 @@ form.auth-form {
   min-width: 0;
   min-height: 56px;
   padding: 14px 16px;
-  border: 1px solid #ffffff24;
+  border: 1px solid #757575;
   border-radius: 12px;
   background: #ffffff05;
   color: #fff;
@@ -198,11 +203,11 @@ form.auth-form {
   color: #90918a;
 }
 .auth-form .finapp-input:hover:not(:disabled) {
-  border-color: #ffffff50;
+  border-color: #90918a;
 }
 .auth-form .finapp-input:focus-visible {
   border-color: #b7ff4a;
-  outline: 2px solid #b7ff4a35;
+  outline: 2px solid #b7ff4a;
   outline-offset: 2px;
 }
 .auth-form .finapp-input.is-error {
@@ -290,6 +295,9 @@ form.auth-form {
   text-align: center;
 }
 .auth-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
   color: #fff;
   text-decoration-color: #ffffff40;
   text-underline-offset: 4px;
@@ -303,6 +311,9 @@ form.auth-form {
   text-align: center;
 }
 .auth-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
   color: #b5b5b0;
   text-decoration-color: #ffffff30;
   text-underline-offset: 3px;
@@ -328,7 +339,7 @@ form.auth-form {
   width: 100%;
   min-width: 0;
   height: 56px;
-  border: 1px solid #ffffff24;
+  border: 1px solid #757575;
   border-radius: 10px;
   background: #ffffff05;
   color: #fff;
@@ -525,7 +536,7 @@ form.auth-form {
   justify-content: space-between;
   gap: 14px;
   padding: 0 19px;
-  border: 1px solid #ffffff35;
+  border: 1px solid #757575;
   border-radius: 999px;
   color: #fff;
   font-size: 0.9rem;
@@ -647,7 +658,7 @@ form.auth-form {
   line-height: 1.6;
 }
 .auth-progress {
-  height: 2px;
+  height: 3px;
   overflow: hidden;
   background: var(--finapp-border-subtle);
 }
@@ -655,12 +666,92 @@ form.auth-form {
   display: block;
   height: 100%;
   background: var(--finapp-primary);
+  transition: width 240ms ease;
+}
+.auth-focus-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--finapp-border);
+  border-radius: 10px;
+  background: var(--finapp-surface-raised);
+}
+.auth-focus-toggle button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--finapp-foreground-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.auth-focus-toggle button:hover {
+  color: var(--finapp-foreground);
+}
+.auth-focus-toggle button[aria-checked='true'] {
+  background: var(--finapp-primary);
+  color: var(--finapp-primary-foreground);
+}
+.auth-currency-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--finapp-border);
+  border-radius: 10px;
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground);
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease;
+}
+.auth-currency-trigger:hover,
+.auth-currency-trigger:focus-visible {
+  border-color: var(--finapp-primary);
+}
+.auth-account-types {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.auth-account-types button {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--finapp-border);
+  border-radius: 9px;
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.auth-account-types button[aria-checked='true'] {
+  border-color: var(--finapp-primary);
+  background: color-mix(in srgb, var(--finapp-primary) 14%, var(--finapp-surface-raised));
+  color: var(--finapp-foreground);
 }
 .auth-currency-list {
   display: grid;
   max-height: min(38svh, 320px);
   overflow: auto;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 12px;
   background: var(--finapp-surface-raised);
 }
@@ -698,7 +789,7 @@ form.auth-form {
 }
 .auth-choice button {
   min-height: 52px;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--finapp-border-control);
   background: var(--finapp-surface-raised);
 }
 .auth-choice p {

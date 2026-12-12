@@ -4,8 +4,14 @@ import {
   computeExpenseDraft,
   computePayerDraft,
   formatBasisPoints,
+  ownerPaidMinor,
   parsePercentBasisPoints,
+  requiresPayerAccount,
 } from '../../packages/ui/src/finance/groupExpenseDraft';
+import {
+  planExpenseCreate,
+  planExpenseUpdate,
+} from '../../packages/ui/src/finance/groupExpenseOutbox';
 import { matchesAllocation } from '../../convex/splits/domain';
 
 describe('percent entry', () => {
@@ -173,5 +179,167 @@ describe('payer draft', () => {
       { userId: 'x', amountMinor: 400n },
       { userId: 'y', amountMinor: 600n },
     ]);
+  });
+
+  it('determines whether the current user needs a personal account', () => {
+    expect(
+      requiresPayerAccount({
+        payerIds: ['me'],
+        payerAmounts: {},
+        currency: 'USD',
+        currentUserId: 'me',
+      }),
+    ).toBe(true);
+    expect(
+      requiresPayerAccount({
+        payerIds: ['maya'],
+        payerAmounts: {},
+        currency: 'USD',
+        currentUserId: 'me',
+      }),
+    ).toBe(false);
+    expect(
+      requiresPayerAccount({
+        payerIds: ['maya', 'sam'],
+        payerAmounts: { maya: '60', sam: '60' },
+        currency: 'USD',
+        currentUserId: 'me',
+      }),
+    ).toBe(false);
+    expect(
+      requiresPayerAccount({
+        payerIds: ['me', 'maya'],
+        payerAmounts: { me: '40', maya: '80' },
+        currency: 'USD',
+        currentUserId: 'me',
+      }),
+    ).toBe(true);
+    expect(
+      requiresPayerAccount({
+        payerIds: ['me', 'maya'],
+        payerAmounts: { me: '0', maya: '120' },
+        currency: 'USD',
+        currentUserId: 'me',
+      }),
+    ).toBe(false);
+    expect(
+      ownerPaidMinor(
+        [
+          { userId: 'me', amountMinor: 4000n },
+          { userId: 'maya', amountMinor: 8000n },
+        ],
+        'me',
+      ),
+    ).toBe(4000n);
+  });
+});
+
+describe('group expense outbox planning', () => {
+  const group = { id: 'g1', cloudId: 'cg1' };
+  const account = { id: 'a1', cloudId: 'ca1' };
+
+  it('plans friend-paid creation with omitted accountId and zero accountAmountMinor', () => {
+    const plan = planExpenseCreate({
+      transactionId: 'tx-1',
+      ownerId: 'me',
+      group,
+      title: 'Team Dinner',
+      amountMinor: 12_000n,
+      currency: 'USD',
+      occurredAt: 1_700_000_000_000,
+      participants: [
+        { userId: 'me', amountMinor: 6_000n, method: 'equal' },
+        { userId: 'maya', amountMinor: 6_000n, method: 'equal' },
+      ],
+      payers: [{ userId: 'maya', amountMinor: 12_000n }],
+      now: 1_700_000_000_000,
+    });
+    expect(plan.operation).toBe('group.addExpense');
+    expect(plan.record.accountId).toBeUndefined();
+    expect(plan.record.accountAmountMinor).toBe(0n);
+    expect(plan.payload.accountId).toBeUndefined();
+    expect(plan.payload.payers).toEqual([{ userId: 'maya', amountMinor: 12_000n }]);
+    expect(plan.dependencies).toEqual([]);
+    expect(plan.relatedRecords.filter((r) => r.entityType === 'expensePayer')).toEqual([
+      {
+        entityType: 'expensePayer',
+        record: { transactionId: 'tx-1', userId: 'maya', memberId: 'maya', amountMinor: 12_000n },
+      },
+    ]);
+  });
+
+  it('plans multi-payer creation with partial creator payment and accountAmountMinor', () => {
+    const plan = planExpenseCreate({
+      transactionId: 'tx-2',
+      ownerId: 'me',
+      group: { id: 'g-local' },
+      account: { id: 'a-local' },
+      title: 'Hotel',
+      amountMinor: 10_000n,
+      currency: 'USD',
+      occurredAt: 1_700_000_000_000,
+      participants: [
+        { userId: 'me', amountMinor: 5_000n, method: 'equal' },
+        { userId: 'maya', amountMinor: 5_000n, method: 'equal' },
+      ],
+      payers: [
+        { userId: 'me', amountMinor: 4_000n },
+        { userId: 'maya', amountMinor: 6_000n },
+      ],
+      now: 1_700_000_000_000,
+    });
+    expect(plan.record.accountId).toBe('a-local');
+    expect(plan.record.accountAmountMinor).toBe(4_000n);
+    expect(plan.payload.accountId).toBe('a-local');
+    expect(plan.dependencies).toEqual(['group:g-local', 'account:a-local']);
+    expect(plan.relatedRecords.filter((r) => r.entityType === 'expensePayer')).toHaveLength(2);
+  });
+
+  it('omits accountId in planExpenseUpdate when neither transaction nor input has one', () => {
+    const plan = planExpenseUpdate({
+      transaction: { id: 'tx-1', ownerId: 'me', version: 1 },
+      payerRows: [{ transactionId: 'tx-1', userId: 'maya', amountMinor: 12_000n }],
+      participantRows: [
+        { transactionId: 'tx-1', userId: 'me', amountMinor: 6_000n, method: 'equal' },
+        { transactionId: 'tx-1', userId: 'maya', amountMinor: 6_000n, method: 'equal' },
+      ],
+      title: 'Team Dinner',
+      amountMinor: 12_000n,
+      currency: 'USD',
+      occurredAt: 1_700_000_000_000,
+      participants: [
+        { userId: 'me', amountMinor: 6_000n, method: 'equal' },
+        { userId: 'maya', amountMinor: 6_000n, method: 'equal' },
+      ],
+      payers: [{ userId: 'maya', amountMinor: 12_000n }],
+      now: 1_700_000_000_000,
+    });
+    expect(plan.record.accountId).toBeUndefined();
+    expect(plan.payload.accountId).toBeUndefined();
+    expect(plan.record.accountAmountMinor).toBe(0n);
+
+    // Providing an account when creator becomes a payer attaches it cleanly.
+    const withAccount = planExpenseUpdate({
+      transaction: { id: 'tx-1', ownerId: 'me', version: 1 },
+      payerRows: [{ transactionId: 'tx-1', userId: 'maya', amountMinor: 12_000n }],
+      participantRows: [
+        { transactionId: 'tx-1', userId: 'me', amountMinor: 6_000n, method: 'equal' },
+        { transactionId: 'tx-1', userId: 'maya', amountMinor: 6_000n, method: 'equal' },
+      ],
+      account,
+      title: 'Team Dinner',
+      amountMinor: 12_000n,
+      currency: 'USD',
+      occurredAt: 1_700_000_000_000,
+      participants: [
+        { userId: 'me', amountMinor: 6_000n, method: 'equal' },
+        { userId: 'maya', amountMinor: 6_000n, method: 'equal' },
+      ],
+      payers: [{ userId: 'me', amountMinor: 12_000n }],
+      now: 1_700_000_000_000,
+    });
+    expect(withAccount.record.accountId).toBe('a1');
+    expect(withAccount.record.accountAmountMinor).toBeUndefined();
+    expect(withAccount.payload.accountId).toBe('a1');
   });
 });

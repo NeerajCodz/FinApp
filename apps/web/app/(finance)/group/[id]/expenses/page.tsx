@@ -95,7 +95,7 @@ export default function GroupExpensesPage() {
   const newHref = `/group/${encodeURIComponent(groupId)}/new`;
 
   return (
-    <main className={`${settleStyles.page} ${settleStyles.narrow}`}>
+    <div className={`${settleStyles.page} ${settleStyles.narrow}`}>
       <header className={settleStyles.heading}>
         <Link
           className={settleStyles.back}
@@ -167,6 +167,6 @@ export default function GroupExpensesPage() {
         />
       )}
       <IncludePastExpensesSheet {...lateJoiners.sheet} />
-    </main>
+    </div>
   );
 }

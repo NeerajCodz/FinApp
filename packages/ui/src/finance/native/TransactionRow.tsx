@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { TouchableOpacity, View, type PressableProps } from 'react-native';
-import { Typography, useTheme } from '@finapp/ui/native';
+import { View, type PressableProps } from 'react-native';
+import { Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@convex/shared/money';
 import { signedMinor } from '../money';
 import { semanticLabels, type SemanticType, type TransactionType } from '../types';
@@ -57,17 +57,17 @@ export function TransactionRow({
       }}
     >
       <View style={{ position: 'relative', zIndex: 11 }}>
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Show category details for ${category ?? title}`}
           accessibilityState={{ expanded: detailsOpen }}
           onPress={() => setDetailsOpen((open) => !open)}
           onLongPress={() => setDetailsOpen(true)}
           delayLongPress={350}
-          activeOpacity={0.8}
+          style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
         >
           <CategoryIcon label={category ?? title} icon={categoryIcon} />
-        </TouchableOpacity>
+        </Pressable>
         {detailsOpen && categoryDetails.length > 0 && (
           <View
             accessibilityRole="summary"
@@ -96,13 +96,19 @@ export function TransactionRow({
           </View>
         )}
       </View>
-      <TouchableOpacity
+      <Pressable
         accessibilityRole={onPress ? 'button' : undefined}
         accessibilityLabel={accessibleLabel}
         onPress={onPress ?? undefined}
         disabled={!onPress}
-        activeOpacity={0.72}
-        style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+        style={({ pressed }) => ({
+          flex: 1,
+          minWidth: 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          opacity: pressed ? 0.72 : 1,
+        })}
       >
         <Typography
           variant="bodyLarge"
@@ -115,7 +121,7 @@ export function TransactionRow({
           {date ?? 'Date unavailable'}
         </Typography>
         <Money amountMinor={amountMinor} currency={currency} type={type} color={amountColor} />
-      </TouchableOpacity>
+      </Pressable>
     </View>
   );
 }

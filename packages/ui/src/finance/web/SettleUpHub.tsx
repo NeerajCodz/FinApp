@@ -33,7 +33,7 @@ export function SettleUpHub(p: SettleUpHubProps) {
     selectGroup,
   } = useSettleUpHubViewModel(p);
   return (
-    <main className={`${styles.page} ${styles.narrow}`}>
+    <div className={`${styles.page} ${styles.narrow}`}>
       <header className={styles.heading}>
         <button type="button" className={styles.back} aria-label="Go back" onClick={p.onBack}>
           <ArrowLeft size={18} />
@@ -255,6 +255,6 @@ export function SettleUpHub(p: SettleUpHubProps) {
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

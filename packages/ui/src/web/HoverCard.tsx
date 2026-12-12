@@ -171,6 +171,7 @@ export function HoverCard({
             }}
           >
             <button
+              className="finapp-target"
               type="button"
               aria-label="Close additional information"
               onClick={() => close({ restoreFocus: true })}

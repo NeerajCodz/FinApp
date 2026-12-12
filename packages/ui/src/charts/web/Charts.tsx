@@ -91,13 +91,15 @@ export function ChartLegend({
 
 function DataTable({
   caption,
+  rowHeader = 'Period',
   labels,
   series,
   format,
 }: {
   caption: string;
+  rowHeader?: string;
   labels: readonly string[];
-  series: readonly { label: string; values: readonly number[] }[];
+  series: readonly { label: string; values: readonly (number | string)[] }[];
   format: Format;
 }) {
   return (
@@ -105,9 +107,9 @@ function DataTable({
       <caption>{caption}</caption>
       <thead>
         <tr>
-          <th scope="col">Period</th>
-          {series.map((s) => (
-            <th key={s.label} scope="col">
+          <th scope="col">{rowHeader}</th>
+          {series.map((s, seriesIndex) => (
+            <th key={`${s.label}-${seriesIndex}`} scope="col">
               {s.label}
             </th>
           ))}
@@ -117,9 +119,14 @@ function DataTable({
         {labels.map((label, index) => (
           <tr key={`${label}-${index}`}>
             <th scope="row">{label}</th>
-            {series.map((s) => (
-              <td key={s.label}>{format(s.values[index] ?? 0, index)}</td>
-            ))}
+            {series.map((s, seriesIndex) => {
+              const raw = s.values[index] ?? 0;
+              return (
+                <td key={`${s.label}-${seriesIndex}`}>
+                  {typeof raw === 'string' ? raw : format(raw, index)}
+                </td>
+              );
+            })}
           </tr>
         ))}
       </tbody>
@@ -155,17 +162,22 @@ function Tooltip({
 
 const PAD = { top: 12, right: 12, bottom: 26, left: 52 };
 
-function useHover(count: number, plotWidth: number) {
+function useHover(count: number, plotWidth: number, onSelect?: (index: number) => void) {
   const [index, setIndex] = React.useState<number | null>(null);
   const onMove = (event: React.PointerEvent<SVGRectElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     setIndex(nearestIndex(event.clientX - rect.left, count, plotWidth));
   };
   const onKey = (event: React.KeyboardEvent<SVGSVGElement>) => {
+    if (count <= 0) return;
     if (event.key === 'ArrowRight') setIndex((i) => Math.min(count - 1, (i ?? -1) + 1));
     else if (event.key === 'ArrowLeft') setIndex((i) => Math.max(0, (i ?? count) - 1));
+    else if (event.key === 'Home') setIndex(0);
+    else if (event.key === 'End') setIndex(count - 1);
     else if (event.key === 'Escape') setIndex(null);
-    else return;
+    else if ((event.key === 'Enter' || event.key === ' ') && index !== null && onSelect) {
+      onSelect(index);
+    } else return;
     event.preventDefault();
   };
   return { index, setIndex, onMove, onKey };
@@ -270,7 +282,7 @@ export function LineChart({
   const { domain, ticks } = valueDomain(series.flatMap((s) => s.values));
   const y = linear(domain, [plotH, 0]);
   const x = (index: number) => (count <= 1 ? plotW / 2 : (index / (count - 1)) * plotW);
-  const hover = useHover(count, plotW);
+  const hover = useHover(count, plotW, onSelect);
   const colored = series.map((s, i) => ({ ...s, color: s.color ?? seriesColor(i, colors.dark) }));
   const gradientId = React.useId();
 
@@ -453,7 +465,7 @@ export function ColumnChart({
     mode === 'grouped' ? 24 * Math.max(1, colored.length) : 24,
     mode === 'grouped' ? 0.72 : 0.6,
   );
-  const hover = useHover(count, plotW);
+  const hover = useHover(count, plotW, onSelect);
   const groupBar =
     mode === 'grouped'
       ? Math.max(2, (band.bar - 2 * (colored.length - 1)) / colored.length)
@@ -491,6 +503,29 @@ export function ColumnChart({
               colors={colors}
               height={plotH}
             />
+            {hover.index !== null ? (
+              <g aria-hidden>
+                <rect
+                  x={band.start(hover.index) - 4}
+                  y={0}
+                  width={band.bar + 8}
+                  height={plotH}
+                  rx={6}
+                  fill={colors.primary}
+                  opacity={0.08}
+                />
+                <line
+                  x1={band.center(hover.index)}
+                  x2={band.center(hover.index)}
+                  y1={0}
+                  y2={plotH}
+                  stroke={colors.primary}
+                  strokeDasharray="3 3"
+                  strokeWidth={1}
+                  opacity={0.7}
+                />
+              </g>
+            ) : null}
             {labels.map((_, index) => {
               const dim =
                 (highlightIndex !== undefined && highlightIndex !== index) ||
@@ -712,10 +747,42 @@ export function DonutChart({
   const outer = c - 2;
   const inner = outer - Math.max(14, size * 0.12);
   const focus = active !== null ? colored[active] : null;
+  const keyboardFocusable = !legend && Boolean(onSelect) && colored.length > 0;
+  const onKeyDown = (event: React.KeyboardEvent<SVGSVGElement>) => {
+    if (!keyboardFocusable) return;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      setActive((i) => (i === null ? 0 : (i + 1) % colored.length));
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      setActive((i) =>
+        i === null ? colored.length - 1 : (i - 1 + colored.length) % colored.length,
+      );
+    } else if (event.key === 'Home') {
+      setActive(0);
+    } else if (event.key === 'End') {
+      setActive(colored.length - 1);
+    } else if (event.key === 'Escape') {
+      setActive(null);
+    } else if ((event.key === 'Enter' || event.key === ' ') && active !== null && onSelect) {
+      const selected = colored[active];
+      if (selected) onSelect(selected);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  };
   return (
     <div className={styles.donut}>
       <div className={styles.donutRing} style={{ width: size, height: size }}>
-        <svg width={size} height={size} role="img" aria-label={caption}>
+        <svg
+          width={size}
+          height={size}
+          role="img"
+          aria-label={caption}
+          tabIndex={keyboardFocusable ? 0 : undefined}
+          onKeyDown={keyboardFocusable ? onKeyDown : undefined}
+          onBlur={keyboardFocusable ? () => setActive(null) : undefined}
+          className={keyboardFocusable ? styles.svg : undefined}
+        >
           {total <= 0 ? (
             <circle
               cx={c}
@@ -759,6 +826,13 @@ export function DonutChart({
               : centerLabel}
           </span>
         </div>
+        {keyboardFocusable ? (
+          <span className={styles.srOnly} role="status">
+            {focus
+              ? `${focus.label}: ${focus.display}, ${Math.round((Math.max(0, focus.value) / (total || 1)) * 100)}%`
+              : ''}
+          </span>
+        ) : null}
       </div>
       {legend ? (
         <ul className={styles.donutLegend}>
@@ -788,7 +862,23 @@ export function DonutChart({
             );
           })}
         </ul>
-      ) : null}
+      ) : (
+        <DataTable
+          caption={caption}
+          rowHeader="Category"
+          labels={colored.map((item) => item.label)}
+          series={[
+            { label: 'Value', values: colored.map((item) => item.display) },
+            {
+              label: 'Share',
+              values: colored.map(
+                (item) => `${Math.round((Math.max(0, item.value) / (total || 1)) * 100)}%`,
+              ),
+            },
+          ]}
+          format={plain}
+        />
+      )}
     </div>
   );
 }
@@ -902,6 +992,26 @@ export function SparkBars({
 
 // ---------- Meters ----------
 
+export type MeterProps = {
+  value: number;
+  max: number;
+  detail?: string;
+  thin?: boolean;
+  /** Share of `max` (0–1) where the fill turns to the warning colour. Default 0.8. */
+  warnAt?: number;
+} & (
+  | {
+      /** Render the visual track with `aria-hidden="true"` (use inside buttons/links). */
+      decorative: true;
+      label?: string;
+    }
+  | {
+      decorative?: false;
+      /** Descriptive accessible name for the standalone `role="meter"`. */
+      label: string;
+    }
+);
+
 /** Limit usage: fill colour carries severity (under `warnAt` · `warnAt`–100% · over). */
 export function Meter({
   value,
@@ -910,15 +1020,8 @@ export function Meter({
   detail,
   thin,
   warnAt = 0.8,
-}: {
-  value: number;
-  max: number;
-  label?: string;
-  detail?: string;
-  thin?: boolean;
-  /** Share of `max` (0–1) where the fill turns to the warning colour. Default 0.8. */
-  warnAt?: number;
-}) {
+  decorative = false,
+}: MeterProps) {
   const { tokens } = useTheme();
   const ratio = max > 0 ? value / max : 0;
   const color = ratio > 1 ? tokens.expense : ratio >= warnAt ? tokens.warning : tokens.income;
@@ -936,11 +1039,15 @@ export function Meter({
           height: thin ? 4 : 8,
           background: `color-mix(in srgb, ${color} 18%, transparent)`,
         }}
-        role="meter"
-        aria-valuemin={0}
-        aria-valuemax={max}
-        aria-valuenow={value}
-        aria-label={label ?? 'Usage'}
+        {...(decorative
+          ? { 'aria-hidden': true }
+          : {
+              role: 'meter',
+              'aria-valuemin': 0,
+              'aria-valuemax': max,
+              'aria-valuenow': value,
+              'aria-label': label,
+            })}
       >
         <span style={{ width: `${Math.min(1, Math.max(0, ratio)) * 100}%`, background: color }} />
       </div>
@@ -1067,64 +1174,144 @@ export function Heatmap({
   const width = labelW + columns.length * (cell + gap);
   const height = 18 + rows.length * (cell + gap);
   const stride = labelStride(columns.length, Math.floor((columns.length * (cell + gap)) / 44));
+  const rowCount = rows.length;
+  const colCount = columns.length;
+  const hasCells = rowCount > 0 && colCount > 0;
+  const onKeyDown = (event: React.KeyboardEvent<SVGSVGElement>) => {
+    if (!hasCells) return;
+    if (event.key === 'ArrowRight') {
+      setHover((h) => (h ? { r: h.r, c: Math.min(colCount - 1, h.c + 1) } : { r: 0, c: 0 }));
+    } else if (event.key === 'ArrowLeft') {
+      setHover((h) => (h ? { r: h.r, c: Math.max(0, h.c - 1) } : { r: 0, c: colCount - 1 }));
+    } else if (event.key === 'ArrowDown') {
+      setHover((h) => (h ? { r: Math.min(rowCount - 1, h.r + 1), c: h.c } : { r: 0, c: 0 }));
+    } else if (event.key === 'ArrowUp') {
+      setHover((h) => (h ? { r: Math.max(0, h.r - 1), c: h.c } : { r: rowCount - 1, c: 0 }));
+    } else if (event.key === 'Home') {
+      setHover((h) => ({ r: h?.r ?? 0, c: 0 }));
+    } else if (event.key === 'End') {
+      setHover((h) => ({ r: h?.r ?? 0, c: colCount - 1 }));
+    } else if (event.key === 'Escape') {
+      setHover(null);
+    } else if ((event.key === 'Enter' || event.key === ' ') && hover !== null && onSelect) {
+      onSelect(hover.r, hover.c);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  };
+  const activeValue = hover !== null ? (rows[hover.r]?.values[hover.c] ?? 0) : 0;
   return (
-    <div className={styles.heatmap}>
-      <svg width={width} height={height} role="img" aria-label={caption}>
-        {columns.map((column, c) =>
-          c % stride === 0 ? (
-            <text
-              key={column + c}
-              x={labelW + c * (cell + gap) + cell / 2}
-              y={11}
-              textAnchor="middle"
-              className={styles.axisText}
-              fill={colors.muted}
-            >
-              {column}
-            </text>
-          ) : null,
-        )}
-        {rows.map((row, r) => (
-          <g key={row.label + r}>
-            <text
-              x={labelW - 6}
-              y={18 + r * (cell + gap) + cell / 2}
-              dy="0.32em"
-              textAnchor="end"
-              className={styles.axisText}
-              fill={colors.muted}
-            >
-              {row.label}
-            </text>
-            {row.values.map((value, c) => (
-              <rect
-                key={c}
-                x={labelW + c * (cell + gap)}
-                y={18 + r * (cell + gap)}
-                width={cell}
-                height={cell}
-                rx={4}
-                fill={
-                  value > 0 ? sequentialColor(max > 0 ? value / max : 0, colors.dark) : colors.grid
-                }
-                stroke={hover?.r === r && hover.c === c ? colors.text : 'none'}
-                onPointerEnter={() => setHover({ r, c })}
-                onPointerLeave={() => setHover(null)}
-                onClick={onSelect ? () => onSelect(r, c) : undefined}
+    <div className={styles.heatmapWrap}>
+      <div className={styles.heatmap}>
+        <svg
+          width={width}
+          height={height}
+          role="img"
+          aria-label={caption}
+          tabIndex={hasCells ? 0 : undefined}
+          onKeyDown={hasCells ? onKeyDown : undefined}
+          onBlur={() => setHover(null)}
+          className={styles.svg}
+        >
+          {columns.map((column, c) =>
+            c % stride === 0 ? (
+              <text
+                key={column + c}
+                x={labelW + c * (cell + gap) + cell / 2}
+                y={11}
+                textAnchor="middle"
+                className={styles.axisText}
+                fill={colors.muted}
               >
-                <title>{`${row.label}, ${columns[c]}: ${format(value)}`}</title>
-              </rect>
-            ))}
-          </g>
-        ))}
-      </svg>
-      <div className={styles.heatScale} aria-hidden>
-        <span>Less</span>
-        {[0.1, 0.35, 0.6, 0.85, 1].map((t) => (
-          <i key={t} style={{ background: sequentialColor(t, colors.dark) }} />
-        ))}
-        <span>More</span>
+                {column}
+              </text>
+            ) : null,
+          )}
+          {rows.map((row, r) => (
+            <g key={row.label + r}>
+              <text
+                x={labelW - 6}
+                y={18 + r * (cell + gap) + cell / 2}
+                dy="0.32em"
+                textAnchor="end"
+                className={styles.axisText}
+                fill={colors.muted}
+              >
+                {row.label}
+              </text>
+              {row.values.map((value, c) => {
+                const isActive = hover?.r === r && hover.c === c;
+                return (
+                  <rect
+                    key={c}
+                    x={labelW + c * (cell + gap)}
+                    y={18 + r * (cell + gap)}
+                    width={cell}
+                    height={cell}
+                    rx={4}
+                    fill={
+                      value > 0
+                        ? sequentialColor(max > 0 ? value / max : 0, colors.dark)
+                        : colors.grid
+                    }
+                    stroke={isActive ? colors.primary : 'none'}
+                    strokeWidth={isActive ? 2 : 0}
+                    style={{ cursor: onSelect ? 'pointer' : 'default' }}
+                    onPointerEnter={() => setHover({ r, c })}
+                    onPointerLeave={() => setHover(null)}
+                    onClick={onSelect ? () => onSelect(r, c) : undefined}
+                  >
+                    <title>{`${row.label}, ${columns[c]}: ${format(value)}`}</title>
+                  </rect>
+                );
+              })}
+            </g>
+          ))}
+        </svg>
+        <div className={styles.heatScale} aria-hidden>
+          <span>Less</span>
+          {[0.1, 0.35, 0.6, 0.85, 1].map((t) => (
+            <i key={t} style={{ background: sequentialColor(t, colors.dark) }} />
+          ))}
+          <span>More</span>
+        </div>
       </div>
+      {hover !== null ? (
+        <div
+          className={styles.heatTooltip}
+          style={{
+            left: Math.min(
+              Math.max(labelW + hover.c * (cell + gap) + cell / 2, 72),
+              Math.max(72, width - 72),
+            ),
+          }}
+          role="status"
+        >
+          <span
+            className={styles.keyDot}
+            style={{
+              background:
+                activeValue > 0
+                  ? sequentialColor(max > 0 ? activeValue / max : 0, colors.dark)
+                  : colors.grid,
+            }}
+            aria-hidden
+          />
+          <strong>{`${rows[hover.r]?.label ?? ''} · ${columns[hover.c] ?? ''}`}</strong>
+          <b>{format(activeValue)}</b>
+        </div>
+      ) : null}
+      <DataTable
+        caption={caption}
+        rowHeader="Row"
+        labels={rows.map((row) => row.label)}
+        series={columns.map((column, c) => ({
+          label: column,
+          values: rows.map((row) => row.values[c] ?? 0),
+        }))}
+        format={format}
+      />
     </div>
   );
 }
