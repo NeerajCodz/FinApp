@@ -64,9 +64,12 @@ export function attachmentKind(
 
 /** File names are shown in chats and prompts: printable, single-line, bounded. */
 export function cleanFileName(name: string): string {
-  // eslint-disable-next-line no-control-regex
-  const cleaned = name
-    .replace(/[\u0000-\u001f\u007f<>]/g, '')
+  const cleaned = Array.from(name)
+    .filter((char) => {
+      const code = char.charCodeAt(0);
+      return code > 0x1f && code !== 0x7f && char !== '<' && char !== '>';
+    })
+    .join('')
     .replace(/\s+/g, ' ')
     .trim();
   return (cleaned || 'file').slice(0, 120);
