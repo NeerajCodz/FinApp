@@ -79,17 +79,33 @@ const mobileNavigation: NavItem[] = mobileTabNavigation.map((item) => ({
 }));
 const groupsNavigation: NavItem = { href: '/groups', label: 'Groups', icon: UsersRound };
 const personalNavigation: NavItem[] = [
-  navigation[0], navigation[1], navigation[3], navigation[4], navigation[5],
-  navigation[2], navigation[7], navigation[6], navigation[8],
+  navigation[0],
+  navigation[1],
+  navigation[3],
+  navigation[4],
+  navigation[5],
+  navigation[2],
+  navigation[7],
+  navigation[6],
+  navigation[8],
 ];
 const sharedNavigation: NavItem[] = [
-  navigation[0], navigation[1], groupsNavigation, ...navigation.slice(2),
+  navigation[0],
+  navigation[1],
+  groupsNavigation,
+  ...navigation.slice(2),
 ];
 const personalMobileNavigation: NavItem[] = [
-  mobileNavigation[0], mobileNavigation[1], navigation[3], mobileNavigation[3],
+  mobileNavigation[0],
+  mobileNavigation[1],
+  navigation[3],
+  mobileNavigation[3],
 ];
 const sharedMobileNavigation: NavItem[] = [
-  mobileNavigation[0], mobileNavigation[1], groupsNavigation, mobileNavigation[3],
+  mobileNavigation[0],
+  mobileNavigation[1],
+  groupsNavigation,
+  mobileNavigation[3],
 ];
 /** People covers the hub and everything under it: people, groups, chats and profiles. */
 const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];

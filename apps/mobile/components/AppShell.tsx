@@ -32,7 +32,12 @@ type NavItem = {
 
 const sharedNavItems: readonly [NavItem, NavItem, NavItem, NavItem] = [
   { label: mobileTabNavigation[0].label, route: '/(tabs)', match: '/(tabs)', icon: House },
-  { label: mobileTabNavigation[1].label, route: '/(tabs)/activity', match: '/activity', icon: ClockCounterClockwise },
+  {
+    label: mobileTabNavigation[1].label,
+    route: '/(tabs)/activity',
+    match: '/activity',
+    icon: ClockCounterClockwise,
+  },
   {
     label: 'Groups',
     route: '/(tabs)/groups',
