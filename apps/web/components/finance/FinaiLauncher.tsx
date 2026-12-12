@@ -46,6 +46,7 @@ export function FinaiLauncher() {
   // Replies keep going after the chat is closed: say when one lands somewhere off screen.
   const activity = useFinaiActivity(
     Boolean(userId && isConnected),
+    userId ? String(userId) : null,
     (reply) => {
       toast(reply.failed ? 'FinAI couldn’t finish a reply' : 'FinAI replied', {
         description: reply.failed ? reply.title : reply.preview || reply.title,
@@ -62,7 +63,6 @@ export function FinaiLauncher() {
         },
       });
     },
-    userId ? String(userId) : null,
   );
 
   React.useEffect(() => {

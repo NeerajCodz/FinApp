@@ -8,6 +8,12 @@ export {
   type FinanceEmptyKind,
   type FinanceEmptyStateProps,
 } from './FinanceEmptyState';
+export { OfflineStateNotice, type OfflineStateNoticeProps } from './OfflineStateNotice';
+export {
+  resolveOnlineQueryState,
+  type OnlineQueryState,
+  type ResolveOnlineQueryStateInput,
+} from '../onlineQueryState';
 export { SocialPersonCard, SocialSection, SocialStat } from './SocialComponents';
 export type { SocialProfileSummary, SocialRelationshipStatus } from '../social';
 export { FinanceBrand } from './FinanceBrand';
@@ -120,6 +126,60 @@ export {
 export { GoalEditor, type GoalEditorProps, type GoalEditorValues } from './GoalEditor';
 export { AccountFormScreen, type AccountFormValue } from './AccountFormScreen';
 export { CategoryFormScreen, type CategoryFormScreenProps } from './CategoryFormScreen';
+export {
+  CATEGORY_ICON_ERROR,
+  belongsToCategoryOwner,
+  buildCategoryCreateWrite,
+  buildCategoryEditWrites,
+  categoryAliases,
+  computeCategoryMonthlySpentMinor,
+  findCategoryByRouteId,
+  findUserProfile,
+  formatCategoryLimitInput,
+  parseCategoryLimitAndAlert,
+  validateCategoryIcon,
+  type CategoryProfileRecord,
+  type CategoryRecord,
+  type CategoryTransactionRecord,
+  type CategoryWriteEntity,
+  type CategoryWriteOptions,
+  type CategoryWriteStep,
+  type CommitCategoryWrite,
+} from '../categoryForm';
+export {
+  useCategoryCreateController,
+  type UseCategoryCreateControllerOptions,
+} from '../useCategoryCreateController';
+export {
+  useCategoryEditController,
+  type UseCategoryEditControllerOptions,
+} from '../useCategoryEditController';
+export {
+  activeGoalAccounts,
+  buildGoalArchiveWrite,
+  buildGoalCreateWrite,
+  buildGoalEditorInitial,
+  buildGoalInitialContributionWrite,
+  buildGoalUpdateWrite,
+  deriveGoalHistory,
+  findGoalById,
+  goalAliases,
+  safeMinor,
+  type CommitGoalWrite,
+  type GoalAccountOption,
+  type GoalAccountRecord,
+  type GoalContributionRecord,
+  type GoalFormValues,
+  type GoalHistoryEntry,
+  type GoalRecord,
+  type GoalWriteEntity,
+  type GoalWriteOptions,
+} from '../goalForm';
+export {
+  useGoalCreateController,
+  type UseGoalCreateControllerOptions,
+} from '../useGoalCreateController';
+export { useGoalEditController, type UseGoalEditControllerOptions } from '../useGoalEditController';
 export {
   RecurringIndexView,
   RecurringDetailView,

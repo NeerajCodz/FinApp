@@ -1,5 +1,5 @@
 import React from 'react';
-import { useTheme } from '@finapp/ui/web';
+import { Tooltip, useTheme } from '@finapp/ui/web';
 import { formatMinor } from '@convex/shared/money';
 import { signedMinor } from '../money';
 import { semanticLabels, type SemanticType, type TransactionType } from '../types';
@@ -45,6 +45,24 @@ export function TransactionRow({
     account ? { label: 'Account', value: account } : undefined,
   ].filter((item): item is { label: string; value: string } => Boolean(item));
   const [detailsOpen, setDetailsOpen] = React.useState(false);
+  const hasCategoryDetails = categoryDetails.length > 0;
+  const categoryTooltipContent = hasCategoryDetails ? (
+    <span
+      style={{
+        display: 'grid',
+        minWidth: 180,
+        gap: 6,
+        padding: '4px 4px',
+        textAlign: 'left',
+      }}
+    >
+      {categoryDetails.map((item) => (
+        <span key={item.label}>
+          <strong>{item.label}</strong> · {item.value}
+        </span>
+      ))}
+    </span>
+  ) : null;
   const rowStyle: React.CSSProperties = {
     display: 'flex',
     width: '100%',
@@ -95,49 +113,24 @@ export function TransactionRow({
   const accessibleLabel = `${title}, ${date ?? 'Date unavailable'}, ${semanticLabels[semanticType ?? type]}, ${category ?? 'Uncategorized'}${merchant ? `, ${merchant}` : ''}${account ? `, ${account}` : ''}, ${formatMinor(signedMinor(amountMinor, type), currency)}`;
   return (
     <div style={{ ...rowStyle, position: 'relative' }}>
-      <span
-        style={{ position: 'relative', display: 'inline-flex', flex: '0 0 40px' }}
-        onMouseEnter={() => categoryDetails.length > 0 && setDetailsOpen(true)}
-        onMouseLeave={() => setDetailsOpen(false)}
-        onFocus={() => categoryDetails.length > 0 && setDetailsOpen(true)}
-        onBlur={() => setDetailsOpen(false)}
-      >
-        <button
-          type="button"
-          aria-label={`Show category details for ${category ?? title}`}
-          aria-expanded={detailsOpen}
-          onClick={() => setDetailsOpen(true)}
-          style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer' }}
+      <span style={{ display: 'inline-flex', flex: '0 0 40px' }}>
+        <Tooltip
+          label={categoryTooltipContent}
+          placement="bottom"
+          disabled={!hasCategoryDetails}
+          toggleOnClick
+          open={hasCategoryDetails ? detailsOpen : false}
+          onOpenChange={setDetailsOpen}
         >
-          <CategoryIcon label={category ?? title} icon={categoryIcon} />
-        </button>
-        {detailsOpen && categoryDetails.length > 0 && (
-          <span
-            role="tooltip"
-            style={{
-              position: 'absolute',
-              zIndex: 10,
-              top: 46,
-              left: 0,
-              display: 'grid',
-              minWidth: 180,
-              gap: 6,
-              padding: '10px 12px',
-              border: `1px solid ${tokens.borderSubtle}`,
-              borderRadius: 10,
-              background: tokens.popover,
-              boxShadow: '0 8px 28px rgba(0,0,0,.22)',
-              color: tokens.foreground,
-              fontSize: 12,
-            }}
+          <button
+            type="button"
+            aria-label={`Show category details for ${category ?? title}`}
+            aria-expanded={hasCategoryDetails ? detailsOpen : undefined}
+            style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer' }}
           >
-            {categoryDetails.map((item) => (
-              <span key={item.label}>
-                <strong>{item.label}</strong> · {item.value}
-              </span>
-            ))}
-          </span>
-        )}
+            <CategoryIcon label={category ?? title} icon={categoryIcon} />
+          </button>
+        </Tooltip>
       </span>
       {onPress ? (
         <button

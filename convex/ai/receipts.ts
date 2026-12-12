@@ -8,15 +8,10 @@
 import { v } from 'convex/values';
 import { api, internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
-import {
-  action,
-  internalMutation,
-  mutation,
-  type ActionCtx,
-  type MutationCtx,
-} from '../_generated/server';
+import { action, internalMutation, mutation, type ActionCtx } from '../_generated/server';
 import { requireUser } from '../shared/auth';
 import { minorDigits } from '../shared/money';
+import { storageInUse } from '../shared/storage';
 import { receiptUpload } from './config';
 import { aiError } from './errors';
 import { classifyReceiptCategory } from './decisions';
@@ -93,67 +88,6 @@ export const generateUploadUrl = mutation({
  */
 const ORPHAN_STORAGE_GRACE_MS = 24 * 60 * 60 * 1000;
 const ORPHAN_STORAGE_PAGE_SIZE = 64;
-
-/** Returns whether any live app record still owns this stored file. */
-export async function storageInUse(
-  ctx: MutationCtx,
-  storageId: Id<'_storage'>,
-  ignoredReceiptUploadId?: Id<'aiReceiptUploads'>,
-): Promise<boolean> {
-  const [
-    receipt,
-    directMessage,
-    groupMessage,
-    attachment,
-    attachmentUpload,
-    receiptUploads,
-    avatar,
-    user,
-  ] = await Promise.all([
-    ctx.db
-      .query('receipts')
-      .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-      .first(),
-    ctx.db
-      .query('directMessages')
-      .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-      .first(),
-    ctx.db
-      .query('groupMessages')
-      .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-      .first(),
-    ctx.db
-      .query('finaiAttachments')
-      .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-      .first(),
-    ctx.db
-      .query('finaiAttachmentUploads')
-      .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-      .first(),
-    ctx.db
-      .query('aiReceiptUploads')
-      .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-      .take(2),
-    ctx.db
-      .query('avatars')
-      .withIndex('by_storage', (q) => q.eq('storageId', storageId))
-      .first(),
-    ctx.db
-      .query('users')
-      .withIndex('by_avatarStorageId', (q) => q.eq('avatarStorageId', String(storageId)))
-      .first(),
-  ]);
-  return Boolean(
-    receipt ||
-    directMessage ||
-    groupMessage ||
-    attachment ||
-    attachmentUpload ||
-    receiptUploads.some((upload) => upload._id !== ignoredReceiptUploadId) ||
-    avatar ||
-    user,
-  );
-}
 
 /** Removes files with no database owner once any issued upload URL has expired. */
 export const purgeOrphanedStorage = internalMutation({
