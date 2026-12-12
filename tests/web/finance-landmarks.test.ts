@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -87,7 +87,7 @@ describe('finance landmark invariants', () => {
     const standalone = new Set(['LockScreen.tsx', 'GroupInvitationJoinScreen.tsx']);
     const financeUiDir = join(repoRoot, 'packages/ui/src/finance/web');
     const offenders = collectTsxFiles(financeUiDir).filter((file) => {
-      const name = file.split('/').pop() ?? '';
+      const name = basename(file);
       return !standalone.has(name) && /<main\b/.test(readFileSync(file, 'utf8'));
     });
     expect(offenders).toEqual([]);
