@@ -151,18 +151,20 @@ export function GoalEditor(p: GoalEditorProps) {
           <option value="high">High</option>
         </CustomSelect>
       </label>
-      <label className={s.field}>
-        Goal type
-        <CustomSelect
-          value={v.goalType ?? ''}
-          onChange={(e) => set('goalType', e.target.value || undefined)}
-        >
-          <option value="">Select goal type</option>
-          {['Emergency Fund', 'Travel', 'Gadget', 'Education', 'House', 'Other'].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </CustomSelect>
-      </label>
+      {editing && (
+        <label className={s.field}>
+          Goal type
+          <CustomSelect
+            value={v.goalType ?? ''}
+            onChange={(e) => set('goalType', e.target.value || undefined)}
+          >
+            <option value="">Select goal type</option>
+            {['Emergency Fund', 'Travel', 'Gadget', 'Education', 'House', 'Other'].map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </CustomSelect>
+        </label>
+      )}
       <label className={`${s.field} ${s.full}`}>
         Notes (optional)
         <textarea
@@ -242,7 +244,7 @@ export function GoalEditor(p: GoalEditorProps) {
                       Goal type
                       <CustomSelect
                         value={v.goalType ?? ''}
-                        onChange={(e) => set('goalType', e.target.value)}
+                        onChange={(e) => set('goalType', e.target.value || undefined)}
                       >
                         <option value="">Select goal type</option>
                         {['Emergency Fund', 'Travel', 'Gadget', 'Education', 'House', 'Other'].map(

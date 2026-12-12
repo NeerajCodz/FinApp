@@ -5,6 +5,7 @@ import { requireOwner } from '../shared/permissions';
 import { assertCurrency } from '../shared/validators';
 import { publishMutationResult, replayMutationResult, recordSyncChange } from '../sync/common';
 import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
+import { nextAccountBalance } from './balance';
 
 export type AccountDraft<OwnerId extends string = string> = {
   ownerId: OwnerId;
@@ -37,6 +38,7 @@ export function createAccountRecord<OwnerId extends string>(
     throw new Error('INVALID_ACCOUNT');
   return {
     ...draft,
+    balanceMinor: draft.openingBalanceMinor,
     name: draft.name.trim(),
     customType,
     archivedAt: undefined,
@@ -251,12 +253,16 @@ export const updateDetails = mutation({
         throw new Error('ACCOUNT_CURRENCY_IN_USE');
     }
     const updatedAt = Date.now();
+    const openingBalanceDelta = args.openingBalanceMinor - account.openingBalanceMinor;
     await ctx.db.patch(args.accountId, {
       name,
       type: args.type,
       customType,
       currency: args.currency,
       openingBalanceMinor: args.openingBalanceMinor,
+      ...(openingBalanceDelta !== 0n
+        ? { balanceMinor: nextAccountBalance(account, openingBalanceDelta) }
+        : {}),
       ...(args.icon !== undefined ? { icon: args.icon ?? undefined } : {}),
       ...(args.color !== undefined ? { color: args.color ?? undefined } : {}),
       isIncludedInTotal: args.isIncludedInTotal,

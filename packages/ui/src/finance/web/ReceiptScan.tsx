@@ -17,6 +17,7 @@ import {
 } from '@finapp/ui/web';
 import { Illustration } from '@finapp/ui/illustrations';
 import { RECEIPT_ACCEPT, type ReceiptField, type ReceiptScanPhase } from '../../ai/receiptScan';
+import type { ReceiptReview } from '../types';
 import styles from './ReceiptScan.module.css';
 import { quickFormStyles } from './QuickForm';
 
@@ -252,11 +253,7 @@ const fieldLabels: Record<ReceiptField, string> = {
   items: 'items',
 };
 
-export type ReceiptReview = {
-  fields: readonly ReceiptField[];
-  itemIds: readonly string[];
-  warnings: readonly string[];
-};
+export type { ReceiptReview };
 
 /** "Check the highlighted details" notice after a scan. */
 export function ReceiptReviewNotice({

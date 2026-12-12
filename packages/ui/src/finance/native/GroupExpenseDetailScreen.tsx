@@ -16,99 +16,39 @@ import {
 } from '@finapp/ui/native';
 import { Illustration } from '@finapp/ui/illustrations';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatMinor } from '@convex/shared/money';
-import type { ShareStatus } from '../expenseImpact';
+import { formatMinorSafe } from '../money';
+import {
+  formatHistoryChangePill,
+  formatHistoryEventView,
+  useGroupExpenseDetailViewModel,
+  type ExpenseHistoryState,
+  type GroupExpenseDetailScreenProps,
+} from '../useGroupExpenseDetailViewModel';
 import { EntityIcon } from './EntityIconPicker';
 import { GroupHeading, GroupPanel } from './GroupPrimitives';
 import { MemberShareRow } from './SplitVisuals';
 import { LineItemsReceipt } from './LineItems';
-import { itemizedBreakdown, type LineItemView } from '../lineItems';
 
-export type ExpensePerson = {
-  userId: string;
-  name: string;
-  avatarId?: string;
-  avatarUrl?: string | null;
-  amountMinor: bigint;
-};
-export type ExpenseShareView = ExpensePerson & {
-  status: ShareStatus | null;
-  /** Current group balance of this person (positive: owed to them). */
-  balanceMinor?: bigint;
-};
-export type ExpenseHistoryEvent = {
-  id: string;
-  kind: string;
-  actorName: string;
-  summary: string;
-  createdAt: number;
-  changes: readonly { name: string; amountMinor: bigint }[];
-};
-export type ExpenseHistoryState =
-  | { status: 'loading' }
-  | { status: 'offline' }
-  | { status: 'ready'; events: readonly ExpenseHistoryEvent[] };
-
-export type GroupExpenseDetailScreenProps = {
-  title: string;
-  amountMinor: bigint;
-  currency: string;
-  date: string;
-  groupName?: string;
-  category?: string;
-  merchant?: string;
-  note?: string;
-  payers: readonly ExpensePerson[];
-  shares: readonly ExpenseShareView[];
-  history: ExpenseHistoryState;
-  canManage: boolean;
-  /** Why editing is unavailable to this viewer, shown instead of the actions. */
-  manageHint?: string;
-  pendingSync?: boolean;
-  deleting?: boolean;
-  /** One-line summary of what deleting does to balances, shown in the confirmation. */
-  deleteImpact?: string;
-  loading?: boolean;
-  unavailable?: string;
-  onBack: () => void;
-  onEdit: () => void;
-  onDelete: () => void | Promise<void>;
-  onOpenGroup?: () => void;
-  /** Line items on the expense. */
-  items?: readonly LineItemView[];
-  /** Split item by item: show who shared each item. */
-  itemized?: boolean;
-};
-
-function money(value: bigint, currency: string) {
-  try {
-    return formatMinor(value, currency);
-  } catch {
-    return value.toString();
-  }
-}
-
-const statusView: Record<ShareStatus, { label: string; tone: VisualTone }> = {
-  paid: { label: 'Paid', tone: 'income' },
-  settled: { label: 'Settled up', tone: 'settlement' },
-  owes: { label: 'Owes', tone: 'expense' },
-  owed: { label: 'Owed back', tone: 'income' },
-};
-
-const historyView: Record<string, { icon: string; tone: VisualTone; verb: string }> = {
-  'expense.created': { icon: 'phosphor:PlusCircle', tone: 'income', verb: 'added this expense' },
-  'expense.updated': { icon: 'phosphor:PencilSimple', tone: 'split', verb: 'edited it' },
-  'expense.deleted': { icon: 'phosphor:Trash', tone: 'destructive', verb: 'deleted it' },
-  'expense.membersAdded': { icon: 'phosphor:UserPlus', tone: 'accent', verb: 'added people' },
-};
+export type {
+  ExpenseHistoryEvent,
+  ExpenseHistoryState,
+  ExpensePerson,
+  ExpenseShareView,
+  GroupExpenseDetailScreenProps,
+} from '../useGroupExpenseDetailViewModel';
 
 export function GroupExpenseDetailScreen(p: GroupExpenseDetailScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const [confirming, setConfirming] = React.useState(false);
-  const people = [...p.payers, ...p.shares].filter(
-    (person, index, all) => all.findIndex((item) => item.userId === person.userId) === index,
-  );
+  const {
+    avatarPeople,
+    sharedByLabel,
+    receiptItems,
+    deleteDescription,
+    shareStatusOf,
+    confirming,
+    setConfirming,
+  } = useGroupExpenseDetailViewModel(p);
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
@@ -138,7 +78,7 @@ export function GroupExpenseDetailScreen(p: GroupExpenseDetailScreenProps) {
                   </Typography>
                   <Typography variant="title">{p.title}</Typography>
                   <Typography variant="display" style={{ fontVariant: ['tabular-nums'] }}>
-                    {money(p.amountMinor, p.currency)}
+                    {formatMinorSafe(p.amountMinor, p.currency)}
                   </Typography>
                   <Typography variant="caption">
                     {p.date}
@@ -148,16 +88,9 @@ export function GroupExpenseDetailScreen(p: GroupExpenseDetailScreenProps) {
                 <Illustration scene="splitBill" size={112} backdrop={false} />
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <AvatarStack
-                  people={people.map((person) => ({
-                    id: person.userId,
-                    name: person.name,
-                    imageUrl: person.avatarUrl,
-                    avatarId: person.avatarId,
-                  }))}
-                />
+                <AvatarStack people={avatarPeople} />
                 <Typography variant="caption" style={{ flex: 1 }}>
-                  Shared by {p.shares.length} {p.shares.length === 1 ? 'person' : 'people'}
+                  {sharedByLabel}
                 </Typography>
                 {p.pendingSync && <StatusPill label="Waiting to sync" tone="warning" />}
               </View>
@@ -174,7 +107,7 @@ export function GroupExpenseDetailScreen(p: GroupExpenseDetailScreenProps) {
                   avatarId={payer.avatarId}
                   avatarUrl={payer.avatarUrl}
                   detail="Paid"
-                  amount={money(payer.amountMinor, p.currency)}
+                  amount={formatMinorSafe(payer.amountMinor, p.currency)}
                 />
               ))}
             </GroupPanel>
@@ -187,32 +120,16 @@ export function GroupExpenseDetailScreen(p: GroupExpenseDetailScreenProps) {
                 tone="split"
                 title="Each person's share"
               />
-              {p.shares.map((share) => {
-                const view = share.status ? statusView[share.status] : null;
-                const balance = share.balanceMinor;
-                return (
-                  <MemberShareRow
-                    key={share.userId}
-                    name={share.name}
-                    avatarId={share.avatarId}
-                    avatarUrl={share.avatarUrl}
-                    amount={money(share.amountMinor, p.currency)}
-                    status={
-                      view
-                        ? {
-                            label:
-                              share.status === 'owes' && balance !== undefined
-                                ? `Owes ${money(-balance, p.currency)} in group`
-                                : share.status === 'owed' && balance !== undefined
-                                  ? `Owed ${money(balance, p.currency)} in group`
-                                  : view.label,
-                            tone: view.tone,
-                          }
-                        : undefined
-                    }
-                  />
-                );
-              })}
+              {p.shares.map((share) => (
+                <MemberShareRow
+                  key={share.userId}
+                  name={share.name}
+                  avatarId={share.avatarId}
+                  avatarUrl={share.avatarUrl}
+                  amount={formatMinorSafe(share.amountMinor, p.currency)}
+                  status={shareStatusOf(share)}
+                />
+              ))}
               {p.note ? (
                 <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
                   <EntityIcon value="phosphor:Note" size={18} color={tokens.foregroundMuted} />
@@ -229,11 +146,7 @@ export function GroupExpenseDetailScreen(p: GroupExpenseDetailScreenProps) {
               <LineItemsReceipt
                 title={p.itemized ? 'Who had what' : 'Items'}
                 currency={p.currency}
-                items={
-                  p.itemized
-                    ? itemizedBreakdown(p.items, p.shares).items
-                    : p.items.map((item) => ({ ...item, sharers: [] }))
-                }
+                items={receiptItems}
                 people={p.itemized ? p.shares : undefined}
               />
             </FadeIn>
@@ -280,10 +193,7 @@ export function GroupExpenseDetailScreen(p: GroupExpenseDetailScreenProps) {
         visible={confirming}
         onClose={() => setConfirming(false)}
         title="Delete this expense?"
-        description={
-          p.deleteImpact ??
-          'It is removed for everyone in the group and balances are recalculated. Recorded payments stay.'
-        }
+        description={deleteDescription}
         confirmLabel="Delete expense"
         destructive
         onConfirm={p.onDelete}
@@ -328,11 +238,7 @@ function HistoryTimeline({
   return (
     <View>
       {history.events.map((event, index) => {
-        const view = historyView[event.kind] ?? {
-          icon: 'phosphor:Circle',
-          tone: 'neutral' as const,
-          verb: 'changed it',
-        };
+        const view = formatHistoryEventView(event.kind);
         const color = toneColor(tokens, view.tone);
         const last = index === history.events.length - 1;
         return (
@@ -353,16 +259,10 @@ function HistoryTimeline({
                 {new Date(event.createdAt).toLocaleString()} · {event.summary}
               </Typography>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                {event.changes.map((change) => (
-                  <StatusPill
-                    key={change.name}
-                    label={`${change.name} ${change.amountMinor > 0n ? '+' : '−'}${money(
-                      change.amountMinor > 0n ? change.amountMinor : -change.amountMinor,
-                      currency,
-                    )}`}
-                    tone={change.amountMinor > 0n ? 'income' : 'expense'}
-                  />
-                ))}
+                {event.changes.map((change) => {
+                  const pill = formatHistoryChangePill(change, currency);
+                  return <StatusPill key={change.name} label={pill.label} tone={pill.tone} />;
+                })}
               </View>
             </View>
           </View>
