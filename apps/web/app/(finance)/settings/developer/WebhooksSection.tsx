@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { WEBHOOK_EVENT_TYPES } from '@convex/publicApi/webhookEvents';
 import { SettingsGroup, SettingsLink, SettingsSwitch } from '@finapp/ui/finance';
+import { FormMessage } from '@finapp/ui/web';
 import { errorText, ScopeChips, SecretReveal, when } from './shared';
 import styles from './developer.module.css';
 
@@ -101,7 +102,9 @@ export function WebhooksSection({ live }: { live: boolean }) {
           </div>
         </div>
       )}
-      {message ? <p className={styles.message}>{message}</p> : null}
+      <FormMessage variant="error" className={styles.message}>
+        {message}
+      </FormMessage>
       {endpoints === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage webhooks'} />
       ) : endpoints.length ? (
