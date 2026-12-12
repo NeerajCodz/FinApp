@@ -399,20 +399,21 @@ export async function initializeLocalDatabase(): Promise<void> {
   const db = await getLocalDatabase();
   const version =
     db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
-  if (version >= 5) return;
+  if (version >= 6) return;
   db.withTransactionSync(() => {
-    const tables = db
-      .getAllSync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
-      .map((table) => table.name);
-    let legacyMetadata = false;
-    if (tables.includes('localMetadata')) {
-      const columns = db
-        .getAllSync<{ name: string }>('PRAGMA table_info(localMetadata)')
-        .map((column) => column.name);
-      legacyMetadata = !columns.includes('userId');
-      if (legacyMetadata) db.execSync('ALTER TABLE localMetadata RENAME TO localMetadata_legacy');
-    }
-    db.execSync(`
+    if (version < 5) {
+      const tables = db
+        .getAllSync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .map((table) => table.name);
+      let legacyMetadata = false;
+      if (tables.includes('localMetadata')) {
+        const columns = db
+          .getAllSync<{ name: string }>('PRAGMA table_info(localMetadata)')
+          .map((column) => column.name);
+        legacyMetadata = !columns.includes('userId');
+        if (legacyMetadata) db.execSync('ALTER TABLE localMetadata RENAME TO localMetadata_legacy');
+      }
+      db.execSync(`
       CREATE TABLE IF NOT EXISTS outbox (
         localId TEXT PRIMARY KEY,
         userId TEXT,
@@ -640,47 +641,49 @@ export async function initializeLocalDatabase(): Promise<void> {
         resolvedAt INTEGER
       );
     `);
-    for (const table of ['budgets', 'goals', 'recurringRules'] as const) {
-      const columns = db
-        .getAllSync<{ name: string }>(`PRAGMA table_info(${table})`)
-        .map((column) => column.name);
-      if (!columns.includes('cloudId')) db.execSync(`ALTER TABLE ${table} ADD COLUMN cloudId TEXT`);
-    }
-    const outboxColumns = db
-      .getAllSync<{ name: string }>('PRAGMA table_info(outbox)')
-      .map((column) => column.name);
-    for (const [column, definition] of [
-      ['userId', 'TEXT'],
-      ['clientMutationId', "TEXT NOT NULL DEFAULT ''"],
-      ['entityType', 'TEXT'],
-      ['recordId', 'TEXT'],
-      ['clientUpdatedAt', 'INTEGER NOT NULL DEFAULT 0'],
-      ['baseUpdatedAt', 'INTEGER'],
-      ['deviceId', 'TEXT'],
-      ['dependencies', "TEXT NOT NULL DEFAULT '[]'"],
-      ['nextRetryAt', 'INTEGER'],
-      ['lastError', 'TEXT'],
-    ] as const) {
-      if (!outboxColumns.includes(column)) {
-        db.execSync(`ALTER TABLE outbox ADD COLUMN ${column} ${definition}`);
+      for (const table of ['budgets', 'goals', 'recurringRules'] as const) {
+        const columns = db
+          .getAllSync<{ name: string }>(`PRAGMA table_info(${table})`)
+          .map((column) => column.name);
+        if (!columns.includes('cloudId'))
+          db.execSync(`ALTER TABLE ${table} ADD COLUMN cloudId TEXT`);
       }
-    }
-    const draftColumns = db
-      .getAllSync<{ name: string }>('PRAGMA table_info(drafts)')
-      .map((column) => column.name);
-    if (!draftColumns.includes('userId')) db.execSync('ALTER TABLE drafts ADD COLUMN userId TEXT');
-    db.execSync(`
+      const outboxColumns = db
+        .getAllSync<{ name: string }>('PRAGMA table_info(outbox)')
+        .map((column) => column.name);
+      for (const [column, definition] of [
+        ['userId', 'TEXT'],
+        ['clientMutationId', "TEXT NOT NULL DEFAULT ''"],
+        ['entityType', 'TEXT'],
+        ['recordId', 'TEXT'],
+        ['clientUpdatedAt', 'INTEGER NOT NULL DEFAULT 0'],
+        ['baseUpdatedAt', 'INTEGER'],
+        ['deviceId', 'TEXT'],
+        ['dependencies', "TEXT NOT NULL DEFAULT '[]'"],
+        ['nextRetryAt', 'INTEGER'],
+        ['lastError', 'TEXT'],
+      ] as const) {
+        if (!outboxColumns.includes(column)) {
+          db.execSync(`ALTER TABLE outbox ADD COLUMN ${column} ${definition}`);
+        }
+      }
+      const draftColumns = db
+        .getAllSync<{ name: string }>('PRAGMA table_info(drafts)')
+        .map((column) => column.name);
+      if (!draftColumns.includes('userId'))
+        db.execSync('ALTER TABLE drafts ADD COLUMN userId TEXT');
+      db.execSync(`
       UPDATE outbox SET clientMutationId = localId
       WHERE clientMutationId = '' AND localId IS NOT NULL;
     `);
-    if (legacyMetadata) {
-      db.execSync(`
+      if (legacyMetadata) {
+        db.execSync(`
         INSERT OR IGNORE INTO localMetadata (userId, key, value)
         SELECT '', key, value FROM localMetadata_legacy;
         DROP TABLE localMetadata_legacy;
       `);
-    }
-    db.execSync(`
+      }
+      db.execSync(`
       CREATE INDEX IF NOT EXISTS accounts_user_cloud ON accounts(userId, cloudId);
       CREATE INDEX IF NOT EXISTS categories_user_cloud ON categories(userId, cloudId);
       CREATE INDEX IF NOT EXISTS budgets_user_cloud ON budgets(userId, cloudId);
@@ -701,7 +704,7 @@ export async function initializeLocalDatabase(): Promise<void> {
       CREATE UNIQUE INDEX IF NOT EXISTS outbox_user_mutation
         ON outbox(userId, clientMutationId) WHERE clientMutationId <> '';
     `);
-    db.execSync(`
+      db.execSync(`
       INSERT OR REPLACE INTO idMappings (userId, entityType, localId, cloudId)
       SELECT userId, 'account', id, cloudId FROM accounts
       WHERE cloudId IS NOT NULL AND id <> cloudId;
@@ -744,7 +747,16 @@ export async function initializeLocalDatabase(): Promise<void> {
         WHERE local.userId = remote.userId AND local.cloudId = remote.cloudId AND local.id <> remote.id
       );
     `);
-    db.execSync('PRAGMA user_version = 5');
+    }
+    if (version < 6) {
+      db.execSync(`
+        CREATE INDEX IF NOT EXISTS transactions_user_cloud ON transactions(userId, cloudId);
+        CREATE INDEX IF NOT EXISTS groups_user_cloud ON groups(userId, cloudId);
+        CREATE INDEX IF NOT EXISTS outbox_user_entity_record_status ON outbox(userId, entityType, recordId, status);
+        CREATE INDEX IF NOT EXISTS conflicts_user_entity_record_resolved ON conflicts(userId, entityType, recordId, resolvedAt);
+      `);
+    }
+    db.execSync('PRAGMA user_version = 6');
   });
   await persistLocalDatabase();
 }
