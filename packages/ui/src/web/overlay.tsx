@@ -89,7 +89,6 @@ function Overlay({
   const overlayRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-
   useModalFocusTrap({
     visible,
     overlayRef,

@@ -1,13 +1,15 @@
 import React from 'react';
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable } from './Pressable';
 import { getTouchTargetStyle } from './touch-target';
 import { useTheme } from './ThemeProvider';
 import { Text } from './typography';
 import { withAlpha } from '../tokens';
 
-type ButtonProps = Omit<React.ComponentProps<typeof TouchableOpacity>, 'children'> & {
+type ButtonProps = Omit<React.ComponentProps<typeof Pressable>, 'children' | 'style'> & {
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive';
   size?: 'sm' | 'default' | 'lg' | 'icon';
+  style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 };
 
@@ -76,13 +78,12 @@ export function Button({
     ),
   );
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
-      activeOpacity={0.78}
       disabled={disabled}
-      style={[
+      style={({ pressed }) => [
         getTouchTargetStyle({
           minWidth: icon ? 44 : undefined,
           height,
@@ -103,6 +104,7 @@ export function Button({
               : 'transparent',
         }),
         style,
+        pressed && { opacity: 0.78 },
       ]}
       {...props}
     >
@@ -128,7 +130,7 @@ export function Button({
           {normalizedContent}
         </View>
       )}
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 

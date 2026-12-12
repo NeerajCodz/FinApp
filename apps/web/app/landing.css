@@ -22,6 +22,7 @@
   --finapp-ring: #b7ff4a;
   --finapp-border: #292929;
   --finapp-border-subtle: #202020;
+  --finapp-border-control: #757575;
   overflow: clip;
   background: #000;
   color: #fff;
@@ -330,7 +331,7 @@
   display: flex;
   gap: 3px;
   padding: 3px;
-  border: 1px solid #333;
+  border: 1px solid #8a8a8a;
   border-radius: 999px;
 }
 .landing-periods button {

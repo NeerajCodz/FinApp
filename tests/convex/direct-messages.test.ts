@@ -107,19 +107,21 @@ describe('direct-message conversation previews', () => {
     ).rejects.toThrow('CONVERSATION_UNAVAILABLE');
 
     const [actorMessages, peerMessages] = await Promise.all([
-      actor.query(api.directMessages.queries.messages, {
+      actor.query(api.directMessages.queries.messagesPage, {
         conversationId: fixture.conversationId,
+        paginationOpts: { numItems: 20, cursor: null },
       }),
-      peer.query(api.directMessages.queries.messages, {
+      peer.query(api.directMessages.queries.messagesPage, {
         conversationId: fixture.conversationId,
+        paginationOpts: { numItems: 20, cursor: null },
       }),
     ]);
-    expect(actorMessages[0]).toMatchObject({
+    expect(actorMessages.page[0]).toMatchObject({
       text: 'See you soon',
       reactions: [{ emoji: '👍', count: 1 }],
       myReaction: null,
     });
-    expect(peerMessages[0]).toMatchObject({
+    expect(peerMessages.page[0]).toMatchObject({
       reactions: [{ emoji: '👍', count: 1 }],
       myReaction: '👍',
     });

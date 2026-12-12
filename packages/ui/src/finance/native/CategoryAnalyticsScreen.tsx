@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { ScrollView, View, StyleSheet } from 'react-native';
 import { Tag } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -12,7 +12,14 @@ import {
   TriangleAlert,
   Wallet,
 } from '@finapp/ui/icons/native';
-import { IconButton, Input, NativeSelect, Typography, useTheme } from '@finapp/ui/native';
+import {
+  IconButton,
+  Input,
+  NativeSelect,
+  Pressable,
+  Typography,
+  useTheme,
+} from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
@@ -408,12 +415,16 @@ export function CategoryAnalyticsScreen({
         ).map((item) => {
           const active = scope === item.value;
           return (
-            <TouchableOpacity
+            <Pressable
               key={item.value}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               onPress={() => setScope(item.value)}
-              style={[styles.toolbarItem, active && { backgroundColor: tokens.foreground }]}
+              style={({ pressed }) => [
+                styles.toolbarItem,
+                active && { backgroundColor: tokens.foreground },
+                { opacity: pressed ? 0.2 : 1 },
+              ]}
             >
               <Typography
                 variant="caption"
@@ -425,7 +436,7 @@ export function CategoryAnalyticsScreen({
               >
                 {item.label}
               </Typography>
-            </TouchableOpacity>
+            </Pressable>
           );
         })}
       </View>
@@ -614,11 +625,11 @@ export function CategoryAnalyticsScreen({
                     ? Number((item.monthSpent * 100n) / item.limitMinor)
                     : 0;
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={item.id}
                     accessibilityRole="button"
                     onPress={() => onOpenCategory(item.id)}
-                    style={styles.usageRow}
+                    style={({ pressed }) => [styles.usageRow, { opacity: pressed ? 0.2 : 1 }]}
                   >
                     <CategoryIcon label={item.name} icon={item.icon} />
                     <View style={{ flex: 1, gap: 4 }}>
@@ -637,7 +648,7 @@ export function CategoryAnalyticsScreen({
                         }
                       />
                     </View>
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               })
             ) : (
@@ -715,12 +726,15 @@ export function CategoryAnalyticsScreen({
                     ? Number((item.monthSpent * 100n) / item.limitMinor)
                     : null;
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={item.id}
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${item.name}`}
                     onPress={() => onOpenCategory(item.id)}
-                    style={[styles.performanceRow, { borderTopColor: tokens.borderSubtle }]}
+                    style={({ pressed }) => [
+                      styles.performanceRow,
+                      { borderTopColor: tokens.borderSubtle, opacity: pressed ? 0.2 : 1 },
+                    ]}
                   >
                     <CategoryIcon label={item.name} icon={item.icon} />
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -776,7 +790,7 @@ export function CategoryAnalyticsScreen({
                       )}
                     </View>
                     <ArrowRight size={16} color={tokens.foregroundSubtle} />
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               })
             ) : (

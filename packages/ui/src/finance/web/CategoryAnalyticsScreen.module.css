@@ -28,29 +28,15 @@
   flex-wrap: wrap;
 }
 .search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 185px;
+  min-height: 39px;
   height: 39px;
   padding: 0 10px;
-  border: 1px solid var(--finance-line, #282b28);
+  border-color: var(--finance-line, #282b28);
   border-radius: 10px;
   color: var(--finance-muted, #9da19c);
   background: var(--finance-panel, #101210);
-}
-.search input {
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  outline: 0;
   font-size: 0.75rem;
-}
-.search input:focus-visible {
-  box-shadow: none;
 }
 .selectLabel {
   display: flex;
