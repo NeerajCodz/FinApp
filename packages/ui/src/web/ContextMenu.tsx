@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { Button, IconButton } from './button';
+import { usePopoverDismiss, useRovingMenu } from './focus-hooks';
 
 export type ContextMenuItem = {
   label: string;
@@ -19,6 +21,20 @@ export type ContextMenuProps = {
   menuLabel?: string;
 };
 
+const FOCUSABLE_INTRINSIC_TAGS = new Set(['button', 'input', 'select', 'textarea', 'summary']);
+
+function isFocusableTriggerElement(element: React.ReactElement): boolean {
+  const props = element.props as Record<string, unknown>;
+  if (typeof props.tabIndex === 'number' && props.tabIndex >= 0) return true;
+  if (props.tabIndex === '0') return true;
+  if (typeof element.type === 'string') {
+    if (FOCUSABLE_INTRINSIC_TAGS.has(element.type)) return true;
+    if (element.type === 'a' && props.href !== undefined && props.href !== null) return true;
+    return false;
+  }
+  return element.type === Button || element.type === IconButton;
+}
+
 export function ContextMenu({
   children,
   items,
@@ -32,55 +48,72 @@ export function ContextMenu({
   const [position, setPosition] = React.useState({ x: 0, y: 0 });
   const rootRef = React.useRef<HTMLDivElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
   const open = controlledOpen ?? uncontrolledOpen;
-  const setOpen = (nextOpen: boolean) => {
-    if (controlledOpen === undefined) setUncontrolledOpen(nextOpen);
-    onOpenChange?.(nextOpen);
+
+  const setOpen = React.useCallback(
+    (nextOpen: boolean) => {
+      if (controlledOpen === undefined) setUncontrolledOpen(nextOpen);
+      onOpenChange?.(nextOpen);
+    },
+    [controlledOpen, onOpenChange],
+  );
+
+  const capturePreviousFocus = () => {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (active && !menuRef.current?.contains(active)) {
+      previousFocusRef.current = active;
+    }
   };
-  const enabledIndices = items.flatMap((item, index) => (item.disabled ? [] : [index]));
 
   React.useEffect(() => {
     if (!open) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('keydown', closeEscape);
+    if (!previousFocusRef.current) capturePreviousFocus();
     return () => {
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('keydown', closeEscape);
+      previousFocusRef.current = null;
     };
   }, [open]);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const first = menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-    first?.focus();
-  }, [open]);
+  usePopoverDismiss({
+    open,
+    popoverRef: menuRef,
+    onClose: () => setOpen(false),
+    triggerRef: previousFocusRef,
+    role: 'menu',
+    ignoreTriggerOutsideClick: false,
+  });
 
-  const focusRelative = (currentIndex: number, direction: 1 | -1) => {
-    if (!enabledIndices.length) return;
-    const currentPosition = enabledIndices.indexOf(currentIndex);
-    const nextPosition =
-      currentPosition < 0
-        ? direction === 1
-          ? 0
-          : enabledIndices.length - 1
-        : (currentPosition + direction + enabledIndices.length) % enabledIndices.length;
-    const buttons = menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-    buttons?.[nextPosition]?.focus();
-  };
+  const { onKeyDown: onMenuKeyDown } = useRovingMenu({
+    open,
+    menuRef,
+  });
+
   const select = (item: ContextMenuItem) => {
     if (item.disabled) return;
+    const restoreTarget = previousFocusRef.current;
     item.onSelect();
     setOpen(false);
+    if (
+      restoreTarget &&
+      restoreTarget.isConnected &&
+      typeof document !== 'undefined' &&
+      (!document.activeElement ||
+        document.activeElement === document.body ||
+        menuRef.current?.contains(document.activeElement))
+    ) {
+      restoreTarget.focus();
+    }
   };
+
+  let renderedChildren = children;
+  if (React.isValidElement(children) && isFocusableTriggerElement(children)) {
+    const childProps = children.props as Record<string, unknown>;
+    renderedChildren = React.cloneElement(children as React.ReactElement<Record<string, unknown>>, {
+      'aria-haspopup': childProps['aria-haspopup'] ?? 'menu',
+      'aria-expanded': childProps['aria-expanded'] ?? open,
+    });
+  }
 
   return (
     <div
@@ -89,12 +122,14 @@ export function ContextMenu({
       style={{ display: 'contents' }}
       onContextMenu={(event) => {
         event.preventDefault();
+        capturePreviousFocus();
         setPosition({ x: event.clientX, y: event.clientY });
         setOpen(true);
       }}
       onKeyDown={(event) => {
         if (!open && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
           event.preventDefault();
+          capturePreviousFocus();
           const target = event.target instanceof HTMLElement ? event.target : rootRef.current;
           const rect = target?.getBoundingClientRect();
           setPosition({ x: rect?.left ?? 0, y: rect?.bottom ?? 0 });
@@ -102,29 +137,13 @@ export function ContextMenu({
         }
       }}
     >
-      {children}
+      {renderedChildren}
       {open ? (
         <div
           ref={menuRef}
           role="menu"
           aria-label={menuLabel}
-          onKeyDown={(event) => {
-            const target = event.target as HTMLButtonElement;
-            const index = Number(target.dataset.menuIndex);
-            if (event.key === 'ArrowDown') {
-              event.preventDefault();
-              focusRelative(index, 1);
-            } else if (event.key === 'ArrowUp') {
-              event.preventDefault();
-              focusRelative(index, -1);
-            } else if (event.key === 'Home') {
-              event.preventDefault();
-              focusRelative(-1, 1);
-            } else if (event.key === 'End') {
-              event.preventDefault();
-              focusRelative(-1, -1);
-            } else if (event.key === 'Tab') setOpen(false);
-          }}
+          onKeyDown={onMenuKeyDown}
           style={{
             position: 'fixed',
             zIndex: 1000,

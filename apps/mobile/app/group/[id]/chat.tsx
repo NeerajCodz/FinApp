@@ -56,7 +56,7 @@ export default function GroupChatRoute() {
   const cloudGroupId = groupIdentity;
   const canUseChat = Boolean(userId && isConnected && cloudGroupId);
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     canUseChat ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const history = usePaginatedQuery(
