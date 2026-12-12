@@ -67,7 +67,7 @@ jobs:
             echo "::error::Add the EXPO_TOKEN repository secret to build APKs."
             exit 1
           fi
-          bunx eas-cli@latest build --platform android --profile "${{ matrix.profile }}" \
+          bun run eas build --platform android --profile "${{ matrix.profile }}" \
             --non-interactive --wait --json > build.json
           url=$(node -p "require('./build.json')[0].artifacts.buildUrl")
           curl -fsSL "$url" -o "$GITHUB_WORKSPACE/finapp-v${FILE_VERSION}${{ matrix.suffix }}.apk"
