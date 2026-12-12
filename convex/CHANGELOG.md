@@ -2,9 +2,11 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
-## Unreleased
+## 1.13.5
 
 - Reduce shared-list access and transaction projection queries.
+- Support group expenses with multiple payers and an optional creator account.
+- Enforce account restrictions and MFA checks on password reset.
 
 ## 1.13.4
 

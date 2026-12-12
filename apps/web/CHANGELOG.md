@@ -1,8 +1,10 @@
 # Web app (@finapp/web)
 
-## Unreleased
+## 1.13.5
 
 - Load public shared lists on the server before establishing the live subscription.
+- Improve onboarding, password-reset security, and group expenses with multiple payers.
+- Improve keyboard navigation, search, form accessibility, and sync conflict review.
 
 ## 1.13.4
 

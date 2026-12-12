@@ -1,8 +1,11 @@
 # Mobile app (@finapp/mobile)
 
-## Unreleased
+## 1.13.5
 
 - Defer loading the transaction picker until it is opened.
+- Improve offline sync recovery and conflict review, with faster local sync lookups.
+- Support group expenses with multiple payers and an optional creator account.
+- Improve onboarding, password-reset security, and touch controls.
 
 ## 1.13.4
 

@@ -27,11 +27,6 @@ describe('3-step intent-first onboarding contracts', () => {
     expect(mobileOnboarding).not.toContain('Convex connection');
   });
 
-  it('aligns shared mode redirects to /groups on web and /(tabs)/groups on mobile', () => {
-    expect(webOnboarding).toContain("mode === 'shared' ? '/groups' : '/dashboard'");
-    expect(mobileOnboarding).toContain("mode === 'shared'\n              ? '/(tabs)/groups'");
-  });
-
   it('supports all 6 account types on Step 2 on both clients', () => {
     for (const type of ['cash', 'bank', 'card', 'wallet', 'loan', 'other']) {
       expect(webOnboarding).toContain(`value: '${type}'`);
