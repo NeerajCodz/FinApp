@@ -1126,7 +1126,7 @@ export const ROUTES: RouteDef[] = [
     description: 'HTTPS only; private and local addresses are rejected. The secret is shown once.',
     status: 201,
     body: z.object({
-      url: z.string().url().max(2048),
+      url: z.url().max(2048),
       events: webhookEvents,
       description: z.string().max(200).optional(),
     }),
@@ -1158,7 +1158,7 @@ export const ROUTES: RouteDef[] = [
     description: 'Re-enabling an endpoint resets its failure count.',
     params: p.webhookId,
     body: z.object({
-      url: z.string().url().max(2048).optional(),
+      url: z.url().max(2048).optional(),
       events: webhookEvents.optional(),
       description: z.string().max(200).nullable().optional(),
       enabled: z.boolean().optional(),

@@ -22,22 +22,30 @@ export const summary = query({
     )
       throw new Error('INVALID_DATE_RANGE');
     const currency = user.defaultCurrency ?? 'INR';
-    const transactions = await ctx.db
-      .query('transactions')
-      .withIndex('by_owner_occurredAt', (q) => q.eq('ownerId', user._id))
-      .order('desc')
-      .collect();
+    const [windowTransactions, recent] = await Promise.all([
+      ctx.db
+        .query('transactions')
+        .withIndex('by_owner_occurredAt', (q) =>
+          q.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
+        )
+        .collect(),
+      ctx.db
+        .query('transactions')
+        .withIndex('by_owner_occurredAt', (q) => q.eq('ownerId', user._id))
+        .order('desc')
+        .filter((q) =>
+          q.and(q.eq(q.field('status'), 'posted'), q.eq(q.field('deletedAt'), undefined)),
+        )
+        .take(4),
+    ]);
     let incomeMinor = 0n;
     let spentMinor = 0n;
     const chart = Array<number>(8).fill(0);
-    const recent = [];
-    for (const transaction of transactions) {
-      if (transaction.status !== 'posted' || transaction.deletedAt !== undefined) continue;
-      if (recent.length < 4) recent.push(transaction);
+    for (const transaction of windowTransactions) {
       if (
-        transaction.currency !== currency ||
-        transaction.occurredAt < startAt ||
-        transaction.occurredAt >= endAt
+        transaction.status !== 'posted' ||
+        transaction.deletedAt !== undefined ||
+        transaction.currency !== currency
       )
         continue;
       if (transaction.type === 'income') incomeMinor += transaction.amountMinor;
