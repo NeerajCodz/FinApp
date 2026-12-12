@@ -8,6 +8,7 @@ const fileSystem = vi.hoisted(() => ({
 
 vi.mock('expo-file-system/legacy', () => fileSystem);
 
+import { csvValue, exportCsv } from '../../apps/mobile/lib/export/csv';
 import { writeExportBundle } from '../../apps/mobile/lib/export';
 
 describe('native privacy data export', () => {
@@ -43,5 +44,62 @@ describe('native privacy data export', () => {
     expect(writtenFiles.get(`${directory}accounts.csv`)).not.toContain('private-key');
     expect(writtenFiles.get(`${directory}groups.csv`)).not.toContain('invite-token');
     expect(writtenFiles.get(`${directory}settlements.csv`)).not.toContain('auth-session');
+  });
+
+  it('neutralizes formula-prefixed cells and headers while preserving negative numbers', async () => {
+    const directCsv = exportCsv([
+      {
+        id: 'g1',
+        name: '=1+1',
+        plus: '+1+1',
+        minusFormula: '-1+1',
+        note: '@SUM(1,1)',
+        tabFormula: '\t=1+1',
+        crFormula: '\r=1+1',
+        spacedFormula: '  =1+1',
+        negativeNumber: -42.5,
+        negativeBigInt: -500n,
+        negativeNumericString: '-12.34',
+        '=headerFormula': 'ok',
+      },
+    ]);
+
+    expect(directCsv).toContain("'=headerFormula");
+    expect(directCsv).toContain("'=1+1");
+    expect(directCsv).toContain("'+1+1");
+    expect(directCsv).toContain("'-1+1");
+    expect(directCsv).toContain(`"'@SUM(1,1)"`);
+    expect(directCsv).toContain("'\t=1+1");
+    expect(directCsv).toContain(`"'\r=1+1"`);
+    expect(directCsv).toContain("'  =1+1");
+    expect(directCsv).toContain(',-42.5,-500n,-12.34,');
+
+    expect(csvValue(-100)).toBe('-100');
+    expect(csvValue(-100n)).toBe('-100n');
+    expect(csvValue('-100.25')).toBe('-100.25');
+    expect(csvValue('-1+1')).toBe("'-1+1");
+
+    const directory = await writeExportBundle({
+      accounts: [{ id: 'acc-1', name: '=1+1' }],
+      transactions: [{ id: 'tx-1', title: '=1+1', merchant: '+1+1', amountMinor: -250n }],
+      categories: [{ id: 'cat-1', name: '\t=1+1' }],
+      groups: [{ id: 'grp-1', name: '=1+1', description: '@SUM(1,1)' }],
+      settlements: [{ id: 'set-1', note: '-1+1', amountMinor: 500n }],
+    });
+
+    const writtenFiles = new Map(
+      fileSystem.writeAsStringAsync.mock.calls.map(([path, content]) => [path, content]),
+    );
+    expect(writtenFiles.get(`${directory}accounts.csv`)).toBe("id,name\nacc-1,'=1+1");
+    expect(writtenFiles.get(`${directory}transactions.csv`)).toBe(
+      "id,title,merchant,amountMinor\ntx-1,'=1+1,'+1+1,-250n",
+    );
+    expect(writtenFiles.get(`${directory}categories.csv`)).toBe("id,name\ncat-1,'\t=1+1");
+    expect(writtenFiles.get(`${directory}groups.csv`)).toBe(
+      `id,name,description\ngrp-1,'=1+1,"'@SUM(1,1)"`,
+    );
+    expect(writtenFiles.get(`${directory}settlements.csv`)).toBe(
+      "id,note,amountMinor\nset-1,'-1+1,500n",
+    );
   });
 });
