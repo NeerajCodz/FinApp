@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
   BellRing,
+  CloudOff,
   Fingerprint,
   KeyRound,
   LaptopMinimal,
@@ -19,6 +20,7 @@ import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { Button } from '@finapp/ui/web';
 import {
+  OfflineStateNotice,
   SettingsField,
   SettingsGroup,
   SettingsHero,
@@ -30,6 +32,7 @@ import {
   LOCK_TIMEOUT_OPTIONS,
   lockTimeoutKey,
   parseLockTimeout,
+  resolveOnlineQueryState,
   type LockTimeoutMinutes,
 } from '@finapp/ui/finance';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
@@ -66,7 +69,7 @@ const errorText = (cause: unknown, fallback: string) =>
 /** Sign-in protection, devices on the account, alerts, and this browser's screen lock. */
 export default function SecuritySettingsPage() {
   const router = useRouter();
-  const { userId, isConnected } = useBrowserSync();
+  const { userId, isConnected, retryNow } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const preferences = useQuery(api.users.queries.securityPreferences, live ? {} : 'skip');
   const privacy = useQuery(api.security.privacy, live ? {} : 'skip');
@@ -138,7 +141,18 @@ export default function SecuritySettingsPage() {
     );
 
   const twoFactor = (preferences?.twoFactorEnabled ?? false) || (mfa?.totp ?? false);
-  const others = (sessions ?? []).filter((session) => !session.current);
+  const sessionsState = resolveOnlineQueryState({ isConnected, data: sessions });
+  const cloudSecurityReady =
+    preferences !== undefined &&
+    privacy !== undefined &&
+    sessions !== undefined &&
+    mfa !== undefined;
+  const cloudSecurityState = resolveOnlineQueryState({
+    isConnected,
+    data: cloudSecurityReady ? true : undefined,
+  });
+  const others =
+    sessionsState === 'ready' ? (sessions ?? []).filter((session) => !session.current) : [];
   const lockOn = passkeyOn || passcodeOn;
   const score = [twoFactor, lockOn, privacy?.signInAlerts !== false].filter(Boolean).length;
 
@@ -149,13 +163,39 @@ export default function SecuritySettingsPage() {
       onBack={() => router.push('/settings')}
     >
       <SettingsHero
-        icon={score === 3 ? <ShieldCheck size={22} /> : <ShieldAlert size={22} />}
-        title={score === 3 ? 'Your account is well protected' : `${score} of 3 protections on`}
-        description={[
-          twoFactor ? 'Two-factor on' : 'Two-factor off',
-          lockOn ? 'screen lock on' : 'screen lock off',
-          `${sessions?.length ?? 0} signed-in device${sessions?.length === 1 ? '' : 's'}`,
-        ].join(' · ')}
+        icon={
+          cloudSecurityState === 'offline' ? (
+            <CloudOff size={22} />
+          ) : cloudSecurityState === 'loading' || score === 3 ? (
+            <ShieldCheck size={22} />
+          ) : (
+            <ShieldAlert size={22} />
+          )
+        }
+        title={
+          cloudSecurityState === 'offline'
+            ? 'Cloud protections unavailable offline'
+            : cloudSecurityState === 'loading'
+              ? 'Checking account protections…'
+              : score === 3
+                ? 'Your account is well protected'
+                : `${score} of 3 protections on`
+        }
+        description={
+          cloudSecurityState === 'offline'
+            ? lockOn
+              ? 'Screen lock is on for this browser. Connect to the internet to check two-factor sign-in and devices.'
+              : 'Screen lock is off for this browser. Connect to the internet to check two-factor sign-in and devices.'
+            : cloudSecurityState === 'loading'
+              ? lockOn
+                ? 'Screen lock on · Checking two-factor sign-in and devices…'
+                : 'Screen lock off · Checking two-factor sign-in and devices…'
+              : [
+                  twoFactor ? 'Two-factor on' : 'Two-factor off',
+                  lockOn ? 'screen lock on' : 'screen lock off',
+                  `${sessions?.length ?? 0} signed-in device${sessions?.length === 1 ? '' : 's'}`,
+                ].join(' · ')
+        }
       />
 
       <SettingsGroup title="Sign-in">
@@ -197,10 +237,18 @@ export default function SecuritySettingsPage() {
         title="Devices"
         description="Everywhere you’re signed in. Sign out anything you don’t recognise."
       >
-        {sessions === undefined ? (
+        {sessionsState === 'offline' ? (
+          <OfflineStateNotice
+            description="Connect to the internet to view and manage your signed-in devices."
+            onRetry={retryNow}
+            compact
+          />
+        ) : sessionsState === 'loading' ? (
           <SettingsItem icon={<LaptopMinimal size={19} />} title="Loading devices…" />
+        ) : sessionsState === 'empty' ? (
+          <SettingsItem icon={<LaptopMinimal size={19} />} title="No signed-in devices found" />
         ) : (
-          sessions.map((session) => (
+          (sessions ?? []).map((session) => (
             <SettingsItem
               key={session.id}
               icon={
