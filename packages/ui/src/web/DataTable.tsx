@@ -94,7 +94,7 @@ export function DataTable<Row>({
                   scope="col"
                   aria-sort={activeSort ? sort.direction : column.sortable ? 'none' : undefined}
                   style={{
-                    padding: '0.8rem 1rem',
+                    padding: column.sortable ? '0.65rem 1rem' : '0.8rem 1rem',
                     borderBottom: '1px solid var(--finapp-border-subtle)',
                     fontSize: '0.8rem',
                     fontWeight: 650,
@@ -103,10 +103,17 @@ export function DataTable<Row>({
                   {column.sortable ? (
                     <button
                       type="button"
+                      className="finapp-target"
                       onClick={() => toggleSort(column.key)}
                       style={{
-                        padding: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        minWidth: 'var(--finapp-target-min, 24px)',
+                        minHeight: 'var(--finapp-target-min, 24px)',
+                        marginInlineStart: '-0.375rem',
+                        padding: '0 0.375rem',
                         border: 0,
+                        borderRadius: '0.375rem',
                         color: 'inherit',
                         background: 'transparent',
                         font: 'inherit',

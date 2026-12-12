@@ -79,7 +79,7 @@ export async function getMutationReceipt(
   ctx: MutationCtx,
   actorId: Id<'users'>,
   clientMutationId: string,
-  operation: string,
+  _operation: string,
 ): Promise<MutationReceipt | null> {
   const receipt = await ctx.db
     .query('processedMutations')

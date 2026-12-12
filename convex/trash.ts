@@ -7,11 +7,9 @@
  */
 import { v } from 'convex/values';
 import {
-  action,
   internalMutation,
   mutation,
   query,
-  type ActionCtx,
   type MutationCtx,
   type QueryCtx,
 } from './_generated/server';
