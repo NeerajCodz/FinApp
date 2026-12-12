@@ -41,7 +41,7 @@ bunx convex codegen --system-udfs --dry-run --typecheck disable
 
 ### Full Repository Validation (`CI`)
 
-The pre-commit hooks cover fast staged-file checks. Run the full repository checks locally before opening or updating a pull request (matching `.github/workflows/ci.yml`):
+The pre-commit hooks cover staged files. Run the full repository checks before opening or updating a pull request:
 
 ```sh
 bun run lint
@@ -50,4 +50,5 @@ bun run version:check
 bun run validate
 ```
 
-`bun run validate` runs `version:check`, `typecheck`, `test`, `lint`, `format:check`, and `expo:doctor` across the workspace.
+- `bun run lint`: Runs ESLint across `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`. Generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`.
+- `bun run validate`: Runs `version:check`, `typecheck`, `test`, `lint`, `format:check`, and `expo:doctor` across the workspace.
