@@ -3261,7 +3261,7 @@
 }
 .activity-date-range__days > button[data-selected='true'] {
   background: var(--finance-lime);
-  color: #111;
+  color: var(--finapp-primary-foreground);
 }
 .activity-date-range__days > button:hover {
   outline: 1px solid var(--finance-lime);
@@ -3362,7 +3362,7 @@
   place-items: center;
   border-radius: 999px;
   background: var(--finance-lime);
-  color: var(--finance-ink);
+  color: var(--finapp-primary-foreground);
   font-size: 0.75rem;
 }
 .people-requests-backdrop {
@@ -3384,7 +3384,7 @@
   border: 1px solid var(--finance-line);
   border-radius: 18px;
   background: var(--finapp-popover);
-  color: var(--finance-ink);
+  color: var(--finapp-popover-foreground);
 }
 .people-requests-dialog-heading {
   display: flex;
