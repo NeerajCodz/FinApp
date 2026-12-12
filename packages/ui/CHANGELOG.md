@@ -1,5 +1,10 @@
 # UI library (@finapp/ui)
 
+## 1.13.5
+
+- Improve accessible charts, form controls, focus indicators, and color contrast.
+- Add shared search, keyboard navigation, and sync conflict display primitives.
+
 ## 1.13.4
 
 - Improve account balance, cash-flow, and detail layouts on web and mobile.

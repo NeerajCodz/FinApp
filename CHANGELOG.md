@@ -6,6 +6,16 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.13.5
+
+Web 1.13.5 · Mobile 1.13.5 · UI 1.13.5 · Backend 1.13.5 · API 1 · Schema 12
+
+- Improve offline sync recovery, conflict review, and mobile sync performance.
+- Support group expenses with multiple payers and an optional creator account.
+- Improve onboarding, password-reset security, and shared error handling.
+- Improve keyboard navigation, form controls, charts, color contrast, and touch targets.
+- Speed up shared-list loading and defer the mobile transaction picker.
+
 ## 1.13.4
 
 Web 1.13.4 · Mobile 1.13.4 · UI 1.13.4 · Backend 1.13.4 · API 1 · Schema 12
