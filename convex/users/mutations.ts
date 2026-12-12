@@ -1,6 +1,7 @@
 import { mutation, type MutationCtx } from '../_generated/server';
 import { v } from 'convex/values';
 import { requireUser } from '../shared/auth';
+import { deleteStorageIfUnused, storageInUse } from '../shared/storage';
 import { assertCurrency } from '../shared/validators';
 import {
   RESERVED_USERNAMES,
@@ -203,7 +204,7 @@ async function publishProfilePatch(
 
 async function deleteStoredAvatar(ctx: MutationCtx, storageId: string | undefined) {
   const id = storageId ? ctx.db.system.normalizeId('_storage', storageId) : null;
-  if (id && (await ctx.db.system.get('_storage', id))) await ctx.storage.delete(id);
+  if (id) await deleteStorageIfUnused(ctx, id);
 }
 
 /**
@@ -216,6 +217,8 @@ export const setUploadedAvatar = mutation({
     const user = await requireUser(ctx);
     if (!user) throw new Error('AUTH_REQUIRED');
     if (user.emailVerificationTime === undefined) throw new Error('EMAIL_NOT_VERIFIED');
+    if (user.avatarStorageId !== String(storageId) && (await storageInUse(ctx, storageId)))
+      throw new Error('AVATAR_STORAGE_IN_USE');
     const file = await ctx.db.system.get('_storage', storageId);
     if (!file) throw new Error('AVATAR_UPLOAD_MISSING');
     const contentType = (file.contentType ?? '').toLowerCase();
@@ -225,13 +228,15 @@ export const setUploadedAvatar = mutation({
     // Uploads without a recorded type are accepted (the client already checked the file).
     if (contentType && !AVATAR_CONTENT_TYPES.has(contentType))
       throw new Error('AVATAR_UNSUPPORTED_TYPE');
-    if (user.avatarStorageId !== String(storageId))
-      await deleteStoredAvatar(ctx, user.avatarStorageId);
-    return publishProfilePatch(ctx, user, {
+    const previousAvatarStorageId = user.avatarStorageId;
+    const document = await publishProfilePatch(ctx, user, {
       avatarStorageId: String(storageId),
       avatarId: undefined,
       image: undefined,
     });
+    if (previousAvatarStorageId !== String(storageId))
+      await deleteStoredAvatar(ctx, previousAvatarStorageId);
+    return document;
   },
 });
 
@@ -255,12 +260,14 @@ export const removeUploadedAvatar = mutation({
       if (!avatar) throw new Error('INVALID_AVATAR');
       preset = { avatarId: avatar.avatarId, gender: avatar.gender };
     }
-    await deleteStoredAvatar(ctx, user.avatarStorageId);
-    return publishProfilePatch(ctx, user, {
+    const previousAvatarStorageId = user.avatarStorageId;
+    const document = await publishProfilePatch(ctx, user, {
       avatarStorageId: undefined,
       image: undefined,
       ...(preset ?? {}),
     });
+    await deleteStoredAvatar(ctx, previousAvatarStorageId);
+    return document;
   },
 });
 

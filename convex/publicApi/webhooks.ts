@@ -366,7 +366,7 @@ export const deliveryContext = internalQuery({
       ctx.db.get(delivery.eventId),
     ]);
     const user = await ctx.db.get(delivery.userId);
-    if (!endpoint || !event || !isActiveUser(user)) return null;
+    if (!endpoint || !event || !(await isActiveUser(ctx, user))) return null;
     if (!endpoint.enabled && event.type !== 'ping') return null;
     return {
       endpointId: endpoint._id,
@@ -545,7 +545,7 @@ export const recordDelivery = internalMutation({
 
 async function signedInOwner(ctx: MutationCtx): Promise<WebhookOwner> {
   const user = await requireUser(ctx);
-  if (!isActiveUser(user)) throw new Error('AUTH_REQUIRED');
+  if (!user || !(await isActiveUser(ctx, user))) throw new Error('AUTH_REQUIRED');
   return { userId: user._id };
 }
 
@@ -553,7 +553,7 @@ export const listMine = query({
   args: {},
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
-    if (!isActiveUser(user)) return [];
+    if (!user || !(await isActiveUser(ctx, user))) return [];
     const endpoints = await listEndpointsFor(ctx, { userId: user._id });
     return Promise.all(
       endpoints.map(async (endpoint) => {

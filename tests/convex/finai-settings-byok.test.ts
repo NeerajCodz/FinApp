@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api } from '../../convex/_generated/api';
@@ -9,7 +11,13 @@ import {
   resolveFinaiSettings,
 } from '../../convex/shared/finaiSettings';
 import { keyHint, validCustomBaseUrl } from '../../convex/shared/aiProviders';
-import { anthropicMessages, openAiMessages, toJsonSchema } from '../../convex/ai/providers';
+import {
+  anthropicMessages,
+  openAiMessages,
+  providerChat,
+  toJsonSchema,
+} from '../../convex/ai/providers';
+import { chatForUser } from '../../convex/ai/keys';
 import { decryptSecret, encryptSecret } from '../../convex/ai/keyVault';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
@@ -137,9 +145,70 @@ describe('BYOK adapters', () => {
 
   it('validates base URLs and hides keys', () => {
     expect(validCustomBaseUrl('https://api.example.com/v1')).toBe(true);
+    expect(validCustomBaseUrl('https://api.example.com:443/v1')).toBe(true);
     expect(validCustomBaseUrl('http://api.example.com/v1')).toBe(false);
     expect(validCustomBaseUrl('https://127.0.0.1/v1')).toBe(false);
+    expect(validCustomBaseUrl('https://[::1]/v1')).toBe(false);
+    for (const url of [
+      'https://app.localhost:8080/v1',
+      'https://metadata.google.internal/v1',
+      'https://service.local:9443/v1',
+      'https://localhost./v1',
+      'https://sub.localhost/v1',
+      'https://metadata.google.internal./v1',
+      'https://router.lan/v1',
+      'https://proxy.corp/v1',
+      'https://nas.home.arpa/v1',
+      'https://home.arpa/v1',
+      'https://host.localdomain/v1',
+      'https://api.example.com:8443/v1',
+      'https://api.example.com/v1?key=secret',
+      'https://api.example.com/v1?',
+    ]) {
+      expect(validCustomBaseUrl(url), url).toBe(false);
+    }
     expect(keyHint('sk-proj-abcdefgh1234')).toBe('sk-…1234');
+  });
+
+  it('rejects 307 redirects without hitting the redirect target across providers', async () => {
+    let targetHits = 0;
+    const targetServer = createServer((_req, res) => {
+      targetHits += 1;
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('canary');
+    });
+    await new Promise<void>((resolve) => targetServer.listen(0, '127.0.0.1', resolve));
+    const targetPort = (targetServer.address() as AddressInfo).port;
+
+    const redirectServer = createServer((_req, res) => {
+      res.writeHead(307, { Location: `http://127.0.0.1:${targetPort}/canary` });
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirectServer.listen(0, '127.0.0.1', resolve));
+    const redirectPort = (redirectServer.address() as AddressInfo).port;
+    const redirectBase = `http://127.0.0.1:${redirectPort}/v1`;
+
+    try {
+      for (const provider of ['custom', 'anthropic', 'gemini'] as const) {
+        const chat = providerChat({
+          provider,
+          apiKey: 'test-key',
+          model: 'test-model',
+          baseUrl: redirectBase,
+        });
+        await expect(
+          chat({
+            role: 'chat',
+            contents: [{ role: 'user', parts: [{ text: 'hello' }] }],
+            sleep: async () => undefined,
+          }),
+        ).rejects.toThrow('AI_UNAVAILABLE');
+      }
+      expect(targetHits).toBe(0);
+    } finally {
+      await new Promise<void>((resolve) => redirectServer.close(() => resolve()));
+      await new Promise<void>((resolve) => targetServer.close(() => resolve()));
+    }
   });
 });
 
@@ -210,5 +279,38 @@ describe('BYOK key vault and storage', () => {
         baseUrl: 'http://x.example.com',
       }),
     ).rejects.toThrow('INVALID_BASE_URL');
+  });
+
+  it('refuses stored keys with invalid base URLs during chatForUser and key testing', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"data":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { me, t, userId } = await signedIn();
+    const encryptedKey = await encryptSecret('sk-stored-secret', String(userId));
+    const keyId = await t.run((ctx) =>
+      ctx.db.insert('aiProviderKeys', {
+        userId,
+        provider: 'custom',
+        label: 'Legacy invalid',
+        model: 'gpt-5.1',
+        baseUrl: 'https://metadata.google.internal/v1',
+        encryptedKey,
+        keyHint: 'sk-…cret',
+        active: true,
+        status: 'ok',
+        lastCheckedAt: Date.now(),
+        createdAt: Date.now(),
+      }),
+    );
+
+    const status = await me.action(api.ai.keys.test, { keyId });
+    expect(status).toBe('unreachable');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const fakeCtx = {
+      runQuery: async () => t.run((ctx) => ctx.db.get(keyId)),
+      runMutation: async () => null,
+    } as never;
+    const byok = await chatForUser(fakeCtx, userId);
+    expect(byok.chat).toBeUndefined();
   });
 });
