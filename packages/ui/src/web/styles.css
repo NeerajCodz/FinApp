@@ -96,6 +96,7 @@
   --finapp-destructive-foreground: #000000;
   --finapp-border: #ffffff1f;
   --finapp-border-subtle: #ffffff14;
+  --finapp-border-control: #757575;
   --finapp-input: #ffffff0a;
   --finapp-ring: #b7ff4a;
   --finapp-surface-raised: #ffffff0f;
@@ -126,7 +127,7 @@
   --finapp-foreground: #000000;
   --finapp-foreground-strong: #000000cc;
   --finapp-foreground-muted: #000000a3;
-  --finapp-foreground-subtle: #00000099;
+  --finapp-foreground-subtle: #000000a6;
   --finapp-foreground-disabled: #00000052;
   --finapp-card: #0000000a;
   --finapp-card-foreground: #000000;
@@ -139,25 +140,26 @@
   --finapp-secondary: #000000;
   --finapp-secondary-foreground: #ffffff;
   --finapp-muted: #0000000f;
-  --finapp-muted-foreground: #00000099;
+  --finapp-muted-foreground: #000000a6;
   --finapp-accent: #365d00;
   --finapp-accent-foreground: #ffffff;
-  --finapp-destructive: #b91c1c;
+  --finapp-destructive: #b42318;
   --finapp-destructive-foreground: #ffffff;
   --finapp-border: #0000001f;
   --finapp-border-subtle: #00000014;
+  --finapp-border-control: #767676;
   --finapp-input: #0000000a;
   --finapp-ring: #365d00;
   --finapp-surface-raised: #0000000f;
   --finapp-surface-subtle: #0000000a;
   --finapp-overlay: #ffffffd9;
-  --finapp-income: #187f43;
-  --finapp-expense: #c93f43;
-  --finapp-positive: #187f43;
-  --finapp-warning: #876700;
-  --finapp-transfer: #876700;
-  --finapp-split: #3568bd;
-  --finapp-settlement: #b95b1c;
+  --finapp-income: #116a37;
+  --finapp-expense: #b42318;
+  --finapp-positive: #116a37;
+  --finapp-warning: #7a5b00;
+  --finapp-transfer: #7a5b00;
+  --finapp-split: #2b5bb0;
+  --finapp-settlement: #9e4912;
   /* Tinted surfaces for icon tiles, pills and illustration fills. */
   --finapp-primary-soft: color-mix(in srgb, var(--finapp-primary) 14%, transparent);
   --finapp-income-soft: color-mix(in srgb, var(--finapp-income) 14%, transparent);
@@ -333,7 +335,7 @@
 }
 
 .finapp-button--outline {
-  border-color: var(--finapp-border);
+  border-color: var(--finapp-border-control);
   background: transparent;
   color: var(--finapp-foreground);
 }
@@ -407,7 +409,7 @@
   display: block;
   width: 100%;
   min-height: 52px;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 0.875rem;
   padding: 0.75rem 0.875rem;
   background: var(--finapp-input);
@@ -420,7 +422,7 @@
 }
 
 .finapp-input::placeholder {
-  color: var(--finapp-foreground-disabled);
+  color: var(--finapp-foreground-subtle);
   opacity: 1;
 }
 
@@ -690,7 +692,7 @@
   width: 100%;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--finapp-border-subtle);
+  background: var(--finapp-border-control);
 }
 
 .finapp-progress__fill {
@@ -726,7 +728,7 @@
   flex: 0 0 22px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 7px;
   background: var(--finapp-background);
 }
@@ -799,7 +801,7 @@
   height: 32px;
   flex: 0 0 auto;
   align-items: center;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 999px;
   padding: 3px;
   background: var(--finapp-surface-raised);
@@ -1098,7 +1100,7 @@
   height: 3.5rem;
   flex: 1 1 0;
   place-items: center;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 0.75rem;
   background: var(--finapp-surface-subtle);
   color: var(--finapp-foreground);
