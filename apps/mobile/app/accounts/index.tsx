@@ -1,9 +1,6 @@
 import React from 'react';
-import { View } from 'react-native';
 import { router } from 'expo-router';
-import { Button, Typography, useTheme } from '@finapp/ui/native';
 import { AccountsIndexView } from '@finapp/ui/finance';
-import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { displayAccountName } from '@/lib/ledger';
@@ -119,23 +116,4 @@ export default function AccountsScreen() {
   );
 }
 
-export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
-  const { tokens } = useTheme();
-  return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        gap: 12,
-        padding: 24,
-        backgroundColor: tokens.background,
-      }}
-    >
-      <Typography variant="heading">Could not load accounts.</Typography>
-      <Typography variant="small">
-        {describeSyncError(error, 'Something went wrong loading your accounts. Try again.')}
-      </Typography>
-      <Button onPress={retry}>Try again</Button>
-    </View>
-  );
-}
+export { RouteErrorBoundary as ErrorBoundary } from '@/components/AppErrorBoundary';

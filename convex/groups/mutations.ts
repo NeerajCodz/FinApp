@@ -260,9 +260,6 @@ export const create = mutation({
             ? {
                 userId: target._id,
                 ...(target.email === undefined ? {} : { email: target.email }),
-                ...(target.phone === undefined
-                  ? {}
-                  : { phone: target.phone.replace(/[\s().-]/g, '') }),
               }
             : {}),
         },
@@ -273,10 +270,12 @@ export const create = mutation({
       const normalizedPhone = phone.replace(/[\s().-]/g, '');
       const ownerPhone = owner.phone?.replace(/[\s().-]/g, '');
       if (!normalizedPhone || normalizedPhone === ownerPhone) continue;
-      const target = await ctx.db
-        .query('users')
-        .withIndex('by_phone', (query) => query.eq('phone', normalizedPhone))
-        .unique();
+      const target = (
+        await ctx.db
+          .query('users')
+          .withIndex('by_phone', (query) => query.eq('phone', normalizedPhone))
+          .collect()
+      ).find((candidate) => candidate.phoneVerificationTime !== undefined);
       if (
         target &&
         (await ctx.db
@@ -606,9 +605,6 @@ export const addMember = mutation({
           ? {
               userId: target._id,
               ...(target.email === undefined ? {} : { email: target.email }),
-              ...(target.phone === undefined
-                ? {}
-                : { phone: target.phone.replace(/[\s().-]/g, '') }),
             }
           : {}),
       },
@@ -636,10 +632,14 @@ export const respondToInvitation = mutation({
     const invitationEmail = invite.inviteeEmail.trim().toLowerCase();
     const invitationPhone = invite.inviteePhone?.replace(/[\s().-]/g, '');
     const isRecipient =
-      invite.inviteeUserId === user._id ||
-      (username !== undefined && invitationUsername === username) ||
-      (email !== undefined && invitationEmail === email) ||
-      (phone !== undefined && invitationPhone === phone);
+      invite.inviteeUserId !== undefined
+        ? invite.inviteeUserId === user._id
+        : (Boolean(username) && invitationUsername === username) ||
+          (user.emailVerificationTime !== undefined &&
+            Boolean(email) &&
+            Boolean(invitationEmail) &&
+            invitationEmail === email) ||
+          (user.phoneVerificationTime !== undefined && Boolean(phone) && invitationPhone === phone);
     if (!isRecipient) throw new Error('INVITATION_NOT_FOUND');
     const replay = await replayMutationResult(
       ctx,

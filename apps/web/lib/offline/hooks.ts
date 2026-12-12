@@ -48,7 +48,7 @@ export function useLocalRecords<T extends LocalRecord = LocalRecord>(
             });
         });
     };
-    const unsubscribe = subscribeLocalData(userId, refresh);
+    const unsubscribe = subscribeLocalData(userId, refresh, [entityType]);
     refresh();
     return () => {
       active = false;
