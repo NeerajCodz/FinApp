@@ -95,6 +95,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
     selectedGroup,
     category,
     account,
+    accountNeeded,
     methodMeta,
     flagged,
     showNote,
@@ -272,6 +273,14 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
               placeholder="Account"
               disabled
             />
+          ) : !accountNeeded ? (
+            <FieldChip
+              label="Account"
+              icon={icon(Wallet)}
+              value="Not needed"
+              placeholder="Account"
+              disabled
+            />
           ) : (
             <FieldChip
               label="Account"
@@ -322,7 +331,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             onPress={() => c.setItemize(!c.itemize)}
           />
         </ExtraTiles>
-        {groupReady && !p.accountLocked && !p.accounts.length ? (
+        {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
           <InlineError text={`No ${p.currency} account.`} />
         ) : null}
         {groupReady ? (
@@ -529,15 +538,6 @@ function PaidEditor({ p }: { p: GroupExpenseFormScreenProps }) {
   const { tokens } = useTheme();
   const c = p.composer;
   const multiple = c.payerIds.length > 1;
-  if (!p.payerEditable)
-    return (
-      <View style={{ gap: 8 }}>
-        <Typography variant="label">
-          You paid {formatMinorSafe(c.draft.totalMinor, p.currency)}
-        </Typography>
-        <Typography variant="caption">Change the payer after saving, with Edit.</Typography>
-      </View>
-    );
   return (
     <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
       <View style={{ gap: 8 }}>
