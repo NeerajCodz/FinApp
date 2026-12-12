@@ -9,9 +9,11 @@ import { Button, NativeSelect, Pressable, Text, Typography, useTheme } from '@fi
 import { withAlpha } from '@finapp/ui/tokens';
 import {
   FinanceEmptyState,
+  OfflineStateNotice,
   SocialPersonRow,
   SocialSection,
   SocialStat,
+  resolveOnlineQueryState,
   type IncomingInvitation,
   type SocialProfileSummary,
 } from '@finapp/ui/finance';
@@ -54,7 +56,7 @@ const timeAgo = (timestamp: number) => {
 export default function PeopleScreen() {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const { userId, isConnected } = useLocalSync();
+  const { userId, isConnected, retryNow } = useLocalSync();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<PeopleFilter>('all');
   const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('mutuals');
@@ -209,6 +211,19 @@ export default function PeopleScreen() {
     );
   }, [friends, search]);
   const searchResults = (results ?? []).filter((profile) => String(profile.id) !== userId);
+  const searchState = resolveOnlineQueryState({
+    isConnected,
+    data: results,
+    isEmpty: (rows) => rows.filter((profile) => String(profile.id) !== userId).length === 0,
+  });
+  const friendsState = resolveOnlineQueryState({ isConnected, data: friends });
+  const suggestionsState = resolveOnlineQueryState({ isConnected, data: suggestions });
+  const requestsState = resolveOnlineQueryState({
+    isConnected,
+    data: requests,
+    isEmpty: (value) => value.incoming.length === 0 && value.outgoing.length === 0,
+  });
+  const conversationsState = resolveOnlineQueryState({ isConnected, data: conversations });
   const visibleFriends = filter === 'all' || filter === 'friends';
   const visibleRequests = filter === 'requests';
   const visibleConversations = filter === 'all' || filter === 'messages';
@@ -454,10 +469,19 @@ export default function PeopleScreen() {
 
         <View style={{ gap: 24, marginTop: 8 }}>
           {search.trim().length >= 2 ? (
-            <SocialSection title="Search results" count={searchResults.length}>
-              {results === undefined ? (
+            <SocialSection
+              title="Search results"
+              count={isConnected && results ? searchResults.length : undefined}
+            >
+              {searchState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to search for people by username."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : searchState === 'loading' ? (
                 <Text style={{ color: tokens.foregroundMuted }}>Searching people…</Text>
-              ) : searchResults.length ? (
+              ) : searchState === 'ready' ? (
                 searchResults.map((profile) => personRow(profile))
               ) : (
                 <FinanceEmptyState
@@ -471,14 +495,23 @@ export default function PeopleScreen() {
           ) : null}
 
           {visibleFriends ? (
-            <SocialSection title="Friends" count={friends?.length ?? 0}>
-              {friends === undefined && isConnected ? (
+            <SocialSection
+              title="Friends"
+              count={isConnected && friends ? friends.length : undefined}
+            >
+              {friendsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to load your friends list."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : friendsState === 'loading' ? (
                 <Text style={{ color: tokens.foregroundMuted }}>Loading friends…</Text>
-              ) : filteredFriends.length ? (
+              ) : friendsState === 'ready' && filteredFriends.length ? (
                 filteredFriends
                   .slice(0, filter === 'all' ? 6 : undefined)
                   .map((profile) => personRow(profile, 'Friend'))
-              ) : friends?.length ? (
+              ) : friendsState === 'ready' ? (
                 <FinanceEmptyState
                   kind="search"
                   title="No friends match that search."
@@ -504,18 +537,24 @@ export default function PeopleScreen() {
           {visibleFriends ? (
             <SocialSection
               title="People you may know"
-              count={suggestions?.length ?? 0}
+              count={isConnected && suggestions ? suggestions.length : undefined}
               action={
                 <Pressable accessibilityRole="button" onPress={focusSearch} hitSlop={8}>
                   <Text style={linkText}>Search by username</Text>
                 </Pressable>
               }
             >
-              {suggestions === undefined && isConnected ? (
+              {suggestionsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to see people you may know."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : suggestionsState === 'loading' ? (
                 <Text style={{ color: tokens.foregroundMuted }}>
                   Finding people from your mutual connections…
                 </Text>
-              ) : sortedSuggestions.length ? (
+              ) : suggestionsState === 'ready' ? (
                 sortedSuggestions.map((profile) =>
                   personRow(
                     profile,
@@ -536,7 +575,11 @@ export default function PeopleScreen() {
           {visibleRequests ? (
             <SocialSection
               title="Friend requests"
-              count={(requests?.incoming.length ?? 0) + (requests?.outgoing.length ?? 0)}
+              count={
+                isConnected && requests
+                  ? requests.incoming.length + requests.outgoing.length
+                  : undefined
+              }
               action={
                 <Pressable
                   accessibilityRole="button"
@@ -547,9 +590,15 @@ export default function PeopleScreen() {
                 </Pressable>
               }
             >
-              {requests === undefined && isConnected ? (
+              {requestsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to view friend requests."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : requestsState === 'loading' ? (
                 <Text style={{ color: tokens.foregroundMuted }}>Loading requests…</Text>
-              ) : requests?.incoming.length || requests?.outgoing.length ? (
+              ) : requestsState === 'ready' && requests ? (
                 <>
                   {requests.incoming.map((row) =>
                     personRow(row.user, `Requested ${timeAgo(row.createdAt)}`),
@@ -570,55 +619,66 @@ export default function PeopleScreen() {
           ) : null}
 
           {visibleConversations ? (
-            <SocialSection title="Recent conversations" count={conversations?.length ?? 0}>
-              {conversations === undefined && isConnected ? (
+            <SocialSection
+              title="Recent conversations"
+              count={isConnected && conversations ? conversations.length : undefined}
+            >
+              {conversationsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to load recent conversations."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : conversationsState === 'loading' ? (
                 <Text style={{ color: tokens.foregroundMuted }}>Loading conversations…</Text>
-              ) : conversations?.length ? (
-                conversations.slice(0, filter === 'all' ? 4 : undefined).map((conversation) => (
-                  <SocialPersonRow
-                    key={String(conversation.id)}
-                    profile={{
-                      id: conversation.userId,
-                      username: conversation.username,
-                      displayName: conversation.displayName ?? 'Finapp user',
-                      avatarId: conversation.avatarId,
-                      avatarUrl: conversation.avatarUrl,
-                    }}
-                    detail={
-                      conversation.lastMessage
-                        ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text ?? ''}`
-                        : 'Start the conversation'
-                    }
-                    onPress={() => openProfile(conversation)}
-                    action={
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        style={{ borderRadius: 999 }}
-                        accessibilityLabel={
-                          conversation.unreadCount
-                            ? `Open chat, ${conversation.unreadCount} new`
-                            : 'Open chat'
-                        }
-                        onPress={() => openChat(conversation.id)}
-                      >
-                        <Text
-                          style={{
-                            color: tokens.foreground,
-                            fontFamily: 'SpaceGrotesk_600SemiBold',
-                            fontSize: 13,
-                            marginRight: 6,
-                          }}
+              ) : conversationsState === 'ready' ? (
+                (conversations ?? [])
+                  .slice(0, filter === 'all' ? 4 : undefined)
+                  .map((conversation) => (
+                    <SocialPersonRow
+                      key={String(conversation.id)}
+                      profile={{
+                        id: conversation.userId,
+                        username: conversation.username,
+                        displayName: conversation.displayName ?? 'Finapp user',
+                        avatarId: conversation.avatarId,
+                        avatarUrl: conversation.avatarUrl,
+                      }}
+                      detail={
+                        conversation.lastMessage
+                          ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text ?? ''}`
+                          : 'Start the conversation'
+                      }
+                      onPress={() => openProfile(conversation)}
+                      action={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          style={{ borderRadius: 999 }}
+                          accessibilityLabel={
+                            conversation.unreadCount
+                              ? `Open chat, ${conversation.unreadCount} new`
+                              : 'Open chat'
+                          }
+                          onPress={() => openChat(conversation.id)}
                         >
-                          {conversation.unreadCount
-                            ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
-                            : 'Open'}
-                        </Text>
-                        <ArrowRight size={15} color={tokens.foreground} />
-                      </Button>
-                    }
-                  />
-                ))
+                          <Text
+                            style={{
+                              color: tokens.foreground,
+                              fontFamily: 'SpaceGrotesk_600SemiBold',
+                              fontSize: 13,
+                              marginRight: 6,
+                            }}
+                          >
+                            {conversation.unreadCount
+                              ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
+                              : 'Open'}
+                          </Text>
+                          <ArrowRight size={15} color={tokens.foreground} />
+                        </Button>
+                      }
+                    />
+                  ))
               ) : (
                 <FinanceEmptyState
                   kind="message"
@@ -639,9 +699,9 @@ export default function PeopleScreen() {
           <View style={{ flexDirection: 'row', gap: 7 }}>
             {(
               [
-                ['Friends', friends?.length ?? '—'],
-                ['Pending', requests ? pendingCount : '—'],
-                ['People', friends && requests ? peopleCount : '—'],
+                ['Friends', isConnected && friends ? friends.length : '—'],
+                ['Pending', isConnected && requests ? pendingCount : '—'],
+                ['People', isConnected && friends && requests ? peopleCount : '—'],
               ] as const
             ).map(([label, value]) => (
               <SocialStat
@@ -665,7 +725,7 @@ export default function PeopleScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
             <MessageCircle size={18} color={tokens.primary} />
             <Text style={{ flex: 1, fontSize: 16, fontWeight: '700' }}>Recent messages</Text>
-            {conversations && conversations.length > 3 ? (
+            {conversationsState === 'ready' && conversations && conversations.length > 3 ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setFilter('messages')}
@@ -675,12 +735,18 @@ export default function PeopleScreen() {
               </Pressable>
             ) : null}
           </View>
-          {conversations === undefined ? (
+          {conversationsState === 'offline' ? (
+            <OfflineStateNotice
+              description="Connect to the internet to load recent messages."
+              onRetry={retryNow}
+              compact
+            />
+          ) : conversationsState === 'loading' ? (
             <Text style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
-              {isConnected ? 'Loading conversations…' : 'Reconnect to load conversations.'}
+              Loading conversations…
             </Text>
-          ) : conversations.length ? (
-            conversations.slice(0, 3).map((conversation) => (
+          ) : conversationsState === 'ready' ? (
+            (conversations ?? []).slice(0, 3).map((conversation) => (
               <Pressable
                 key={String(conversation.id)}
                 accessibilityRole="button"
