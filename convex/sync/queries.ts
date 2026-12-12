@@ -63,50 +63,19 @@ export const bootstrapSection = query({
         .query('accounts')
         .withIndex('by_owner', (index) => index.eq('ownerId', user._id))
         .paginate(paginationOpts);
-      const [accountMembers, allAccounts, transactions] = await Promise.all([
-        Promise.all(
+      const accountMembers = (
+        await Promise.all(
           page.page.map((account) =>
             ctx.db
               .query('accountMembers')
               .withIndex('by_account', (index) => index.eq('accountId', account._id))
               .collect(),
           ),
-        ).then((items) => items.flat()),
-        ctx.db
-          .query('accounts')
-          .withIndex('by_owner', (index) => index.eq('ownerId', user._id))
-          .collect(),
-        ctx.db
-          .query('transactions')
-          .withIndex('by_owner_occurredAt', (index) => index.eq('ownerId', user._id))
-          .collect(),
-      ]);
-      const balances = new Map(
-        allAccounts.map((account) => [account._id, account.openingBalanceMinor]),
-      );
-      for (const transaction of transactions) {
-        if (transaction.status !== 'posted' || transaction.deletedAt !== undefined) continue;
-        const source = balances.get(transaction.accountId);
-        if (source !== undefined) {
-          const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
-          balances.set(
-            transaction.accountId,
-            source +
-              (outgoing
-                ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
-                : transaction.amountMinor),
-          );
-        }
-        if (transaction.type === 'transfer' && transaction.transferAccountId) {
-          const destinationId = ctx.db.normalizeId('accounts', transaction.transferAccountId);
-          const destination = destinationId ? balances.get(destinationId) : undefined;
-          if (destinationId && destination !== undefined)
-            balances.set(destinationId, destination + transaction.amountMinor);
-        }
-      }
+        )
+      ).flat();
       const accountPage = page.page.map((account) => ({
         ...account,
-        balanceMinor: balances.get(account._id) ?? account.openingBalanceMinor,
+        balanceMinor: account.balanceMinor ?? account.openingBalanceMinor,
       }));
       return { section, ...page, page: accountPage, related: accountMembers };
     }
