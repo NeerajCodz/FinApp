@@ -201,21 +201,48 @@ describe('social and messaging backend', () => {
       conversationId,
       text: 'hello',
     });
-    expect(await outsider.query(api.directMessages.queries.messages, { conversationId })).toEqual(
-      [],
-    );
-    await expect(
-      outsider.mutation(api.presence.mutations.markDirectSeen, { messageId }),
-    ).rejects.toThrow('CONVERSATION_UNAVAILABLE');
-    await second.mutation(api.presence.mutations.markDirectSeen, { messageId });
     expect(
-      await first.query(api.directMessages.queries.messages, { conversationId }),
-    ).toMatchObject([{ id: messageId, seen: true, text: 'hello' }]);
+      (
+        await outsider.query(api.directMessages.queries.messagesPage, {
+          conversationId,
+          paginationOpts: { numItems: 20, cursor: null },
+        })
+      ).page,
+    ).toEqual([]);
+    const dmPage = await first.query(api.directMessages.queries.messagesPage, {
+      conversationId,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    const dmCreatedAt = dmPage.page[0]!.createdAt;
+    await expect(
+      outsider.mutation(api.presence.mutations.markRead, {
+        scopeType: 'direct',
+        scopeId: conversationId,
+        readAt: dmCreatedAt,
+      }),
+    ).rejects.toThrow('CONVERSATION_UNAVAILABLE');
+    await second.mutation(api.presence.mutations.markRead, {
+      scopeType: 'direct',
+      scopeId: conversationId,
+      readAt: dmCreatedAt,
+    });
+    expect(dmPage.page).toMatchObject([{ id: messageId, text: 'hello' }]);
+    const dmMeta = await first.query(api.directMessages.queries.conversationMeta, {
+      conversationId,
+    });
+    expect(dmMeta?.peerLastReadAt).toBe(dmCreatedAt);
     const groupMessageId = await first.mutation(api.groups.mutations.sendChatText, {
       groupId: ids.groupId,
       text: 'group message',
     });
-    await second.mutation(api.presence.mutations.markGroupSeen, { messageId: groupMessageId });
+    const [groupMessage] = await first.query(api.groups.queries.chatMessages, {
+      groupId: ids.groupId,
+    });
+    await second.mutation(api.presence.mutations.markRead, {
+      scopeType: 'group',
+      scopeId: ids.groupId,
+      readAt: groupMessage!.createdAt,
+    });
     expect(
       await first.query(api.groups.queries.chatMessages, { groupId: ids.groupId }),
     ).toMatchObject([{ id: groupMessageId, seenBy: [ids.secondId] }]);
@@ -223,7 +250,11 @@ describe('social and messaging backend', () => {
       [],
     );
     await expect(
-      outsider.mutation(api.presence.mutations.markGroupSeen, { messageId: groupMessageId }),
+      outsider.mutation(api.presence.mutations.markRead, {
+        scopeType: 'group',
+        scopeId: ids.groupId,
+        readAt: groupMessage!.createdAt,
+      }),
     ).rejects.toThrow('NOT_MEMBER');
     // Receipts are one pointer per reader per thread, not one row per message.
     const pointers = await t.run((ctx) =>
