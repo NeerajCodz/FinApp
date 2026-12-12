@@ -17,6 +17,7 @@ import type {
 } from './repository';
 import {
   applyCloudChanges,
+  discardFailedEntry,
   getLocalSyncStatus,
   getMappedCloudId,
   getLocalRecord,
@@ -33,6 +34,7 @@ import {
   markBootstrapCompleted,
   readConflicts,
   readLocal,
+  recoverInterruptedSync,
   resolveConflict as resolveLocalConflict,
   retryFailed,
   retryFailedEntry,
@@ -118,6 +120,7 @@ type BrowserSyncContextValue = {
   setSyncWindow: (days: LocalSyncWindow) => Promise<void>;
   retryNow: () => Promise<void>;
   retryEntry: (localId: string) => Promise<void>;
+  discardEntry: (localId: string) => Promise<void>;
   resolveConflict: (conflictId: string, winner: 'local' | 'cloud') => Promise<void>;
   stopSyncBeforeSignOut: () => Promise<void>;
   resumeSyncAfterSignOutFailure: () => void;
@@ -477,6 +480,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   const [syncWindow, setSyncWindowState] = React.useState<LocalSyncWindow>(30);
   const [isSyncing, setIsSyncing] = React.useState(false);
   const [syncError, setSyncError] = React.useState<string | null>(null);
+  const [nextRetryAt, setNextRetryAt] = React.useState<number | null>(null);
   const running = React.useRef(false);
   const signingOut = React.useRef(false);
   const activeSync = React.useRef<Promise<void> | null>(null);
@@ -877,6 +881,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     setSyncError(null);
     const task = (async () => {
       try {
+        await recoverInterruptedSync(userId);
         if (!(await hasCompletedBootstrap(userId))) await bootstrap(userId);
         else await resnapshotLegacyCursor(userId);
         if (await needsAccountSnapshotRefresh(userId)) {
@@ -890,7 +895,23 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           await markSyncWindowBackfillCompleted(userId, days);
         }
         await pullChanges(userId);
-        await syncOutbox(userId, (entry) => runOutboxEntry(userId, entry));
+        await syncOutbox(userId, (entry) => runOutboxEntry(userId, entry), {
+          resolveConflictRecord: async (entry) => {
+            if (!entry.entityType || !entry.recordId) return null;
+            try {
+              await pullChanges(userId);
+            } catch {
+              /* Fall back to local snapshot if pulling latest cloud record fails. */
+            }
+            const openConflicts = await readConflicts(userId);
+            const matched = openConflicts.find(
+              (conflict) =>
+                conflict.entityType === entry.entityType && conflict.recordId === entry.recordId,
+            );
+            if (matched) return matched.cloudRecord;
+            return getLocalRecord(userId, entry.entityType, entry.recordId);
+          },
+        });
         await pullChanges(userId);
       } catch (error) {
         console.warn('[sync] flush failed', error);
@@ -953,6 +974,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       setStatus(emptyStatus);
       setFailedEntries([]);
       setConflicts([]);
+      setNextRetryAt(null);
       setSyncWindowState(30);
       setStatusUserId(null);
       return;
@@ -970,6 +992,10 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
             setStatus(next);
             setFailedEntries(entries.filter((entry) => entry.status === 'failed'));
             setConflicts(nextConflicts);
+            const retryTimes = entries
+              .filter((entry) => entry.status === 'pending' && entry.nextRetryAt !== undefined)
+              .map((entry) => entry.nextRetryAt as number);
+            setNextRetryAt(retryTimes.length > 0 ? Math.min(...retryTimes) : null);
             setStatusUserId(userId);
             setSyncWindowState(nextWindow);
           }
@@ -987,6 +1013,15 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       unsubscribe();
     };
   }, [userId]);
+
+  React.useEffect(() => {
+    if (!userId || !validatedOnline || nextRetryAt === null) return;
+    const delay = Math.max(0, nextRetryAt - Date.now());
+    const timer = setTimeout(() => {
+      void flush();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [flush, nextRetryAt, userId, validatedOnline]);
   React.useEffect(() => {
     if (!userId || !validatedOnline) return;
     let active = true;
@@ -1024,6 +1059,14 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       await flush();
     },
     [flush, userId],
+  );
+  const discardEntry = React.useCallback(
+    async (localId: string) => {
+      if (!userId || signingOut.current || running.current) return;
+      await discardFailedEntry(userId, localId);
+      if (validatedOnline) await flush();
+    },
+    [flush, userId, validatedOnline],
   );
   const resolveConflict = React.useCallback(
     async (conflictId: string, winner: 'local' | 'cloud') => {
@@ -1080,6 +1123,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       setSyncWindow: updateSyncWindow,
       retryNow,
       retryEntry,
+      discardEntry,
       resolveConflict,
       stopSyncBeforeSignOut,
       resumeSyncAfterSignOutFailure,
@@ -1095,6 +1139,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       fetchTransactionRange,
       isConnected,
       isSyncing,
+      discardEntry,
       retryEntry,
       resolveConflict,
       retryNow,

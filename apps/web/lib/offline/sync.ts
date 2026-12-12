@@ -1,12 +1,15 @@
 import {
   areDependenciesMapped,
   dropRejectedDefault,
+  getLocalRecord,
   listOutbox,
   markOperationSynced,
   markSynced,
   nextRetryDelay,
+  recordOutboxConflict,
   updateOutboxStatus,
   type LocalEntity,
+  type LocalRecord,
   type OutboxEntry,
   type SyncReceipt,
 } from './repository';
@@ -18,10 +21,17 @@ import { outboxErrorText, rejectedDefault, syncErrorCode } from '@finapp/ui/fina
  */
 const BULK_OPERATIONS = new Set(['notification.markAllRead']);
 
+/** Maximum automatic retry attempts for transient network/server errors before marking failed. */
+export const MAX_TRANSIENT_RETRIES = 6;
+
 export type SyncResult = {
   localId: string;
   status: 'synced' | 'dropped' | 'failed' | 'conflict';
   retryAfter?: number;
+};
+
+export type SyncOutboxOptions = {
+  resolveConflictRecord?: (entry: OutboxEntry) => Promise<LocalRecord | null>;
 };
 
 function isTransientFailure(error: unknown): boolean {
@@ -40,6 +50,7 @@ function isTransientFailure(error: unknown): boolean {
 export async function syncOutbox(
   userId: string,
   send: (entry: OutboxEntry) => Promise<SyncReceipt>,
+  options: SyncOutboxOptions = {},
 ): Promise<SyncResult[]> {
   const candidates = (await listOutbox(userId))
     .filter((entry) => entry.status === 'pending')
@@ -52,6 +63,7 @@ export async function syncOutbox(
   while (madeProgress && results.length < 25) {
     madeProgress = false;
     for (const candidate of candidates) {
+      if (attempted.has(candidate.localId)) continue;
       const recordKey =
         candidate.entityType && candidate.recordId
           ? `${candidate.entityType}:${candidate.recordId}`
@@ -100,24 +112,43 @@ export async function syncOutbox(
         // Convex wraps server errors, so match the code inside the message, not the whole text.
         const isConflict = syncErrorCode(error) === 'TRANSACTION_CHANGED';
         const retryCount = current.retryCount + 1;
-        const retryAfter =
-          !isConflict && isTransientFailure(error) ? nextRetryDelay(retryCount) : undefined;
         // Known server codes become readable sentences instead of raw Convex errors.
         const safeError = outboxErrorText(error);
-        await updateOutboxStatus(
-          userId,
-          current.localId,
-          isConflict ? 'conflict' : 'failed',
-          retryCount,
-          retryAfter === undefined ? null : Date.now() + retryAfter,
-          safeError,
-        );
-        if (recordKey) blockedRecords.add(recordKey);
-        results.push({
-          localId: current.localId,
-          status: isConflict ? 'conflict' : 'failed',
-          retryAfter,
-        });
+        if (isConflict) {
+          const localRecord =
+            current.entityType && current.recordId
+              ? await getLocalRecord(userId, current.entityType, current.recordId)
+              : null;
+          const cloudRecord = options.resolveConflictRecord
+            ? await options.resolveConflictRecord(current).catch(() => null)
+            : null;
+          await recordOutboxConflict(userId, current, {
+            localRecord,
+            cloudRecord,
+            retryCount,
+            lastError: safeError,
+          });
+          if (recordKey) blockedRecords.add(recordKey);
+          results.push({ localId: current.localId, status: 'conflict' });
+        } else {
+          const transient = isTransientFailure(error);
+          const shouldRetry = transient && retryCount < MAX_TRANSIENT_RETRIES;
+          const retryAfter = shouldRetry ? nextRetryDelay(retryCount) : undefined;
+          await updateOutboxStatus(
+            userId,
+            current.localId,
+            shouldRetry ? 'pending' : 'failed',
+            retryCount,
+            retryAfter === undefined ? null : Date.now() + retryAfter,
+            safeError,
+          );
+          if (recordKey) blockedRecords.add(recordKey);
+          results.push({
+            localId: current.localId,
+            status: 'failed',
+            retryAfter,
+          });
+        }
       }
       if (results.length >= 25) break;
     }

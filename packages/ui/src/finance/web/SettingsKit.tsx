@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { useRovingFocus } from '@finapp/ui/web';
 import styles from './SettingsKit.module.css';
 
 /** Settings page frame: back button, title, optional subtitle and header actions. */
@@ -67,15 +68,27 @@ export function SettingsGroup({
   title,
   description,
   span = false,
+  id,
+  role,
+  'aria-labelledby': ariaLabelledBy,
   children,
 }: {
   title?: string;
   description?: string;
   span?: boolean;
+  id?: string;
+  role?: React.AriaRole;
+  'aria-labelledby'?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className={styles.group} data-span={span || undefined}>
+    <section
+      id={id}
+      role={role}
+      aria-labelledby={ariaLabelledBy}
+      className={styles.group}
+      data-span={span || undefined}
+    >
       {title || description ? (
         <header className={styles.groupHead}>
           {title ? <h2>{title}</h2> : null}
@@ -227,26 +240,49 @@ export function SettingsChoice<T extends string>({
   disabled?: boolean;
   onChange: (next: T) => void;
 }) {
+  const activeIndex = options.findIndex((option) => option.value === value);
+  const roving = useRovingFocus<HTMLButtonElement>({
+    count: options.length,
+    activeIndex,
+    isDisabled: () => Boolean(disabled),
+    orientation: 'both',
+    onActiveIndexChange: (index) => {
+      const option = options[index];
+      if (!option || disabled) return;
+      onChange(option.value);
+    },
+  });
+
   return (
     <div className={styles.block}>
       <div className={styles.rowText}>
         <strong>{title}</strong>
         {description ? <small>{description}</small> : null}
       </div>
-      <div className={styles.segments} role="radiogroup" aria-label={title}>
-        {options.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={option.value === value}
-            data-active={option.value === value || undefined}
-            disabled={disabled}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </button>
-        ))}
+      <div
+        className={styles.segments}
+        role="radiogroup"
+        aria-label={title}
+        onKeyDown={roving.onKeyDown}
+      >
+        {options.map((option, index) => {
+          const itemProps = roving.getItemProps(index);
+          return (
+            <button
+              key={option.value}
+              ref={itemProps.ref}
+              type="button"
+              role="radio"
+              aria-checked={option.value === value}
+              data-active={option.value === value || undefined}
+              tabIndex={itemProps.tabIndex}
+              disabled={disabled}
+              onClick={() => onChange(option.value)}
+            >
+              {option.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
