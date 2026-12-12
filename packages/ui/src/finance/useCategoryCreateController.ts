@@ -38,11 +38,10 @@ export function useCategoryCreateController({
       setError('Sign in to create a category.');
       return;
     }
-    saveLock.current = true;
-    setPending(true);
     setError(null);
+    let built: ReturnType<typeof buildCategoryCreateWrite>;
     try {
-      const { record, payload } = buildCategoryCreateWrite({
+      built = buildCategoryCreateWrite({
         userId,
         name: trimmedName,
         icon,
@@ -53,7 +52,25 @@ export function useCategoryCreateController({
         alertValue,
         currency,
       });
-      const id = await commitWrite(userId, 'category', 'category.create', record, payload);
+    } catch (cause) {
+      setError(
+        describeSyncError(
+          cause,
+          cause instanceof Error ? cause.message : 'Could not create this category.',
+        ),
+      );
+      return;
+    }
+    saveLock.current = true;
+    setPending(true);
+    try {
+      const id = await commitWrite(
+        userId,
+        'category',
+        'category.create',
+        built.record,
+        built.payload,
+      );
       onCreated(id);
     } catch (cause) {
       setError(describeSyncError(cause, 'Could not create this category.'));

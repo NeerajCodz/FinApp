@@ -81,11 +81,10 @@ export function useCategoryEditController({
 
   async function save() {
     if (!userId || !category || !routeId || saveLock.current || !name.trim()) return;
-    saveLock.current = true;
-    setPending(true);
     setFormError(null);
+    let steps: ReturnType<typeof buildCategoryEditWrites>;
     try {
-      const steps = buildCategoryEditWrites({
+      steps = buildCategoryEditWrites({
         category,
         profile,
         name,
@@ -98,6 +97,18 @@ export function useCategoryEditController({
         currency,
         defaultDraft,
       });
+    } catch (cause) {
+      setFormError(
+        describeSyncError(
+          cause,
+          cause instanceof Error ? cause.message : 'Could not update this category.',
+        ),
+      );
+      return;
+    }
+    saveLock.current = true;
+    setPending(true);
+    try {
       for (const step of steps) {
         await commitWrite(
           userId,

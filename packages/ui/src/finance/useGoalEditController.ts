@@ -47,15 +47,27 @@ export function useGoalEditController({
 
   async function save(values: GoalFormValues) {
     if (!userId || !goal || saveLock.current) return;
-    saveLock.current = true;
-    setSaving(true);
     setError('');
+    let built: ReturnType<typeof buildGoalUpdateWrite>;
     try {
-      const { goalId, record, payload, options } = buildGoalUpdateWrite({
+      built = buildGoalUpdateWrite({
         values,
         goal,
         accounts,
       });
+    } catch (cause) {
+      setError(
+        describeSyncError(
+          cause,
+          cause instanceof Error ? cause.message : 'Could not update this goal.',
+        ),
+      );
+      return;
+    }
+    saveLock.current = true;
+    setSaving(true);
+    try {
+      const { goalId, record, payload, options } = built;
       await commitWrite(userId, 'goal', 'goal.update', record, payload, options);
       onSaved(goalId);
     } catch (cause) {

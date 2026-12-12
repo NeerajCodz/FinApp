@@ -596,7 +596,7 @@ describe('shared controller hooks', () => {
     commitWrite.mockRejectedValueOnce(new Error('Disk full'));
     await hook.current.save({ name: 'Car', target: '2000', targetDate: '' });
     hook.rerender();
-    expect(hook.current.error).toBe('Disk full');
+    expect(hook.current.error).toBe('Could not update this goal.');
     expect(onSaved).not.toHaveBeenCalled();
     hook.unmount();
   });

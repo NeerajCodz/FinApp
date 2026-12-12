@@ -35,16 +35,28 @@ export function useGoalCreateController({
 
   async function save(values: GoalFormValues) {
     if (!userId || !currency || saveLock.current) return;
-    saveLock.current = true;
-    setSaving(true);
     setError('');
+    let built: ReturnType<typeof buildGoalCreateWrite>;
     try {
-      const { record, payload, options, initialSavedMinor } = buildGoalCreateWrite({
+      built = buildGoalCreateWrite({
         userId,
         values,
         currency,
         accounts,
       });
+    } catch (cause) {
+      setError(
+        describeSyncError(
+          cause,
+          cause instanceof Error ? cause.message : 'Could not save this goal.',
+        ),
+      );
+      return;
+    }
+    saveLock.current = true;
+    setSaving(true);
+    try {
+      const { record, payload, options, initialSavedMinor } = built;
       const goalId = await commitWrite(userId, 'goal', 'goal.create', record, payload, options);
       if (initialSavedMinor > 0n) {
         const contribution = buildGoalInitialContributionWrite({
