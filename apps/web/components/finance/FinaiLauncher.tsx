@@ -150,6 +150,7 @@ export function FinaiLauncher() {
         ref={buttonRef}
         type="button"
         className="finai-launcher"
+        data-chrome-region="bottom"
         aria-label={
           open
             ? 'Close FinAI'

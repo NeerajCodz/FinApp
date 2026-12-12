@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -15,7 +15,16 @@ import {
   MagnifyingGlass,
   Wallet,
 } from '@finapp/ui/icons/native';
-import { Button, Input, Label, Sheet, Text, Typography, useTheme } from '@finapp/ui/native';
+import {
+  Button,
+  Input,
+  Label,
+  Pressable,
+  Sheet,
+  Text,
+  Typography,
+  useTheme,
+} from '@finapp/ui/native';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { FinanceEmptyState } from './FinanceEmptyState';
@@ -428,18 +437,18 @@ export function AccountsIndexView({
                   {filterOptions.map((option) => {
                     const selected = filter === option.id;
                     return (
-                      <TouchableOpacity
+                      <Pressable
                         key={option.id}
                         accessibilityRole="button"
                         accessibilityLabel={`Filter accounts: ${option.title}`}
                         accessibilityState={{ selected }}
                         onPress={() => setFilter(option.id)}
-                        activeOpacity={0.72}
-                        style={[
+                        style={({ pressed }) => [
                           styles.filter,
                           {
                             borderColor: selected ? tokens.foreground : tokens.borderSubtle,
                             backgroundColor: selected ? tokens.foreground : tokens.card,
+                            opacity: pressed ? 0.72 : 1,
                           },
                         ]}
                       >
@@ -452,7 +461,7 @@ export function AccountsIndexView({
                         >
                           {option.title}
                         </Text>
-                      </TouchableOpacity>
+                      </Pressable>
                     );
                   })}
                 </ScrollView>
@@ -482,15 +491,18 @@ export function AccountsIndexView({
                                 : Landmark;
                     const TypeIcon = typeIcon;
                     return (
-                      <TouchableOpacity
+                      <Pressable
                         key={account.id}
                         accessibilityRole="link"
                         accessibilityLabel={`Open ${account.name} account`}
                         onPress={() => onOpenAccount(account.id)}
-                        activeOpacity={0.74}
-                        style={[
+                        style={({ pressed }) => [
                           styles.accountRow,
-                          { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
+                          {
+                            borderColor: tokens.borderSubtle,
+                            backgroundColor: tokens.card,
+                            opacity: pressed ? 0.74 : 1,
+                          },
                         ]}
                       >
                         <View
@@ -542,7 +554,7 @@ export function AccountsIndexView({
                           )}
                         </View>
                         <CaretRight size={16} color={tokens.foregroundSubtle} />
-                      </TouchableOpacity>
+                      </Pressable>
                     );
                   })}
                 </View>
@@ -735,11 +747,11 @@ export function AccountDetailView({
           { paddingTop: topInset + 10, paddingBottom: bottomInset + 32 },
         ]}
       >
-        <TouchableOpacity
+        <Pressable
           accessibilityRole="link"
           accessibilityLabel="Back to accounts"
           onPress={onBack}
-          style={styles.breadcrumb}
+          style={({ pressed }) => [styles.breadcrumb, { opacity: pressed ? 0.2 : 1 }]}
         >
           <ArrowLeft size={16} color={tokens.foregroundMuted} />
           <Text style={{ color: tokens.foregroundMuted }}>Accounts</Text>
@@ -747,7 +759,7 @@ export function AccountDetailView({
           <Text numberOfLines={1} style={{ flex: 1, color: tokens.foreground }}>
             {account.name}
           </Text>
-        </TouchableOpacity>
+        </Pressable>
 
         <View style={styles.detailHeading}>
           <View style={styles.detailTitleRow}>

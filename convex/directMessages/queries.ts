@@ -171,39 +171,6 @@ export const listConversations = query({
 });
 
 /**
- * Latest messages oldest first (compatibility; prefer messagesPage). Capped so a long
- * conversation never loads whole.
- */
-export const messages = query({
-  // Accept raw route params; malformed ids return no messages instead of throwing.
-  args: { conversationId: v.string(), limit: v.optional(v.number()) },
-  handler: async (ctx, { conversationId, limit }) => {
-    const actor = await getOptionalUser(ctx);
-    if (!actor) return [];
-    const conversation = await participantConversation(ctx, conversationId, actor._id);
-    if (!conversation) return [];
-    const take = Math.max(1, Math.min(200, Math.floor(limit ?? 100)));
-    const [rows, pointers] = await Promise.all([
-      ctx.db
-        .query('directMessages')
-        .withIndex('by_conversation_createdAt', (q) => q.eq('conversationId', conversation._id))
-        .order('desc')
-        .take(take),
-      loadReadPointers(ctx, { type: 'direct', id: conversation._id }, [
-        conversation.userLowId,
-        conversation.userHighId,
-      ]),
-    ]);
-    const peerId = peerOf(conversation, actor._id);
-    const enriched = await enrichMessages(ctx, rows.reverse(), actor._id);
-    return enriched.map((message) => {
-      const readerId = message.senderId === actor._id ? peerId : actor._id;
-      return { ...message, seen: (pointers.get(readerId) ?? 0) >= message.createdAt };
-    });
-  },
-});
-
-/**
  * Newest-first pages for infinite scroll. Seen state lives in conversationMeta so read
  * receipts do not invalidate loaded pages.
  */

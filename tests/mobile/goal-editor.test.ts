@@ -48,7 +48,6 @@ vi.mock('react-native', () => {
     View: host('View'),
     Text: host('Text'),
     TextInput: host('TextInput'),
-    TouchableOpacity: host('TouchableOpacity'),
     Pressable: host('Pressable'),
   };
 });
@@ -340,7 +339,7 @@ describe('native GoalEditor', () => {
     const selectedDayButtons = findAll(
       sheets[0],
       (el) =>
-        el.type === 'TouchableOpacity' &&
+        el.type === 'Pressable' &&
         (el.props.accessibilityState as { selected?: boolean } | undefined)?.selected === true,
     );
     expect(selectedDayButtons).toHaveLength(1);
@@ -376,7 +375,7 @@ describe('native GoalEditor', () => {
     const openSheet = findAll(renderer.tree, (el) => el.type === 'Sheet')[0]!;
     const day15Button = findAll(
       openSheet,
-      (el) => el.type === 'TouchableOpacity' && textContent(el) === '15',
+      (el) => el.type === 'Pressable' && textContent(el) === '15',
     )[0]!;
     (day15Button.props.onPress as () => void)();
     renderer.rerender();
