@@ -5,9 +5,11 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { ConvexError, v } from 'convex/values';
 import { requireIdentity, requireUser } from '../shared/auth';
 import { requireAdmin, type Membership } from '../shared/permissions';
+import { deleteStorageIfUnused, storageInUse } from '../shared/storage';
 import { changeMemberRole, createGroup, type Group, validateBillImageMetadata } from './domain';
 import { publishMutationResult, recordSyncChange, replayMutationResult } from '../sync/common';
 import { createNotification } from '../notifications/mutations';
+import { applyTransactionBalanceDelta } from '../accounts/balance';
 import {
   allocateParticipants,
   balanceDeltas,
@@ -119,7 +121,9 @@ function validateGroupIcon(icon: string | undefined) {
       ? !/^lucide:[A-Z][A-Za-z0-9]*$/.test(icon)
       : icon.startsWith('phosphor:')
         ? !/^phosphor:[A-Z][A-Za-z0-9]*$/.test(icon)
-        : !icon.trim() || icon.length > 16 || /[\u0000-\u001f]/.test(icon)
+        : !icon.trim() ||
+          icon.length > 16 ||
+          Array.from(icon).some((char) => char.charCodeAt(0) <= 0x1f)
   )
     throw new Error('INVALID_GROUP_ICON');
 }
@@ -260,9 +264,6 @@ export const create = mutation({
             ? {
                 userId: target._id,
                 ...(target.email === undefined ? {} : { email: target.email }),
-                ...(target.phone === undefined
-                  ? {}
-                  : { phone: target.phone.replace(/[\s().-]/g, '') }),
               }
             : {}),
         },
@@ -273,10 +274,12 @@ export const create = mutation({
       const normalizedPhone = phone.replace(/[\s().-]/g, '');
       const ownerPhone = owner.phone?.replace(/[\s().-]/g, '');
       if (!normalizedPhone || normalizedPhone === ownerPhone) continue;
-      const target = await ctx.db
-        .query('users')
-        .withIndex('by_phone', (query) => query.eq('phone', normalizedPhone))
-        .unique();
+      const target = (
+        await ctx.db
+          .query('users')
+          .withIndex('by_phone', (query) => query.eq('phone', normalizedPhone))
+          .collect()
+      ).find((candidate) => candidate.phoneVerificationTime !== undefined);
       if (
         target &&
         (await ctx.db
@@ -606,9 +609,6 @@ export const addMember = mutation({
           ? {
               userId: target._id,
               ...(target.email === undefined ? {} : { email: target.email }),
-              ...(target.phone === undefined
-                ? {}
-                : { phone: target.phone.replace(/[\s().-]/g, '') }),
             }
           : {}),
       },
@@ -636,10 +636,14 @@ export const respondToInvitation = mutation({
     const invitationEmail = invite.inviteeEmail.trim().toLowerCase();
     const invitationPhone = invite.inviteePhone?.replace(/[\s().-]/g, '');
     const isRecipient =
-      invite.inviteeUserId === user._id ||
-      (username !== undefined && invitationUsername === username) ||
-      (email !== undefined && invitationEmail === email) ||
-      (phone !== undefined && invitationPhone === phone);
+      invite.inviteeUserId !== undefined
+        ? invite.inviteeUserId === user._id
+        : (Boolean(username) && invitationUsername === username) ||
+          (user.emailVerificationTime !== undefined &&
+            Boolean(email) &&
+            Boolean(invitationEmail) &&
+            invitationEmail === email) ||
+          (user.phoneVerificationTime !== undefined && Boolean(phone) && invitationPhone === phone);
     if (!isRecipient) throw new Error('INVITATION_NOT_FOUND');
     const replay = await replayMutationResult(
       ctx,
@@ -1200,24 +1204,14 @@ export const sendBillAttachment = mutation({
       )
       .unique();
     if (!membership) throw new Error('NOT_MEMBER');
-    const metadata = await ctx.storage.getMetadata(args.storageId);
+    if (await storageInUse(ctx, args.storageId)) throw new Error('BILL_IMAGE_ALREADY_ATTACHED');
+    const metadata = await ctx.db.system.get('_storage', args.storageId);
     if (!metadata) return null;
     const mimeType = validateBillImageMetadata(metadata);
     if (!mimeType) {
-      await ctx.storage.delete(args.storageId);
+      await deleteStorageIfUnused(ctx, args.storageId);
       return null;
     }
-    const [existingGroup, existingDirect] = await Promise.all([
-      ctx.db
-        .query('groupMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-      ctx.db
-        .query('directMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-    ]);
-    if (existingGroup || existingDirect) throw new Error('BILL_IMAGE_ALREADY_ATTACHED');
     const now = Date.now();
     const expiresAt = group.messageRetentionMs ? now + group.messageRetentionMs : undefined;
     const messageId = await ctx.db.insert('groupMessages', {
@@ -1255,23 +1249,13 @@ export const sendVoiceMessage = mutation({
       )
       .unique();
     if (!membership) throw new Error('NOT_MEMBER');
+    if (await storageInUse(ctx, args.storageId)) throw new Error('VOICE_ALREADY_ATTACHED');
     const metadata = await ctx.db.system.get('_storage', args.storageId);
     const mimeType = metadata ? validateVoiceMetadata(metadata) : null;
     if (!metadata || !mimeType || !validVoiceDuration(args.durationMs)) {
-      if (metadata) await ctx.storage.delete(args.storageId);
+      if (metadata) await deleteStorageIfUnused(ctx, args.storageId);
       throw new Error('INVALID_VOICE_MESSAGE');
     }
-    const [existingGroup, existingDirect] = await Promise.all([
-      ctx.db
-        .query('groupMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-      ctx.db
-        .query('directMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-    ]);
-    if (existingGroup || existingDirect) throw new Error('VOICE_ALREADY_ATTACHED');
     const now = Date.now();
     const expiresAt = group.messageRetentionMs ? now + group.messageRetentionMs : undefined;
     const messageId = await ctx.db.insert('groupMessages', {
@@ -1361,7 +1345,6 @@ export const deleteExpiredMessage = internalMutation({
       });
       return;
     }
-    if (message.storageId) await ctx.storage.delete(message.storageId);
     const reads = await ctx.db
       .query('groupMessageReads')
       .withIndex('by_message_user', (query) => query.eq('messageId', messageId))
@@ -1372,6 +1355,7 @@ export const deleteExpiredMessage = internalMutation({
       .collect();
     await Promise.all([...reads, ...reactions].map((row) => ctx.db.delete(row._id)));
     await ctx.db.delete(messageId);
+    if (message.storageId) await deleteStorageIfUnused(ctx, message.storageId);
   },
 });
 
@@ -1524,6 +1508,7 @@ export const addExpense = mutation({
         .withIndex('by_group', (query) => query.eq('groupId', args.groupId))
         .collect(),
     ]);
+    await applyTransactionBalanceDelta(ctx, null, transaction);
     const scopes = groupMembers.map((member) => member.userId);
     await publishMutationResult(
       ctx,
@@ -1883,6 +1868,7 @@ export const updateExpense = mutation({
         .withIndex('by_transaction', (q) => q.eq('transactionId', args.transactionId))
         .collect(),
     ]);
+    await applyTransactionBalanceDelta(ctx, transaction, updated);
     const scopes = members.map((member) => member.userId);
     await publishMutationResult(
       ctx,
@@ -2039,6 +2025,7 @@ export const deleteExpense = mutation({
       createdAt: now,
     });
     const deleted = await ctx.db.get(args.transactionId);
+    await applyTransactionBalanceDelta(ctx, transaction, deleted);
     const scopes = members.map((member) => member.userId);
     await publishMutationResult(
       ctx,

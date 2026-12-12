@@ -80,3 +80,5 @@ bun run typecheck:mobile
 bun run test:convex
 bunx convex codegen --system-udfs --dry-run --typecheck disable
 ```
+
+`bun run lint` checks `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`; generated Convex files are ignored.
