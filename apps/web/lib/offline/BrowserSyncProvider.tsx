@@ -38,6 +38,7 @@ import {
   retryFailedEntry,
   subscribeLocalData,
   upsertCloudPage,
+  upsertCloudPages,
   recordGroupRangeCoverage,
 } from './repository';
 import { syncOutbox } from './sync';
@@ -131,16 +132,32 @@ type BrowserSyncContextValue = {
 };
 const BrowserSyncContext = React.createContext<BrowserSyncContextValue | null>(null);
 
+function upsertOptionsFor(entityType: LocalEntity) {
+  return {
+    preserveLocalWrites: entityType === 'account',
+    skipLocalWrites: entityType === 'transaction',
+  };
+}
+
 async function upsert(
   userId: string,
   entityType: LocalEntity,
   records: readonly LocalRecord[] | undefined,
 ): Promise<boolean> {
   if (!records?.length) return true;
-  return upsertCloudPage(userId, entityType, records, {
-    preserveLocalWrites: entityType === 'account',
-    skipLocalWrites: entityType === 'transaction',
-  });
+  return upsertCloudPage(userId, entityType, records, upsertOptionsFor(entityType));
+}
+
+async function upsertBatch(
+  userId: string,
+  slices: readonly (readonly [LocalEntity, readonly LocalRecord[] | undefined])[],
+): Promise<boolean> {
+  return upsertCloudPages(
+    userId,
+    slices.flatMap(([entityType, records]) =>
+      records?.length ? [{ entityType, records, options: upsertOptionsFor(entityType) }] : [],
+    ),
+  );
 }
 
 async function persistTransactionPage(
@@ -159,18 +176,14 @@ async function persistTransactionPage(
   },
 ): Promise<void> {
   // Related accounts are public projections, not complete owned account snapshots.
-  await Promise.all([
-    upsert(userId, 'transaction', page.page),
-    upsert(
-      userId,
-      'category',
-      page.related.categories.filter((record) => record.ownerId === userId),
-    ),
-    upsert(userId, 'group', page.related.groups),
-    upsert(userId, 'expensePayer', page.related.payers),
-    upsert(userId, 'expenseParticipant', page.related.participants),
-    upsert(userId, 'transactionTag', page.related.tags),
-    upsert(userId, 'receiptMetadata', page.related.receipts),
+  await upsertBatch(userId, [
+    ['transaction', page.page],
+    ['category', page.related.categories.filter((record) => record.ownerId === userId)],
+    ['group', page.related.groups],
+    ['expensePayer', page.related.payers],
+    ['expenseParticipant', page.related.participants],
+    ['transactionTag', page.related.tags],
+    ['receiptMetadata', page.related.receipts],
   ]);
 }
 
@@ -654,28 +667,22 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           groupId;
         if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cloudGroupId))
           throw new Error('SYNC_PARENT_PENDING');
-        const persistGroup = async (page: GroupTransactionRangeResult) => {
-          await Promise.all([
-            upsert(userId, 'group', page.group ? [page.group as LocalRecord] : []),
-            upsert(userId, 'groupMember', page.groupMembers as LocalRecord[]),
-          ]);
-        };
         const persistTransactionPage = async (page: GroupTransactionRangeResult) => {
-          await persistGroup(page);
-          await Promise.all([
-            upsert(userId, 'transaction', page.transactions.page as LocalRecord[]),
-            // Related accounts are public projections, not complete account records.
-            upsert(
-              userId,
+          // Related accounts are public projections, not complete account records.
+          await upsertBatch(userId, [
+            ['group', page.group ? [page.group as LocalRecord] : []],
+            ['groupMember', page.groupMembers as LocalRecord[]],
+            ['transaction', page.transactions.page as LocalRecord[]],
+            [
               'category',
               (page.related.categories as LocalRecord[]).filter(
                 (record) => record.ownerId === userId,
               ),
-            ),
-            upsert(userId, 'expensePayer', page.related.payers as LocalRecord[]),
-            upsert(userId, 'expenseParticipant', page.related.participants as LocalRecord[]),
-            upsert(userId, 'transactionTag', page.related.tags as LocalRecord[]),
-            upsert(userId, 'receiptMetadata', page.related.receipts as LocalRecord[]),
+            ],
+            ['expensePayer', page.related.payers as LocalRecord[]],
+            ['expenseParticipant', page.related.participants as LocalRecord[]],
+            ['transactionTag', page.related.tags as LocalRecord[]],
+            ['receiptMetadata', page.related.receipts as LocalRecord[]],
           ]);
         };
 
@@ -765,12 +772,12 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
             await upsert(targetUserId, 'account', page.page as LocalRecord[]);
             await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
           } else if (page.section === 'groupMemberships') {
-            await Promise.all([
-              upsert(targetUserId, 'group', page.related.groups as LocalRecord[]),
-              upsert(targetUserId, 'groupMember', page.related.members as LocalRecord[]),
-              upsert(targetUserId, 'groupInvite', page.related.invites as LocalRecord[]),
-              upsert(targetUserId, 'transaction', page.related.expenses as LocalRecord[]),
-              upsert(targetUserId, 'settlement', page.related.settlements as LocalRecord[]),
+            await upsertBatch(targetUserId, [
+              ['group', page.related.groups as LocalRecord[]],
+              ['groupMember', page.related.members as LocalRecord[]],
+              ['groupInvite', page.related.invites as LocalRecord[]],
+              ['transaction', page.related.expenses as LocalRecord[]],
+              ['settlement', page.related.settlements as LocalRecord[]],
             ]);
           } else {
             const entityType =
@@ -966,7 +973,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           if (active) setSyncError(error instanceof Error ? error.message : 'LOCAL_STORAGE_FAILED');
         });
     };
-    const unsubscribe = subscribeLocalData(userId, refresh);
+    const unsubscribe = subscribeLocalData(userId, refresh, ['syncStatus']);
     refresh();
     return () => {
       active = false;

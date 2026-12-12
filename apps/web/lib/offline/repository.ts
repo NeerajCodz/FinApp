@@ -22,6 +22,13 @@ export type LocalEntity =
   | 'notification'
   | 'receiptMetadata';
 
+export type LocalChangeScope = LocalEntity | 'syncStatus' | 'rangeCoverage' | '*';
+export type CloudPageBatchItem = {
+  entityType: LocalEntity;
+  records: readonly LocalRecord[];
+  options?: { preserveLocalWrites?: boolean; skipLocalWrites?: boolean };
+};
+
 export type LocalRecord = Record<string, unknown> & { id?: string; _id?: string };
 export type OutboxStatus = 'pending' | 'syncing' | 'failed' | 'synced' | 'conflict';
 export type OutboxEntry = {
@@ -110,7 +117,16 @@ type RangeCoverageRow = {
   completedAt: number;
 };
 
-const subscribers = new Map<string, Set<() => void>>();
+type ScopedListener = {
+  listener: () => void;
+  scopes: ReadonlySet<LocalChangeScope>;
+};
+type CrossTabMessage = {
+  userId: string;
+  scopes: readonly LocalChangeScope[];
+};
+
+const subscribers = new Map<string, Set<ScopedListener>>();
 const retryDelays = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
 const accountSnapshotVersion = 2;
 
@@ -172,13 +188,33 @@ function removeOptimisticSplit(
 
 let crossTabChannel: BroadcastChannel | undefined;
 
-function broadcastLocalChange(userId: string): void {
-  for (const listener of subscribers.get(userId) ?? []) listener();
+function matchesScopes(
+  subscribed: ReadonlySet<LocalChangeScope>,
+  changed: ReadonlySet<LocalChangeScope>,
+): boolean {
+  if (subscribed.size === 0 || changed.size === 0) return false;
+  if (subscribed.has('*') || changed.has('*')) return true;
+  for (const scope of changed) {
+    if (subscribed.has(scope)) return true;
+  }
+  return false;
 }
 
-function notify(userId: string): void {
-  broadcastLocalChange(userId);
-  crossTabChannel?.postMessage(userId);
+function broadcastLocalChange(userId: string, changed: ReadonlySet<LocalChangeScope>): void {
+  if (changed.size === 0) return;
+  for (const subscriber of [...(subscribers.get(userId) ?? [])]) {
+    if (matchesScopes(subscriber.scopes, changed)) subscriber.listener();
+  }
+}
+
+function notify(userId: string, scopes: Iterable<LocalChangeScope>): void {
+  const changed = new Set(scopes);
+  if (changed.size === 0) return;
+  broadcastLocalChange(userId, changed);
+  crossTabChannel?.postMessage({
+    userId,
+    scopes: [...changed],
+  } satisfies CrossTabMessage);
 }
 
 function markOutboxConflict(
@@ -203,19 +239,42 @@ function markOutboxConflict(
   }
 }
 
-export function subscribeLocalData(userId: string, listener: () => void): () => void {
+export function subscribeLocalData(
+  userId: string,
+  listener: () => void,
+  scopes: readonly LocalChangeScope[] = ['*'],
+): () => void {
   requireUser(userId);
   if (typeof BroadcastChannel !== 'undefined' && !crossTabChannel) {
     crossTabChannel = new BroadcastChannel('finapp-web-local');
     crossTabChannel.onmessage = (event: MessageEvent<unknown>) => {
-      if (typeof event.data === 'string') broadcastLocalChange(event.data);
+      if (typeof event.data === 'string') {
+        broadcastLocalChange(event.data, new Set<LocalChangeScope>(['*']));
+        return;
+      }
+      if (
+        event.data &&
+        typeof event.data === 'object' &&
+        'userId' in event.data &&
+        typeof event.data.userId === 'string' &&
+        'scopes' in event.data &&
+        Array.isArray(event.data.scopes)
+      ) {
+        const messageScopes = event.data.scopes.filter(
+          (scope): scope is LocalChangeScope => typeof scope === 'string',
+        );
+        if (messageScopes.length > 0) {
+          broadcastLocalChange(event.data.userId, new Set(messageScopes));
+        }
+      }
     };
   }
-  const listeners = subscribers.get(userId) ?? new Set<() => void>();
-  listeners.add(listener);
+  const entry: ScopedListener = { listener, scopes: new Set(scopes) };
+  const listeners = subscribers.get(userId) ?? new Set<ScopedListener>();
+  listeners.add(entry);
   subscribers.set(userId, listeners);
   return () => {
-    listeners.delete(listener);
+    listeners.delete(entry);
     if (listeners.size === 0) subscribers.delete(userId);
   };
 }
@@ -392,18 +451,22 @@ export async function commitLocalWrite(
   };
   checkId();
   await done;
-  notify(userId);
+  notify(userId, [
+    entityType,
+    ...(options.relatedRecords ?? []).map((related) => related.entityType),
+    ...(options.removedRecords ?? []).map((removed) => removed.entityType),
+    'syncStatus',
+  ]);
   return finalId;
 }
 
-export async function upsertCloudPage(
+export async function upsertCloudPages(
   userId: string,
-  entityType: LocalEntity,
-  incoming: readonly LocalRecord[],
-  options?: { preserveLocalWrites?: boolean; skipLocalWrites?: boolean },
+  pages: readonly CloudPageBatchItem[],
 ): Promise<boolean> {
   requireUser(userId);
-  if (incoming.length === 0) return true;
+  const nonEmpty = pages.filter((page) => page.records.length > 0);
+  if (nonEmpty.length === 0) return true;
   const db = await openWebDatabase();
   const transaction = db.transaction(['records', 'idMappings', 'conflicts', 'outbox'], 'readwrite');
   const done = transactionComplete(transaction);
@@ -412,70 +475,86 @@ export async function upsertCloudPage(
   const conflicts = transaction.objectStore('conflicts');
   const outbox = transaction.objectStore('outbox');
   let skipped = false;
-  for (const raw of incoming) {
-    const cloudId = String(raw._id ?? raw.id ?? '');
-    if (!cloudId) throw new Error(`SYNC_RECORD_ID_REQUIRED:${entityType}`);
-    const updatedAt = typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now();
-    const mappingRequest = mappings
-      .index('by-user-entity-cloud')
-      .get([userId, entityType, cloudId]);
-    mappingRequest.onsuccess = () => {
-      const localId =
-        (mappingRequest.result as MappingRow | undefined)?.localId ??
-        (typeof raw.clientId === 'string' && raw.clientId ? raw.clientId : cloudId);
-      const key = recordKey(userId, entityType, localId);
-      const record = { ...raw, id: localId, _id: cloudId, cloudId };
-      mappings.put({
-        key: mappingKey(userId, entityType, localId),
-        userId,
-        entityType,
-        localId,
-        cloudId,
-      } satisfies MappingRow);
-      removeOptimisticSplit(rows, mappings, userId, entityType, raw);
-      const existingRequest = rows.get(key);
-      existingRequest.onsuccess = () => {
-        const existing = existingRequest.result as RecordRow | undefined;
-        if (existing?.clientUpdatedAt !== undefined && options?.skipLocalWrites) {
-          skipped = true;
-          return;
-        }
-        if (
-          existing?.clientUpdatedAt !== undefined &&
-          (options?.preserveLocalWrites || existing.clientUpdatedAt > updatedAt)
-        ) {
-          skipped = true;
-          conflicts.put({
-            conflictId: `${entityType}:${localId}:${updatedAt}`,
-            userId,
-            entityType,
-            recordId: localId,
-            local: existing.record,
-            cloud: record,
-            localUpdatedAt: existing.clientUpdatedAt,
-            cloudUpdatedAt: updatedAt,
-            createdAt: Date.now(),
-            resolvedAt: null,
-          } satisfies ConflictRow);
-          markOutboxConflict(outbox, userId, entityType, localId);
-          return;
-        }
-        rows.put({
-          key,
+  let conflictRecorded = false;
+  const changedScopes = new Set<LocalChangeScope>();
+  for (const { entityType, records: incoming, options } of nonEmpty) {
+    changedScopes.add(entityType);
+    for (const raw of incoming) {
+      const cloudId = String(raw._id ?? raw.id ?? '');
+      if (!cloudId) throw new Error(`SYNC_RECORD_ID_REQUIRED:${entityType}`);
+      const updatedAt = typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now();
+      const mappingRequest = mappings
+        .index('by-user-entity-cloud')
+        .get([userId, entityType, cloudId]);
+      mappingRequest.onsuccess = () => {
+        const localId =
+          (mappingRequest.result as MappingRow | undefined)?.localId ??
+          (typeof raw.clientId === 'string' && raw.clientId ? raw.clientId : cloudId);
+        const key = recordKey(userId, entityType, localId);
+        const record = { ...raw, id: localId, _id: cloudId, cloudId };
+        mappings.put({
+          key: mappingKey(userId, entityType, localId),
           userId,
           entityType,
-          id: localId,
+          localId,
           cloudId,
-          updatedAt,
-          cloudUpdatedAt: updatedAt,
-          record,
-        } satisfies RecordRow);
+        } satisfies MappingRow);
+        removeOptimisticSplit(rows, mappings, userId, entityType, raw);
+        const existingRequest = rows.get(key);
+        existingRequest.onsuccess = () => {
+          const existing = existingRequest.result as RecordRow | undefined;
+          if (existing?.clientUpdatedAt !== undefined && options?.skipLocalWrites) {
+            skipped = true;
+            return;
+          }
+          if (
+            existing?.clientUpdatedAt !== undefined &&
+            (options?.preserveLocalWrites || existing.clientUpdatedAt > updatedAt)
+          ) {
+            skipped = true;
+            conflictRecorded = true;
+            conflicts.put({
+              conflictId: `${entityType}:${localId}:${updatedAt}`,
+              userId,
+              entityType,
+              recordId: localId,
+              local: existing.record,
+              cloud: record,
+              localUpdatedAt: existing.clientUpdatedAt,
+              cloudUpdatedAt: updatedAt,
+              createdAt: Date.now(),
+              resolvedAt: null,
+            } satisfies ConflictRow);
+            markOutboxConflict(outbox, userId, entityType, localId);
+            return;
+          }
+          rows.put({
+            key,
+            userId,
+            entityType,
+            id: localId,
+            cloudId,
+            updatedAt,
+            cloudUpdatedAt: updatedAt,
+            record,
+          } satisfies RecordRow);
+        };
       };
-    };
+    }
   }
   await done;
-  notify(userId);
+  if (conflictRecorded) changedScopes.add('syncStatus');
+  notify(userId, changedScopes);
   return !skipped;
+}
+
+export async function upsertCloudPage(
+  userId: string,
+  entityType: LocalEntity,
+  incoming: readonly LocalRecord[],
+  options?: { preserveLocalWrites?: boolean; skipLocalWrites?: boolean },
+): Promise<boolean> {
+  return upsertCloudPages(userId, [{ entityType, records: incoming, options }]);
 }
 
 export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
@@ -519,7 +598,7 @@ export async function updateOutboxStatus(
     });
   };
   await done;
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function getMappedCloudId(
@@ -658,7 +737,7 @@ export async function markSynced(
     });
   };
   await done;
-  notify(userId);
+  notify(userId, [entityType, 'syncStatus']);
 }
 
 export async function markOperationSynced(
@@ -693,7 +772,7 @@ export async function markOperationSynced(
     });
   };
   await done;
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 /**
@@ -716,6 +795,7 @@ export async function dropRejectedDefault(
   const records = transaction.objectStore('records');
   const outbox = transaction.objectStore('outbox');
   const mappings = transaction.objectStore('idMappings');
+  let mutatedEntity: LocalEntity | undefined;
   const entryRequest = outbox.get(localId);
   entryRequest.onsuccess = () => {
     const entry = entryRequest.result as OutboxEntry | undefined;
@@ -759,16 +839,18 @@ export async function dropRejectedDefault(
         delete record.clientUpdatedAt;
         changed = true;
       }
-      if (changed)
+      if (changed) {
+        mutatedEntity = entityType;
         records.put({
           ...row,
           clientUpdatedAt: stillQueued ? row.clientUpdatedAt : undefined,
           record,
         } satisfies RecordRow);
+      }
     };
   };
   await done;
-  notify(userId);
+  notify(userId, mutatedEntity ? [mutatedEntity, 'syncStatus'] : ['syncStatus']);
 }
 
 export async function applyCloudChanges(
@@ -872,7 +954,7 @@ export async function applyCloudChanges(
     });
   };
   await done;
-  notify(userId);
+  notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
 }
 
 export async function recordGroupRangeCoverage(
@@ -897,7 +979,7 @@ export async function recordGroupRangeCoverage(
     completedAt: Date.now(),
   } satisfies RangeCoverageRow);
   await done;
-  notify(userId);
+  notify(userId, ['rangeCoverage']);
 }
 
 export async function isGroupRangeCovered(
@@ -985,7 +1067,7 @@ export async function clearLocalData(userId: string): Promise<void> {
   };
   transaction.objectStore('syncState').delete(userId);
   await done;
-  notify(userId);
+  notify(userId, ['*']);
 }
 
 export type LocalConflict = {
@@ -1034,6 +1116,7 @@ export async function resolveConflict(
   const done = transactionComplete(transaction);
   const conflicts = transaction.objectStore('conflicts');
   let abortMessage: string | undefined;
+  let resolvedEntity: LocalEntity | undefined;
   const conflictRequest = conflicts.get(conflictId);
   conflictRequest.onsuccess = () => {
     const conflict = conflictRequest.result as ConflictRow | undefined;
@@ -1047,6 +1130,7 @@ export async function resolveConflict(
       transaction.abort();
       return;
     }
+    resolvedEntity = conflict.entityType;
     const now = Date.now();
     const selected = winner === 'local' ? conflict.local : conflict.cloud;
     const record: LocalRecord = { ...selected, id: conflict.recordId };
@@ -1091,7 +1175,7 @@ export async function resolveConflict(
     if (abortMessage) throw new Error(abortMessage, { cause: error });
     throw error;
   }
-  notify(userId);
+  notify(userId, resolvedEntity ? [resolvedEntity, 'syncStatus'] : ['syncStatus']);
 }
 
 export async function getSyncCursor(userId: string): Promise<string | null> {
@@ -1139,7 +1223,7 @@ export async function setSyncWindow(userId: string, days: LocalSyncWindow): Prom
     });
   };
   await done;
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function hasPendingSyncWindowBackfill(userId: string): Promise<boolean> {
@@ -1169,7 +1253,7 @@ export async function markSyncWindowBackfillCompleted(
       store.put({ ...state, pendingSyncWindowBackfill: false });
   };
   await done;
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function needsAccountSnapshotRefresh(userId: string): Promise<boolean> {
@@ -1248,7 +1332,7 @@ export async function markBootstrapCompleted(userId: string): Promise<void> {
     });
   };
   await done;
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
@@ -1287,7 +1371,7 @@ export async function retryFailed(userId: string): Promise<void> {
       store.put({ ...entry, status: 'pending', nextRetryAt: undefined, lastError: undefined });
   };
   await done;
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function retryFailedEntry(userId: string, localId: string): Promise<void> {
@@ -1304,7 +1388,7 @@ export async function retryFailedEntry(userId: string, localId: string): Promise
     }
   };
   await done;
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export function nextRetryDelay(retryCount: number): number {
