@@ -1,4 +1,62 @@
 :root {
+  /* Chart colours (mode-invariant). */
+  --finapp-chart-volt: #b7ff4a;
+  --finapp-chart-blue: #5b8cff;
+  --finapp-chart-violet: #9d7bff;
+  --finapp-chart-orange: #ff9a51;
+  --finapp-chart-pink: #ff6e9c;
+  --finapp-chart-cyan: #4eddd0;
+  --finapp-chart-yellow: #ffd75a;
+  /* Font roles: brand (display, headings, buttons, logo), sans (reading), ai (FinAI replies). */
+  --finapp-font-brand: var(--font-space-grotesk, 'Space Grotesk', 'Avenir Next', sans-serif);
+  --finapp-font-sans: var(--font-manrope, 'Manrope', system-ui, sans-serif);
+  --finapp-font-ai: var(--font-source-serif, 'Source Serif 4', Georgia, serif);
+  /* Shared type scale (mode-invariant). */
+  --finapp-type-hero-size: 48px;
+  --finapp-type-hero-line: 52px;
+  --finapp-type-hero-weight: 600;
+  --finapp-type-hero-tracking: -2px;
+  --finapp-type-display-size: 36px;
+  --finapp-type-display-line: 40px;
+  --finapp-type-display-weight: 600;
+  --finapp-type-display-tracking: -1.3px;
+  --finapp-type-title-size: 30px;
+  --finapp-type-title-line: 34px;
+  --finapp-type-title-weight: 600;
+  --finapp-type-title-tracking: -0.9px;
+  --finapp-type-heading-size: 20px;
+  --finapp-type-heading-line: 25px;
+  --finapp-type-heading-weight: 600;
+  --finapp-type-heading-tracking: -0.3px;
+  --finapp-type-bodyLarge-size: 17px;
+  --finapp-type-bodyLarge-line: 24px;
+  --finapp-type-bodyLarge-weight: 500;
+  --finapp-type-bodyLarge-tracking: 0px;
+  --finapp-type-body-size: 15px;
+  --finapp-type-body-line: 22px;
+  --finapp-type-body-weight: 400;
+  --finapp-type-body-tracking: 0px;
+  --finapp-type-small-size: 13px;
+  --finapp-type-small-line: 18px;
+  --finapp-type-small-weight: 400;
+  --finapp-type-small-tracking: 0px;
+  --finapp-type-caption-size: 11px;
+  --finapp-type-caption-line: 15px;
+  --finapp-type-caption-weight: 500;
+  --finapp-type-caption-tracking: 0.2px;
+  --finapp-type-label-size: 13px;
+  --finapp-type-label-line: 18px;
+  --finapp-type-label-weight: 500;
+  --finapp-type-label-tracking: 0px;
+  --finapp-type-overline-size: 11px;
+  --finapp-type-overline-line: 14px;
+  --finapp-type-overline-weight: 600;
+  --finapp-type-overline-tracking: 1.1px;
+}
+
+:root,
+:root[data-theme='dark'],
+.finapp-ui-root[data-theme='dark'] {
   color-scheme: dark;
   --finapp-background: #000000;
   --finapp-foreground: #ffffff;
@@ -8,7 +66,7 @@
   --finapp-foreground-disabled: #ffffff52;
   --finapp-card: #ffffff0a;
   --finapp-card-foreground: #ffffff;
-  --finapp-popover: #080808;
+  --finapp-popover: #111316;
   --finapp-popover-foreground: #ffffff;
   --finapp-primary: #b7ff4a;
   --finapp-primary-foreground: #000000;
@@ -36,7 +94,7 @@
   --finapp-transfer: #ffd75a;
   --finapp-split: #78a1ff;
   --finapp-settlement: #ff9a51;
-  /* Tints and chart colours; the ThemeProvider overrides these from the live tokens. */
+  /* Tinted surfaces for icon tiles, pills and illustration fills. */
   --finapp-primary-soft: color-mix(in srgb, var(--finapp-primary) 14%, transparent);
   --finapp-income-soft: color-mix(in srgb, var(--finapp-income) 14%, transparent);
   --finapp-expense-soft: color-mix(in srgb, var(--finapp-expense) 14%, transparent);
@@ -45,10 +103,56 @@
   --finapp-split-soft: color-mix(in srgb, var(--finapp-split) 14%, transparent);
   --finapp-settlement-soft: color-mix(in srgb, var(--finapp-settlement) 14%, transparent);
   --finapp-destructive-soft: color-mix(in srgb, var(--finapp-destructive) 14%, transparent);
-  /* Font roles: brand (display, headings, buttons, logo), sans (reading), ai (FinAI replies). */
-  --finapp-font-brand: 'Space Grotesk', 'Avenir Next', sans-serif;
-  --finapp-font-sans: 'Manrope', system-ui, sans-serif;
-  --finapp-font-ai: 'Source Serif 4', Georgia, serif;
+}
+
+:root[data-theme='light'],
+.finapp-ui-root[data-theme='light'] {
+  color-scheme: light;
+  --finapp-background: #ffffff;
+  --finapp-foreground: #000000;
+  --finapp-foreground-strong: #000000cc;
+  --finapp-foreground-muted: #000000a3;
+  --finapp-foreground-subtle: #0000007a;
+  --finapp-foreground-disabled: #00000052;
+  --finapp-card: #0000000a;
+  --finapp-card-foreground: #000000;
+  --finapp-popover: #f7f7f7;
+  --finapp-popover-foreground: #000000;
+  --finapp-primary: #365d00;
+  --finapp-primary-foreground: #ffffff;
+  --finapp-control-disabled-background: #e4e4e4;
+  --finapp-control-disabled-foreground: #0000007a;
+  --finapp-secondary: #000000;
+  --finapp-secondary-foreground: #ffffff;
+  --finapp-muted: #0000000f;
+  --finapp-muted-foreground: #0000007a;
+  --finapp-accent: #365d00;
+  --finapp-accent-foreground: #ffffff;
+  --finapp-destructive: #ff5c5c;
+  --finapp-destructive-foreground: #ffffff;
+  --finapp-border: #0000001f;
+  --finapp-border-subtle: #00000014;
+  --finapp-input: #0000000a;
+  --finapp-ring: #365d00;
+  --finapp-surface-raised: #0000000f;
+  --finapp-surface-subtle: #0000000a;
+  --finapp-overlay: #ffffffd9;
+  --finapp-income: #187f43;
+  --finapp-expense: #c93f43;
+  --finapp-positive: #187f43;
+  --finapp-warning: #876700;
+  --finapp-transfer: #876700;
+  --finapp-split: #3568bd;
+  --finapp-settlement: #b95b1c;
+  /* Tinted surfaces for icon tiles, pills and illustration fills. */
+  --finapp-primary-soft: color-mix(in srgb, var(--finapp-primary) 14%, transparent);
+  --finapp-income-soft: color-mix(in srgb, var(--finapp-income) 14%, transparent);
+  --finapp-expense-soft: color-mix(in srgb, var(--finapp-expense) 14%, transparent);
+  --finapp-positive-soft: color-mix(in srgb, var(--finapp-positive) 14%, transparent);
+  --finapp-warning-soft: color-mix(in srgb, var(--finapp-warning) 14%, transparent);
+  --finapp-split-soft: color-mix(in srgb, var(--finapp-split) 14%, transparent);
+  --finapp-settlement-soft: color-mix(in srgb, var(--finapp-settlement) 14%, transparent);
+  --finapp-destructive-soft: color-mix(in srgb, var(--finapp-destructive) 14%, transparent);
 }
 
 /* The brand face is for branding, headings, numbers on display and primary actions. */
@@ -76,16 +180,7 @@
   font-family: var(--finapp-font-sans);
   font-size: 16px;
   line-height: 1.5;
-  color-scheme: light dark;
   -webkit-font-smoothing: antialiased;
-}
-
-.finapp-ui-root[data-theme='light'] {
-  color-scheme: light;
-}
-
-.finapp-ui-root[data-theme='dark'] {
-  color-scheme: dark;
 }
 
 .finapp-text,
