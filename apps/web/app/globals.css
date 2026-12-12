@@ -6,6 +6,8 @@ html {
   min-height: 100%;
   background: var(--finapp-background, #000);
   color: var(--finapp-foreground, #fff);
+  scroll-padding-top: var(--finapp-chrome-top-offset, 24px);
+  scroll-padding-bottom: var(--finapp-chrome-bottom-offset, 180px);
 }
 
 body {
