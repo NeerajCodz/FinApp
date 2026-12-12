@@ -31,7 +31,7 @@ export default function GroupExpensesPage() {
     ledger;
   const { records: categories } = useLocalRecords<Category>('category');
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const currentMembers = remoteGroup

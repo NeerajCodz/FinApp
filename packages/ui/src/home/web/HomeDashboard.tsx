@@ -1,62 +1,35 @@
 import React from 'react';
-import { HomeFlowLimits } from './HomeFlowLimits';
-import { HomeGoalsCategories } from './HomeGoalsCategories';
-import { HomeGroupsBills } from './HomeGroupsBills';
+import { HomeCategoryLimits } from './HomeCategoryLimits';
 import { HomeHeader } from './HomeHeader';
 import { HomeMetrics } from './HomeMetrics';
-import { HomePeople } from './HomePeople';
 import { HomeRecent } from './HomeRecent';
+import { HomeRecurring } from './HomeRecurring';
 import type { HomeDashboardProps } from '../types';
 
 export function HomeDashboard(props: HomeDashboardProps) {
   return (
     <div className="finance-home-dashboard">
       <HomeHeader {...props} />
-      <HomeMetrics
+      <HomeMetrics data={props.data} currency={props.currency} />
+      <HomeRecent
         data={props.data}
         currency={props.currency}
-        onOpenCategories={props.onSeeAllCategories}
-        onOpenGoals={props.onSeeAllGoals}
-        onOpenBills={props.onSeeAllBills}
-        onOpenLists={props.onSeeAllLists}
+        onOpenTransaction={props.onOpenTransaction}
+        onSeeAll={props.onSeeAllTransactions}
       />
-      <HomeFlowLimits
-        data={props.data}
-        currency={props.currency}
-        onOpenAnalytics={props.onOpenAnalytics}
-        onOpenCategory={props.onOpenCategory}
-        onSeeAllCategories={props.onSeeAllCategories}
-      />
-      <HomePeople
-        people={props.people}
-        loading={props.peopleLoading}
-        currency={props.currency}
-        error={props.peopleError}
-        onOpenPerson={props.onOpenPerson}
-      />
-      <div className="finance-home-pair finance-home-activity-pair">
-        <HomeRecent
+      <div className="finance-home-pair">
+        <HomeRecurring
           data={props.data}
           currency={props.currency}
-          onOpenTransaction={props.onOpenTransaction}
-          onSeeAll={props.onSeeAllTransactions}
-        />
-        <HomeGroupsBills
-          data={props.data}
-          currency={props.currency}
-          onOpenGroup={props.onOpenGroup}
-          onSeeAllGroups={props.onSeeAllGroups}
           onSeeAllBills={props.onSeeAllBills}
         />
+        <HomeCategoryLimits
+          data={props.data}
+          currency={props.currency}
+          onOpenCategory={props.onOpenCategory}
+          onSeeAllCategories={props.onSeeAllCategories}
+        />
       </div>
-      <HomeGoalsCategories
-        data={props.data}
-        currency={props.currency}
-        onOpenGoal={props.onOpenGoal}
-        onSeeAllGoals={props.onSeeAllGoals}
-        onOpenCategory={props.onOpenCategory}
-        onSeeAllCategories={props.onSeeAllCategories}
-      />
     </div>
   );
 }

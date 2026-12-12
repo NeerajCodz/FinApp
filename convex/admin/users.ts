@@ -267,6 +267,27 @@ async function revokeMcpGrants(ctx: MutationCtx, userId: Id<'users'>) {
     if (grant.revokedAt === undefined) await ctx.db.patch(grant._id, { revokedAt: now });
 }
 
+async function revokeApiCredentials(ctx: MutationCtx, userId: Id<'users'>, now: number) {
+  const tokens = await ctx.db
+    .query('personalAccessTokens')
+    .withIndex('by_user_createdAt', (q) => q.eq('userId', userId))
+    .collect();
+  for (const token of tokens)
+    if (token.revokedAt === undefined) await ctx.db.patch(token._id, { revokedAt: now });
+
+  const grants = await ctx.db
+    .query('developerAppGrants')
+    .withIndex('by_user_createdAt', (q) => q.eq('userId', userId))
+    .collect();
+  for (const grant of grants)
+    if (grant.revokedAt === undefined)
+      await ctx.db.patch(grant._id, {
+        revokedAt: now,
+        accessTokenHash: undefined,
+        refreshTokenHash: undefined,
+      });
+}
+
 /** Applies a ban or suspension (shared with the reports queue). */
 export async function applyRestriction(
   ctx: MutationCtx,
@@ -297,6 +318,7 @@ export async function applyRestriction(
   });
   const ended = await endAllSessions(ctx, userId);
   await revokeMcpGrants(ctx, userId);
+  if (kind === 'ban') await revokeApiCredentials(ctx, userId, now);
   await recordSecurityEvent(ctx, {
     kind: kind === 'ban' ? 'user.banned' : 'user.suspended',
     userId,
