@@ -23,6 +23,7 @@ export type LocalEntity =
   | 'recurringRule'
   | 'notification'
   | 'receiptMetadata';
+export type LocalChangeScope = LocalEntity | 'syncStatus' | 'rangeCoverage' | '*';
 export type LocalRecord = Record<string, unknown> & { id?: string; _id?: string };
 export type CloudChange = {
   entityType: LocalEntity;
@@ -35,7 +36,11 @@ export type CloudChange = {
 };
 
 type BasicTable = 'accounts' | 'categories' | 'groups' | 'budgets' | 'goals' | 'recurringRules';
-const listeners = new Map<string, Set<() => void>>();
+type ScopedListener = {
+  listener: () => void;
+  scopes: ReadonlySet<LocalChangeScope>;
+};
+const listeners = new Map<string, Set<ScopedListener>>();
 const cloudToLocalIds = new Map<string, Map<string, string>>();
 
 function requireUser(userId: string): void {
@@ -78,16 +83,36 @@ function encode(value: unknown): string {
 function decode<T>(value: string): T {
   return deserializeLocalValue<T>(value);
 }
-function notify(userId: string): void {
-  for (const listener of listeners.get(userId) ?? []) listener();
+function matchesScopes(
+  subscribed: ReadonlySet<LocalChangeScope>,
+  changed: ReadonlySet<LocalChangeScope>,
+): boolean {
+  if (subscribed.size === 0 || changed.size === 0) return false;
+  if (subscribed.has('*') || changed.has('*')) return true;
+  for (const scope of changed) {
+    if (subscribed.has(scope)) return true;
+  }
+  return false;
 }
-export function subscribeLocalData(userId: string, listener: () => void): () => void {
+function notify(userId: string, scopes: Iterable<LocalChangeScope>): void {
+  const changed = new Set(scopes);
+  if (changed.size === 0) return;
+  for (const subscriber of [...(listeners.get(userId) ?? [])]) {
+    if (matchesScopes(subscriber.scopes, changed)) subscriber.listener();
+  }
+}
+export function subscribeLocalData(
+  userId: string,
+  listener: () => void,
+  scopes: readonly LocalChangeScope[] = ['*'],
+): () => void {
   requireUser(userId);
-  const set = listeners.get(userId) ?? new Set<() => void>();
-  set.add(listener);
+  const entry: ScopedListener = { listener, scopes: new Set(scopes) };
+  const set = listeners.get(userId) ?? new Set<ScopedListener>();
+  set.add(entry);
   listeners.set(userId, set);
   return () => {
-    set.delete(listener);
+    set.delete(entry);
     if (set.size === 0) listeners.delete(userId);
   };
 }
@@ -512,7 +537,12 @@ export async function applyLocalMutationAndEnqueue(
     );
   });
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, [
+    type,
+    ...relatedRecords.map((related) => related.entityType),
+    ...removedRecords.map((removed) => removed.entityType),
+    'syncStatus',
+  ]);
 }
 
 async function upsertCloudPageInternal(
@@ -614,7 +644,7 @@ async function upsertCloudPageInternal(
     }
   });
   await persistLocalDatabase();
-  if (type === 'account' && records.length) notify(userId);
+  if (type === 'account' && records.length) notify(userId, [type]);
   return !skipped;
 }
 
@@ -902,7 +932,7 @@ export async function applyCloudChanges(
     );
   });
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
 }
 
 export async function areDependenciesMapped(
@@ -968,7 +998,7 @@ export async function recordCoverage(
     Date.now(),
   );
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['rangeCoverage']);
 }
 
 export async function isRangeCovered(
@@ -1092,7 +1122,7 @@ export async function markSynced(
     );
   });
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, [entityType, 'syncStatus']);
 }
 
 export async function markOperationSynced(
@@ -1121,7 +1151,7 @@ export async function markOperationSynced(
     );
   });
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export type ProfileDefaultField =
@@ -1141,6 +1171,7 @@ export async function dropRejectedDefault(
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
+  let profileChanged = false;
   db.withTransactionSync(() => {
     const entry = db.getFirstSync<{ entityType: string | null; recordId: string | null }>(
       'SELECT entityType, recordId FROM outbox WHERE userId = ? AND localId = ?',
@@ -1157,6 +1188,7 @@ export async function dropRejectedDefault(
         const { [field]: _rejected, ...rest } = record;
         void _rejected;
         db.runSync('UPDATE appProfile SET payload = ? WHERE userId = ?', encode(rest), userId);
+        profileChanged = true;
       }
     }
     db.runSync(
@@ -1185,7 +1217,7 @@ export async function dropRejectedDefault(
     }
   });
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, profileChanged ? ['profile', 'syncStatus'] : ['syncStatus']);
 }
 
 export async function retryFailed(userId: string): Promise<void> {
@@ -1197,7 +1229,7 @@ export async function retryFailed(userId: string): Promise<void> {
     userId,
   );
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function retryFailedEntry(userId: string, localId: string): Promise<void> {
@@ -1210,7 +1242,7 @@ export async function retryFailedEntry(userId: string, localId: string): Promise
     localId,
   );
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function recoverInterruptedSync(userId: string): Promise<void> {
@@ -1222,7 +1254,7 @@ export async function recoverInterruptedSync(userId: string): Promise<void> {
     userId,
   );
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function getSyncCursor(userId: string): Promise<string | null> {
@@ -1363,7 +1395,7 @@ export async function setSyncWindow(userId: string, days: LocalSyncWindow): Prom
     );
   });
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['syncStatus']);
 }
 
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
@@ -1496,6 +1528,7 @@ export async function resolveConflict(
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
+  let resolvedEntity: LocalEntity | undefined;
   db.withTransactionSync(() => {
     const conflict = db.getFirstSync<{
       entityType: LocalEntity;
@@ -1506,6 +1539,7 @@ export async function resolveConflict(
     }>('SELECT * FROM conflicts WHERE userId = ? AND id = ?', userId, conflictId);
     if (!conflict) throw new Error('CONFLICT_NOT_FOUND');
     if (conflict.resolvedAt !== null) throw new Error('CONFLICT_ALREADY_RESOLVED');
+    resolvedEntity = conflict.entityType;
     const chosen = decode<LocalRecord>(
       winner === 'local' ? conflict.localPayload : conflict.cloudPayload,
     );
@@ -1526,7 +1560,7 @@ export async function resolveConflict(
     );
   });
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, resolvedEntity ? [resolvedEntity, 'syncStatus'] : ['syncStatus']);
 }
 
 // Device-generated reminders are kept in the same inbox but never placed in the cloud outbox.
@@ -1548,7 +1582,7 @@ export async function putLocalNotification(
     encode({ ...record, id, eventKey }),
   );
   await persistLocalDatabase();
-  if (result.changes > 0) notify(userId);
+  if (result.changes > 0) notify(userId, ['notification']);
 }
 
 /**
@@ -1581,7 +1615,7 @@ export async function updateDeviceNotification(
     id,
   );
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['notification']);
 }
 
 export async function markDeviceNotificationRead(userId: string, id: string): Promise<void> {
@@ -1604,5 +1638,5 @@ export async function markDeviceNotificationRead(userId: string, id: string): Pr
     id,
   );
   await persistLocalDatabase();
-  notify(userId);
+  notify(userId, ['notification']);
 }

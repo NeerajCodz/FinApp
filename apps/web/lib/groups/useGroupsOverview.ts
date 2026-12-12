@@ -3,7 +3,7 @@
 import React from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import { projectGroupBalances } from '@convex/splits/domain';
+import { buildGroupLedgerIndex, projectGroupBalancesFromIndex } from '@convex/splits/domain';
 import { formatMinor } from '@convex/shared/money';
 import { formatTransactionDate, type GroupOverviewItem } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -61,12 +61,14 @@ type RangeState = {
   status: 'loading' | 'loaded' | 'unavailable';
   error?: string;
   userId?: string;
-  records?: {
-    transactions: LedgerRecord[];
-    payers: LedgerRecord[];
-    participants: LedgerRecord[];
-    settlements: LedgerRecord[];
-  };
+};
+type LoadedLedgerSnapshot = {
+  userId: string;
+  version: number;
+  transactions: LedgerRecord[];
+  payers: LedgerRecord[];
+  participants: LedgerRecord[];
+  settlements: LedgerRecord[];
 };
 const aliases = (record: LocalRecord) =>
   [record.id, record._id, record.cloudId].filter(
@@ -97,6 +99,8 @@ export function useGroupsOverview() {
   const participantsState = useLocalRecords<LedgerRecord>('expenseParticipant');
   const settlementsState = useLocalRecords<LedgerRecord>('settlement');
   const [rangeStates, setRangeStates] = React.useState<Record<string, RangeState>>({});
+  const [loadedLedger, setLoadedLedger] = React.useState<LoadedLedgerSnapshot>();
+  const ledgerReadVersionRef = React.useRef(0);
   const rangeEndAt = React.useMemo(() => Date.now() + 1, []);
   const activeGroups = React.useMemo(() => {
     const mergedGroups = [...groupsState.records];
@@ -124,6 +128,7 @@ export function useGroupsOverview() {
   React.useEffect(() => {
     if (!userId || groupsState.loading) {
       setRangeStates({});
+      setLoadedLedger(undefined);
       return;
     }
     let active = true;
@@ -141,21 +146,27 @@ export function useGroupsOverview() {
             if (!isConnected) throw new Error('OFFLINE_GROUP_RANGE_INCOMPLETE');
             await fetchGroupRange(id, 0, rangeEndAt);
           }
+          const version = ++ledgerReadVersionRef.current;
           const [transactions, payers, participants, settlements] = await Promise.all([
             readLocal<LedgerRecord>(userId, 'transaction'),
             readLocal<LedgerRecord>(userId, 'expensePayer'),
             readLocal<LedgerRecord>(userId, 'expenseParticipant'),
             readLocal<LedgerRecord>(userId, 'settlement'),
           ]);
-          if (active)
+          if (active) {
+            setLoadedLedger((current) =>
+              current && current.userId === userId && current.version > version
+                ? current
+                : { userId, version, transactions, payers, participants, settlements },
+            );
             setRangeStates((current) => ({
               ...current,
               [id]: {
                 status: 'loaded',
                 userId,
-                records: { transactions, payers, participants, settlements },
               },
             }));
+          }
         } catch (cause) {
           if (active)
             setRangeStates((current) => ({
@@ -196,6 +207,21 @@ export function useGroupsOverview() {
 
   const { groups, summaries, activities } = React.useMemo(() => {
     const summaryByCurrency = new Map<string, { owed: bigint; owing: bigint }>();
+    const completeRecords = loadedLedger?.userId === userId ? loadedLedger : undefined;
+    const ledgerIndex =
+      completeRecords &&
+      !transactionsState.error &&
+      !payersState.error &&
+      !participantsState.error &&
+      !settlementsState.error &&
+      !recordsLoading
+        ? buildGroupLedgerIndex(
+            completeRecords.transactions,
+            completeRecords.payers,
+            completeRecords.participants,
+            completeRecords.settlements,
+          )
+        : null;
     const overviewGroups: GroupOverviewItem[] = activeGroups.map((group) => {
       const id = idOf(group);
       const currency = typeof group.currency === 'string' ? group.currency : '';
@@ -210,31 +236,14 @@ export function useGroupsOverview() {
         (member) => (member.userId ?? member.memberId) === userId,
       );
       const status = rangeStates[id]?.status;
-      const completeRecords =
-        rangeStates[id]?.userId === userId ? rangeStates[id]?.records : undefined;
       let balance = status === 'loading' || !status ? 'Loading…' : 'Unavailable';
       let balanceMeaning =
         status === 'loading' || !status
           ? 'Loading complete balance'
           : 'Complete balance unavailable';
-      if (
-        status === 'loaded' &&
-        completeRecords &&
-        currency &&
-        !transactionsState.error &&
-        !payersState.error &&
-        !participantsState.error &&
-        !settlementsState.error &&
-        !recordsLoading
-      ) {
+      if (status === 'loaded' && rangeStates[id]?.userId === userId && ledgerIndex && currency) {
         try {
-          const projected = projectGroupBalances(
-            group,
-            completeRecords.transactions,
-            completeRecords.payers,
-            completeRecords.participants,
-            completeRecords.settlements,
-          );
+          const projected = projectGroupBalancesFromIndex(group, ledgerIndex);
           const net = userId ? (projected.balances[userId] ?? 0n) : 0n;
           balance = formatMinor(net < 0n ? -net : net, currency);
           balanceMeaning = net > 0n ? 'Owed to you' : net < 0n ? 'You owe' : 'Settled up';
@@ -353,6 +362,7 @@ export function useGroupsOverview() {
     participantsState.error,
     settlementsState.records,
     settlementsState.error,
+    loadedLedger,
     rangeStates,
     userId,
   ]);

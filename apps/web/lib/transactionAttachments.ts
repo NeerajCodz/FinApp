@@ -204,7 +204,10 @@ export function flushAttachments(client: ConvexReactClient, userId: string): Pro
 export function startAttachmentSync(client: ConvexReactClient, userId: string): void {
   if (started.has(userId) || typeof window === 'undefined') return;
   started.add(userId);
-  subscribeLocalData(userId, () => void flushAttachments(client, userId));
+  subscribeLocalData(userId, () => void flushAttachments(client, userId), [
+    'transaction',
+    'syncStatus',
+  ]);
   window.setInterval(() => void flushAttachments(client, userId), 60_000);
   window.addEventListener('online', () => void flushAttachments(client, userId));
   void flushAttachments(client, userId);
