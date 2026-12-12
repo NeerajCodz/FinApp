@@ -237,10 +237,16 @@ export function calculateNetBalances(
   }
   return balances;
 }
-type GroupLedgerRecord = Record<string, unknown> & {
+export type GroupLedgerRecord = Record<string, unknown> & {
   id?: string;
   _id?: string;
   cloudId?: string;
+};
+export type GroupLedgerIndex = {
+  expensesByGroupId: Map<string, GroupLedgerRecord[]>;
+  payersByTransactionId: Map<string, GroupLedgerRecord[]>;
+  participantsByTransactionId: Map<string, GroupLedgerRecord[]>;
+  settlementsByGroupId: Map<string, GroupLedgerRecord[]>;
 };
 type ParticipantAmountCandidate = { userId: string; amountMinor: unknown };
 type SettlementAmount = { fromUserId: string; toUserId: string; amountMinor: bigint };
@@ -280,6 +286,132 @@ function belongsToGroup(record: GroupLedgerRecord, field: string, ids: Set<strin
   return typeof value === 'string' && ids.has(value);
 }
 
+function pushIndexedRecord(
+  index: Map<string, GroupLedgerRecord[]>,
+  key: unknown,
+  record: GroupLedgerRecord,
+): void {
+  if (typeof key !== 'string') return;
+  let bucket = index.get(key);
+  if (!bucket) {
+    bucket = [];
+    index.set(key, bucket);
+  }
+  bucket.push(record);
+}
+
+export function buildGroupLedgerIndex(
+  transactions: readonly GroupLedgerRecord[],
+  payerRecords: readonly GroupLedgerRecord[],
+  participantRecords: readonly GroupLedgerRecord[],
+  settlementRecords: readonly GroupLedgerRecord[],
+): GroupLedgerIndex {
+  const expensesByGroupId = new Map<string, GroupLedgerRecord[]>();
+  for (const record of transactions) {
+    if (record.type === 'expense' && record.status === 'posted' && record.deletedAt === undefined) {
+      pushIndexedRecord(expensesByGroupId, record.groupId, record);
+    }
+  }
+  const payersByTransactionId = new Map<string, GroupLedgerRecord[]>();
+  for (const record of payerRecords) {
+    pushIndexedRecord(payersByTransactionId, record.transactionId, record);
+  }
+  const participantsByTransactionId = new Map<string, GroupLedgerRecord[]>();
+  for (const record of participantRecords) {
+    pushIndexedRecord(participantsByTransactionId, record.transactionId, record);
+  }
+  const settlementsByGroupId = new Map<string, GroupLedgerRecord[]>();
+  for (const record of settlementRecords) {
+    if (record.deletedAt === undefined) {
+      pushIndexedRecord(settlementsByGroupId, record.groupId, record);
+    }
+  }
+  return {
+    expensesByGroupId,
+    payersByTransactionId,
+    participantsByTransactionId,
+    settlementsByGroupId,
+  };
+}
+
+export function projectGroupBalancesFromIndex(group: GroupLedgerRecord, index: GroupLedgerIndex) {
+  const groupIds = groupRecordIds(group);
+  const currency = group.currency;
+  if (!groupIds.size || typeof currency !== 'string') throw new Error('GROUP_UNAVAILABLE');
+  const expenses: GroupLedgerRecord[] = [];
+  for (const groupId of groupIds) {
+    const groupExpenses = index.expensesByGroupId.get(groupId);
+    if (!groupExpenses) continue;
+    for (const record of groupExpenses) {
+      if (record.currency === currency) expenses.push(record);
+    }
+  }
+  const payers: ParticipantAmount[] = [];
+  const participants: ParticipantAmount[] = [];
+  for (const transaction of expenses) {
+    const transactionIds = groupRecordIds(transaction);
+    const paid: ParticipantAmount[] = [];
+    const shared: ParticipantAmount[] = [];
+    let paidCount = 0;
+    let sharedCount = 0;
+    for (const transactionId of transactionIds) {
+      const paidRows = index.payersByTransactionId.get(transactionId);
+      if (paidRows) {
+        for (const record of paidRows) {
+          paidCount += 1;
+          const candidate = participantAmount({
+            userId: String(record.userId ?? record.memberId ?? ''),
+            amountMinor: record.amountMinor,
+          });
+          if (candidate !== null) paid.push(candidate);
+        }
+      }
+      const sharedRows = index.participantsByTransactionId.get(transactionId);
+      if (sharedRows) {
+        for (const record of sharedRows) {
+          sharedCount += 1;
+          const candidate = participantAmount({
+            userId: String(record.userId ?? record.memberId ?? ''),
+            amountMinor: record.amountMinor,
+          });
+          if (candidate !== null) shared.push(candidate);
+        }
+      }
+    }
+    const expected = toMinorUnits(transaction.amountMinor);
+    if (
+      expected === null ||
+      paid.length !== paidCount ||
+      shared.length !== sharedCount ||
+      !paid.length ||
+      !shared.length ||
+      sum(paid) !== expected ||
+      sum(shared) !== expected
+    )
+      throw new Error('INCOMPLETE_GROUP_SPLITS');
+    payers.push(...paid);
+    participants.push(...shared);
+  }
+  const settlements: SettlementAmount[] = [];
+  let settlementCount = 0;
+  for (const groupId of groupIds) {
+    const groupSettlements = index.settlementsByGroupId.get(groupId);
+    if (!groupSettlements) continue;
+    for (const record of groupSettlements) {
+      if (record.currency !== currency) continue;
+      settlementCount += 1;
+      const candidate = settlementAmount({
+        fromUserId: String(record.fromUserId ?? ''),
+        toUserId: String(record.toUserId ?? ''),
+        amountMinor: record.amountMinor,
+      });
+      if (candidate !== null) settlements.push(candidate);
+    }
+  }
+  if (settlements.length !== settlementCount) throw new Error('INCOMPLETE_GROUP_SETTLEMENTS');
+  return { currency, balances: calculateNetBalances(payers, participants, settlements), expenses };
+}
+
 export function projectGroupBalances(
   group: GroupLedgerRecord,
   transactions: readonly GroupLedgerRecord[],
@@ -290,72 +422,10 @@ export function projectGroupBalances(
   const groupIds = groupRecordIds(group);
   const currency = group.currency;
   if (!groupIds.size || typeof currency !== 'string') throw new Error('GROUP_UNAVAILABLE');
-  const expenses = transactions.filter(
-    (record) =>
-      belongsToGroup(record, 'groupId', groupIds) &&
-      record.type === 'expense' &&
-      record.status === 'posted' &&
-      record.deletedAt === undefined &&
-      record.currency === currency,
+  return projectGroupBalancesFromIndex(
+    group,
+    buildGroupLedgerIndex(transactions, payerRecords, participantRecords, settlementRecords),
   );
-  const payers: ParticipantAmount[] = [];
-  const participants: ParticipantAmount[] = [];
-  for (const transaction of expenses) {
-    const transactionIds = groupRecordIds(transaction);
-    const paidRows = payerRecords.filter((record) =>
-      belongsToGroup(record, 'transactionId', transactionIds),
-    );
-    const sharedRows = participantRecords.filter((record) =>
-      belongsToGroup(record, 'transactionId', transactionIds),
-    );
-    const paidCandidates = paidRows.map((record) =>
-      participantAmount({
-        userId: String(record.userId ?? record.memberId ?? ''),
-        amountMinor: record.amountMinor,
-      }),
-    );
-    const sharedCandidates = sharedRows.map((record) =>
-      participantAmount({
-        userId: String(record.userId ?? record.memberId ?? ''),
-        amountMinor: record.amountMinor,
-      }),
-    );
-    const paid = paidCandidates.filter((item): item is ParticipantAmount => item !== null);
-    const shared = sharedCandidates.filter((item): item is ParticipantAmount => item !== null);
-    const expected = toMinorUnits(transaction.amountMinor);
-    if (
-      expected === null ||
-      paid.length !== paidCandidates.length ||
-      shared.length !== sharedCandidates.length ||
-      !paid.length ||
-      !shared.length ||
-      sum(paid) !== expected ||
-      sum(shared) !== expected
-    )
-      throw new Error('INCOMPLETE_GROUP_SPLITS');
-    payers.push(...paid);
-    participants.push(...shared);
-  }
-  const settlementCandidates = settlementRecords
-    .filter(
-      (record) =>
-        belongsToGroup(record, 'groupId', groupIds) &&
-        record.currency === currency &&
-        record.deletedAt === undefined,
-    )
-    .map((record) =>
-      settlementAmount({
-        fromUserId: String(record.fromUserId ?? ''),
-        toUserId: String(record.toUserId ?? ''),
-        amountMinor: record.amountMinor,
-      }),
-    );
-  const settlements = settlementCandidates.filter(
-    (item): item is SettlementAmount => item !== null,
-  );
-  if (settlements.length !== settlementCandidates.length)
-    throw new Error('INCOMPLETE_GROUP_SETTLEMENTS');
-  return { currency, balances: calculateNetBalances(payers, participants, settlements), expenses };
 }
 
 function recordList(value: unknown): GroupLedgerRecord[] {
