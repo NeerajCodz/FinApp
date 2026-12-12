@@ -5,6 +5,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { ConvexError, v } from 'convex/values';
 import { requireIdentity, requireUser } from '../shared/auth';
 import { requireAdmin, type Membership } from '../shared/permissions';
+import { deleteStorageIfUnused, storageInUse } from '../shared/storage';
 import { changeMemberRole, createGroup, type Group, validateBillImageMetadata } from './domain';
 import { publishMutationResult, recordSyncChange, replayMutationResult } from '../sync/common';
 import { createNotification } from '../notifications/mutations';
@@ -1200,24 +1201,14 @@ export const sendBillAttachment = mutation({
       )
       .unique();
     if (!membership) throw new Error('NOT_MEMBER');
-    const metadata = await ctx.storage.getMetadata(args.storageId);
+    if (await storageInUse(ctx, args.storageId)) throw new Error('BILL_IMAGE_ALREADY_ATTACHED');
+    const metadata = await ctx.db.system.get('_storage', args.storageId);
     if (!metadata) return null;
     const mimeType = validateBillImageMetadata(metadata);
     if (!mimeType) {
-      await ctx.storage.delete(args.storageId);
+      await deleteStorageIfUnused(ctx, args.storageId);
       return null;
     }
-    const [existingGroup, existingDirect] = await Promise.all([
-      ctx.db
-        .query('groupMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-      ctx.db
-        .query('directMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-    ]);
-    if (existingGroup || existingDirect) throw new Error('BILL_IMAGE_ALREADY_ATTACHED');
     const now = Date.now();
     const expiresAt = group.messageRetentionMs ? now + group.messageRetentionMs : undefined;
     const messageId = await ctx.db.insert('groupMessages', {
@@ -1255,23 +1246,13 @@ export const sendVoiceMessage = mutation({
       )
       .unique();
     if (!membership) throw new Error('NOT_MEMBER');
+    if (await storageInUse(ctx, args.storageId)) throw new Error('VOICE_ALREADY_ATTACHED');
     const metadata = await ctx.db.system.get('_storage', args.storageId);
     const mimeType = metadata ? validateVoiceMetadata(metadata) : null;
     if (!metadata || !mimeType || !validVoiceDuration(args.durationMs)) {
-      if (metadata) await ctx.storage.delete(args.storageId);
+      if (metadata) await deleteStorageIfUnused(ctx, args.storageId);
       throw new Error('INVALID_VOICE_MESSAGE');
     }
-    const [existingGroup, existingDirect] = await Promise.all([
-      ctx.db
-        .query('groupMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-      ctx.db
-        .query('directMessages')
-        .withIndex('by_storage', (query) => query.eq('storageId', args.storageId))
-        .unique(),
-    ]);
-    if (existingGroup || existingDirect) throw new Error('VOICE_ALREADY_ATTACHED');
     const now = Date.now();
     const expiresAt = group.messageRetentionMs ? now + group.messageRetentionMs : undefined;
     const messageId = await ctx.db.insert('groupMessages', {
@@ -1361,7 +1342,6 @@ export const deleteExpiredMessage = internalMutation({
       });
       return;
     }
-    if (message.storageId) await ctx.storage.delete(message.storageId);
     const reads = await ctx.db
       .query('groupMessageReads')
       .withIndex('by_message_user', (query) => query.eq('messageId', messageId))
@@ -1372,6 +1352,7 @@ export const deleteExpiredMessage = internalMutation({
       .collect();
     await Promise.all([...reads, ...reactions].map((row) => ctx.db.delete(row._id)));
     await ctx.db.delete(messageId);
+    if (message.storageId) await deleteStorageIfUnused(ctx, message.storageId);
   },
 });
 

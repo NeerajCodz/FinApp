@@ -299,7 +299,6 @@ async function relatedTransactionData(
             avatarId: person.avatarId,
             gender: person.gender,
             avatarUrl: await avatarUrlForUser(ctx, person),
-            avatarStorageId: person.avatarStorageId,
           }
         : null;
     }),
