@@ -8,6 +8,7 @@ import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { mutation, query, type MutationCtx, type QueryCtx } from '../_generated/server';
 import { getOptionalUser, requireUser } from '../shared/auth';
+import { deleteStorageIfUnused, storageInUse } from '../shared/storage';
 import { recordSyncChange } from '../sync/common';
 import { trackUpload } from '../admin/usage';
 
@@ -97,12 +98,13 @@ export const attach = mutation({
       return existing._id;
     }
     const transaction = await ownedTransaction(ctx, user._id, args.transactionId);
+    if (await storageInUse(ctx, args.storageId)) throw new Error('INSUFFICIENT_PERMISSION');
     const metadata = await ctx.db.system.get('_storage', args.storageId);
     if (!metadata) throw new Error('UPLOAD_NOT_FOUND');
     const mimeType = acceptedAttachmentType(metadata.contentType ?? args.mimeType);
     const size = metadata.size;
     if (!mimeType || !(size > 0) || size > transactionAttachmentLimits.maxBytes) {
-      await ctx.storage.delete(args.storageId);
+      await deleteStorageIfUnused(ctx, args.storageId);
       throw new Error(!mimeType ? 'UNSUPPORTED_FILE_TYPE' : 'FILE_TOO_LARGE');
     }
     const current = await ctx.db
@@ -164,8 +166,8 @@ export const remove = mutation({
     if (row.ownerId !== user._id) throw new Error('INSUFFICIENT_PERMISSION');
     const now = Date.now();
     await recordSyncChange(ctx, user._id, 'receipts', String(row._id), now, undefined, now);
-    if (await ctx.db.system.get('_storage', row.storageId)) await ctx.storage.delete(row.storageId);
     await ctx.db.delete(row._id);
+    await deleteStorageIfUnused(ctx, row.storageId);
     return null;
   },
 });

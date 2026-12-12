@@ -10,9 +10,11 @@ import { ArrowRight, Bell, MessageCircle, Search, UsersRound, UserPlus, X } from
 import { Button, Input } from '@finapp/ui/web';
 import {
   FinanceEmptyState,
+  OfflineStateNotice,
   SocialPersonCard,
   SocialSection,
   SocialStat,
+  resolveOnlineQueryState,
   type SocialProfileSummary,
 } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -55,7 +57,7 @@ const timeAgo = (timestamp: number) => {
 
 export default function PeoplePage() {
   const router = useRouter();
-  const { userId, isConnected } = useBrowserSync();
+  const { userId, isConnected, retryNow } = useBrowserSync();
   const searchRef = React.useRef<HTMLInputElement>(null);
   const [requestsOpen, setRequestsOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
@@ -106,6 +108,21 @@ export default function PeoplePage() {
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
+  const searchResults = (results ?? []).filter((person) => person.id !== userId);
+  const searchState = resolveOnlineQueryState({
+    isConnected,
+    data: results,
+    isEmpty: (rows) => rows.filter((person) => person.id !== userId).length === 0,
+  });
+  const friendsState = resolveOnlineQueryState({ isConnected, data: friends });
+  const suggestionsState = resolveOnlineQueryState({ isConnected, data: suggestions });
+  const conversationsState = resolveOnlineQueryState({ isConnected, data: conversations });
+  const requestsState = resolveOnlineQueryState({
+    isConnected,
+    data: requests,
+    isEmpty: (value) => value.incoming.length === 0 && value.outgoing.length === 0,
+  });
+  const invitationsState = resolveOnlineQueryState({ isConnected, data: invitations });
 
   React.useEffect(() => {
     if (!requestsOpen) return;
@@ -348,29 +365,36 @@ export default function PeoplePage() {
       <div className="people-dashboard">
         <div className="people-main-column">
           {query.trim().length >= 2 && (
-            <SocialSection title="Search results" count={results?.length ?? 0}>
-              {results === undefined ? (
+            <SocialSection
+              title="Search results"
+              count={isConnected && results ? searchResults.length : undefined}
+            >
+              {searchState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to search for people by username."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : searchState === 'loading' ? (
                 <p role="status" className="finance-muted">
                   Searching people…
                 </p>
-              ) : results.length ? (
+              ) : searchState === 'ready' ? (
                 <div className="people-card-grid people-card-grid--search">
-                  {results
-                    .filter((person) => person.id !== userId)
-                    .map((profile) => {
-                      const { incoming, outgoing } = requestFor(profile);
-                      return (
-                        <SocialPersonCard
-                          key={profile.id}
-                          profile={profile}
-                          href={profileHref(profile)}
-                          detail={
-                            incoming ? 'Wants to connect' : outgoing ? 'Request pending' : undefined
-                          }
-                          action={relationshipAction(profile, incoming, outgoing)}
-                        />
-                      );
-                    })}
+                  {searchResults.map((profile) => {
+                    const { incoming, outgoing } = requestFor(profile);
+                    return (
+                      <SocialPersonCard
+                        key={profile.id}
+                        profile={profile}
+                        href={profileHref(profile)}
+                        detail={
+                          incoming ? 'Wants to connect' : outgoing ? 'Request pending' : undefined
+                        }
+                        action={relationshipAction(profile, incoming, outgoing)}
+                      />
+                    );
+                  })}
                 </div>
               ) : (
                 <FinanceEmptyState
@@ -386,20 +410,26 @@ export default function PeoplePage() {
           {filter === 'all' || filter === 'friends' ? (
             <SocialSection
               title="Friends"
-              count={friends?.length ?? 0}
+              count={isConnected && friends ? friends.length : undefined}
               action={
-                friends && friends.length > 5 ? (
+                friendsState === 'ready' && friends && friends.length > 5 ? (
                   <Link href="#friends" className="people-see-all">
                     See all
                   </Link>
                 ) : undefined
               }
             >
-              {friends === undefined ? (
+              {friendsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to load your friends list."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : friendsState === 'loading' ? (
                 <p role="status" className="finance-muted">
                   Loading friends…
                 </p>
-              ) : filteredFriends.length ? (
+              ) : friendsState === 'ready' && filteredFriends.length ? (
                 <div className="people-card-grid" id="friends">
                   {filteredFriends.slice(0, filter === 'all' ? 6 : undefined).map((profile) => (
                     <SocialPersonCard
@@ -411,7 +441,7 @@ export default function PeoplePage() {
                     />
                   ))}
                 </div>
-              ) : friends.length ? (
+              ) : friendsState === 'ready' ? (
                 <FinanceEmptyState
                   kind="search"
                   title="No friends match that search."
@@ -441,7 +471,7 @@ export default function PeoplePage() {
           {filter === 'all' || filter === 'friends' ? (
             <SocialSection
               title="People you may know"
-              count={suggestions?.length ?? 0}
+              count={isConnected && suggestions ? suggestions.length : undefined}
               action={
                 <Link
                   href="#people-search"
@@ -455,11 +485,17 @@ export default function PeoplePage() {
                 </Link>
               }
             >
-              {suggestions === undefined ? (
+              {suggestionsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to see people you may know."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : suggestionsState === 'loading' ? (
                 <p role="status" className="finance-muted">
                   Finding people from your mutual connections…
                 </p>
-              ) : sortedSuggestions.length ? (
+              ) : suggestionsState === 'ready' ? (
                 <div className="people-card-grid">
                   {sortedSuggestions.map((profile) => {
                     const { incoming, outgoing } = requestFor(profile);
@@ -488,50 +524,58 @@ export default function PeoplePage() {
           {filter === 'all' || filter === 'messages' ? (
             <SocialSection
               title="Recent conversations"
-              count={conversations?.length ?? 0}
+              count={isConnected && conversations ? conversations.length : undefined}
               action={
-                conversations && conversations.length > 5 ? (
+                conversationsState === 'ready' && conversations && conversations.length > 5 ? (
                   <Link href="#recent-conversations" className="people-see-all">
                     See all
                   </Link>
                 ) : undefined
               }
             >
-              {conversations === undefined ? (
+              {conversationsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to load recent conversations."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : conversationsState === 'loading' ? (
                 <p role="status" className="finance-muted">
                   Loading conversations…
                 </p>
-              ) : conversations.length ? (
+              ) : conversationsState === 'ready' ? (
                 <div className="people-conversation-list" id="recent-conversations">
-                  {conversations.slice(0, filter === 'all' ? 4 : undefined).map((conversation) => (
-                    <SocialPersonCard
-                      key={conversation.id}
-                      profile={{
-                        id: conversation.userId,
-                        username: conversation.username,
-                        displayName: conversation.displayName ?? 'Finapp user',
-                        avatarId: conversation.avatarId,
-                        avatarUrl: conversation.avatarUrl,
-                      }}
-                      href={profileHref(conversation)}
-                      detail={
-                        conversation.lastMessage
-                          ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text}`
-                          : 'Start the conversation'
-                      }
-                      action={
-                        <Link
-                          className="finance-secondary-action"
-                          href={`/messages/${encodeURIComponent(String(conversation.id))}`}
-                        >
-                          {conversation.unreadCount
-                            ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
-                            : 'Open'}{' '}
-                          <ArrowRight size={15} aria-hidden="true" />
-                        </Link>
-                      }
-                    />
-                  ))}
+                  {(conversations ?? [])
+                    .slice(0, filter === 'all' ? 4 : undefined)
+                    .map((conversation) => (
+                      <SocialPersonCard
+                        key={conversation.id}
+                        profile={{
+                          id: conversation.userId,
+                          username: conversation.username,
+                          displayName: conversation.displayName ?? 'Finapp user',
+                          avatarId: conversation.avatarId,
+                          avatarUrl: conversation.avatarUrl,
+                        }}
+                        href={profileHref(conversation)}
+                        detail={
+                          conversation.lastMessage
+                            ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text}`
+                            : 'Start the conversation'
+                        }
+                        action={
+                          <Link
+                            className="finance-secondary-action"
+                            href={`/messages/${encodeURIComponent(String(conversation.id))}`}
+                          >
+                            {conversation.unreadCount
+                              ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
+                              : 'Open'}{' '}
+                            <ArrowRight size={15} aria-hidden="true" />
+                          </Link>
+                        }
+                      />
+                    ))}
                 </div>
               ) : (
                 <FinanceEmptyState
@@ -551,9 +595,12 @@ export default function PeoplePage() {
               <UsersRound size={18} aria-hidden="true" /> Network overview
             </h2>
             <div className="people-overview-stats">
-              <SocialStat label="Friends" value={friends?.length ?? '—'} />
-              <SocialStat label="Pending" value={requests ? pendingCount : '—'} />
-              <SocialStat label="People" value={friends && requests ? peopleCount : '—'} />
+              <SocialStat label="Friends" value={isConnected && friends ? friends.length : '—'} />
+              <SocialStat label="Pending" value={isConnected && requests ? pendingCount : '—'} />
+              <SocialStat
+                label="People"
+                value={isConnected && friends && requests ? peopleCount : '—'}
+              />
             </div>
           </section>
 
@@ -562,7 +609,7 @@ export default function PeoplePage() {
               <h2>
                 <MessageCircle size={18} aria-hidden="true" /> Recent messages
               </h2>
-              {conversations && conversations.length > 3 && (
+              {conversationsState === 'ready' && conversations && conversations.length > 3 && (
                 <button
                   type="button"
                   className="people-see-all"
@@ -572,13 +619,19 @@ export default function PeoplePage() {
                 </button>
               )}
             </div>
-            {conversations === undefined ? (
+            {conversationsState === 'offline' ? (
+              <OfflineStateNotice
+                description="Connect to the internet to load recent messages."
+                onRetry={retryNow}
+                compact
+              />
+            ) : conversationsState === 'loading' ? (
               <p className="finance-muted" role="status">
                 Loading conversations…
               </p>
-            ) : conversations.length ? (
+            ) : conversationsState === 'ready' ? (
               <div className="people-sidebar-conversations">
-                {conversations.slice(0, 3).map((conversation) => (
+                {(conversations ?? []).slice(0, 3).map((conversation) => (
                   <Link
                     key={conversation.id}
                     href={`/messages/${encodeURIComponent(String(conversation.id))}`}
@@ -658,13 +711,23 @@ export default function PeoplePage() {
             )}
             <SocialSection
               title="Friend requests"
-              count={(requests?.incoming.length ?? 0) + (requests?.outgoing.length ?? 0)}
+              count={
+                isConnected && requests
+                  ? requests.incoming.length + requests.outgoing.length
+                  : undefined
+              }
             >
-              {requests === undefined ? (
+              {requestsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to view friend requests."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : requestsState === 'loading' ? (
                 <p role="status" className="finance-muted">
                   Loading requests…
                 </p>
-              ) : requests.incoming.length || requests.outgoing.length ? (
+              ) : requestsState === 'ready' && requests ? (
                 <div className="people-card-grid people-card-grid--requests">
                   {requests.incoming.map((row) => (
                     <SocialPersonCard
@@ -694,16 +757,21 @@ export default function PeoplePage() {
                 />
               )}
             </SocialSection>
-            <SocialSection title="Group invitations" count={invitations?.length ?? 0}>
-              {!isConnected ? (
-                <p role="status" className="finance-muted">
-                  Connect to the internet to view invitations.
-                </p>
-              ) : invitations === undefined ? (
+            <SocialSection
+              title="Group invitations"
+              count={isConnected && invitations ? invitations.length : undefined}
+            >
+              {invitationsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to view group invitations."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : invitationsState === 'loading' ? (
                 <p role="status" className="finance-muted">
                   Loading invitations…
                 </p>
-              ) : invitations.length ? (
+              ) : invitationsState === 'ready' && invitations ? (
                 invitations.map((invite) => (
                   <article className="people-group-invitation" key={invite.id}>
                     <strong>

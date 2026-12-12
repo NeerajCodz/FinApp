@@ -27,7 +27,7 @@ export default function GroupBalancesPage() {
   const ledger = useGroupLedger(routeId);
   const { userId, isConnected, group, groupId, cloudGroupId, members, balances, currency } = ledger;
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
 

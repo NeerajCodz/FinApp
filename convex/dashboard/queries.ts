@@ -22,22 +22,30 @@ export const summary = query({
     )
       throw new Error('INVALID_DATE_RANGE');
     const currency = user.defaultCurrency ?? 'INR';
-    const transactions = await ctx.db
-      .query('transactions')
-      .withIndex('by_owner_occurredAt', (q) => q.eq('ownerId', user._id))
-      .order('desc')
-      .collect();
+    const [windowTransactions, recent] = await Promise.all([
+      ctx.db
+        .query('transactions')
+        .withIndex('by_owner_occurredAt', (q) =>
+          q.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
+        )
+        .collect(),
+      ctx.db
+        .query('transactions')
+        .withIndex('by_owner_occurredAt', (q) => q.eq('ownerId', user._id))
+        .order('desc')
+        .filter((q) =>
+          q.and(q.eq(q.field('status'), 'posted'), q.eq(q.field('deletedAt'), undefined)),
+        )
+        .take(4),
+    ]);
     let incomeMinor = 0n;
     let spentMinor = 0n;
     const chart = Array<number>(8).fill(0);
-    const recent = [];
-    for (const transaction of transactions) {
-      if (transaction.status !== 'posted' || transaction.deletedAt !== undefined) continue;
-      if (recent.length < 4) recent.push(transaction);
+    for (const transaction of windowTransactions) {
       if (
-        transaction.currency !== currency ||
-        transaction.occurredAt < startAt ||
-        transaction.occurredAt >= endAt
+        transaction.status !== 'posted' ||
+        transaction.deletedAt !== undefined ||
+        transaction.currency !== currency
       )
         continue;
       if (transaction.type === 'income') incomeMinor += transaction.amountMinor;
@@ -61,14 +69,17 @@ export const frequentPeople = query({
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
     if (!user) return [];
-    const memberships = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_user', (q) => q.eq('userId', user._id))
-      .collect();
-    const accounts = await ctx.db
-      .query('accounts')
-      .withIndex('by_owner', (q) => q.eq('ownerId', user._id))
-      .collect();
+    const [memberships, accounts] = await Promise.all([
+      ctx.db
+        .query('groupMembers')
+        .withIndex('by_user', (q) => q.eq('userId', user._id))
+        .collect(),
+      ctx.db
+        .query('accounts')
+        .withIndex('by_owner', (q) => q.eq('ownerId', user._id))
+        .collect(),
+    ]);
+    if (memberships.length === 0) return [];
     const excludedAccountIds = new Set(
       accounts
         .filter(
@@ -79,41 +90,59 @@ export const frequentPeople = query({
           ...(account.clientId ? [account.clientId] : []),
         ]),
     );
-    const people = new Map<string, { count: number; amountMinor: bigint }>();
+    const groups = await Promise.all(
+      memberships.map((membership) => ctx.db.get(membership.groupId)),
+    );
+    const activeGroups = groups.filter(
+      (group): group is NonNullable<typeof group> =>
+        group !== null && group.archivedAt === undefined,
+    );
+    if (activeGroups.length === 0) return [];
     const since = Date.now() - 90 * 86_400_000;
-    for (const membership of memberships) {
-      const group = await ctx.db.get(membership.groupId);
-      if (!group || group.archivedAt !== undefined) continue;
-      const transactions = await ctx.db
-        .query('transactions')
-        .withIndex('by_group_occurredAt', (q) =>
-          q.eq('groupId', membership.groupId).gte('occurredAt', since),
-        )
-        .order('desc')
-        .take(12);
-      for (const transaction of transactions) {
-        if (
-          transaction.type !== 'expense' ||
-          transaction.status !== 'posted' ||
-          transaction.deletedAt !== undefined ||
-          transaction.currency !== (user.defaultCurrency ?? 'INR') ||
-          (transaction.ownerId === user._id &&
-            excludedAccountIds.has(String(transaction.accountId)))
-        )
-          continue;
-        const participants = await ctx.db
+    const currency = user.defaultCurrency ?? 'INR';
+    const groupTransactions = await Promise.all(
+      activeGroups.map((group) =>
+        ctx.db
+          .query('transactions')
+          .withIndex('by_group_occurredAt', (q) =>
+            q.eq('groupId', group._id).gte('occurredAt', since),
+          )
+          .order('desc')
+          .take(12),
+      ),
+    );
+    const qualifyingTransactions = groupTransactions
+      .flat()
+      .filter(
+        (transaction) =>
+          transaction.type === 'expense' &&
+          transaction.status === 'posted' &&
+          transaction.deletedAt === undefined &&
+          transaction.currency === currency &&
+          !(
+            transaction.ownerId === user._id &&
+            excludedAccountIds.has(String(transaction.accountId))
+          ),
+      );
+    if (qualifyingTransactions.length === 0) return [];
+    const participantLists = await Promise.all(
+      qualifyingTransactions.map((transaction) =>
+        ctx.db
           .query('expenseParticipants')
           .withIndex('by_transaction', (q) => q.eq('transactionId', transaction._id))
-          .collect();
-        if (!participants.some((participant) => participant.userId === user._id)) continue;
-        for (const participant of participants) {
-          if (participant.userId === user._id) continue;
-          const id = String(participant.userId);
-          const current = people.get(id) ?? { count: 0, amountMinor: 0n };
-          current.count += 1;
-          current.amountMinor += participant.amountMinor;
-          people.set(id, current);
-        }
+          .collect(),
+      ),
+    );
+    const people = new Map<string, { count: number; amountMinor: bigint }>();
+    for (const participants of participantLists) {
+      if (!participants.some((participant) => participant.userId === user._id)) continue;
+      for (const participant of participants) {
+        if (participant.userId === user._id) continue;
+        const id = String(participant.userId);
+        const current = people.get(id) ?? { count: 0, amountMinor: 0n };
+        current.count += 1;
+        current.amountMinor += participant.amountMinor;
+        people.set(id, current);
       }
     }
     const ranked = [...people.entries()]

@@ -135,6 +135,85 @@ describe('privacy preferences', () => {
     expect(found).toEqual(['bozz']);
   });
 
+  it('enforces discoverability in mcp.searchPeople on prefix queries while allowing exact username lookups', async () => {
+    const { t, bob } = await fixture();
+    const { privateId, privateSession } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const privateId = await ctx.db.insert('users', {
+        email: 'alice_private@example.com',
+        username: 'alice_private',
+        displayName: 'Alice Private',
+        emailVerificationTime: now,
+      });
+      await ctx.db.insert('users', {
+        email: 'alpha_public@example.com',
+        username: 'alpha_public',
+        displayName: 'Alpha Public',
+        emailVerificationTime: now,
+      });
+      const privateSession = await ctx.db.insert('authSessions', {
+        userId: privateId,
+        expirationTime: now + 86_400_000,
+      });
+      return { privateId, privateSession };
+    });
+
+    const alicePrivate = t.withIdentity({ subject: `${privateId}|${privateSession}` });
+    await alicePrivate.mutation(api.security.updatePrivacy, { discoverable: false });
+
+    const prefixResults = await bob.query(api.mcp.searchPeople, { query: 'al' });
+    expect(prefixResults.map((person) => person.username)).toEqual(['alice', 'alpha_public']);
+
+    const exactResults = await bob.query(api.mcp.searchPeople, { query: 'alice_private' });
+    expect(exactResults.map((person) => person.username)).toEqual(['alice_private']);
+  });
+
+  it('continues mcp.searchPeople past more than 20 hidden accounts to return discoverable matches', async () => {
+    const { t, alice, bob } = await fixture();
+    await bob.mutation(api.security.updatePrivacy, { discoverable: false });
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < 30; index++) {
+        const username = `bo_hidden_${String(index).padStart(2, '0')}`;
+        const userId = await ctx.db.insert('users', {
+          email: `${username}@example.com`,
+          username,
+          displayName: username,
+          emailVerificationTime: now,
+        });
+        await ctx.db.insert('userSettings', {
+          userId,
+          currency: 'USD',
+          timezone: 'UTC',
+          firstDayOfWeek: 1,
+          financialMonthStart: 1,
+          language: 'en',
+          appearance: 'system',
+          notificationPreferences: {},
+          appLockPreferences: {},
+          updatedAt: now,
+          discoverable: false,
+        });
+      }
+      await ctx.db.insert('users', {
+        email: 'bo_deleted@example.com',
+        username: 'bo_deleted',
+        displayName: 'Deleted User',
+        emailVerificationTime: now,
+        deletedAt: now,
+      });
+      await ctx.db.insert('users', {
+        email: 'bo_visible@example.com',
+        username: 'bo_visible',
+        displayName: 'Visible User',
+        emailVerificationTime: now,
+      });
+    });
+
+    const results = await alice().query(api.mcp.searchPeople, { query: 'bo' });
+    expect(results.map((person) => person.username)).toEqual(['bo_visible']);
+  });
+
   it('refuses friend requests when they are turned off', async () => {
     const { ids, alice, bob } = await fixture();
     await bob.mutation(api.security.updatePrivacy, { friendRequests: 'nobody' });

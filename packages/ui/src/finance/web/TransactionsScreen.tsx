@@ -12,25 +12,12 @@ import {
 import { Button, CustomSelect } from '@finapp/ui/web';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
-import type { TransactionType } from '../types';
+import type { TransactionTableItem } from '../types';
 import styles from './Transactions.module.css';
 import { compareTransactionAmounts } from '../transactionComparison';
 import { FinanceEmptyState } from './FinanceEmptyState';
 
-export type TransactionTableItem = {
-  id: string;
-  title: string;
-  note?: string;
-  merchant?: string;
-  category: string;
-  categoryIcon?: string;
-  account?: string;
-  destination?: string;
-  date: string;
-  amountMinor: bigint;
-  currency: string;
-  type: TransactionType;
-};
+export type { TransactionTableItem };
 export function TransactionTable({
   items,
   compact = false,
