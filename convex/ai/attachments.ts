@@ -19,7 +19,7 @@ import { requireUser } from '../shared/auth';
 import { attachmentRetentionMs } from '../shared/finaiSettings';
 import { finaiAttachmentLimits } from './config';
 import { aiError } from './errors';
-import { storageInUse } from './receipts';
+import { storageInUse } from '../shared/storage';
 import { loadFinaiSettings } from './settings';
 import { trackUpload } from '../admin/usage';
 

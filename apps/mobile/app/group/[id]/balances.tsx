@@ -31,7 +31,7 @@ export default function BalancesScreen() {
   const { group, members, ledger, error, loading, refreshing, retry, userId } = useGroupLedger(id);
   const cloudGroupId = String(group?.cloudId ?? group?._id ?? '');
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const balance = userId ? (ledger?.balances[userId] ?? 0n) : 0n;

@@ -261,10 +261,7 @@ export const financeTools: ToolFactory = (client) => [
     idempotent: true,
     widget: 'transactions.bulk',
     input: {
-      batchMutationId: z
-        .string()
-        .uuid()
-        .describe('Stable UUID for this batch; reuse it on retries.'),
+      batchMutationId: z.uuid().describe('Stable UUID for this batch; reuse it on retries.'),
       transactions: z
         .array(
           z.object({
@@ -318,10 +315,7 @@ export const financeTools: ToolFactory = (client) => [
     idempotent: true,
     widget: 'transactions.bulk',
     input: {
-      batchMutationId: z
-        .string()
-        .uuid()
-        .describe('Stable UUID for this batch; reuse it on retries.'),
+      batchMutationId: z.uuid().describe('Stable UUID for this batch; reuse it on retries.'),
       transactions: z
         .array(
           z.object({
@@ -384,10 +378,7 @@ export const financeTools: ToolFactory = (client) => [
     idempotent: true,
     widget: 'transactions.bulk',
     input: {
-      batchMutationId: z
-        .string()
-        .uuid()
-        .describe('Stable UUID for this batch; reuse it on retries.'),
+      batchMutationId: z.uuid().describe('Stable UUID for this batch; reuse it on retries.'),
       transactionIds: z.array(docId('Transaction')).min(1).max(25),
       confirm: confirm('move these transactions to Trash'),
     },

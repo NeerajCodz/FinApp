@@ -14,6 +14,22 @@ bun install --frozen-lockfile
 
 These commands match `.github/workflows/ci.yml` and `package.json`.
 
+### Backend Pre-Deploy Verification (`Deploy Convex`)
+
+Run the same checks executed by the isolated `verify` job in `.github/workflows/convex-deploy.yml` before pushing or merging Convex backend changes:
+
+```sh
+bun run version:check
+bun run typecheck:mobile
+bun run test:convex
+bunx convex codegen --system-udfs --dry-run --typecheck disable
+```
+
+- `bun run version:check`: Verifies all workspace and generated version files match `version.json`.
+- `bun run typecheck:mobile`: Typechecks `apps/mobile` and `convex/**/*.ts` (via `apps/mobile/tsconfig.json`).
+- `bun run test:convex`: Runs all Convex backend test suites in `tests/convex/` through `apps/mobile/vitest.config.ts`.
+- `bunx convex codegen --system-udfs --dry-run --typecheck disable`: Validates Convex function and schema codegen without requiring production deploy credentials.
+
 ### Full validation suite
 
 Runs version consistency, typecheck, tests, lint, formatting, and Expo doctor:

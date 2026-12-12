@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
       - name: Versions match version.json
         run: bun run version:check
@@ -43,6 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
       - name: Typecheck workspaces
         run: bun run typecheck
@@ -51,6 +55,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
       - name: Lint workspaces
         run: bun run lint
@@ -63,6 +69,8 @@ jobs:
         workspace: [apps/mobile, apps/web, apps/ui]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
       - name: Run tests (${{ matrix.workspace }})
         run: bun run --cwd ${{ matrix.workspace }} test
@@ -83,6 +91,8 @@ jobs:
             convex_url: ''
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
       - name: Cache Next.js build (${{ matrix.app }})
         uses: actions/cache@v4

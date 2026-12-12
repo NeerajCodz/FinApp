@@ -5,6 +5,16 @@
   padding-bottom: 2px;
 }
 
+.filters[data-offline] {
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+}
+
+.filters button:disabled {
+  cursor: default;
+}
+
 .filters button {
   display: inline-flex;
   flex: none;

@@ -604,7 +604,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         }
       });
     };
-    const unsubscribe = subscribeLocalData(userId, refresh);
+    const unsubscribe = subscribeLocalData(userId, refresh, ['syncStatus']);
     refresh();
     return () => {
       active = false;
@@ -1050,7 +1050,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         running = false;
       })();
     };
-    const unsubscribe = subscribeLocalData(userId, refresh);
+    const unsubscribe = subscribeLocalData(userId, refresh, ['settings', 'recurringRule']);
     const foreground = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
     });
