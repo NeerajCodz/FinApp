@@ -75,31 +75,10 @@
   width: min(280px, 34vw);
   min-width: 0;
   min-height: 44px;
-  align-items: center;
   gap: 10px;
-  border: 1px solid var(--finapp-border-subtle);
   border-radius: 12px;
   padding: 0 13px;
   background: var(--finapp-card);
-  color: var(--finapp-foreground-subtle);
-}
-
-.searchBox:focus-within {
-  border-color: var(--finapp-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--finapp-primary) 20%, transparent);
-}
-
-.searchBox input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--finapp-foreground);
-  font: inherit;
-}
-
-.searchBox input::placeholder {
   color: var(--finapp-foreground-subtle);
 }
 

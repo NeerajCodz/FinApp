@@ -25,7 +25,12 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { Avatar, Sheet, SkipLink } from '@finapp/ui/web';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
-import { FinanceBrand, FinanceWorkspace, MobileFinanceNav } from '@finapp/ui/finance';
+import {
+  FinanceBrand,
+  FinanceWorkspace,
+  MobileFinanceNav,
+  useChromeScrollPadding,
+} from '@finapp/ui/finance';
 import {
   desktopSidebarNavigation,
   mobileTabNavigation,
@@ -128,6 +133,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
   const unreadChats = useUnreadChatCount();
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   useSessionLabel(isAuthenticated);
+  useChromeScrollPadding();
   const openQuickAdd = useCallback(() => setQuickAddOpen(true), []);
   const closeQuickAdd = useCallback(() => setQuickAddOpen(false), []);
   useEffect(() => {
