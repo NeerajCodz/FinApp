@@ -1243,4 +1243,273 @@ describe('local financial repository', () => {
       id: 'a',
     });
   });
+
+  it('notifies only matching entity and syncStatus subscribers on single-entity local writes', async () => {
+    const userId = 'user-mobile-scoped-notify';
+    const reads: repo.LocalEntity[] = [];
+    const entities: repo.LocalEntity[] = [
+      'notification',
+      'category',
+      'transaction',
+      'account',
+      'budget',
+      'goal',
+      'recurringRule',
+      'settings',
+    ];
+    let syncStatusCalls = 0;
+    let wildcardCalls = 0;
+    const pendingReads: Promise<unknown>[] = [];
+
+    const unsubscribes = [
+      ...entities.map((entity) =>
+        repo.subscribeLocalData(userId, () => {
+          reads.push(entity);
+          pendingReads.push(repo.readLocal(userId, entity));
+        }, [entity]),
+      ),
+      repo.subscribeLocalData(userId, () => {
+        syncStatusCalls += 1;
+      }, ['syncStatus']),
+      repo.subscribeLocalData(userId, () => {
+        wildcardCalls += 1;
+      }),
+    ];
+
+    try {
+      await repo.putLocalNotification(userId, 'due-1', {
+        type: 'recurring',
+        title: 'Rent due',
+        createdAt: 1000,
+      });
+      await Promise.all(pendingReads);
+      expect(reads).toEqual(['notification']);
+      expect(syncStatusCalls).toBe(0);
+      expect(wildcardCalls).toBe(1);
+
+      reads.length = 0;
+      pendingReads.length = 0;
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'category',
+        { id: 'cat-scoped-1', name: 'Groceries' },
+        createOutboxEntry('category.create', { name: 'Groceries' }, 'mobile-scoped-cat-1'),
+      );
+      await Promise.all(pendingReads);
+      expect(reads).toEqual(['category']);
+      expect(syncStatusCalls).toBe(1);
+      expect(wildcardCalls).toBe(2);
+    } finally {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    }
+  });
+
+  it('includes relatedRecords and removedRecords scopes on applyLocalMutationAndEnqueue', async () => {
+    const userId = 'user-mobile-scoped-related';
+    const fired: repo.LocalChangeScope[] = [];
+    const scopes: repo.LocalChangeScope[] = [
+      'transaction',
+      'expensePayer',
+      'expenseParticipant',
+      'account',
+      'syncStatus',
+    ];
+    const unsubscribes = scopes.map((scope) =>
+      repo.subscribeLocalData(userId, () => fired.push(scope), [scope]),
+    );
+
+    try {
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'transaction',
+        {
+          id: 'txn-mobile-split-1',
+          accountId: 'acc-1',
+          occurredAt: 100,
+          amountMinor: 100n,
+          status: 'posted',
+        },
+        createOutboxEntry(
+          'group.updateExpense',
+          { transactionId: 'txn-mobile-split-1' },
+          'mobile-scoped-split-1',
+        ),
+        [
+          {
+            entityType: 'expensePayer',
+            record: {
+              transactionId: 'txn-mobile-split-1',
+              memberId: 'alice',
+              amountMinor: 100n,
+            },
+          },
+        ],
+        false,
+        [
+          {
+            entityType: 'expenseParticipant',
+            record: {
+              transactionId: 'txn-mobile-split-1',
+              memberId: 'bob',
+              amountMinor: 50n,
+            },
+          },
+        ],
+      );
+      expect(fired).toEqual(['transaction', 'expensePayer', 'expenseParticipant', 'syncStatus']);
+    } finally {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    }
+  });
+
+  it('invokes recurring notification subscribers only for settings and recurringRule writes', async () => {
+    const userId = 'user-mobile-recurring-scope';
+    let reconcileCalls = 0;
+    const unsubscribe = repo.subscribeLocalData(userId, () => {
+      reconcileCalls += 1;
+    }, ['settings', 'recurringRule']);
+
+    try {
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'transaction',
+        {
+          id: 'txn-no-reconcile',
+          accountId: 'acc-1',
+          occurredAt: 100,
+          amountMinor: 50n,
+          status: 'posted',
+        },
+        createOutboxEntry('transaction.create', { amountMinor: 50n }, 'no-reconcile-txn'),
+      );
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'account',
+        { id: 'acc-no-reconcile', name: 'Wallet' },
+        createOutboxEntry('account.create', { name: 'Wallet' }, 'no-reconcile-acc'),
+      );
+      expect(reconcileCalls).toBe(0);
+
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'settings',
+        { id: 'cloud', notificationPreferences: { recurring: true } },
+        createOutboxEntry(
+          'settings.update',
+          { notificationPreferences: { recurring: true } },
+          'reconcile-settings',
+        ),
+      );
+      expect(reconcileCalls).toBe(1);
+
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'recurringRule',
+        { id: 'rule-1', title: 'Rent' },
+        createOutboxEntry('recurringRule.create', { title: 'Rent' }, 'reconcile-rule'),
+      );
+      expect(reconcileCalls).toBe(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('benchmarks scoped vs unscoped fan-out across 17 home-tab-like subscribers', async () => {
+    const userId = 'user-mobile-benchmark';
+    const homeEntities: repo.LocalEntity[] = [
+      'profile',
+      'settings',
+      'account',
+      'accountMember',
+      'category',
+      'transaction',
+      'group',
+      'groupMember',
+      'expensePayer',
+      'expenseParticipant',
+      'settlement',
+      'budget',
+      'goal',
+      'recurringRule',
+      'notification',
+    ];
+    for (const entityType of homeEntities) {
+      await repo.upsertCloudPage(
+        userId,
+        entityType,
+        Array.from({ length: 20 }, (_, index) => ({
+          _id: `${entityType}-${index}`,
+          id: `${entityType}-${index}`,
+          accountId: 'account-0',
+          memberId: `member-${index}`,
+          groupId: 'group-0',
+          transactionId: `transaction-${index}`,
+          occurredAt: index + 1,
+          createdAt: index + 1,
+          amountMinor: 100n,
+          status: 'posted',
+        })),
+      );
+    }
+
+    const runScenario = async (scoped: boolean) => {
+      let readCount = 0;
+      let pending: Promise<unknown>[] = [];
+      const unsubscribes = [
+        ...homeEntities.map((entity) =>
+          repo.subscribeLocalData(
+            userId,
+            () => {
+              readCount += 1;
+              pending.push(repo.readLocal(userId, entity));
+            },
+            scoped ? [entity] : ['*'],
+          ),
+        ),
+        repo.subscribeLocalData(
+          userId,
+          () => {
+            readCount += 1;
+            pending.push(repo.getLocalSyncStatus(userId));
+          },
+          scoped ? ['syncStatus'] : ['*'],
+        ),
+        repo.subscribeLocalData(
+          userId,
+          () => {
+            readCount += 1;
+            pending.push(repo.readLocal(userId, 'recurringRule'));
+          },
+          scoped ? ['settings', 'recurringRule'] : ['*'],
+        ),
+      ];
+      try {
+        const startedAt = performance.now();
+        for (let index = 0; index < 10; index += 1) {
+          pending = [];
+          await repo.applyLocalMutationAndEnqueue(
+            userId,
+            'category',
+            { id: `cat-bench-${index}`, name: `Category ${index}` },
+            createOutboxEntry(
+              'category.create',
+              { name: `Category ${index}` },
+              `mobile-bench-${scoped}-${index}`,
+            ),
+          );
+          await Promise.all(pending);
+        }
+        return { readCount, durationMs: performance.now() - startedAt };
+      } finally {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+      }
+    };
+
+    const unscoped = await runScenario(false);
+    const scoped = await runScenario(true);
+
+    expect(unscoped.readCount).toBe(170);
+    expect(scoped.readCount).toBe(20);
+    expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
+  });
 });

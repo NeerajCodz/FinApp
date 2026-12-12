@@ -12,12 +12,12 @@ import {
   HandCoins,
   History,
   House,
-  Landmark,
   CircleUserRound,
-  ListMusic,
+  List,
   Tags,
   Target,
   UsersRound,
+  Wallet,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -26,6 +26,11 @@ import { Avatar, Sheet } from '@finapp/ui/web';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
 import { FinanceBrand, FinanceWorkspace, MobileFinanceNav } from '@finapp/ui/finance';
+import {
+  desktopSidebarNavigation,
+  mobileTabNavigation,
+  type NavigationIconName,
+} from '@finapp/ui/navigation';
 import { quickAddActions } from '@finapp/ui/quick-add';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -48,41 +53,44 @@ type SidebarProfile = LocalRecord & {
 type SidebarSettings = LocalRecord & {
   usageMode?: UsageMode;
 };
+const navIcons: Record<NavigationIconName, LucideIcon> = {
+  house: House,
+  history: History,
+  list: List,
+  wallet: Wallet,
+  target: Target,
+  tags: Tags,
+  users: UsersRound,
+  calendarClock: CalendarClock,
+  bell: Bell,
+  chart: History,
+  trash: History,
+  user: CircleUserRound,
+};
+const navigation: NavItem[] = desktopSidebarNavigation.map((item) => ({
+  href: item.href,
+  label: item.label,
+  icon: navIcons[item.icon],
+}));
+const mobileNavigation: NavItem[] = mobileTabNavigation.map((item) => ({
+  href: item.href,
+  label: item.label,
+  icon: navIcons[item.icon],
+}));
+const groupsNavigation: NavItem = { href: '/groups', label: 'Groups', icon: UsersRound };
 const personalNavigation: NavItem[] = [
-  { href: '/dashboard', label: 'Home', icon: House },
-  { href: '/activity', label: 'Activity', icon: History },
-  { href: '/accounts', label: 'Accounts', icon: Landmark },
-  { href: '/goals', label: 'Goals', icon: Target },
-  { href: '/categories', label: 'Categories', icon: Tags },
-  { href: '/lists', label: 'Lists', icon: ListMusic },
-  { href: '/recurring', label: 'Recurring', icon: CalendarClock },
-  { href: '/network', label: 'People', icon: UsersRound },
-  { href: '/notifications', label: 'Notifications', icon: Bell },
+  navigation[0], navigation[1], navigation[3], navigation[4], navigation[5],
+  navigation[2], navigation[7], navigation[6], navigation[8],
 ];
 const sharedNavigation: NavItem[] = [
-  { href: '/dashboard', label: 'Home', icon: House },
-  { href: '/activity', label: 'Activity', icon: History },
-  { href: '/groups', label: 'Groups', icon: UsersRound },
-  { href: '/lists', label: 'Lists', icon: ListMusic },
-  { href: '/accounts', label: 'Accounts', icon: Landmark },
-  { href: '/goals', label: 'Goals', icon: Target },
-  { href: '/categories', label: 'Categories', icon: Tags },
-  { href: '/network', label: 'People', icon: UsersRound },
-  { href: '/recurring', label: 'Recurring', icon: CalendarClock },
-  { href: '/notifications', label: 'Notifications', icon: Bell },
+  navigation[0], navigation[1], groupsNavigation, ...navigation.slice(2),
 ];
-const personalMobileNavigation = [
-  { href: '/dashboard', label: 'Home', icon: House },
-  { href: '/activity', label: 'Activity', icon: History },
-  { href: '/accounts', label: 'Accounts', icon: Landmark },
-  { href: '/profile', label: 'Profile', icon: CircleUserRound },
-] satisfies NavItem[];
-const sharedMobileNavigation = [
-  { href: '/dashboard', label: 'Home', icon: House },
-  { href: '/activity', label: 'Activity', icon: History },
-  { href: '/groups', label: 'Groups', icon: UsersRound },
-  { href: '/profile', label: 'Profile', icon: CircleUserRound },
-] satisfies NavItem[];
+const personalMobileNavigation: NavItem[] = [
+  mobileNavigation[0], mobileNavigation[1], navigation[3], mobileNavigation[3],
+];
+const sharedMobileNavigation: NavItem[] = [
+  mobileNavigation[0], mobileNavigation[1], groupsNavigation, mobileNavigation[3],
+];
 /** People covers the hub and everything under it: people, groups, chats and profiles. */
 const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];
 const SHARED_QUICK_ADD_LABELS = new Set<QuickAddLabel>(['Split expense', 'Settlement']);

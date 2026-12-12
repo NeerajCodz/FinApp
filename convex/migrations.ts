@@ -2,6 +2,7 @@ import { internalMutation } from './_generated/server';
 import { v } from 'convex/values';
 import { advanceReadPointer, type ChatScope } from './shared/chat';
 import { foldBudgets } from './categories/fromBudgets';
+import { computeAccountBalanceMinor } from './accounts/balance';
 
 export const removeLegacyCategoryKind = internalMutation({
   args: { cursor: v.union(v.string(), v.null()) },
@@ -75,5 +76,36 @@ export const foldBudgetsIntoCategoryLimits = internalMutation({
       for (const line of result.log) console.log(`[foldBudgets] user ${String(user._id)}: ${line}`);
     }
     return { cursor: page.isDone ? null : page.continueCursor, done: page.isDone, ...totals };
+  },
+});
+
+/**
+ * Materializes `balanceMinor` on existing `accounts` from `openingBalanceMinor` plus all posted
+ * non-deleted transactions. Run until `done`:
+ * `npx convex run migrations:backfillAccountBalances '{"cursor":null}'`.
+ * Idempotent: accounts whose stored `balanceMinor` already matches are skipped without writes,
+ * and `updatedAt` / `syncChanges` are untouched so offline clients do not flag conflicts.
+ */
+export const backfillAccountBalances = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query('accounts').paginate({ numItems: 20, cursor });
+    let updated = 0;
+    let skipped = 0;
+    for (const account of page.page) {
+      const balanceMinor = await computeAccountBalanceMinor(ctx, account);
+      if (account.balanceMinor === balanceMinor) {
+        skipped += 1;
+        continue;
+      }
+      await ctx.db.patch(account._id, { balanceMinor });
+      updated += 1;
+    }
+    return {
+      cursor: page.isDone ? null : page.continueCursor,
+      done: page.isDone,
+      updated,
+      skipped,
+    };
   },
 });
