@@ -37,7 +37,12 @@ import {
   useTheme,
 } from '@finapp/ui/web';
 import { Illustration } from '@finapp/ui/illustrations';
-import { EntityColorPicker, EntityIconPicker } from '@finapp/ui/finance';
+import {
+  EntityColorPicker,
+  EntityIconPicker,
+  OfflineStateNotice,
+  resolveOnlineQueryState,
+} from '@finapp/ui/finance';
 import {
   isListShared,
   listRole,
@@ -45,6 +50,7 @@ import {
   type ListRole as Role,
 } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
+import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import {
   EmptyState,
   IconTile,
@@ -183,7 +189,9 @@ function MoreMenu({
 export function ListsIndexScreen() {
   const vars = useListVars();
   const router = useRouter();
-  const lists = useQuery(api.lists.queries.mine, {});
+  const { isConnected, retryNow } = useBrowserSync();
+  const lists = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
+  const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const trash = useMutation(api.lists.mutations.remove);
   const archive = useMutation(api.lists.lifecycle.archive);
   const removeForMe = useMutation(api.lists.lifecycle.removeForMe);
@@ -268,11 +276,16 @@ export function ListsIndexScreen() {
           {error}
         </p>
       ) : null}
-      {lists === undefined ? (
+      {listsState === 'offline' ? (
+        <OfflineStateNotice
+          description="Lists need an internet connection to load your personal and shared lists."
+          onRetry={retryNow}
+        />
+      ) : listsState === 'loading' ? (
         <section className={s.surface} role="status">
           Loading your lists…
         </section>
-      ) : visible.length ? (
+      ) : listsState === 'ready' && visible.length ? (
         <div className={s.directory}>
           {visible.map((list) => {
             const shared = isListShared(list);
@@ -372,7 +385,9 @@ export function ListsIndexScreen() {
 export function ArchivedListsScreen() {
   const vars = useListVars();
   const router = useRouter();
-  const lists = useQuery(api.lists.queries.archived, {});
+  const { isConnected, retryNow } = useBrowserSync();
+  const lists = useQuery(api.lists.queries.archived, isConnected ? {} : 'skip');
+  const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const unarchive = useMutation(api.lists.lifecycle.unarchive);
   const removeForMe = useMutation(api.lists.lifecycle.removeForMe);
   const [error, setError] = useState('');
@@ -388,11 +403,16 @@ export function ArchivedListsScreen() {
           {error}
         </p>
       ) : null}
-      {lists === undefined ? (
+      {listsState === 'offline' ? (
+        <OfflineStateNotice
+          description="Archived lists need an internet connection to load."
+          onRetry={retryNow}
+        />
+      ) : listsState === 'loading' ? (
         <section className={s.surface} role="status">
           Loading archived lists…
         </section>
-      ) : lists.length ? (
+      ) : listsState === 'ready' && lists ? (
         <div className={s.directory}>
           {lists.map((list) => (
             <div className={s.listRow} key={list.id}>
@@ -448,9 +468,15 @@ export function ArchivedListsScreen() {
 export function ListFormScreen({ listId }: { listId?: string }) {
   const vars = useListVars();
   const router = useRouter();
+  const { isConnected, retryNow } = useBrowserSync();
   const id = listId as ListId | undefined;
-  const list = useQuery(api.lists.queries.get, id ? { listId: id } : 'skip');
-  const transactions = useQuery(api.lists.queries.transactionsForPicker, {});
+  const list = useQuery(api.lists.queries.get, id && isConnected ? { listId: id } : 'skip');
+  const transactions = useQuery(
+    api.lists.queries.transactionsForPicker,
+    !id && isConnected ? {} : 'skip',
+  );
+  const listState = resolveOnlineQueryState({ isConnected, data: list });
+  const transactionsState = resolveOnlineQueryState({ isConnected, data: transactions });
   const createList = useMutation(api.lists.mutations.create);
   const updateList = useMutation(api.lists.mutations.update);
   const [name, setName] = useState('');
@@ -534,10 +560,22 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         : [...current, transactionId],
     );
 
-  if (id && list === undefined)
+  if (id && listState === 'offline')
     return (
       <main className={s.page} style={vars}>
-        <section className={s.surface}>Loading list…</section>
+        <PageHeading title="Edit list" back={() => router.back()} />
+        <OfflineStateNotice
+          description="Connect to the internet to load and edit this list."
+          onRetry={retryNow}
+        />
+      </main>
+    );
+  if (id && listState === 'loading')
+    return (
+      <main className={s.page} style={vars}>
+        <section className={s.surface} role="status">
+          Loading list…
+        </section>
       </main>
     );
   if (id && (!list || listRole(list) !== 'owner'))
@@ -663,8 +701,16 @@ export function ListFormScreen({ listId }: { listId?: string }) {
               onChangeText={setSearch}
             />
             <div className={s.transactionPicker}>
-              {transactions === undefined ? (
-                <span className={s.muted}>Loading transactions…</span>
+              {transactionsState === 'offline' ? (
+                <OfflineStateNotice
+                  description="Connect to the internet to choose transactions for this list."
+                  onRetry={retryNow}
+                  compact
+                />
+              ) : transactionsState === 'loading' ? (
+                <span className={s.muted} role="status">
+                  Loading transactions…
+                </span>
               ) : filteredTransactions.length ? (
                 filteredTransactions.map((item) => {
                   const selected = selectedIds.includes(item.id);
@@ -1268,7 +1314,12 @@ function AddTransactionsDialog({
   onClose: () => void;
 }) {
   const vars = useListVars();
-  const transactions = useQuery(api.lists.queries.transactionsForPicker, {});
+  const { isConnected, retryNow } = useBrowserSync();
+  const transactions = useQuery(
+    api.lists.queries.transactionsForPicker,
+    open && isConnected ? {} : 'skip',
+  );
+  const transactionsState = resolveOnlineQueryState({ isConnected, data: transactions });
   const addItems = useMutation(api.lists.mutations.addItems);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -1297,8 +1348,16 @@ function AddTransactionsDialog({
           onChangeText={setSearch}
         />
         <div className={s.transactionPicker}>
-          {transactions === undefined ? (
-            <span className={s.muted}>Loading transactions…</span>
+          {transactionsState === 'offline' ? (
+            <OfflineStateNotice
+              description="Connect to the internet to load transactions you can add."
+              onRetry={retryNow}
+              compact
+            />
+          ) : transactionsState === 'loading' ? (
+            <span className={s.muted} role="status">
+              Loading transactions…
+            </span>
           ) : filtered.length ? (
             filtered.map((item) => {
               const checked = selected.includes(item.id);
@@ -1379,8 +1438,13 @@ function AddTransactionsDialog({
 export function ListDetailScreen({ listId, linkToken }: { listId: string; linkToken?: string }) {
   const vars = useListVars();
   const router = useRouter();
+  const { isConnected, retryNow } = useBrowserSync();
   const id = listId as ListId;
-  const list = useQuery(api.lists.queries.get, { listId: id, ...(linkToken ? { linkToken } : {}) });
+  const list = useQuery(
+    api.lists.queries.get,
+    isConnected ? { listId: id, ...(linkToken ? { linkToken } : {}) } : 'skip',
+  );
+  const listState = resolveOnlineQueryState({ isConnected, data: list });
   const remove = useMutation(api.lists.mutations.remove);
   const leave = useMutation(api.lists.mutations.leave);
   const archive = useMutation(api.lists.lifecycle.archive);
@@ -1391,7 +1455,17 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
-  if (list === undefined)
+  if (listState === 'offline')
+    return (
+      <main className={s.page} style={vars}>
+        <PageHeading title="List" back={() => router.back()} />
+        <OfflineStateNotice
+          description="Connect to the internet to open this list."
+          onRetry={retryNow}
+        />
+      </main>
+    );
+  if (listState === 'loading')
     return (
       <main className={`${s.page} ${s.loadingPage}`} style={vars}>
         <section className={s.loadingState} role="status">
@@ -1400,7 +1474,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         </section>
       </main>
     );
-  if (!list)
+  if (listState === 'empty' || !list)
     return (
       <main className={s.page} style={vars}>
         <section className={s.surface}>This list isn’t available to your account.</section>
