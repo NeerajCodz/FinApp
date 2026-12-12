@@ -44,6 +44,21 @@ export {
   type SelectProps,
   type CustomSelectProps,
 } from './choices';
+export {
+  useRovingFocus,
+  type RovingFocusItemProps,
+  type RovingFocusOrientation,
+  type UseRovingFocusOptions,
+  type UseRovingFocusResult,
+} from './useRovingFocus';
+export {
+  useGridNavigation,
+  type GridCellFocusProps,
+  type GridRowChunk,
+  type UseGridNavigationOptions,
+  type UseGridNavigationResult,
+} from './useGridNavigation';
+export { useDialogFocus, type UseDialogFocusOptions } from './useDialogFocus';
 export { Popover, Sheet, Dialog, AlertDialog, Drawer, type AlertDialogProps } from './overlay';
 export { FilterOptionPopover, type FilterOptionPopoverOption } from './FilterOptionPopover';
 export { Textarea, InputOTP, type TextareaProps, type InputOTPProps } from './text-entry';
