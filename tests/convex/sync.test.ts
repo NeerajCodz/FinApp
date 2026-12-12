@@ -978,7 +978,7 @@ describe('authenticated local-first sync contract', () => {
       deleteTransactions: true,
       clientMutationId: 'bal-cat-archive',
     });
-    balances = await assertParity();
+    await assertParity();
 
     await authenticated.mutation(api.trash.restore, {
       kind: 'category',
