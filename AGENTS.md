@@ -39,6 +39,9 @@ bun run lint
 bun run validate
 ```
 
+- `bun run lint`: Runs ESLint across `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`. Generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`.
+- `bun run validate`: Runs the full local validation suite: `version:check`, `typecheck`, `test`, `lint`, `format:check`, and `expo:doctor`.
+
 ### Individual CI check jobs
 
 - **Version consistency** (`checks` job):
@@ -120,5 +123,3 @@ bun run build:docs
 NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:admin
 bun run build:ui
 ```
-- `bun run lint`: Runs ESLint across `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`. Generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`.
-- `bun run validate`: Runs the full local validation suite: `version:check`, `typecheck`, `test`, `lint`, `format:check`, and `expo:doctor`.
