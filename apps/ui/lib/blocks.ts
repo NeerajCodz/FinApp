@@ -36,9 +36,9 @@ export const BLOCKS: readonly BlockMeta[] = [
     title: 'Home dashboard',
     category: 'Dashboard',
     description:
-      'The full web home: header with search and account filter, metrics, cash flow and category limits, people, recent activity, groups, bills, goals and categories.',
+      'The streamlined five-section home: header with search and account filter, balance and period metrics, recent transactions, upcoming recurring, and category limits.',
     includes: ['@finapp/ui/home: HomeDashboard'],
-    related: ['stat-tile', 'column-chart', 'meter'],
+    related: ['stat-tile', 'meter'],
     code: `import { HomeDashboard, type HomeDashboardData } from '@finapp/ui/home';
 
 export function Home({ data }: { data: HomeDashboardData }) {
@@ -46,9 +46,6 @@ export function Home({ data }: { data: HomeDashboardData }) {
     <HomeDashboard
       data={data}
       currency="INR"
-      people={people}
-      peopleLoading={false}
-      peopleError={false}
       accounts={accounts}
       selectedAccountId=""
       search=""
@@ -58,13 +55,8 @@ export function Home({ data }: { data: HomeDashboardData }) {
       onChooseDate={openDatePicker}
       onOpenTransaction={(id) => router.push(\`/transaction/\${id}\`)}
       onSeeAllTransactions={() => router.push('/activity')}
-      onOpenGoal={openGoal}
-      onSeeAllGoals={openGoals}
       onOpenCategory={openCategory}
       onSeeAllCategories={openCategories}
-      onOpenGroup={openGroup}
-      onSeeAllGroups={openGroups}
-      onOpenPerson={openPerson}
       onSeeAllBills={openRecurring}
     />
   );

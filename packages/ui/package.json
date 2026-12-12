@@ -11,6 +11,7 @@
     "./coin": "./src/coin/renderer.ts",
     "./coin/motion": "./src/coin/motion.ts",
     "./quick-add": "./src/quick-add.ts",
+    "./navigation": "./src/navigation.ts",
     "./category-emoji": "./src/category-emoji.ts",
     "./finance": {
       "react-native": "./src/finance/native/index.ts",
@@ -74,6 +75,7 @@
     },
     "./ai/finai": "./src/ai/finai.ts",
     "./ai/composer-files": "./src/ai/useComposerFiles.ts",
+    "./ai/hooks": "./src/ai/hooks.ts",
     "./charts": {
       "react-native": "./src/charts/native/index.ts",
       "browser": "./src/charts/web/index.ts",
@@ -88,6 +90,7 @@
     "@expo-google-fonts/manrope": "^0.4.1",
     "@expo-google-fonts/source-serif-4": "^0.4.1",
     "@expo-google-fonts/space-grotesk": "^0.4.1",
+    "convex": "^1.46.0",
     "expo-audio": "~57.0.5",
     "expo-font": "~57.0.4",
     "expo-sqlite": "~57.0.3",
@@ -96,6 +99,11 @@
     "react": ">=19.0.0",
     "react-dom": ">=19.0.0",
     "react-native": ">=0.86.0"
+  },
+  "peerDependenciesMeta": {
+    "convex": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@a2ui/react": "0.16.1",
