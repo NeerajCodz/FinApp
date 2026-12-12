@@ -83,6 +83,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,3 +105,9 @@ jobs:
           cat SHA256SUMS.txt
           gh release view "$tag" >/dev/null
           gh release upload "$tag" finapp-v*.apk SHA256SUMS.txt --clobber
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            apks/finapp-v*.apk
+            apks/SHA256SUMS.txt
