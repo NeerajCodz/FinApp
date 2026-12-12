@@ -12,12 +12,12 @@ import {
   HandCoins,
   History,
   House,
-  Landmark,
   CircleUserRound,
-  ListMusic,
+  List,
   Tags,
   Target,
   UsersRound,
+  Wallet,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -26,6 +26,11 @@ import { Avatar, Sheet } from '@finapp/ui/web';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
 import { FinanceBrand, FinanceWorkspace, MobileFinanceNav } from '@finapp/ui/finance';
+import {
+  desktopSidebarNavigation,
+  mobileTabNavigation,
+  type NavigationIconName,
+} from '@finapp/ui/navigation';
 import { quickAddActions } from '@finapp/ui/quick-add';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -44,23 +49,30 @@ type SidebarProfile = LocalRecord & {
   avatarId?: string;
   avatarUrl?: string | null;
 };
-const navigation: NavItem[] = [
-  { href: '/dashboard', label: 'Home', icon: House },
-  { href: '/activity', label: 'Activity', icon: History },
-  { href: '/lists', label: 'Lists', icon: ListMusic },
-  { href: '/accounts', label: 'Accounts', icon: Landmark },
-  { href: '/goals', label: 'Goals', icon: Target },
-  { href: '/categories', label: 'Categories', icon: Tags },
-  { href: '/network', label: 'People', icon: UsersRound },
-  { href: '/recurring', label: 'Recurring', icon: CalendarClock },
-  { href: '/notifications', label: 'Notifications', icon: Bell },
-];
-const mobileNavigation = [
-  { href: '/dashboard', label: 'Home', icon: House },
-  { href: '/activity', label: 'Activity', icon: History },
-  { href: '/network', label: 'People', icon: UsersRound },
-  { href: '/profile', label: 'Profile', icon: CircleUserRound },
-] satisfies NavItem[];
+const navIcons: Record<NavigationIconName, LucideIcon> = {
+  house: House,
+  history: History,
+  list: List,
+  wallet: Wallet,
+  target: Target,
+  tags: Tags,
+  users: UsersRound,
+  calendarClock: CalendarClock,
+  bell: Bell,
+  chart: History,
+  trash: History,
+  user: CircleUserRound,
+};
+const navigation: NavItem[] = desktopSidebarNavigation.map((item) => ({
+  href: item.href,
+  label: item.label,
+  icon: navIcons[item.icon],
+}));
+const mobileNavigation: NavItem[] = mobileTabNavigation.map((item) => ({
+  href: item.href,
+  label: item.label,
+  icon: navIcons[item.icon],
+}));
 /** People covers the hub and everything under it: people, groups, chats and profiles. */
 const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];
 type QuickAddLabel = (typeof quickAddActions)[number]['label'];
