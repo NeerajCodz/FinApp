@@ -88,6 +88,8 @@ export default defineSchema({
     deletionRequestedAt: optionalTime,
     /** Days items stay in Trash before they're deleted for good (default 30; 0 = never). */
     trashRetentionDays: v.optional(v.number()),
+    /** Workspace focus chosen during onboarding or in Settings. Defaults to 'personal'. */
+    usageMode: v.optional(v.union(v.literal('personal'), v.literal('shared'))),
   }).index('by_user', ['userId']),
   devices: defineTable({
     userId: v.id('users'),

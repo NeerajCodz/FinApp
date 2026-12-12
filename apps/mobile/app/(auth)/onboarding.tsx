@@ -13,31 +13,44 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { api } from '@convex/_generated/api';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { currencies } from '@convex/shared/validators';
+import {
+  normalizeUsername,
+  resolveUsageMode,
+  usernameProblem,
+  usernameProblemText,
+  type UsageMode,
+} from '@convex/users/domain';
+import { parseMinor } from '@/lib/money';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import { upsertCloudPage, type LocalRecord } from '@/local/repository';
-import {
-  Button,
-  Input,
-  Label,
-  OnboardingAvatarPicker,
-  ProfilePreview,
-  Progress,
-  Tabs,
-  Typography,
-  useTheme,
-} from '@finapp/ui/native';
+import { Button, Input, Label, Progress, Tabs, Typography, useTheme } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
 import { isAuthReturnPath, isGroupInvitationToken } from '@/lib/authRoutes';
+
 type CurrencyCode = (typeof currencies)[number];
+type AccountType = 'cash' | 'bank' | 'card' | 'wallet' | 'loan' | 'other';
+
 const localeCurrency: CurrencyCode = Intl.NumberFormat()
   .resolvedOptions()
   .locale.startsWith('en-US')
   ? 'USD'
   : 'INR';
-const totalSteps = 5;
+const totalSteps = 3;
+const maxInt64 = 9_223_372_036_854_775_807n;
+const OFFLINE_USERNAME_COPY =
+  'You are offline. You can choose a username later in Settings when you reconnect.';
+
+const accountTypes: readonly { value: AccountType; label: string }[] = [
+  { value: 'bank', label: 'Bank' },
+  { value: 'card', label: 'Card' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'wallet', label: 'Wallet' },
+  { value: 'loan', label: 'Loan' },
+  { value: 'other', label: 'Other' },
+];
 
 const currencyCountries: Record<CurrencyCode, string> = {
   INR: 'India',
@@ -68,10 +81,6 @@ const currencyCountries: Record<CurrencyCode, string> = {
   MYR: 'Malaysia',
 };
 
-function normalizeHandle(value: string) {
-  return value.replace(/^@+/, '').toLowerCase();
-}
-
 function currencyLabel(currency: string) {
   try {
     const parts = new Intl.DisplayNames(['en'], { type: 'currency' });
@@ -89,24 +98,27 @@ export default function OnboardingScreen() {
   const inviteToken = isGroupInvitationToken(rawInviteToken) ? rawInviteToken : undefined;
   const mcpReturnPath = isAuthReturnPath(rawMcpReturnPath) ? rawMcpReturnPath : undefined;
   const [step, setStep] = useState(0);
+  const [mode, setMode] = useState<UsageMode>('personal');
   const [currency, setCurrency] = useState<CurrencyCode>(localeCurrency);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [currencySearch, setCurrencySearch] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountType, setAccountType] = useState<AccountType>('bank');
+  const [customAccountType, setCustomAccountType] = useState('');
+  const [openingBalance, setOpeningBalance] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
-  const [phone, setPhone] = useState('');
-  const [accountName, setAccountName] = useState('');
   const [timezone, setTimezone] = useState(() => deviceTimezone());
-  const [gender, setGender] = useState<'neutral' | 'male' | 'female'>('neutral');
-  const [avatarId, setAvatarId] = useState('AV0');
-  const [mode, setMode] = useState('personal');
   const { userId, isConnected } = useLocalSync();
   const profileState = useLocalRecords<LocalRecord>(userId, 'profile');
+  const settingsState = useLocalRecords<LocalRecord>(userId, 'settings');
   const profile = profileState.data?.[0];
-  const avatarCatalog = useQuery(api.avatars.queries.list, {});
+  const settings = settingsState.data?.[0];
   const auth = useConvexAuth();
   const verification = useQuery(api.users.queries.current, {});
   const updateUser = useMutation(api.users.mutations.update);
+  const initializedSettingsMode = React.useRef(false);
+
   React.useEffect(() => {
     if (auth.isLoading || verification === undefined) return;
     if (!auth.isAuthenticated) {
@@ -134,44 +146,54 @@ export default function OnboardingScreen() {
         },
       });
     }
-  }, [auth.isAuthenticated, auth.isLoading, verification]);
+  }, [auth.isAuthenticated, auth.isLoading, inviteToken, mcpReturnPath, verification]);
+
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const { tokens } = useTheme();
   const { width } = useWindowDimensions();
+
   React.useEffect(() => {
     if (typeof profile?.displayName === 'string' && !displayName)
       setDisplayName(profile.displayName);
     if (typeof profile?.username === 'string' && !username) setUsername(profile.username);
-    if (profile?.gender === 'neutral' || profile?.gender === 'male' || profile?.gender === 'female')
-      setGender(profile.gender);
-    if (typeof profile?.avatarId === 'string') setAvatarId(profile.avatarId);
     if (typeof profile?.timezone === 'string') setTimezone(profile.timezone);
-  }, [
-    displayName,
-    profile?.avatarId,
-    profile?.displayName,
-    profile?.gender,
-    profile?.timezone,
-    profile?.username,
-    username,
-  ]);
-  const handle = normalizeHandle(username);
+  }, [displayName, profile?.displayName, profile?.timezone, profile?.username, username]);
+
+  React.useEffect(() => {
+    if (!initializedSettingsMode.current && settings?.usageMode) {
+      initializedSettingsMode.current = true;
+      setMode(resolveUsageMode(settings));
+    }
+  }, [settings]);
+
+  const handle = normalizeUsername(username);
   const normalizedCurrencySearch = currencySearch.trim().toLowerCase();
   const currencyOptions = currencies.filter((code) => {
     const searchable = `${currencyCountries[code]} ${code} ${currencyLabel(code)}`.toLowerCase();
     return searchable.includes(normalizedCurrencySearch);
   });
-  const visibleAvatars = (avatarCatalog ?? []).filter((avatar) => avatar.gender === gender);
-  const selectedAvatar = visibleAvatars.find((avatar) => avatar.avatarId === avatarId);
-  const canContinue =
-    step !== 1 || (!!displayName.trim() && /^[a-z0-9_]{3,32}$/.test(handle) && !!selectedAvatar);
+  const usernameIssue = mode === 'shared' && isConnected && handle ? usernameProblem(handle) : null;
+  const canContinue = step !== 2 || (!!displayName.trim() && usernameIssue === null);
   const continueDisabled =
     pending ||
     (step === totalSteps - 1 && (!userId || profileState.loading || !!profileState.error));
 
+  function parseOpeningBalance(): bigint | null {
+    const trimmedBalance = openingBalance.trim();
+    if (!trimmedBalance) return 0n;
+    try {
+      const minor = parseMinor(trimmedBalance, currency);
+      if (minor < 0n || minor > maxInt64) return null;
+      return minor;
+    } catch {
+      return null;
+    }
+  }
+
   function goBack() {
     if (pending) return;
+    setError('');
     if (step === 0) {
       if (router.canGoBack()) router.back();
       else
@@ -185,48 +207,107 @@ export default function OnboardingScreen() {
     }
   }
 
+  function skipAccount() {
+    if (pending) return;
+    setAccountName('');
+    setOpeningBalance('');
+    setCustomAccountType('');
+    setError('');
+    setStep(2);
+  }
+
   async function goForward() {
     setError('');
     if (pending || continueDisabled) return;
-    if (!canContinue) {
-      setError('Enter your display name, a valid username, and choose an avatar.');
-      return;
+    if (step === 1 && accountName.trim()) {
+      if (parseOpeningBalance() === null) {
+        setError('Enter a valid non-negative opening balance.');
+        return;
+      }
+      if (accountType === 'other' && customAccountType.trim().length > 40) {
+        setError('Custom account type must be 40 characters or fewer.');
+        return;
+      }
+    }
+    if (step === 2) {
+      if (!displayName.trim()) {
+        setError('Enter your display name.');
+        return;
+      }
+      if (usernameIssue) {
+        setError(usernameProblemText(usernameIssue));
+        return;
+      }
     }
     if (step < totalSteps - 1) {
       setStep((current) => current + 1);
       return;
     }
 
-    if (handle !== normalizeHandle(String(profile?.username ?? '')) && !isConnected) {
-      setError('A live Convex connection is required to set your username.');
+    const trimmedAccountName = accountName.trim();
+    const openingBalanceMinor = trimmedAccountName ? parseOpeningBalance() : 0n;
+    if (trimmedAccountName && openingBalanceMinor === null) {
+      setError('Enter a valid non-negative opening balance.');
       return;
     }
+
     setPending(true);
     try {
       if (!userId) throw new Error('AUTH_REQUIRED');
-      if (handle !== normalizeHandle(String(profile?.username ?? ''))) {
+      const existingUsername = normalizeUsername(String(profile?.username ?? ''));
+      const shouldUpdateUsername =
+        mode === 'shared' && isConnected && Boolean(handle) && handle !== existingUsername;
+      if (shouldUpdateUsername) {
         const updated = await updateUser({ username: handle });
         await upsertCloudPage(userId, 'profile', [updated as unknown as LocalRecord]);
       }
+      const resolvedTimezone = typeof profile?.timezone === 'string' ? profile.timezone : timezone;
+      const avatarId = typeof profile?.avatarId === 'string' ? profile.avatarId : 'AV0';
+      const gender =
+        profile?.gender === 'neutral' || profile?.gender === 'male' || profile?.gender === 'female'
+          ? profile.gender
+          : 'neutral';
       const profileUpdate = {
         displayName: displayName.trim(),
-        phone: phone.trim() || undefined,
         defaultCurrency: currency,
-        timezone: typeof profile?.timezone === 'string' ? profile.timezone : timezone,
+        timezone: resolvedTimezone,
         avatarId,
         gender,
+        usageMode: mode,
+      };
+      const settingsRecord: LocalRecord = {
+        ...(settings ?? {
+          id: `settings:${userId}`,
+          ownerId: userId,
+          userId,
+        }),
+        currency,
+        timezone: resolvedTimezone,
+        usageMode: mode,
       };
       await commitLocalWrite(
         userId,
         'profile',
         'user.update',
-        { ...(profile ?? {}), ...profileUpdate, username: handle },
+        {
+          ...(profile ?? {}),
+          displayName: profileUpdate.displayName,
+          defaultCurrency: currency,
+          timezone: resolvedTimezone,
+          avatarId,
+          gender,
+          ...(shouldUpdateUsername ? { username: handle } : {}),
+        },
         profileUpdate,
-        { recordId: String(profile?.id ?? profile?._id ?? userId) },
+        {
+          recordId: String(profile?.id ?? profile?._id ?? userId),
+          relatedRecords: [{ entityType: 'settings', record: settingsRecord }],
+        },
       );
-      const trimmedAccountName = accountName.trim();
-      if (trimmedAccountName) {
+      if (trimmedAccountName && openingBalanceMinor !== null) {
         const now = Date.now();
+        const customType =
+          accountType === 'other' ? customAccountType.trim() || 'Other' : undefined;
         await commitLocalWrite(
           userId,
           'account',
@@ -234,19 +315,21 @@ export default function OnboardingScreen() {
           {
             ownerId: userId,
             name: trimmedAccountName,
-            type: 'cash',
+            type: accountType,
+            ...(customType ? { customType } : {}),
             currency,
-            openingBalanceMinor: 0n,
-            balanceMinor: 0n,
+            openingBalanceMinor,
+            balanceMinor: openingBalanceMinor,
             isIncludedInTotal: true,
             createdAt: now,
             updatedAt: now,
           },
           {
             name: trimmedAccountName,
-            type: 'cash',
+            type: accountType,
+            ...(customType ? { customType } : {}),
             currency,
-            openingBalanceMinor: 0n,
+            openingBalanceMinor,
             isIncludedInTotal: true,
           },
         );
@@ -257,7 +340,7 @@ export default function OnboardingScreen() {
           : mcpReturnPath
             ? (mcpReturnPath as never)
             : mode === 'shared'
-              ? '/(tabs)/people'
+              ? '/(tabs)/groups'
               : '/(tabs)',
       );
     } catch (cause) {
@@ -268,18 +351,16 @@ export default function OnboardingScreen() {
   }
 
   const titles = [
-    'Your money.\nYour format.',
-    'Make it\nyours.',
-    'Stay easy\nto find.',
+    'How will you\nuse Finapp?',
     'Start with\none account.',
-    'Your money.\nYour people.',
+    'What should\nwe call you?',
   ];
   const descriptions = [
-    'Choose the currency you use every day. You can change it later.',
-    'Your @handle helps people find you for groups and split expenses.',
-    'Optional. Add a phone number so people can find you when sharing expenses.',
-    'Optional for now. A simple account name is enough to get started.',
-    'Start with personal finances or keep shared expenses ready from day one.',
+    'Choose your starting focus and everyday currency. You can change both anytime in Settings.',
+    'Optional for now. Choose an account type and opening balance, or skip and add one later.',
+    mode === 'shared'
+      ? 'Confirm your display name and optionally claim a @handle so friends can invite you to groups.'
+      : 'Confirm your display name. You can customize your avatar and profile anytime in Settings.',
   ];
 
   if (
@@ -291,7 +372,7 @@ export default function OnboardingScreen() {
   return (
     <>
       <AuthScaffold
-        eyebrow="Make it yours"
+        eyebrow="Your Finapp"
         title={titles[step]}
         description={descriptions[step]}
         onBack={goBack}
@@ -306,140 +387,163 @@ export default function OnboardingScreen() {
       >
         <Progress value={((step + 1) / totalSteps) * 100} color={tokens.primary} height={3} />
         {step === 0 && (
-          <View style={{ gap: 12 }}>
-            <Label>Country — currency</Label>
-            <Button
-              accessibilityLabel="Choose country and currency"
-              size="lg"
-              variant="outline"
-              onPress={() => setCurrencyOpen(true)}
-              style={{ justifyContent: 'flex-start' }}
-            >
-              {currencyCountries[currency]} — {currency}
-            </Button>
-            <Typography variant="small" style={{ color: tokens.primary }}>
-              {currencyLabel(currency)}
-            </Typography>
+          <View style={{ gap: 16 }}>
+            <View style={{ gap: 8 }}>
+              <Label style={{ marginBottom: 0 }}>Workspace focus</Label>
+              <Tabs
+                value={mode}
+                onChange={(value) => {
+                  if (!pending) setMode(value as UsageMode);
+                }}
+                tabs={[
+                  { label: 'Personal', value: 'personal' },
+                  { label: 'Personal + groups', value: 'shared' },
+                ]}
+              />
+              <Typography variant="small">
+                {mode === 'shared'
+                  ? 'Sets up shared spaces alongside your personal accounts for effortless group splitting.'
+                  : 'Keeps your home view focused on solo tracking. Groups stay available whenever you need them.'}
+              </Typography>
+            </View>
+            <View style={{ gap: 8 }}>
+              <Label style={{ marginBottom: 0 }}>Country and currency</Label>
+              <Button
+                accessibilityLabel="Choose country and currency"
+                size="lg"
+                variant="outline"
+                onPress={() => setCurrencyOpen(true)}
+                style={{ justifyContent: 'flex-start' }}
+              >
+                {currencyCountries[currency]} — {currency}
+              </Button>
+              <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+                Auto-detected from your device
+              </Typography>
+            </View>
           </View>
         )}
         {step === 1 && (
-          <View style={{ gap: 8 }}>
-            <Label style={{ marginBottom: 0 }}>Display name</Label>
-            <Input
-              accessibilityLabel="Display name"
-              autoComplete="name"
-              placeholder="Your name"
-              value={displayName}
-              onChangeText={(value) => {
-                setDisplayName(value);
-                setError('');
-              }}
-              editable={!pending}
-              returnKeyType="next"
-            />
-            <ProfilePreview displayName={displayName} username={handle} avatarId={avatarId} />
-            <Label style={{ marginBottom: 0 }}>Username</Label>
-            <Input
-              accessibilityLabel="Username"
-              autoFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="username-new"
-              textContentType="username"
-              placeholder="@yourname"
-              value={username}
-              onChangeText={(value) => {
-                setUsername(value);
-                setError('');
-              }}
-              returnKeyType="next"
-              onSubmitEditing={goForward}
-              error={!!error}
-              editable={!pending && isConnected}
-            />
-            <Typography variant="small">
-              {!isConnected
-                ? 'Username changes require a live Convex connection.'
-                : handle && canContinue
-                  ? `You’ll share as @${handle}`
-                  : 'Use 3–32 letters, numbers or underscores.'}
-            </Typography>
-            <Label style={{ marginBottom: 0 }}>Gender</Label>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              {(['neutral', 'male', 'female'] as const).map((option) => (
-                <Button
-                  key={option}
-                  variant={gender === option ? 'primary' : 'outline'}
-                  disabled={pending}
-                  onPress={() => {
-                    setGender(option);
-                    const first = (avatarCatalog ?? []).find((avatar) => avatar.gender === option);
-                    if (first) setAvatarId(first.avatarId);
-                  }}
-                  accessibilityLabel={`Choose ${option} avatar category`}
-                  style={{ flex: 1, minWidth: 0, paddingHorizontal: 8 }}
-                >
-                  {option.charAt(0).toUpperCase() + option.slice(1)}
-                </Button>
-              ))}
+          <View style={{ gap: 12 }}>
+            <View style={{ gap: 6 }}>
+              <Label style={{ marginBottom: 0 }}>Account name · optional</Label>
+              <Input
+                accessibilityLabel="Account name"
+                autoFocus
+                autoComplete="off"
+                placeholder="HDFC, Cash, Savings"
+                value={accountName}
+                onChangeText={(value) => {
+                  setAccountName(value);
+                  setError('');
+                }}
+                returnKeyType="next"
+              />
             </View>
-            <Label style={{ marginBottom: 0 }}>Choose an avatar</Label>
-            <OnboardingAvatarPicker
-              choices={visibleAvatars}
-              selectedId={avatarId}
-              onSelect={setAvatarId}
-            />
+            <View style={{ gap: 6 }}>
+              <Label style={{ marginBottom: 0 }}>Account type</Label>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {accountTypes.map((option) => (
+                  <Button
+                    key={option.value}
+                    variant={accountType === option.value ? 'primary' : 'outline'}
+                    disabled={pending}
+                    onPress={() => {
+                      setAccountType(option.value);
+                      setError('');
+                    }}
+                    accessibilityLabel={`Account type ${option.label}`}
+                    style={{ minWidth: '30%', flexGrow: 1, paddingHorizontal: 8 }}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </View>
+            </View>
+            {accountType === 'other' && (
+              <View style={{ gap: 6 }}>
+                <Label style={{ marginBottom: 0 }}>Custom type · optional</Label>
+                <Input
+                  accessibilityLabel="Custom account type"
+                  autoComplete="off"
+                  placeholder="Savings, Investment, Crypto"
+                  value={customAccountType}
+                  onChangeText={(value) => {
+                    setCustomAccountType(value);
+                    setError('');
+                  }}
+                  returnKeyType="next"
+                />
+              </View>
+            )}
+            <View style={{ gap: 6 }}>
+              <Label style={{ marginBottom: 0 }}>Opening balance ({currency}) · optional</Label>
+              <Input
+                accessibilityLabel="Opening balance"
+                keyboardType="decimal-pad"
+                autoComplete="off"
+                placeholder="0.00"
+                value={openingBalance}
+                onChangeText={(value) => {
+                  setOpeningBalance(value);
+                  setError('');
+                }}
+                returnKeyType="next"
+                onSubmitEditing={goForward}
+              />
+            </View>
           </View>
         )}
         {step === 2 && (
-          <View style={{ gap: 8 }}>
-            <Label style={{ marginBottom: 0 }}>Phone number · optional</Label>
-            <Input
-              accessibilityLabel="Phone number"
-              autoFocus
-              keyboardType="phone-pad"
-              textContentType="telephoneNumber"
-              autoComplete="tel"
-              placeholder="+91 98765 43210"
-              value={phone}
-              onChangeText={setPhone}
-              returnKeyType="next"
-              onSubmitEditing={goForward}
-            />
-          </View>
-        )}
-        {step === 3 && (
-          <View style={{ gap: 8 }}>
-            <Label style={{ marginBottom: 0 }}>Account name · optional</Label>
-            <Input
-              accessibilityLabel="Account name"
-              autoFocus
-              autoComplete="off"
-              placeholder="Cash, savings, everyday"
-              value={accountName}
-              onChangeText={setAccountName}
-              returnKeyType="next"
-              onSubmitEditing={goForward}
-            />
-          </View>
-        )}
-        {step === 4 && (
-          <View style={{ gap: 16 }}>
-            <Tabs
-              value={mode}
-              onChange={(value) => {
-                if (!pending) setMode(value);
-              }}
-              tabs={[
-                { label: 'Personal', value: 'personal' },
-                { label: 'Personal + groups', value: 'shared' },
-              ]}
-            />
-            <Typography variant="small">
-              {mode === 'shared'
-                ? 'Groups and split tools will stay close at hand.'
-                : 'Shared finance is available whenever you need it.'}
-            </Typography>
+          <View style={{ gap: 12 }}>
+            <View style={{ gap: 6 }}>
+              <Label style={{ marginBottom: 0 }}>Display name</Label>
+              <Input
+                accessibilityLabel="Display name"
+                autoFocus
+                autoComplete="name"
+                placeholder="Your name"
+                value={displayName}
+                onChangeText={(value) => {
+                  setDisplayName(value);
+                  setError('');
+                }}
+                editable={!pending}
+                returnKeyType={mode === 'shared' ? 'next' : 'done'}
+                onSubmitEditing={mode === 'shared' ? undefined : goForward}
+              />
+            </View>
+            {mode === 'shared' && (
+              <View style={{ gap: 6 }}>
+                <Label style={{ marginBottom: 0 }}>Username · optional</Label>
+                <Input
+                  accessibilityLabel="Username"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="username-new"
+                  textContentType="username"
+                  placeholder="@yourname"
+                  value={username}
+                  onChangeText={(value) => {
+                    setUsername(value);
+                    setError('');
+                  }}
+                  returnKeyType="done"
+                  onSubmitEditing={goForward}
+                  error={!!usernameIssue}
+                  editable={!pending && isConnected}
+                />
+                <Typography variant="small">
+                  {!isConnected
+                    ? OFFLINE_USERNAME_COPY
+                    : usernameIssue
+                      ? usernameProblemText(usernameIssue)
+                      : handle
+                        ? `You’ll share as @${handle}`
+                        : 'Optional. Friends can use your @handle to invite you to groups.'}
+                </Typography>
+              </View>
+            )}
             {(!userId || profileState.loading) && (
               <Typography variant="small" accessibilityLiveRegion="polite">
                 Preparing your account…
@@ -461,11 +565,11 @@ export default function OnboardingScreen() {
             pending ? 'Saving your setup…' : step === totalSteps - 1 ? 'Enter Finapp' : 'Continue'
           }
           pending={pending}
-          disabled={continueDisabled}
+          disabled={continueDisabled || !canContinue}
           onPress={goForward}
         />
-        {(step === 2 || step === 3) && (
-          <Button variant="ghost" onPress={goForward}>
+        {step === 1 && (
+          <Button variant="ghost" disabled={pending} onPress={skipAccount}>
             Skip for now
           </Button>
         )}

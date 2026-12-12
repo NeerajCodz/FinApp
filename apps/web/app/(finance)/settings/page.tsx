@@ -24,7 +24,14 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useTheme } from '@finapp/ui/web';
-import { SettingsGroup, SettingsLink, SettingsSelect, SettingsShell } from '@finapp/ui/finance';
+import {
+  SettingsChoice,
+  SettingsGroup,
+  SettingsLink,
+  SettingsSelect,
+  SettingsShell,
+} from '@finapp/ui/finance';
+import { resolveUsageMode, type UsageMode } from '@convex/users/domain';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -49,9 +56,13 @@ export default function SettingsPage() {
   const { userId, isConnected, syncWindow } = useBrowserSync();
   const { appearance } = useTheme();
   const { records: profiles } = useLocalRecords<Profile>('profile');
+  const { records: settingsRecords } = useLocalRecords<LocalRecord>('settings');
   const finai = useQuery(api.ai.settings.get, userId && isConnected ? {} : 'skip');
   const grants = useQuery(api.mcpOAuth.listGrants, userId && isConnected ? { limit: 50 } : 'skip');
   const profile = profiles.find((item) => userId && belongsToUser(item, userId)) ?? profiles[0];
+  const settings = settingsRecords[0];
+  const usageMode = resolveUsageMode(settings);
+  const [savingMode, setSavingMode] = React.useState(false);
   if (!userId)
     return (
       <FinanceSignedOut
@@ -60,6 +71,32 @@ export default function SettingsPage() {
         description="Sign in to choose how Finapp looks, stores money, and protects your data."
       />
     );
+
+  async function changeUsageMode(next: UsageMode) {
+    if (!userId || savingMode || next === usageMode) return;
+    setSavingMode(true);
+    try {
+      const currentProfile = profile ?? { id: userId, ownerId: userId };
+      const profileId = String(currentProfile.id ?? currentProfile._id ?? userId);
+      const nextSettings: LocalRecord = {
+        ...(settings ?? { id: `settings:${userId}`, ownerId: userId, userId }),
+        usageMode: next,
+      };
+      await commitLocalWrite(
+        userId,
+        'profile',
+        'user.update',
+        { ...currentProfile, id: profileId },
+        { usageMode: next },
+        {
+          recordId: profileId,
+          relatedRecords: [{ entityType: 'settings', record: nextSettings }],
+        },
+      );
+    } finally {
+      setSavingMode(false);
+    }
+  }
 
   const activeConnections = grants?.filter((grant) => grant.revokedAt === undefined).length ?? 0;
   const capital = (value: string) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
@@ -131,6 +168,21 @@ export default function SettingsPage() {
       </SettingsGroup>
 
       <SettingsGroup title="Preferences">
+        <SettingsChoice
+          title="Workspace focus"
+          description={
+            usageMode === 'shared'
+              ? 'Keeps Groups and split shortcuts prominent in navigation and quick add.'
+              : 'Keeps navigation focused on personal tracking. Groups stay available anytime.'
+          }
+          value={usageMode}
+          disabled={savingMode}
+          options={[
+            { value: 'personal', label: 'Personal' },
+            { value: 'shared', label: 'Personal + groups' },
+          ]}
+          onChange={(next) => void changeUsageMode(next)}
+        />
         <SettingsLink
           icon={<Palette size={19} />}
           tone="violet"
