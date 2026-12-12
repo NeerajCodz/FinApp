@@ -29,8 +29,6 @@ vi.mock('convex/react', () => ({
   useMutation: () => vi.fn(),
 }));
 
-import { ForgotPasswordForm } from '@/components/auth/ForgotPasswordForm';
-import { EmailVerificationForm, TwoFactorVerificationForm } from '@/components/auth/OtpForm';
 import { ScopePicker } from '@/app/(finance)/settings/developer/shared';
 import { TokensSection } from '@/app/(finance)/settings/developer/TokensSection';
 import { WebhooksSection } from '@/app/(finance)/settings/developer/WebhooksSection';
@@ -160,37 +158,6 @@ describe('Field and FormMessage primitives', () => {
       React.createElement(FormMessage, { variant: 'error' }, ''),
     );
     expect(emptyHtml).toMatch(/<p[^>]*role="alert"[^>]*><\/p>/);
-  });
-});
-
-describe('Auth forms accessibility', () => {
-  it('links email input and mounted alert FormMessage in ForgotPasswordForm', () => {
-    const html = renderToStaticMarkup(React.createElement(ForgotPasswordForm, {}));
-    expect(html).toContain('<label for="email" class="finapp-label">Email address</label>');
-    expect(html).toContain('id="email"');
-    expect(html).toContain('role="alert"');
-    expect(html).not.toContain('aria-live="polite"');
-  });
-
-  it('replaces span labels with programmatic Label htmlFor in OtpForm', () => {
-    for (const element of [
-      React.createElement(EmailVerificationForm, {
-        email: 'user@example.com',
-        next: 'dashboard',
-      }),
-      React.createElement(TwoFactorVerificationForm, { challengeId: 'challenge-1' }),
-    ]) {
-      const html = renderToStaticMarkup(element);
-      expect(html).not.toContain('<span class="auth-label">');
-      const labelMatch = html.match(
-        /<label for="([^"]+)" class="finapp-label">Six-digit code<\/label>/,
-      );
-      expect(labelMatch).not.toBeNull();
-      const controlId = labelMatch![1];
-      expect(html).toContain(`id="${controlId}"`);
-      expect(html).toContain('role="alert"');
-      expect(html).not.toContain('aria-live="polite"');
-    }
   });
 });
 

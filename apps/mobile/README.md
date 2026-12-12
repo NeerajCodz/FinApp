@@ -31,7 +31,7 @@ Expo CLI and Expo Go should use the same Expo account. The server must remain ru
 Installed native builds use the SQLCipher-backed SQLite database. Expo Go cannot load SQLCipher, so it uses an in-memory database and encrypted local snapshots. Expo Go uses Metro and does not load EAS Updates. Production builds use the **production** update channel and app-version runtime; publish a compatible update with:
 
 ```sh
-npx eas-cli@latest update --channel production --environment production --message "Describe the change"
+bun run eas update --channel production --environment production --message "Describe the change"
 ```
 
 EAS Updates do not replace native binary changes. App icons and other native configuration changes require a new native build.
