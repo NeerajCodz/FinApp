@@ -154,7 +154,7 @@ export default function GroupHomePage() {
   const cloudGroupId = groupIdentity;
   const canUseGroupChat = isConnected && Boolean(cloudGroupId);
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     canUseGroupChat ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   // The detail page embeds a short preview; the chat route pages the full history.
