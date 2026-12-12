@@ -37,7 +37,8 @@ bun run version:bump product minor   # name the product release
 bun run version:build android        # only when shipping a new store build without a version bump
 ```
 
-Merge to `main`. The **Release** workflow tags `finapp-v…`, `web-v…`, `mobile-v…`, `ui-v…`,
+Merge to `main`. The **Release** workflow first runs the reusable **CI** (`validate`) workflow
+and, only after validation succeeds, tags `finapp-v…`, `web-v…`, `mobile-v…`, `ui-v…`,
 `backend-v…` and publishes a GitHub release from the `CHANGELOG.md` section, attaching the root
 `version.json` (as committed at the tag), its `version.json.sha256` checksum, and GitHub build
 provenance attestations for both files. Verify them locally with `sha256sum -c version.json.sha256`
@@ -45,17 +46,11 @@ and `gh attestation verify <file> --repo NeerajCodz/FinApp`.
 
 ## Convex production deployment
 
-The **Deploy Convex** workflow deploys the root Convex backend on every push to
-`main` (including merged pull requests) and on manual `workflow_dispatch` runs
-against `main`, independently of release tags and frontend or APK builds. It uses
-the pinned Bun version and frozen lockfile.
-
-Before deploying, an isolated `verify` job runs without production deploy
-credentials and validates `bun run version:check`, `bun run typecheck:mobile`
-(covering `convex/**/*.ts`), `bun run test:convex`, and dry-run Convex codegen
-(`bunx convex codegen --system-udfs --dry-run --typecheck disable`). Only when
-`verify` succeeds does the `deploy` job run with `CONVEX_DEPLOY_KEY`. Production
-deployments are serialized, and superseded commits are skipped.
+The **Deploy Convex** workflow runs on every push to `main` (including merged pull requests) and
+on manual `workflow_dispatch`, independently of release tags and frontend or APK builds. It runs
+the reusable **CI** (`validate`) workflow before deploying the root Convex backend, using the
+pinned Bun version and frozen lockfile. Validation runs without blocking the deploy queue,
+an isolated `verify` job also runs version checks, mobile/backend typechecking, Convex tests, and dry-run codegen without the production deploy key. The `deploy` job waits for both jobs, serializes production deployments, and skips superseded commits.
 
 One-time setup:
 
