@@ -1,6 +1,11 @@
 import React from 'react';
 import { Check, History, TriangleAlert } from 'lucide-react';
 import { Button, Sheet, Text, Typography } from '@finapp/ui/web';
+import {
+  formatConflictSummary,
+  formatFailedChange,
+  type SyncDisplayLookup,
+} from '@finapp/ui/finance/sync-display';
 import type { LocalConflict, LocalSyncStatus, OutboxEntry } from '@/lib/offline/repository';
 
 export function LocalSyncSheet({
@@ -12,9 +17,11 @@ export function LocalSyncSheet({
   failedEntries,
   conflicts,
   syncError,
+  lookup,
   onClose,
   onRetry,
   onRetryEntry,
+  onDiscardEntry,
   onResolveConflict,
   onOpenSettings,
 }: {
@@ -26,13 +33,18 @@ export function LocalSyncSheet({
   failedEntries: readonly OutboxEntry[];
   conflicts: readonly LocalConflict[];
   syncError: string | null;
+  lookup?: SyncDisplayLookup;
   onClose: () => void;
   onRetry: () => void;
   onRetryEntry: (localId: string) => void;
+  onDiscardEntry?: (localId: string) => void;
   onResolveConflict: (conflictId: string, winner: 'local' | 'cloud') => void;
   onOpenSettings: () => void;
 }) {
-  const hasIssue = status.failed > 0 || status.conflicts > 0 || Boolean(syncError);
+  const [confirmingDiscardId, setConfirmingDiscardId] = React.useState<string | null>(null);
+  const issueCount = failedEntries.length + conflicts.length;
+  const hasIssue =
+    status.failed > 0 || status.conflicts > 0 || issueCount > 0 || Boolean(syncError);
   const state = !isSignedIn
     ? 'sign-in'
     : hasIssue
@@ -44,6 +56,7 @@ export function LocalSyncSheet({
           : status.pending > 0
             ? 'pending'
             : 'synced';
+  const attentionCount = Math.max(issueCount, status.failed + status.conflicts);
   const copy = {
     'sign-in': {
       title: 'Sign in to sync',
@@ -52,7 +65,10 @@ export function LocalSyncSheet({
     },
     attention: {
       title: 'Needs attention',
-      description: 'Some changes need a retry or conflict decision.',
+      description:
+        attentionCount > 0
+          ? `${attentionCount} change${attentionCount === 1 ? '' : 's'} need a retry or decision.`
+          : 'Some changes need a retry or decision.',
     },
     offline: {
       title: 'Offline',
@@ -88,20 +104,6 @@ export function LocalSyncSheet({
         minute: '2-digit',
       })
     : 'Never';
-  const metrics = [
-    {
-      label: 'Pending',
-      value: String(status.pending),
-      tone: status.pending ? 'progress' : 'neutral',
-    },
-    { label: 'Failed', value: String(status.failed), tone: status.failed ? 'danger' : 'neutral' },
-    {
-      label: 'Conflicts',
-      value: String(status.conflicts),
-      tone: status.conflicts ? 'danger' : 'neutral',
-    },
-    { label: 'Active sync', value: isSyncing ? 'Running' : 'Idle', tone: 'neutral' },
-  ];
   return (
     <Sheet
       visible={visible}
@@ -124,27 +126,12 @@ export function LocalSyncSheet({
             </div>
           </section>
 
-          <div className="finance-sync-metrics" role="group" aria-label="Sync summary">
-            {metrics.map((metric) => (
-              <div className="finance-sync-metric" data-tone={metric.tone} key={metric.label}>
-                <span className="finance-sync-metric-label">{metric.label}</span>
-                <strong className="finance-sync-metric-value">{metric.value}</strong>
-              </div>
-            ))}
-          </div>
-
-          <div className="finance-sync-details">
-            <div className="finance-sync-detail-row">
-              <Text>Connection</Text>
-              <span className="finance-sync-connection" data-state={connectionState}>
-                <span aria-hidden="true" />
-                {connection}
-              </span>
-            </div>
-            <div className="finance-sync-detail-row">
-              <Text>Last successful sync</Text>
-              <Text className="finance-sync-last-synced">{lastSynced}</Text>
-            </div>
+          <div className="finance-sync-status-strip">
+            <span className="finance-sync-connection" data-state={connectionState}>
+              <span aria-hidden="true" />
+              {connection}
+            </span>
+            <Text className="finance-sync-last-synced">Last successful sync: {lastSynced}</Text>
           </div>
 
           {failedEntries.length > 0 && (
@@ -152,24 +139,75 @@ export function LocalSyncSheet({
               <Typography as="h4" variant="small" className="finance-sync-section-title">
                 Failed changes
               </Typography>
-              {failedEntries.map((entry) => (
-                <div className="finance-sync-issue" key={entry.localId}>
-                  <Typography as="h5" variant="small" className="finance-sync-issue-title">
-                    {entry.operation}
-                  </Typography>
-                  <Text className="finance-sync-issue-copy">
-                    {entry.lastError ?? 'Cloud rejected this change.'}
-                  </Text>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={isSyncing}
-                    onPress={() => onRetryEntry(entry.localId)}
-                  >
-                    Retry this change
-                  </Button>
-                </div>
-              ))}
+              {failedEntries.map((entry) => {
+                const formatted = formatFailedChange(entry, lookup);
+                const confirming = confirmingDiscardId === entry.localId;
+                return (
+                  <div className="finance-sync-issue" key={entry.localId}>
+                    <div className="finance-sync-issue-header">
+                      <Typography as="h5" variant="small" className="finance-sync-issue-title">
+                        {formatted.title}
+                      </Typography>
+                      <Text className="finance-sync-issue-copy">{formatted.error}</Text>
+                      <span className="finance-sync-issue-meta">{formatted.meta}</span>
+                    </div>
+                    {confirming ? (
+                      <div
+                        className="finance-sync-confirm"
+                        role="group"
+                        aria-label="Confirm discard"
+                      >
+                        <Text className="finance-sync-confirm-copy">
+                          Discard this change and restore the last synced version?
+                        </Text>
+                        <div className="finance-sync-issue-actions">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isSyncing}
+                            onPress={() => setConfirmingDiscardId(null)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={isSyncing}
+                            onPress={() => {
+                              setConfirmingDiscardId(null);
+                              onDiscardEntry?.(entry.localId);
+                            }}
+                          >
+                            Confirm discard
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="finance-sync-issue-actions">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isSyncing}
+                          onPress={() => onRetryEntry(entry.localId)}
+                        >
+                          Retry
+                        </Button>
+                        {onDiscardEntry ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="finance-sync-discard-button"
+                            disabled={isSyncing}
+                            onPress={() => setConfirmingDiscardId(entry.localId)}
+                          >
+                            Discard change
+                          </Button>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </section>
           )}
 
@@ -179,26 +217,50 @@ export function LocalSyncSheet({
                 Conflicts
               </Typography>
               {conflicts.map((conflict) => {
-                const localValue = String(
-                  conflict.localRecord.title ??
-                    conflict.localRecord.name ??
-                    conflict.localRecord.amountMinor ??
-                    'Local version',
-                );
-                const cloudValue = String(
-                  conflict.cloudRecord.title ??
-                    conflict.cloudRecord.name ??
-                    conflict.cloudRecord.amountMinor ??
-                    'Cloud version',
-                );
+                const summary = formatConflictSummary(conflict, lookup);
                 return (
                   <div className="finance-sync-issue" key={conflict.id}>
-                    <Typography as="h5" variant="small" className="finance-sync-issue-title">
-                      {conflict.entityType} · {conflict.recordId}
-                    </Typography>
-                    <Text className="finance-sync-issue-copy">On this device: {localValue}</Text>
-                    <Text className="finance-sync-issue-copy">In cloud: {cloudValue}</Text>
-                    <div className="finance-sync-conflict-actions">
+                    <div className="finance-sync-issue-header">
+                      <Typography as="h5" variant="small" className="finance-sync-issue-title">
+                        {summary.title}
+                      </Typography>
+                      <Text className="finance-sync-issue-copy">{summary.subtitle}</Text>
+                    </div>
+                    <div className="finance-sync-diff-grid">
+                      <div className="finance-sync-diff-col">
+                        <div className="finance-sync-diff-col-head">
+                          <strong>On this device</strong>
+                          <span>{summary.localUpdatedLabel}</span>
+                        </div>
+                        <dl className="finance-sync-diff-list">
+                          {summary.diffs.map((diff) => (
+                            <div className="finance-sync-diff-row" key={`local-${diff.field}`}>
+                              <dt>{diff.label}</dt>
+                              <dd data-numeric={diff.field.endsWith('Minor') ? 'true' : undefined}>
+                                {diff.localValue}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                      <div className="finance-sync-diff-col">
+                        <div className="finance-sync-diff-col-head">
+                          <strong>In cloud</strong>
+                          <span>{summary.cloudUpdatedLabel}</span>
+                        </div>
+                        <dl className="finance-sync-diff-list">
+                          {summary.diffs.map((diff) => (
+                            <div className="finance-sync-diff-row" key={`cloud-${diff.field}`}>
+                              <dt>{diff.label}</dt>
+                              <dd data-numeric={diff.field.endsWith('Minor') ? 'true' : undefined}>
+                                {diff.cloudValue}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    </div>
+                    <div className="finance-sync-issue-actions">
                       <Button
                         size="sm"
                         variant="outline"
@@ -209,7 +271,6 @@ export function LocalSyncSheet({
                       </Button>
                       <Button
                         size="sm"
-                        variant="outline"
                         disabled={isSyncing}
                         onPress={() => onResolveConflict(conflict.id, 'cloud')}
                       >

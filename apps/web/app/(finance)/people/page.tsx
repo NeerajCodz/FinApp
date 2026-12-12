@@ -283,7 +283,7 @@ export default function PeoplePage() {
     );
 
   return (
-    <main className="people-page finance-page finance-page--narrow">
+    <div className="people-page finance-page finance-page--narrow">
       <header className="people-heading">
         <div>
           <p className="finance-kicker">YOUR NETWORK</p>
@@ -812,6 +812,6 @@ export default function PeoplePage() {
           </section>
         </div>
       )}
-    </main>
+    </div>
   );
 }

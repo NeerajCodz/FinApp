@@ -88,6 +88,8 @@ export default defineSchema({
     deletionRequestedAt: optionalTime,
     /** Days items stay in Trash before they're deleted for good (default 30; 0 = never). */
     trashRetentionDays: v.optional(v.number()),
+    /** Workspace focus chosen during onboarding or in Settings. Defaults to 'personal'. */
+    usageMode: v.optional(v.union(v.literal('personal'), v.literal('shared'))),
   }).index('by_user', ['userId']),
   devices: defineTable({
     userId: v.id('users'),
@@ -209,7 +211,7 @@ export default defineSchema({
   transactions: defineTable({
     ownerId: v.id('users'),
     clientId: optionalText,
-    accountId: v.id('accounts'),
+    accountId: v.optional(v.id('accounts')),
     type: v.union(
       v.literal('expense'),
       v.literal('income'),

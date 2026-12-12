@@ -213,7 +213,7 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
     },
   ];
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div>
           <h1 className={styles.heading}>Recurring</h1>
@@ -502,20 +502,20 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
           <Plus size={30} />
         </button>
       )}
-    </main>
+    </div>
   );
 }
 export function RecurringDetailView(p: RecurringDetailViewProps) {
   const now = Date.now();
   if (p.loading)
     return (
-      <main className={styles.page}>
+      <div className={styles.page}>
         <p role="status">Loading recurring schedule…</p>
-      </main>
+      </div>
     );
   if (p.error || !p.rule)
     return (
-      <main className={styles.page}>
+      <div className={styles.page}>
         <button className={styles.back} onClick={p.onBack}>
           <ArrowLeft size={17} />
           Back to recurring
@@ -533,7 +533,7 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
             </Button>
           )}
         </section>
-      </main>
+      </div>
     );
   const r = p.rule,
     amount = amountText(r),
@@ -571,7 +571,7 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
     },
   ];
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <button className={styles.back} onClick={p.onBack}>
         <ArrowLeft size={17} />
         Recurring
@@ -687,6 +687,6 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
           recorded payments.
         </div>
       </section>
-    </main>
+    </div>
   );
 }

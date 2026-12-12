@@ -34,7 +34,6 @@ export function Money({
         : { fontSize: 15, lineHeight: '20px', letterSpacing: -0.1 };
   return (
     <span
-      aria-label={hidden ? 'Balance hidden' : `${type} ${amount.toString()} ${currency}`}
       style={{
         color: color ?? (emphasize ? 'var(--finapp-primary)' : 'var(--finapp-foreground)'),
         fontFamily: 'var(--finapp-font-sans)',
@@ -45,7 +44,14 @@ export function Money({
         fontVariantNumeric: 'tabular-nums',
       }}
     >
-      {formatted}
+      {hidden ? (
+        <>
+          <span aria-hidden="true">{formatted}</span>
+          <span className="finapp-sr-only">Balance hidden</span>
+        </>
+      ) : (
+        formatted
+      )}
     </span>
   );
 }

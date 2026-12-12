@@ -20,48 +20,48 @@ export function AccountStatusGate({ children }: { children: ReactNode }) {
   if (!status || status.state === 'active') return <>{children}</>;
   return (
     <main
-      role="alert"
       style={{
         minHeight: '100dvh',
         display: 'grid',
         placeContent: 'center',
-        gap: 14,
         padding: 24,
         maxWidth: 520,
         margin: '0 auto',
         textAlign: 'center',
       }}
     >
-      <ShieldAlert size={44} aria-hidden style={{ justifySelf: 'center' }} />
-      <h1 style={{ margin: 0 }}>
-        {status.state === 'banned' ? 'Account banned' : 'Account suspended'}
-      </h1>
-      <p style={{ margin: 0, color: 'var(--finapp-foreground-muted)' }}>
-        {status.state === 'banned'
-          ? 'This account can no longer use Finapp.'
-          : `This account is suspended${
-              status.expiresAt ? ` until ${new Date(status.expiresAt).toLocaleString()}` : ''
-            }.`}
-      </p>
-      {status.reason ? (
-        <p style={{ margin: 0 }}>
-          <strong>Reason:</strong> {status.reason}
+      <div role="alert" style={{ display: 'grid', gap: 14 }}>
+        <ShieldAlert size={44} aria-hidden style={{ justifySelf: 'center' }} />
+        <h1 style={{ margin: 0 }}>
+          {status.state === 'banned' ? 'Account banned' : 'Account suspended'}
+        </h1>
+        <p style={{ margin: 0, color: 'var(--finapp-foreground-muted)' }}>
+          {status.state === 'banned'
+            ? 'This account can no longer use Finapp.'
+            : `This account is suspended${
+                status.expiresAt ? ` until ${new Date(status.expiresAt).toLocaleString()}` : ''
+              }.`}
         </p>
-      ) : null}
-      <p style={{ margin: 0, color: 'var(--finapp-foreground-muted)' }}>
-        If you think this is a mistake, reply to the email from the Finapp team or contact us from
-        the website.
-      </p>
-      <div>
-        <Button
-          variant="outline"
-          onPress={async () => {
-            await signOut();
-            router.replace('/sign-in');
-          }}
-        >
-          Sign out
-        </Button>
+        {status.reason ? (
+          <p style={{ margin: 0 }}>
+            <strong>Reason:</strong> {status.reason}
+          </p>
+        ) : null}
+        <p style={{ margin: 0, color: 'var(--finapp-foreground-muted)' }}>
+          If you think this is a mistake, reply to the email from the Finapp team or contact us from
+          the website.
+        </p>
+        <div>
+          <Button
+            variant="outline"
+            onPress={async () => {
+              await signOut();
+              router.replace('/sign-in');
+            }}
+          >
+            Sign out
+          </Button>
+        </div>
       </div>
     </main>
   );
@@ -109,9 +109,23 @@ export function AnnouncementBanner() {
           </div>
           <button
             type="button"
+            className="finapp-target"
             aria-label="Dismiss announcement"
             onClick={() => setDismissed((current) => [...current, String(item.id)])}
-            style={{ background: 'none', border: 0, color: 'inherit', padding: 2 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flex: 'none',
+              minWidth: 'var(--finapp-target-min, 24px)',
+              minHeight: 'var(--finapp-target-min, 24px)',
+              background: 'none',
+              border: 0,
+              borderRadius: 6,
+              color: 'inherit',
+              padding: 0,
+              cursor: 'pointer',
+            }}
           >
             <X size={16} aria-hidden />
           </button>

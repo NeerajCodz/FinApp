@@ -188,13 +188,17 @@ export const bootstrapSection = query({
 async function relatedTransactionData(
   ctx: Parameters<typeof getOptionalUser>[0],
   transactions: readonly {
-    accountId: Id<'accounts'>;
+    accountId?: Id<'accounts'>;
     categoryId?: string;
     groupId?: string;
     _id: Id<'transactions'>;
   }[],
 ) {
-  const accountIds = [...new Set(transactions.map((transaction) => transaction.accountId))];
+  const accountIds = [
+    ...new Set(
+      transactions.flatMap((transaction) => (transaction.accountId ? [transaction.accountId] : [])),
+    ),
+  ];
   const categoryIds = [
     ...new Set(
       transactions.flatMap((transaction) => {

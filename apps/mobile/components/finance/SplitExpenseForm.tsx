@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { GroupExpenseFormScreen, useExpenseComposer } from '@finapp/ui/finance';
+import { ownerPaidMinor, requiresPayerAccount } from '@finapp/ui/finance/expense-draft';
+import { planExpenseCreate } from '@finapp/ui/finance/expense-outbox';
 import { commitLocalWrite } from '@/local/commands';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { displayAccountName, recordId, recordIds } from '@/lib/ledger';
@@ -13,8 +15,8 @@ import { useReceiptScanner } from './useReceiptScanner';
 import { useTransactionAttachments } from './useTransactionAttachments';
 
 /**
- * New group expense: a stepped composer (amount → details → who paid → split). The server
- * records the person adding an expense as its payer, so payer changes happen in edit mode.
+ * New group expense: a stepped composer (amount → details → who paid → split). Supports any
+ * single payer or multiple payers; a personal account is required only when you paid part of it.
  */
 export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
   const { userId, isConnected } = useLocalSync();
@@ -49,7 +51,12 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
         ? 'Choose a group first.'
         : !currency
           ? 'This group has no currency.'
-          : findAccount(values.accountId)
+          : !requiresPayerAccount({
+                payerIds: values.payerIds,
+                payerAmounts: values.payerAmounts,
+                currency,
+                currentUserId: userId,
+              }) || findAccount(values.accountId)
             ? ''
             : 'Choose an account in the group currency.',
   });
@@ -116,12 +123,14 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
 
   async function save() {
     const totalMinor = composer.draft.totalMinor;
+    const payers = composer.payerDraft.payers;
+    const ownerPaid = ownerPaidMinor(payers, userId);
     if (
       saveLock.current ||
       composer.validation ||
       !userId ||
       !group ||
-      !account ||
+      (ownerPaid > 0n && !account) ||
       totalMinor === null
     )
       return;
@@ -131,72 +140,28 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
     try {
       const transactionId = Crypto.randomUUID();
       const title = composer.title.trim();
-      const merchant = composer.merchant.trim() || undefined;
-      const note = composer.note.trim() || undefined;
-      const categoryId = category ? recordId(category) : undefined;
-      const participants = composer.draft.participants;
-      const items = composer.draft.items;
-      await commitLocalWrite(
-        userId,
-        'transaction',
-        'group.addExpense',
-        {
-          id: transactionId,
-          ownerId: userId,
-          groupId: selectedGroupId,
-          accountId: recordId(account),
-          title,
-          amountMinor: totalMinor,
-          currency,
-          occurredAt: composer.occurredAt,
-          createdAt: Date.now(),
-          type: 'expense',
-          status: 'posted',
-          version: 1,
-          ...(categoryId ? { categoryId } : {}),
-          ...(merchant ? { merchant } : {}),
-          ...(note ? { note } : {}),
-          ...(items.length ? { items } : {}),
-        },
-        {
-          groupId: selectedGroupId,
-          accountId: recordId(account),
-          title,
-          amountMinor: totalMinor,
-          currency,
-          occurredAt: composer.occurredAt,
-          participants,
-          ...(categoryId ? { categoryId } : {}),
-          ...(merchant ? { merchant } : {}),
-          ...(note ? { note } : {}),
-          ...(items.length ? { items } : {}),
-        },
-        {
-          clientMutationId: Crypto.randomUUID(),
-          dependencies: [
-            `group:${selectedGroupId}`,
-            `account:${recordId(account)}`,
-            ...(category && !category.cloudId && !category._id ? [`category:${categoryId}`] : []),
-          ],
-          relatedRecords: [
-            {
-              entityType: 'expensePayer',
-              record: { transactionId, userId, memberId: userId, amountMinor: totalMinor },
-            },
-            ...participants.map((participant) => ({
-              entityType: 'expenseParticipant' as const,
-              record: {
-                transactionId,
-                userId: participant.userId,
-                memberId: participant.userId,
-                amountMinor: participant.amountMinor,
-                method: participant.method,
-                basisValue: participant.basisValue,
-              },
-            })),
-          ],
-        },
-      );
+      const plan = planExpenseCreate({
+        transactionId,
+        ownerId: userId,
+        group,
+        account: ownerPaid > 0n ? account : undefined,
+        category,
+        title,
+        amountMinor: totalMinor,
+        currency,
+        occurredAt: composer.occurredAt,
+        merchant: composer.merchant,
+        note: composer.note,
+        participants: composer.draft.participants,
+        payers,
+        items: composer.draft.items,
+      });
+      await commitLocalWrite(userId, plan.entityType, plan.operation, plan.record, plan.payload, {
+        recordId: plan.recordId,
+        clientMutationId: Crypto.randomUUID(),
+        dependencies: plan.dependencies,
+        relatedRecords: plan.relatedRecords,
+      });
       await files.commit({ localId: transactionId });
       toast.success('Expense added', {
         description: isConnected ? `${title} was split.` : 'Saved on this device. It syncs later.',
@@ -244,7 +209,7 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
       members={data.members}
       currentUserId={userId}
       composer={composer}
-      payerEditable={false}
+      payerEditable={true}
       offline={!isConnected}
       error={error}
       saving={saving}

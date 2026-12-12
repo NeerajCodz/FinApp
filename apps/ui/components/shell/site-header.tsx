@@ -56,12 +56,13 @@ export function SiteHeader({
           type="button"
           className="sc-search-trigger"
           onClick={onOpenSearch}
-          aria-label="Search the library"
           aria-keyshortcuts="Control+K Meta+K"
         >
           <Search size={16} aria-hidden="true" />
-          <span className="sc-search-trigger__label">Search…</span>
-          <kbd className="sc-search-trigger__label">⌘K</kbd>
+          <span className="sc-search-trigger__label">
+            Search…<span className="sc-visually-hidden"> the library</span>
+          </span>
+          <kbd aria-hidden="true">⌘K</kbd>
         </button>
         <div className="sc-theme-switch" role="group" aria-label="Appearance">
           {APPEARANCES.map(({ value, label, Icon }) => (

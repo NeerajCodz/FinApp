@@ -5,18 +5,18 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
-import {
-  Button,
-  Input,
-  Label,
-  OnboardingAvatarPicker,
-  ProfilePreview,
-  Sheet,
-  Tabs,
-} from '@finapp/ui/web';
+import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react';
+import { Button, Input, Label, Sheet } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { currencies } from '@convex/shared/validators';
+import { parseMinor } from '@convex/shared/money';
+import {
+  normalizeUsername,
+  resolveUsageMode,
+  usernameProblem,
+  usernameProblemText,
+  type UsageMode,
+} from '@convex/users/domain';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, upsertCloudPage, type LocalRecord } from '@/lib/offline/repository';
@@ -27,13 +27,31 @@ type Profile = LocalRecord & {
   username?: string;
   defaultCurrency?: string;
   timezone?: string;
-  phone?: string;
   avatarId?: string;
   gender?: 'neutral' | 'male' | 'female';
 };
+type Settings = LocalRecord & {
+  currency?: string;
+  timezone?: string;
+  usageMode?: UsageMode;
+};
 type Currency = (typeof currencies)[number];
-type AvatarGender = NonNullable<Profile['gender']>;
-const totalSteps = 5;
+type AccountType = 'cash' | 'bank' | 'card' | 'wallet' | 'loan' | 'other';
+
+const totalSteps = 3;
+const maxInt64 = 9_223_372_036_854_775_807n;
+const OFFLINE_USERNAME_COPY =
+  'You are offline. You can choose a username later in Settings when you reconnect.';
+
+const accountTypes: readonly { value: AccountType; label: string }[] = [
+  { value: 'bank', label: 'Bank' },
+  { value: 'card', label: 'Card' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'wallet', label: 'Wallet' },
+  { value: 'loan', label: 'Loan' },
+  { value: 'other', label: 'Other' },
+];
+
 const currencyCountries: Record<Currency, string> = {
   INR: 'India',
   USD: 'United States',
@@ -77,10 +95,11 @@ export default function OnboardingPage() {
   const auth = useConvexAuth();
   const { userId, isConnected } = useBrowserSync();
   const { records: profiles } = useLocalRecords<Profile>('profile');
+  const { records: settingsRecords } = useLocalRecords<Settings>('settings');
   const profile = profiles[0];
+  const settings = settingsRecords[0];
   const router = useRouter();
   const verification = useQuery(api.users.queries.current, {});
-  const avatarCatalog = useQuery(api.avatars.queries.list, {});
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setReturnTo(safeMcpReturnPath(params.get('returnTo')));
@@ -98,49 +117,70 @@ export default function OnboardingPage() {
     Intl.NumberFormat().resolvedOptions().locale.startsWith('en-US') ? 'USD' : 'INR',
   );
   const [currencySearch, setCurrencySearch] = React.useState('');
+  const [mode, setMode] = React.useState<UsageMode>('personal');
+  const [accountName, setAccountName] = React.useState('');
+  const [accountType, setAccountType] = React.useState<AccountType>('bank');
+  const [customAccountType, setCustomAccountType] = React.useState('');
+  const [openingBalance, setOpeningBalance] = React.useState('');
   const [displayName, setDisplayName] = React.useState('');
   const [username, setUsername] = React.useState('');
-  const [phone, setPhone] = React.useState('');
-  const [accountName, setAccountName] = React.useState('');
-  const [gender, setGender] = React.useState<AvatarGender>('neutral');
-  const [avatarId, setAvatarId] = React.useState('AV0');
-  const [mode, setMode] = React.useState<'personal' | 'shared'>('personal');
   const [error, setError] = React.useState('');
   const [saving, setSaving] = React.useState(false);
+  const initializedSettingsMode = React.useRef(false);
+
   React.useEffect(() => {
     if (profile?.displayName && !displayName) setDisplayName(profile.displayName);
     if (profile?.username && !username) setUsername(profile.username);
-    if (profile?.gender) setGender(profile.gender);
-    if (profile?.avatarId) setAvatarId(profile.avatarId);
-  }, [
-    displayName,
-    profile?.avatarId,
-    profile?.displayName,
-    profile?.gender,
-    profile?.username,
-    username,
-  ]);
-  const handle = username.replace(/^@+/, '').toLowerCase();
+  }, [displayName, profile?.displayName, profile?.username, username]);
+
+  React.useEffect(() => {
+    if (!initializedSettingsMode.current && settings?.usageMode) {
+      initializedSettingsMode.current = true;
+      setMode(resolveUsageMode(settings));
+    }
+  }, [settings]);
+
+  const handle = normalizeUsername(username);
   const query = currencySearch.trim().toLowerCase();
   const currencyOptions = currencies.filter((code) =>
     `${currencyCountries[code]} ${code} ${currencyLabel(code)}`.toLowerCase().includes(query),
   );
-  const visibleAvatars = (avatarCatalog ?? []).filter((avatar) => avatar.gender === gender);
-  const selectedAvatar = visibleAvatars.find((avatar) => avatar.avatarId === avatarId);
-  const canContinue =
-    step !== 1 || (!!displayName.trim() && /^[a-z0-9_]{3,32}$/.test(handle) && !!selectedAvatar);
+  const usernameIssue = mode === 'shared' && isConnected && handle ? usernameProblem(handle) : null;
+  const canContinue = step !== 2 || (!!displayName.trim() && usernameIssue === null);
+
+  function parseOpeningBalance(): bigint | null {
+    const trimmedBalance = openingBalance.trim();
+    if (!trimmedBalance) return 0n;
+    try {
+      const minor = parseMinor(trimmedBalance, currency);
+      if (minor < 0n || minor > maxInt64) return null;
+      return minor;
+    } catch {
+      return null;
+    }
+  }
 
   function advance() {
     setError('');
-    if (!canContinue) {
-      setError(
-        !displayName.trim()
-          ? 'Enter the name people will see.'
-          : !/^[a-z0-9_]{3,32}$/.test(handle)
-            ? 'Usernames must be 3–32 letters, numbers, or underscores.'
-            : 'Choose an avatar before continuing.',
-      );
-      return;
+    if (step === 1 && accountName.trim()) {
+      if (parseOpeningBalance() === null) {
+        setError('Enter a valid non-negative opening balance.');
+        return;
+      }
+      if (accountType === 'other' && customAccountType.trim().length > 40) {
+        setError('Custom account type must be 40 characters or fewer.');
+        return;
+      }
+    }
+    if (step === 2) {
+      if (!displayName.trim()) {
+        setError('Enter the name you want to use in Finapp.');
+        return;
+      }
+      if (usernameIssue) {
+        setError(usernameProblemText(usernameIssue));
+        return;
+      }
     }
     if (step < totalSteps - 1) setStep((current) => current + 1);
     else void finish();
@@ -148,30 +188,55 @@ export default function OnboardingPage() {
 
   async function finish() {
     if (!userId || !auth.isAuthenticated || saving) return;
-    const existingUsername = profile?.username?.replace(/^@+/, '').trim().toLowerCase() ?? '';
-    if (handle !== existingUsername && !isConnected) {
-      setError('A live Convex connection is required to set your username.');
+    const trimmedDisplayName = displayName.trim();
+    if (!trimmedDisplayName) {
+      setError('Enter the name you want to use in Finapp.');
       return;
     }
+    const existingUsername = normalizeUsername(profile?.username ?? '');
+    const shouldUpdateUsername =
+      mode === 'shared' && isConnected && Boolean(handle) && handle !== existingUsername;
+    if (shouldUpdateUsername && usernameIssue) {
+      setError(usernameProblemText(usernameIssue));
+      return;
+    }
+    const trimmedAccountName = accountName.trim();
+    const openingBalanceMinor = trimmedAccountName ? parseOpeningBalance() : 0n;
+    if (trimmedAccountName && openingBalanceMinor === null) {
+      setError('Enter a valid non-negative opening balance.');
+      return;
+    }
+
     setSaving(true);
     setError('');
     try {
       const timezone =
         profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      const usernameChanged = handle !== existingUsername;
-      if (usernameChanged) {
+      const avatarId = profile?.avatarId || 'AV0';
+      const gender = profile?.gender || 'neutral';
+      if (shouldUpdateUsername) {
         const updated = await updateUser({ username: handle });
         await upsertCloudPage(userId, 'profile', [updated as unknown as LocalRecord]);
       }
       const update = {
-        displayName: displayName.trim(),
+        displayName: trimmedDisplayName,
         defaultCurrency: currency,
         timezone,
-        phone: phone.trim() || undefined,
         avatarId,
         gender,
+        usageMode: mode,
       };
       const profileId = String(profile?.id ?? profile?._id ?? userId);
+      const settingsRecord: LocalRecord = {
+        ...(settings ?? {
+          id: `settings:${userId}`,
+          ownerId: userId,
+          userId,
+        }),
+        currency,
+        timezone,
+        usageMode: mode,
+      };
       await commitLocalWrite(
         userId,
         'profile',
@@ -180,15 +245,23 @@ export default function OnboardingPage() {
           ...(profile ?? {}),
           id: profileId,
           ownerId: userId,
-          ...update,
-          username: handle,
+          displayName: trimmedDisplayName,
+          defaultCurrency: currency,
+          timezone,
+          avatarId,
+          gender,
+          ...(shouldUpdateUsername ? { username: handle } : {}),
         },
         update,
-        { recordId: profileId },
+        {
+          recordId: profileId,
+          relatedRecords: [{ entityType: 'settings', record: settingsRecord }],
+        },
       );
-      const trimmedAccountName = accountName.trim();
-      if (trimmedAccountName) {
+      if (trimmedAccountName && openingBalanceMinor !== null) {
         const now = Date.now();
+        const customType =
+          accountType === 'other' ? customAccountType.trim() || 'Other' : undefined;
         await commitLocalWrite(
           userId,
           'account',
@@ -196,19 +269,21 @@ export default function OnboardingPage() {
           {
             ownerId: userId,
             name: trimmedAccountName,
-            type: 'cash',
+            type: accountType,
+            ...(customType ? { customType } : {}),
             currency,
-            openingBalanceMinor: 0n,
-            balanceMinor: 0n,
+            openingBalanceMinor,
+            balanceMinor: openingBalanceMinor,
             isIncludedInTotal: true,
             createdAt: now,
             updatedAt: now,
           },
           {
             name: trimmedAccountName,
-            type: 'cash',
+            type: accountType,
+            ...(customType ? { customType } : {}),
             currency,
-            openingBalanceMinor: 0n,
+            openingBalanceMinor,
             isIncludedInTotal: true,
           },
         );
@@ -274,25 +349,23 @@ export default function OnboardingPage() {
   }
   if (auth.isAuthenticated && verification?.emailVerificationTime === undefined) return null;
 
-  const copy = [
+  const copy: readonly [string, string][] = [
     [
-      'Your money, your format.',
-      'Choose the country and currency you use every day. You can change it later.',
-    ],
-    [
-      'Make it yours.',
-      'Set your display name, username, gender, and the avatar people will see across Finapp.',
-    ],
-    [
-      'Add a phone number.',
-      'Optional. It helps people find you when sharing a split or inviting you to a group.',
+      'How will you use Finapp?',
+      'Choose your starting focus and everyday currency. You can change both anytime in Settings.',
     ],
     [
       'Add your first account.',
-      'Optional for now. A simple name is enough to make your balance useful.',
+      'Optional for now. Choose an account type and opening balance, or skip and add one later.',
     ],
-    ['How will you use Finapp?', 'Start personal-only or keep shared expenses ready from day one.'],
+    [
+      'What should we call you?',
+      mode === 'shared'
+        ? 'Confirm your display name and optionally claim a @handle so friends can invite you to groups.'
+        : 'Confirm your display name. You can customize your avatar and profile anytime in Settings.',
+    ],
   ];
+
   return (
     <main className="auth-layout">
       <section className="auth-content" aria-labelledby="auth-title">
@@ -343,22 +416,123 @@ export default function OnboardingPage() {
               className="auth-form"
             >
               {step === 0 && (
-                <div className="auth-field">
-                  <Label>Country — currency</Label>
-                  <Button
-                    type="button"
-                    size="lg"
-                    variant="outline"
-                    aria-label="Choose country and currency"
-                    onPress={() => setCurrencyOpen(true)}
-                  >
-                    {currencyCountries[currency]} — {currency}
-                  </Button>
-                  <span className="auth-helper">SELECTED CURRENCY</span>
-                </div>
+                <>
+                  <div className="auth-field">
+                    <Label>Workspace focus</Label>
+                    <div
+                      className="auth-focus-toggle"
+                      role="radiogroup"
+                      aria-label="Workspace focus"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={mode === 'personal'}
+                        onClick={() => setMode('personal')}
+                      >
+                        Personal
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={mode === 'shared'}
+                        onClick={() => setMode('shared')}
+                      >
+                        Personal + groups
+                      </button>
+                    </div>
+                    <span className="auth-helper">
+                      {mode === 'shared'
+                        ? 'Sets up shared spaces alongside your personal accounts for effortless group splitting.'
+                        : 'Keeps your home view focused on solo tracking. Groups stay available whenever you need them.'}
+                    </span>
+                  </div>
+                  <div className="auth-field">
+                    <Label>Country and currency</Label>
+                    <button
+                      type="button"
+                      className="auth-currency-trigger"
+                      aria-label="Choose country and currency"
+                      aria-haspopup="listbox"
+                      aria-expanded={currencyOpen}
+                      onClick={() => setCurrencyOpen(true)}
+                    >
+                      <span>
+                        {currencyCountries[currency]} — {currency}
+                      </span>
+                      <ChevronRight size={18} aria-hidden="true" />
+                    </button>
+                    <span className="auth-helper">Auto-detected from your device</span>
+                  </div>
+                </>
               )}
               {step === 1 && (
-                <div style={{ display: 'grid', gap: 18 }}>
+                <>
+                  <div className="auth-field">
+                    <Label htmlFor="account-name">Account name · optional</Label>
+                    <Input
+                      id="account-name"
+                      autoComplete="off"
+                      placeholder="HDFC, Cash, Savings"
+                      value={accountName}
+                      onChangeText={(value) => {
+                        setAccountName(value);
+                        setError('');
+                      }}
+                    />
+                  </div>
+                  <div className="auth-field">
+                    <Label>Account type</Label>
+                    <div className="auth-account-types" role="radiogroup" aria-label="Account type">
+                      {accountTypes.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={accountType === option.value}
+                          onClick={() => {
+                            setAccountType(option.value);
+                            setError('');
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {accountType === 'other' && (
+                    <div className="auth-field">
+                      <Label htmlFor="custom-account-type">Custom type · optional</Label>
+                      <Input
+                        id="custom-account-type"
+                        autoComplete="off"
+                        placeholder="Savings, Investment, Crypto"
+                        value={customAccountType}
+                        onChangeText={(value) => {
+                          setCustomAccountType(value);
+                          setError('');
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="auth-field">
+                    <Label htmlFor="opening-balance">Opening balance ({currency}) · optional</Label>
+                    <Input
+                      id="opening-balance"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="0.00"
+                      value={openingBalance}
+                      onChangeText={(value) => {
+                        setOpeningBalance(value);
+                        setError('');
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+              {step === 2 && (
+                <>
                   <div className="auth-field">
                     <Label htmlFor="display-name">Display name</Label>
                     <Input
@@ -366,128 +540,47 @@ export default function OnboardingPage() {
                       autoComplete="name"
                       placeholder="Your name"
                       value={displayName}
-                      onChangeText={setDisplayName}
-                    />
-                    <ProfilePreview
-                      displayName={displayName}
-                      username={handle}
-                      avatarId={avatarId}
+                      onChangeText={(value) => {
+                        setDisplayName(value);
+                        setError('');
+                      }}
                     />
                   </div>
-                  <div className="auth-field">
-                    <Label htmlFor="username">Username</Label>
-                    <Input
-                      id="username"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      placeholder="@neeraj"
-                      value={username}
-                      onChangeText={setUsername}
-                      error={!!error}
-                      disabled={!isConnected}
-                    />
-                    {!isConnected && (
-                      <span className="auth-helper" role="status">
-                        Username changes require a live Convex connection.
-                      </span>
-                    )}
-                    {handle && (
-                      <span className="auth-helper auth-handle">You will share as @{handle}</span>
-                    )}
-                  </div>
-                  <div className="auth-field">
-                    <Label>Gender</Label>
-                    <div
-                      role="group"
-                      aria-label="Choose gender"
-                      style={{ display: 'flex', gap: 8 }}
-                    >
-                      {(['neutral', 'male', 'female'] as const).map((option) => (
-                        <button
-                          key={option}
-                          type="button"
-                          aria-pressed={gender === option}
-                          onClick={() => {
-                            setGender(option);
-                            const first = (avatarCatalog ?? []).find(
-                              (avatar) => avatar.gender === option,
-                            );
-                            if (first) setAvatarId(first.avatarId);
-                          }}
-                          style={{
-                            padding: '8px 12px',
-                            borderRadius: 999,
-                            border: `1px solid ${gender === option ? 'var(--primary)' : 'var(--border-subtle)'}`,
-                            background: gender === option ? 'var(--surface-raised)' : 'transparent',
-                            color: 'inherit',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {option[0].toUpperCase() + option.slice(1)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="auth-field">
-                    <Label>Choose an avatar</Label>
-                    {visibleAvatars.length ? (
-                      <OnboardingAvatarPicker
-                        choices={visibleAvatars}
-                        selectedId={avatarId}
-                        label={`${gender} avatars`}
-                        onSelect={setAvatarId}
+                  {mode === 'shared' && (
+                    <div className="auth-field">
+                      <Label htmlFor="username">Username · optional</Label>
+                      <Input
+                        id="username"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        placeholder="@neeraj"
+                        value={username}
+                        onChangeText={(value) => {
+                          setUsername(value);
+                          setError('');
+                        }}
+                        error={!!usernameIssue}
+                        disabled={!isConnected}
                       />
-                    ) : (
-                      <span className="auth-helper">Avatar choices are loading.</span>
-                    )}
-                  </div>
-                </div>
-              )}
-              {step === 2 && (
-                <div className="auth-field">
-                  <Label htmlFor="phone">Phone number · optional</Label>
-                  <Input
-                    id="phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    placeholder="+91 98765 43210"
-                    value={phone}
-                    onChangeText={setPhone}
-                    error={!!error}
-                  />
-                </div>
-              )}
-              {step === 3 && (
-                <div className="auth-field">
-                  <Label htmlFor="account-name">Account name · optional</Label>
-                  <Input
-                    id="account-name"
-                    autoComplete="off"
-                    placeholder="HDFC, Cash, Savings"
-                    value={accountName}
-                    onChangeText={setAccountName}
-                  />
-                </div>
-              )}
-              {step === 4 && (
-                <div className="auth-choice">
-                  <Tabs
-                    label="How will you use Finapp?"
-                    value={mode}
-                    onChange={(value) => setMode(value as 'personal' | 'shared')}
-                    tabs={[
-                      { label: 'Personal', value: 'personal' },
-                      { label: 'Personal + groups', value: 'shared' },
-                    ]}
-                  />
-                  <p>
-                    {mode === 'shared'
-                      ? 'Groups and split tools will stay close at hand.'
-                      : 'Shared finance remains available whenever you need it.'}
-                  </p>
-                </div>
+                      {!isConnected ? (
+                        <span className="auth-helper" role="status">
+                          {OFFLINE_USERNAME_COPY}
+                        </span>
+                      ) : usernameIssue ? (
+                        <span className="auth-helper" role="status">
+                          {usernameProblemText(usernameIssue)}
+                        </span>
+                      ) : handle ? (
+                        <span className="auth-helper auth-handle">You will share as @{handle}</span>
+                      ) : (
+                        <span className="auth-helper">
+                          Optional. Friends can use your @handle to invite you to groups.
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
               {error && (
                 <p className="auth-error" role="alert" aria-live="polite">
@@ -504,14 +597,17 @@ export default function OnboardingPage() {
                   {saving ? 'Saving…' : step === totalSteps - 1 ? 'Enter Finapp' : 'Continue'}{' '}
                   <ArrowRight size={16} />
                 </Button>
-                {(step === 2 || step === 3) && (
+                {step === 1 && (
                   <Button
                     type="button"
                     variant="ghost"
                     disabled={saving}
                     onPress={() => {
+                      setAccountName('');
+                      setOpeningBalance('');
+                      setCustomAccountType('');
                       setError('');
-                      setStep((current) => current + 1);
+                      setStep(2);
                     }}
                   >
                     Skip for now

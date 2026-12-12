@@ -12,7 +12,11 @@ export function MobileFinanceNav({
   onAdd: () => void;
 }) {
   return (
-    <nav className="finapp-mobile-finance-nav" aria-label="Main navigation">
+    <nav
+      className="finapp-mobile-finance-nav"
+      aria-label="Main navigation"
+      data-chrome-region="bottom"
+    >
       {beforeAdd}
       <Button
         className="finapp-mobile-finance-nav__add"

@@ -32,7 +32,7 @@ export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsR
     : `/lists/${encodeURIComponent(listId ?? '')}${linkToken ? `?linkToken=${encodeURIComponent(linkToken)}` : ''}`;
 
   return (
-    <main className={`${s.page} ${s.analyticsPage}`}>
+    <div className={`${s.page} ${s.analyticsPage}`}>
       <header className={s.analyticsHeader}>
         <Link href={backHref} className={s.backLink} aria-label="Back to list">
           <ArrowLeft size={19} />
@@ -54,7 +54,7 @@ export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsR
       ) : (
         <ListAnalyticsDashboard list={list} />
       )}
-    </main>
+    </div>
   );
 }
 

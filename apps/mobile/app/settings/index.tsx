@@ -22,13 +22,17 @@ import {
   SlidersHorizontal,
 } from 'lucide-react-native';
 import {
+  SettingsChoice,
   SettingsGroup,
   SettingsLink,
   SettingsScreen,
   useSettingsToneColor,
 } from '@finapp/ui/finance';
+import { resolveUsageMode, type UsageMode } from '@convex/users/domain';
 import { useTheme } from '@finapp/ui/native';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
+import { commitLocalWrite } from '@/local/commands';
+import type { LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useAppUpdate } from '@/providers/UpdateProvider';
 import { isNewerVersion, updateStatusLabel } from '@/lib/updates/model';
@@ -40,8 +44,38 @@ const back = () =>
 export default function SettingsHubScreen() {
   const { userId, isConnected, syncWindow } = useLocalSync();
   const live = Boolean(userId && isConnected);
-  const { data: profiles } = useLocalRecords<Record<string, unknown>>(userId, 'profile');
+  const { data: profiles } = useLocalRecords<LocalRecord>(userId, 'profile');
+  const { data: settingsRecords } = useLocalRecords<LocalRecord>(userId, 'settings');
   const profile = profiles?.[0];
+  const settings = settingsRecords?.[0];
+  const usageMode = resolveUsageMode(settings);
+  const [savingMode, setSavingMode] = React.useState(false);
+
+  async function changeUsageMode(next: UsageMode) {
+    if (!userId || savingMode || next === usageMode) return;
+    setSavingMode(true);
+    try {
+      const currentProfile = profile ?? { id: userId, ownerId: userId };
+      const profileId = String(currentProfile.id ?? currentProfile._id ?? userId);
+      const nextSettings: LocalRecord = {
+        ...(settings ?? { id: `settings:${userId}`, ownerId: userId, userId }),
+        usageMode: next,
+      };
+      await commitLocalWrite(
+        userId,
+        'profile',
+        'user.update',
+        { ...currentProfile, id: profileId },
+        { usageMode: next },
+        {
+          recordId: profileId,
+          relatedRecords: [{ entityType: 'settings', record: nextSettings }],
+        },
+      );
+    } finally {
+      setSavingMode(false);
+    }
+  }
   const { appearance } = useTheme();
   const tone = useSettingsToneColor();
   const finai = useQuery(api.ai.settings.get, live ? {} : 'skip');
@@ -134,6 +168,21 @@ export default function SettingsHubScreen() {
       </SettingsGroup>
 
       <SettingsGroup title="Preferences">
+        <SettingsChoice
+          title="Workspace focus"
+          description={
+            usageMode === 'shared'
+              ? 'Keeps Groups and split shortcuts prominent in navigation and quick add.'
+              : 'Keeps navigation focused on personal tracking. Groups stay available anytime.'
+          }
+          value={usageMode}
+          disabled={!userId || savingMode}
+          options={[
+            { value: 'personal', label: 'Personal' },
+            { value: 'shared', label: 'Personal + groups' },
+          ]}
+          onChange={(next) => void changeUsageMode(next)}
+        />
         <SettingsLink
           icon={<Palette size={19} color={tone('violet')} />}
           tone="violet"

@@ -17,6 +17,8 @@ export {
 } from './button';
 export { Card } from './card';
 export {
+  Field,
+  FormMessage,
   Input,
   Label,
   Badge,
@@ -24,9 +26,13 @@ export {
   SectionHeader,
   Separator,
   Progress,
+  type FieldProps,
+  type FormMessageProps,
+  type FormMessageVariant,
   type InputProps,
 } from './fields';
 export { PasswordField } from './PasswordField';
+export { SearchField, type SearchFieldProps } from './SearchField';
 export {
   Checkbox,
   RadioGroup,
@@ -38,9 +44,24 @@ export {
   type SelectProps,
   type CustomSelectProps,
 } from './choices';
+export {
+  useRovingFocus,
+  type RovingFocusItemProps,
+  type RovingFocusOrientation,
+  type UseRovingFocusOptions,
+  type UseRovingFocusResult,
+} from './useRovingFocus';
+export {
+  useGridNavigation,
+  type GridCellFocusProps,
+  type GridRowChunk,
+  type UseGridNavigationOptions,
+  type UseGridNavigationResult,
+} from './useGridNavigation';
+export { useDialogFocus, type UseDialogFocusOptions } from './useDialogFocus';
 export { Popover, Sheet, Dialog, AlertDialog, Drawer, type AlertDialogProps } from './overlay';
 export { FilterOptionPopover, type FilterOptionPopoverOption } from './FilterOptionPopover';
-export { Textarea, InputOTP, type TextareaProps } from './text-entry';
+export { Textarea, InputOTP, type TextareaProps, type InputOTPProps } from './text-entry';
 export { DropdownMenu, Calendar, Skeleton, Empty, ScrollArea, Slider } from './display';
 export { Collapsible, Accordion, Command, Toast, Toggle, View } from './misc';
 export { Alert, type AlertVariant } from './Alert';
@@ -87,6 +108,7 @@ export {
   type SidebarProps,
   type SidebarSlotProps,
 } from './Sidebar';
+export { SkipLink, type SkipLinkProps } from './SkipLink';
 export { Spinner, type SpinnerProps } from './Spinner';
 export { ThinkingOrb, type ThinkingOrbProps, type ThinkingOrbState } from './ThinkingOrb';
 export { Table, type TableColumn, type TableProps } from './Table';

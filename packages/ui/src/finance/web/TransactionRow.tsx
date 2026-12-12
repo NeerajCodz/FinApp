@@ -1,7 +1,5 @@
 import React from 'react';
 import { Tooltip, useTheme } from '@finapp/ui/web';
-import { formatMinor } from '@convex/shared/money';
-import { signedMinor } from '../money';
 import { semanticLabels, type SemanticType, type TransactionType } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
@@ -77,6 +75,8 @@ export function TransactionRow({
     display: 'flex',
     minWidth: 0,
     flex: 1,
+    alignSelf: 'stretch',
+    minHeight: 'var(--finapp-target-min, 24px)',
     alignItems: 'center',
     gap: 10,
     border: 0,
@@ -110,7 +110,15 @@ export function TransactionRow({
       <Money amountMinor={amountMinor} currency={currency} type={type} color={amountColor} />
     </>
   );
-  const accessibleLabel = `${title}, ${date ?? 'Date unavailable'}, ${semanticLabels[semanticType ?? type]}, ${category ?? 'Uncategorized'}${merchant ? `, ${merchant}` : ''}${account ? `, ${account}` : ''}, ${formatMinor(signedMinor(amountMinor, type), currency)}`;
+  const descriptionId = React.useId();
+  const supplementaryDetails = [
+    semanticLabels[semanticType ?? type],
+    category ?? 'Uncategorized',
+    merchant,
+    account,
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <div style={{ ...rowStyle, position: 'relative' }}>
       <span style={{ display: 'inline-flex', flex: '0 0 40px' }}>
@@ -126,25 +134,38 @@ export function TransactionRow({
             type="button"
             aria-label={`Show category details for ${category ?? title}`}
             aria-expanded={hasCategoryDetails ? detailsOpen : undefined}
-            style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer' }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              minWidth: 'var(--finapp-target-min, 24px)',
+              minHeight: 'var(--finapp-target-min, 24px)',
+              border: 0,
+              padding: 0,
+              background: 'transparent',
+              cursor: 'pointer',
+            }}
           >
             <CategoryIcon label={category ?? title} icon={categoryIcon} />
           </button>
         </Tooltip>
       </span>
       {onPress ? (
-        <button
-          type="button"
-          aria-label={accessibleLabel}
-          onClick={onPress}
-          style={{ ...mainStyle, cursor: 'pointer' }}
-        >
-          {info}
-        </button>
+        <>
+          <button
+            type="button"
+            aria-describedby={descriptionId}
+            onClick={onPress}
+            style={{ ...mainStyle, cursor: 'pointer' }}
+          >
+            {info}
+          </button>
+          <span id={descriptionId} className="finapp-sr-only">
+            {supplementaryDetails}
+          </span>
+        </>
       ) : (
-        <div aria-label={accessibleLabel} style={mainStyle}>
-          {info}
-        </div>
+        <div style={mainStyle}>{info}</div>
       )}
     </div>
   );

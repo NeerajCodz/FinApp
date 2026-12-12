@@ -1,16 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  BarChart3,
-  Search,
-  Tag,
-  AlertTriangle,
-  Wallet,
-} from 'lucide-react';
-import { Input, Select, Typography, useTheme } from '@finapp/ui/web';
+import { ArrowDownRight, ArrowUpRight, BarChart3, Tag, AlertTriangle, Wallet } from 'lucide-react';
+import { SearchField, Select, Typography, useTheme } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
 import { FinanceEmptyState } from './FinanceEmptyState';
@@ -327,23 +319,21 @@ export function CategoryAnalyticsScreen({
   const allPerformance = [...categoryRows].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <header className={styles.header}>
         <div>
           <Typography variant="title">Category analytics</Typography>
           <p>See how spending and income move across your categories.</p>
         </div>
         <div className={styles.tools}>
-          <label className={styles.search}>
-            <Search size={16} aria-hidden="true" />
-            <Input
-              type="search"
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search categories"
-              accessibilityLabel="Search categories"
-            />
-          </label>
+          <SearchField
+            className={styles.search}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search categories"
+            accessibilityLabel="Search categories"
+            iconSize={16}
+          />
           <Select
             label="Period"
             className={styles.selectLabel}
@@ -577,6 +567,7 @@ export function CategoryAnalyticsScreen({
                               ? `${formatMinor(item.monthSpent - item.limitMinor!, item.currency)} over`
                               : `${formatMinor(item.limitMinor! - item.monthSpent, item.currency)} left`
                           }
+                          decorative
                         />
                       </span>
                     </button>
@@ -737,7 +728,7 @@ export function CategoryAnalyticsScreen({
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }
 
