@@ -429,9 +429,16 @@ describe('authenticated local-first sync contract', () => {
       openingBalanceMinor: 0n,
       isIncludedInTotal: true,
     });
-    await t.run(async (ctx) => {
+    const { splitTransactionId, otherUserId } = await t.run(async (ctx) => {
+      const other = await ctx.db.insert('users', {
+        emailVerificationTime: 1,
+        identityId: 'sync-range-participant',
+        email: 'range-participant@example.com',
+        displayName: 'Range Participant',
+      });
+      let firstTransactionId;
       for (const occurredAt of [1_000, 2_000]) {
-        await ctx.db.insert('transactions', {
+        const transactionId = await ctx.db.insert('transactions', {
           ownerId: userId,
           accountId,
           type: 'expense',
@@ -444,6 +451,26 @@ describe('authenticated local-first sync contract', () => {
           createdAt: occurredAt,
           updatedAt: occurredAt,
         });
+        if (occurredAt === 1_000) {
+          firstTransactionId = transactionId;
+          await ctx.db.insert('expensePayers', {
+            transactionId,
+            userId,
+            amountMinor: 100n,
+          });
+          await ctx.db.insert('expenseParticipants', {
+            transactionId,
+            userId,
+            amountMinor: 50n,
+            method: 'equal',
+          });
+          await ctx.db.insert('expenseParticipants', {
+            transactionId,
+            userId: other,
+            amountMinor: 50n,
+            method: 'equal',
+          });
+        }
         await ctx.db.insert('settlements', {
           groupId,
           fromUserId: userId,
@@ -455,6 +482,7 @@ describe('authenticated local-first sync contract', () => {
           createdAt: occurredAt,
         });
       }
+      return { splitTransactionId: firstTransactionId!, otherUserId: other };
     });
 
     const firstTransactions = await authenticated.query(api.sync.queries.groupTransactionRange, {
@@ -471,6 +499,36 @@ describe('authenticated local-first sync contract', () => {
     });
     expect(firstTransactions.transactions.page).toHaveLength(1);
     expect(firstTransactions.transactions.isDone).toBe(false);
+    expect('payersAndParticipants' in firstTransactions).toBe(false);
+    expect(firstTransactions.related.payers).toEqual([
+      expect.objectContaining({
+        transactionId: splitTransactionId,
+        userId,
+        amountMinor: 100n,
+      }),
+    ]);
+    expect(firstTransactions.related.participants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          transactionId: splitTransactionId,
+          userId,
+          amountMinor: 50n,
+          method: 'equal',
+        }),
+        expect.objectContaining({
+          transactionId: splitTransactionId,
+          userId: otherUserId,
+          amountMinor: 50n,
+          method: 'equal',
+        }),
+      ]),
+    );
+    expect(firstTransactions.related.people).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ _id: userId }),
+        expect.objectContaining({ _id: otherUserId, displayName: 'Range Participant' }),
+      ]),
+    );
     expect(firstSettlements.settlements.page).toHaveLength(1);
     expect(firstSettlements.settlements.isDone).toBe(false);
 
@@ -488,8 +546,22 @@ describe('authenticated local-first sync contract', () => {
     });
     expect(secondTransactions.transactions.page).toHaveLength(1);
     expect(secondTransactions.transactions.isDone).toBe(true);
+    expect('payersAndParticipants' in secondTransactions).toBe(false);
+    expect(secondTransactions.related.payers).toEqual([]);
+    expect(secondTransactions.related.participants).toEqual([]);
     expect(secondSettlements.settlements.page).toHaveLength(1);
     expect(secondSettlements.settlements.isDone).toBe(true);
+
+    const emptyTransactions = await authenticated.query(api.sync.queries.groupTransactionRange, {
+      groupId,
+      startAt: 5_000,
+      endAt: 6_000,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(emptyTransactions.transactions.page).toEqual([]);
+    expect(emptyTransactions.related.payers).toEqual([]);
+    expect(emptyTransactions.related.participants).toEqual([]);
+    expect('payersAndParticipants' in emptyTransactions).toBe(false);
   });
   it('persists a gender-matched avatar ID without exposing a catalog URL', async () => {
     const { t, authenticated } = await makeAuthenticatedUser();
