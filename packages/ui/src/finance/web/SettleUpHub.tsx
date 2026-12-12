@@ -4,13 +4,8 @@ import React from 'react';
 import { ArrowLeft, Check, Wallet } from 'lucide-react';
 import { Button, IconTile, ListSkeleton } from '@finapp/ui/web';
 import { formatMinor } from '../money';
-import {
-  settleAllMine,
-  settleUpPlan,
-  transferWith,
-  type BalanceMap,
-  type SettleTransfer,
-} from '../groupSettle';
+import { transferWith } from '../groupSettle';
+import { useSettleUpHubViewModel, type SettleUpHubProps } from '../useSettleUpHubViewModel';
 import { PersonAvatar, Tile } from './GroupUI';
 import {
   IllustratedState,
@@ -19,48 +14,24 @@ import {
   SettleCard,
   SettleSuccess,
   SuggestedTransfers,
-  type SettlePerson,
 } from './GroupSettleParts';
 import { SettlementEditor } from './SettlementEditor';
 import styles from './GroupSettle.module.css';
 
-export type SettleUpHubProps = {
-  groups: readonly { id: string; name: string; currency: string; icon?: string; color?: string }[];
-  selectedGroupId?: string;
-  onSelectGroup: (id: string) => void;
-  accounts: readonly { id: string; name: string }[];
-  selectedAccountId?: string;
-  onSelectAccount: (id: string) => void;
-  status: 'loading' | 'ready' | 'unavailable' | 'no-group';
-  statusMessage?: string;
-  onRetry?: () => void;
-  meId: string | null;
-  currency: string;
-  balances: BalanceMap;
-  people: readonly SettlePerson[];
-  initialMemberId?: string;
-  blockedReason?: string;
-  saving: boolean;
-  error?: string;
-  onRecord: (transfers: SettleTransfer[], note?: string) => void;
-  success?: { title: string; description: string } | null;
-  onDone: () => void;
-  onAnother: () => void;
-  onBack: () => void;
-};
+export type { SettleUpHubProps } from '../useSettleUpHubViewModel';
 
 export function SettleUpHub(p: SettleUpHubProps) {
-  const plan = p.meId ? settleUpPlan(p.balances, p.meId) : null;
-  const [chosenMemberId, setChosenMemberId] = React.useState<string | undefined>(p.initialMemberId);
-  React.useEffect(() => setChosenMemberId(p.initialMemberId), [p.initialMemberId]);
-  const selected =
-    plan?.counterparts.find((item) => item.userId === chosenMemberId) ??
-    (plan?.counterparts.length === 1 ? plan.counterparts[0] : undefined);
-  const nameOf = (id: string) =>
-    p.people.find((person) => person.id === id)?.name ?? `Member ${id.slice(-6)}`;
-  const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
-  const allMine = p.meId ? settleAllMine(p.balances, p.meId) : [];
-  const blocked = !!p.blockedReason || p.saving;
+  const {
+    plan,
+    selected,
+    nameOf,
+    selectedGroup,
+    activePeople,
+    allMine,
+    blocked,
+    setChosenMemberId,
+    selectGroup,
+  } = useSettleUpHubViewModel(p);
   return (
     <main className={`${styles.page} ${styles.narrow}`}>
       <header className={styles.heading}>
@@ -90,10 +61,7 @@ export function SettleUpHub(p: SettleUpHubProps) {
                     aria-checked={active}
                     className={styles.chip}
                     data-active={active || undefined}
-                    onClick={() => {
-                      setChosenMemberId(undefined);
-                      p.onSelectGroup(group.id);
-                    }}
+                    onClick={() => selectGroup(group.id)}
                   >
                     <Tile icon={group.icon} color={group.color} />
                     {group.name}
@@ -139,7 +107,7 @@ export function SettleUpHub(p: SettleUpHubProps) {
                 balanceMinor={plan.myBalanceMinor}
                 currency={p.currency}
                 title={selectedGroup?.name}
-                people={p.people.filter((person) => !person.leftAt)}
+                people={activePeople}
               >
                 {allMine.length > 0 && (
                   <Button disabled={blocked} onPress={() => p.onRecord(allMine)}>

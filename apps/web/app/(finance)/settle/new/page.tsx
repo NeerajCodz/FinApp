@@ -69,7 +69,7 @@ function NewSettlementForm() {
   const undo = useUndoSettlement();
   const { records: accounts, loading: accountsLoading } = useLocalRecords<Account>('account');
   const remoteGroup = useQuery(
-    api.groups.queries.detail,
+    api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
   const currency = group?.currency ?? '';

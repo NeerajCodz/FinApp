@@ -11,6 +11,7 @@ import {
   AtSign,
   Bell,
   Bot,
+  CalendarClock,
   ChartNoAxesCombined,
   Coins,
   Flag,
@@ -18,14 +19,16 @@ import {
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  List,
   LogOut,
   Mail,
   Palette,
   PencilLine,
   PlugZap,
-  ReceiptText,
   Settings,
   ShieldCheck,
+  Tags,
+  Target,
   Trash2,
   Wallet,
   SlidersHorizontal,
@@ -44,6 +47,7 @@ import {
   SettingsLink,
   useSettingsToneColor,
 } from '@finapp/ui/finance';
+import { profileWorkspaceItems, type NavigationIconName } from '@finapp/ui/navigation';
 import { layoutTokens } from '@finapp/ui/tokens';
 import { clearValidatedLocalUserId } from '@/local/identity';
 
@@ -62,23 +66,24 @@ type ProfileRecord = LocalRecord & {
 
 type TileIcon = React.ComponentType<{ size?: number; color?: string }>;
 
-/** Same four workspace tiles as the web profile, in the same order. */
-const workspaceLinks: { label: string; description: string; href: string; icon: TileIcon }[] = [
-  { label: 'Accounts', description: 'Balances and activity', href: '/accounts', icon: Wallet },
-  {
-    label: 'Categories',
-    description: 'Spending structure',
-    href: '/categories',
-    icon: ReceiptText,
-  },
-  { label: 'Trash', description: 'Deleted items you can restore', href: '/trash', icon: Trash2 },
-  {
-    label: 'Analytics',
-    description: 'Patterns over time',
-    href: '/analytics',
-    icon: ChartNoAxesCombined,
-  },
-];
+const workspaceIcons: Partial<Record<NavigationIconName, TileIcon>> = {
+  wallet: Wallet,
+  tags: Tags,
+  target: Target,
+  calendarClock: CalendarClock,
+  list: List,
+  chart: ChartNoAxesCombined,
+  trash: Trash2,
+};
+
+/** Same seven workspace tiles as the web profile, in the same order. */
+const workspaceLinks: { label: string; description: string; href: string; icon: TileIcon }[] =
+  profileWorkspaceItems.map((item) => ({
+    label: item.label,
+    description: item.description,
+    href: item.href,
+    icon: workspaceIcons[item.icon] ?? Wallet,
+  }));
 
 function WorkspaceTile({
   icon: Icon,

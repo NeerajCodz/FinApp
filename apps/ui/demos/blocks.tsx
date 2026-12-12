@@ -145,16 +145,6 @@ function HomeDashboardBlock() {
     <HomeDashboard
       data={homeData}
       currency={CURRENCY}
-      people={people.slice(1).map((person, index) => ({
-        id: person.id,
-        username: person.id,
-        name: person.name,
-        avatarId: person.avatarId,
-        transactionCount: 3 + index,
-        amountMinor: inr([1_200, -850, 3_450, 0][index] ?? 0),
-      }))}
-      peopleLoading={false}
-      peopleError={false}
       accounts={accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency }))}
       selectedAccountId={account}
       search={search}
@@ -166,17 +156,8 @@ function HomeDashboardBlock() {
       onOpenNotifications={noop}
       onOpenTransaction={noop}
       onSeeAllTransactions={noop}
-      onOpenGoal={noop}
-      onSeeAllGoals={noop}
       onOpenCategory={noop}
       onSeeAllCategories={noop}
-      onOpenGroup={noop}
-      onSeeAllGroups={noop}
-      lists={[{ id: 'goa', name: 'Goa trip', transactionCount: 8, access: 'owner' }]}
-      onOpenList={noop}
-      onSeeAllLists={noop}
-      onCreateList={noop}
-      onOpenPerson={noop}
       onSeeAllBills={noop}
     />
   );

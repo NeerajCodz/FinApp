@@ -316,21 +316,4 @@ export default function AccountDetailScreen() {
   );
 }
 
-export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
-  const { tokens } = useTheme();
-  return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        gap: 12,
-        padding: 24,
-        backgroundColor: tokens.background,
-      }}
-    >
-      <Typography variant="heading">Could not load this account.</Typography>
-      <Typography variant="small">{error.message}</Typography>
-      <Button onPress={retry}>Try again</Button>
-    </View>
-  );
-}
+export { RouteErrorBoundary as ErrorBoundary } from '@/components/AppErrorBoundary';

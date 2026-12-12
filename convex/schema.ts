@@ -151,6 +151,7 @@ export default defineSchema({
     customType: optionalText,
     currency,
     openingBalanceMinor: v.int64(),
+    balanceMinor: v.optional(v.int64()),
     icon: optionalText,
     color: optionalText,
     isIncludedInTotal: v.boolean(),
