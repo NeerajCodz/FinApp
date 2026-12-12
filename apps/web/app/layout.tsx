@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { manrope, sourceSerif, spaceGrotesk } from '@finapp/ui/web/fonts';
-import appIcon from '../../mobile/assets/icon.png';
+import appIcon from '../assets/icon.png';
 import '@finapp/ui/web/styles.css';
 import './globals.css';
 import './landing.css';
