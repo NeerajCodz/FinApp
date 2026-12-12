@@ -27,3 +27,9 @@ apps/web/node_modules/
 
 # Local agent skills (skills-lock.json stays tracked)
 .agents/
+
+# Development-only design and promotional assets; keep runtime assets available.
+/design-references/
+/assets/banner/
+/assets/poster/
+/assets/marketing/

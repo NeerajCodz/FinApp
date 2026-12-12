@@ -15,11 +15,10 @@ import {
   EyeOff,
   Landmark,
   Plus,
-  Search,
   Wallet,
 } from 'lucide-react';
 import { FinanceEmptyState } from './FinanceEmptyState';
-import { Button, Input, Label, Sheet, Typography } from '@finapp/ui/web';
+import { Button, Input, Label, SearchField, Sheet, Typography } from '@finapp/ui/web';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { Money } from './Money';
@@ -115,16 +114,14 @@ export function AccountsIndexView({
           <Typography variant="small">All your money, in one place.</Typography>
         </div>
         <div className={styles.headerActions}>
-          <label className={styles.searchBox}>
-            <Search size={17} aria-hidden="true" />
-            <span className={styles.visuallyHidden}>Search accounts</span>
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search accounts…"
-            />
-          </label>
+          <SearchField
+            className={styles.searchBox}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search accounts…"
+            accessibilityLabel="Search accounts"
+            iconSize={17}
+          />
           <Button onPress={onAddAccount} className={styles.addButton}>
             <Plus size={18} aria-hidden="true" />
             Add account

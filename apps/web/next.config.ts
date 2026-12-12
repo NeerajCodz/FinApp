@@ -2,6 +2,15 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@finapp/ui', '@finapp/widgets', '@finapp/mcp'],
+  // Never include development-only design and marketing assets in server functions.
+  outputFileTracingExcludes: {
+    '/*': [
+      '../../design-references/**/*',
+      '../../assets/banner/**/*',
+      '../../assets/poster/**/*',
+      '../../assets/marketing/**/*',
+    ],
+  },
   // Shown on the About page and in copied diagnostics.
   env: {
     NEXT_PUBLIC_GIT_SHA: (process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7),

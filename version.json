@@ -13,7 +13,7 @@
     "ios": 28
   },
   "compatibility": {
-    "minimumMobileVersion": "1.11.0",
+    "minimumMobileVersion": "1.13.1",
     "minimumWebVersion": "1.11.0",
     "apiVersion": 1,
     "schemaVersion": 12

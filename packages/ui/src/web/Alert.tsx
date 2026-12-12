@@ -57,7 +57,7 @@ export function Alert({
       {action ? <div className="finapp-alert__action">{action}</div> : null}
       {onDismiss ? (
         <button
-          className="finapp-alert__dismiss"
+          className="finapp-alert__dismiss finapp-target"
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss alert"
