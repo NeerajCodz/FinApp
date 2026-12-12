@@ -2247,7 +2247,7 @@
 }
 .finance-home-metrics {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 11px;
 }
 .finance-home-metric,
@@ -2752,7 +2752,7 @@
 }
 @media (max-width: 1120px) {
   .finance-home-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .finance-home-controls {
     flex-wrap: wrap;
@@ -2808,12 +2808,15 @@
     margin-left: 0;
   }
   .finance-home-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .finance-home-metric-balance {
+    grid-column: 1 / -1;
   }
   .finance-home-metric {
-    min-height: 108px;
-    padding: 13px;
+    min-height: 92px;
+    padding: 12px;
   }
   .finance-home-metric strong {
     font-size: 1.05rem;
@@ -3263,7 +3266,7 @@
 }
 .activity-date-range__days > button[data-selected='true'] {
   background: var(--finance-lime);
-  color: #111;
+  color: var(--finapp-primary-foreground);
 }
 .activity-date-range__days > button:hover {
   outline: 1px solid var(--finance-lime);
@@ -3364,7 +3367,7 @@
   place-items: center;
   border-radius: 999px;
   background: var(--finance-lime);
-  color: var(--finance-ink);
+  color: var(--finapp-primary-foreground);
   font-size: 0.75rem;
 }
 .people-requests-backdrop {
@@ -3386,7 +3389,7 @@
   border: 1px solid var(--finance-line);
   border-radius: 18px;
   background: var(--finapp-popover);
-  color: var(--finance-ink);
+  color: var(--finapp-popover-foreground);
 }
 .people-requests-dialog-heading {
   display: flex;
