@@ -1,22 +1,82 @@
-# Repository Guidelines for Agents and Contributors
+# AGENTS.md
 
-This repository is a Bun monorepo (`bun@1.3.14`) with workspaces under `apps/` and `packages/`, plus a Convex backend under `convex/`.
+Instructions for developers and coding agents working in the FinApp repository.
 
-## Setup
+## Prerequisites
 
-Install dependencies using the frozen lockfile:
+- **Bun**: `1.3.14` (pinned in `package.json` and `.github/workflows/ci.yml`)
+- Install workspace dependencies with a frozen lockfile:
 
 ```sh
 bun install --frozen-lockfile
 ```
 
-## Local Validation Commands
+## Local CI Validation
 
-These commands match `.github/workflows/ci.yml` and `package.json`.
+Every pull request, push to `main`, production Convex deployment (`.github/workflows/convex-deploy.yml`), and GitHub release (`.github/workflows/release.yml`) runs the reusable `.github/workflows/ci.yml` workflow (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). Reproduce all CI checks locally before opening or merging a pull request.
 
-### Backend Pre-Deploy Verification (`Deploy Convex`)
+### 1. Core validation suite
 
-Run the same checks executed by the isolated `verify` job in `.github/workflows/convex-deploy.yml` before pushing or merging Convex backend changes:
+Run all core checks together:
+
+```sh
+bun run validate
+```
+
+`bun run validate` executes the following individual checks (which can also be run separately):
+
+```sh
+bun run version:check
+bun run typecheck
+bun run test
+bun run lint
+bun run format:check
+EXPO_PUBLIC_CONVEX_URL=https://keen-corgi-894.convex.cloud \
+  EXPO_PUBLIC_CONVEX_SITE_URL=https://keen-corgi-894.convex.site \
+  EXPO_PUBLIC_APP_ENV=production \
+  bun run expo:doctor
+```
+
+- **Typecheck** (`typecheck` job — all 7 workspaces): `bun run typecheck` (or per-workspace: `typecheck:mobile`, `typecheck:web`, `typecheck:admin`, `typecheck:widgets`, `typecheck:mcp`, `typecheck:ui`, `typecheck:docs`).
+- **Lint** (`lint` job — all 8 workspaces): `bun run lint` checks `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`; generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`.
+- **Tests** (`test` matrix job): `bun run test`, or run individual suites with `bun run --cwd apps/mobile test`, `bun run test:web`, and `bun run test:ui`.
+
+### 2. App builds (`build` matrix job)
+
+CI builds all four frontend/docs/showcase applications (`web` and `admin` require `NEXT_PUBLIC_CONVEX_URL`):
+
+```sh
+NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:web
+bun run build:docs
+NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:admin
+bun run build:ui
+```
+
+### 3. Docker Compose validation (`checks` job)
+
+Validate `docker-compose.yml`:
+
+```sh
+docker compose config --quiet
+```
+
+### 4. Convex codegen validation (`checks` job)
+
+Run local dry-run codegen when `CONVEX_DEPLOYMENT` is unset:
+
+```sh
+bunx convex codegen --system-udfs --dry-run --typecheck disable
+```
+
+When `CONVEX_DEPLOYMENT` is configured in the environment, run full codegen:
+
+```sh
+bunx convex codegen
+```
+
+### Backend pre-deploy checks
+
+Before pushing or merging Convex backend changes, also run:
 
 ```sh
 bun run version:check
@@ -29,97 +89,3 @@ bunx convex codegen --system-udfs --dry-run --typecheck disable
 - `bun run typecheck:mobile`: Typechecks `apps/mobile` and `convex/**/*.ts` (via `apps/mobile/tsconfig.json`).
 - `bun run test:convex`: Runs all Convex backend test suites in `tests/convex/` through `apps/mobile/vitest.config.ts`.
 - `bunx convex codegen --system-udfs --dry-run --typecheck disable`: Validates Convex function and schema codegen without requiring production deploy credentials.
-
-### Full validation suite
-
-Run lint and full validation checks matching `.github/workflows/ci.yml` before opening or updating a pull request:
-
-```sh
-bun run lint
-bun run validate
-```
-
-- `bun run lint`: Runs ESLint across `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`. Generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`.
-- `bun run validate`: Runs the full local validation suite: `version:check`, `typecheck`, `test`, `lint`, `format:check`, and `expo:doctor`.
-
-### Individual CI check jobs
-
-- **Version consistency** (`checks` job):
-
-  ```sh
-  bun run version:check
-  ```
-
-- **Formatting** (`checks` job):
-
-  ```sh
-  bun run format:check
-  ```
-
-- **Docker Compose config** (`checks` job):
-
-  ```sh
-  docker compose config --quiet
-  ```
-
-- **Expo doctor** (`checks` job):
-
-  ```sh
-  EXPO_PUBLIC_CONVEX_URL=https://keen-corgi-894.convex.cloud \
-  EXPO_PUBLIC_CONVEX_SITE_URL=https://keen-corgi-894.convex.site \
-  EXPO_PUBLIC_APP_ENV=production \
-  bun run expo:doctor
-  ```
-
-- **Convex codegen** (`checks` job):
-
-  When `CONVEX_DEPLOYMENT` is configured:
-
-  ```sh
-  bunx convex codegen
-  ```
-
-  When `CONVEX_DEPLOYMENT` is unset (local dry-run):
-
-  ```sh
-  bunx convex codegen --system-udfs --dry-run --typecheck disable
-  ```
-
-- **Typecheck** (`typecheck` job — all 7 workspaces):
-
-  ```sh
-  bun run typecheck
-  ```
-
-  Per-workspace scripts: `bun run typecheck:mobile`, `bun run typecheck:web`, `bun run typecheck:admin`, `bun run typecheck:widgets`, `bun run typecheck:mcp`, `bun run typecheck:ui`, `bun run typecheck:docs`.
-
-- **Lint** (`lint` job — all 8 workspaces):
-
-  ```sh
-  bun run lint
-  ```
-
-- **Tests** (`test` matrix job):
-
-  ```sh
-  bun run test
-  ```
-
-  Individual test suites:
-
-  ```sh
-  bun run --cwd apps/mobile test
-  bun run test:web
-  bun run test:ui
-  ```
-
-### Next.js app builds (`build` matrix job)
-
-Run all four Next.js production builds (`web` and `admin` require `NEXT_PUBLIC_CONVEX_URL`):
-
-```sh
-NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:web
-bun run build:docs
-NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:admin
-bun run build:ui
-```
