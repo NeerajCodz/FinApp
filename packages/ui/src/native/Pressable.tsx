@@ -15,10 +15,16 @@ import {
  * tracks the pressed state itself and hands the native component a plain style.
  * Import it instead of `Pressable` from `react-native`.
  */
-export const Pressable = React.forwardRef<View, PressableProps>(function Pressable(
-  { style, children, onPressIn, onPressOut, onHoverIn, onHoverOut, ...rest },
+export function Pressable({
   ref,
-) {
+  style,
+  children,
+  onPressIn,
+  onPressOut,
+  onHoverIn,
+  onHoverOut,
+  ...rest
+}: PressableProps & { ref?: React.Ref<View> }) {
   const [pressed, setPressed] = React.useState(false);
   const [hovered, setHovered] = React.useState(false);
   const state = { pressed, hovered } as PressableStateCallbackType;
@@ -47,4 +53,4 @@ export const Pressable = React.forwardRef<View, PressableProps>(function Pressab
       {typeof children === 'function' ? children(state) : children}
     </NativePressable>
   );
-});
+}
