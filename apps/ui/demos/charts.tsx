@@ -243,7 +243,7 @@ export const chartDemos: Record<string, Demo> = {
         <Meter
           value={num(state, 'value', 8400)}
           max={num(state, 'max', 10000)}
-          label={str(state, 'label') || undefined}
+          label={str(state, 'label') || 'Dining'}
           detail={str(state, 'detail') || undefined}
           thin={bool(state, 'thin')}
           warnAt={num(state, 'warnAt', 0.8)}

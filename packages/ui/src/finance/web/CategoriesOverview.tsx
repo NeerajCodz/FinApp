@@ -239,6 +239,7 @@ export function CategoriesOverview({
                           warnAt={(item.limitAlertPercent ?? 80) / 100}
                           label={`${isOver ? 'Over · ' : ''}${activePercent}% of ${formatMinor(item.monthlyLimitMinor, item.currency)}`}
                           thin
+                          decorative
                         />
                       )}
                     </span>
