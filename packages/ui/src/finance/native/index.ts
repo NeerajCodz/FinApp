@@ -12,6 +12,12 @@ export {
   type FinanceEmptyKind,
   type FinanceEmptyStateProps,
 } from './FinanceEmptyState';
+export { OfflineStateNotice, type OfflineStateNoticeProps } from './OfflineStateNotice';
+export {
+  resolveOnlineQueryState,
+  type OnlineQueryState,
+  type ResolveOnlineQueryStateInput,
+} from '../onlineQueryState';
 export { SocialPersonRow, SocialSection, SocialStat } from './SocialComponents';
 export type { SocialProfileSummary, SocialRelationshipStatus } from '../social';
 export { resolveDefaultCurrency, type CurrencyPreferenceRecord } from '../defaultCurrency';
