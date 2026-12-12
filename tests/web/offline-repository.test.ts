@@ -946,4 +946,303 @@ describe('browser offline repository', () => {
     // The newer default is still queued, so the profile keeps its local edit time.
     expect(profile?.clientUpdatedAt).toEqual(expect.any(Number));
   });
+
+  it('notifies only matching entity and syncStatus subscribers on single-entity local writes', async () => {
+    const userId = 'user-scoped-notify';
+    const reads: repository.LocalEntity[] = [];
+    const entities: repository.LocalEntity[] = [
+      'notification',
+      'category',
+      'transaction',
+      'account',
+      'budget',
+      'goal',
+      'recurringRule',
+      'settings',
+    ];
+    let syncStatusCalls = 0;
+    let wildcardCalls = 0;
+    const pendingReads: Promise<unknown>[] = [];
+
+    const unsubscribes = [
+      ...entities.map((entity) =>
+        repository.subscribeLocalData(userId, () => {
+          reads.push(entity);
+          pendingReads.push(repository.readLocal(userId, entity));
+        }, [entity]),
+      ),
+      repository.subscribeLocalData(userId, () => {
+        syncStatusCalls += 1;
+      }, ['syncStatus']),
+      repository.subscribeLocalData(userId, () => {
+        wildcardCalls += 1;
+      }),
+    ];
+
+    try {
+      await repository.commitLocalWrite(
+        userId,
+        'notification',
+        'notification.markRead',
+        { id: 'notif-1', readAt: Date.now() },
+        { id: 'notif-1' },
+        { recordId: 'notif-1', clientMutationId: 'scoped-notif-1' },
+      );
+      await Promise.all(pendingReads);
+      expect(reads).toEqual(['notification']);
+      expect(syncStatusCalls).toBe(1);
+      expect(wildcardCalls).toBe(1);
+
+      reads.length = 0;
+      pendingReads.length = 0;
+      await repository.commitLocalWrite(
+        userId,
+        'category',
+        'category.create',
+        { name: 'Coffee' },
+        { name: 'Coffee' },
+        { clientMutationId: 'scoped-cat-1' },
+      );
+      await Promise.all(pendingReads);
+      expect(reads).toEqual(['category']);
+      expect(syncStatusCalls).toBe(2);
+      expect(wildcardCalls).toBe(2);
+    } finally {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    }
+  });
+
+  it('includes relatedRecords and removedRecords scopes on commitLocalWrite and wildcard on clearLocalData', async () => {
+    const userId = 'user-scoped-related-and-clear';
+    const fired: repository.LocalChangeScope[] = [];
+    const scopes: repository.LocalChangeScope[] = [
+      'transaction',
+      'expensePayer',
+      'expenseParticipant',
+      'account',
+      'syncStatus',
+    ];
+    const unsubscribes = scopes.map((scope) =>
+      repository.subscribeLocalData(userId, () => fired.push(scope), [scope]),
+    );
+
+    try {
+      await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'group.updateExpense',
+        { id: 'txn-split-1', amountMinor: 100n },
+        { transactionId: 'txn-split-1' },
+        {
+          recordId: 'txn-split-1',
+          clientMutationId: 'scoped-split-edit',
+          relatedRecords: [
+            {
+              entityType: 'expensePayer',
+              record: { transactionId: 'txn-split-1', memberId: 'alice', amountMinor: 100n },
+            },
+          ],
+          removedRecords: [
+            {
+              entityType: 'expenseParticipant',
+              record: { transactionId: 'txn-split-1', memberId: 'bob', amountMinor: 50n },
+            },
+          ],
+        },
+      );
+      expect(fired).toEqual(['transaction', 'expensePayer', 'expenseParticipant', 'syncStatus']);
+
+      fired.length = 0;
+      await repository.clearLocalData(userId);
+      expect(fired).toEqual(scopes);
+    } finally {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    }
+  });
+
+  it('batches multi-entity cloud pages into one scoped notification and one BroadcastChannel message', async () => {
+    const userId = 'user-batched-pages';
+    const peer = new BroadcastChannel('finapp-web-local');
+    const receivedMessages: unknown[] = [];
+    peer.onmessage = (event: MessageEvent<unknown>) => {
+      receivedMessages.push(event.data);
+    };
+
+    let wildcardCalls = 0;
+    let transactionCalls = 0;
+    let categoryCalls = 0;
+    let accountCalls = 0;
+    const unsubscribes = [
+      repository.subscribeLocalData(userId, () => {
+        wildcardCalls += 1;
+      }),
+      repository.subscribeLocalData(userId, () => {
+        transactionCalls += 1;
+      }, ['transaction']),
+      repository.subscribeLocalData(userId, () => {
+        categoryCalls += 1;
+      }, ['category']),
+      repository.subscribeLocalData(userId, () => {
+        accountCalls += 1;
+      }, ['account']),
+    ];
+
+    try {
+      await repository.upsertCloudPages(userId, [
+        {
+          entityType: 'transaction',
+          records: [{ _id: 'txn-1', updatedAt: 1 }],
+          options: { skipLocalWrites: true },
+        },
+        { entityType: 'category', records: [{ _id: 'cat-1', ownerId: userId, updatedAt: 1 }] },
+        { entityType: 'group', records: [{ _id: 'grp-1', updatedAt: 1 }] },
+        {
+          entityType: 'expensePayer',
+          records: [{ _id: 'payer-1', transactionId: 'txn-1', userId: 'u1', updatedAt: 1 }],
+        },
+        {
+          entityType: 'expenseParticipant',
+          records: [{ _id: 'part-1', transactionId: 'txn-1', userId: 'u1', updatedAt: 1 }],
+        },
+        {
+          entityType: 'transactionTag',
+          records: [{ _id: 'tag-1', transactionId: 'txn-1', tag: 'food', updatedAt: 1 }],
+        },
+        {
+          entityType: 'receiptMetadata',
+          records: [{ _id: 'rec-1', transactionId: 'txn-1', updatedAt: 1 }],
+        },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(wildcardCalls).toBe(1);
+      expect(transactionCalls).toBe(1);
+      expect(categoryCalls).toBe(1);
+      expect(accountCalls).toBe(0);
+      expect(receivedMessages).toHaveLength(1);
+      expect(receivedMessages[0]).toEqual({
+        userId,
+        scopes: [
+          'transaction',
+          'category',
+          'group',
+          'expensePayer',
+          'expenseParticipant',
+          'transactionTag',
+          'receiptMetadata',
+        ],
+      });
+    } finally {
+      peer.close();
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    }
+  });
+
+  it('delivers scoped cross-tab BroadcastChannel updates and preserves legacy string wildcards', async () => {
+    const userId = 'user-cross-tab-scoped';
+    const peer = new BroadcastChannel('finapp-web-local');
+    const fired: repository.LocalChangeScope[] = [];
+    const unsubscribes = [
+      repository.subscribeLocalData(userId, () => fired.push('category'), ['category']),
+      repository.subscribeLocalData(userId, () => fired.push('transaction'), ['transaction']),
+      repository.subscribeLocalData(userId, () => fired.push('syncStatus'), ['syncStatus']),
+    ];
+
+    try {
+      peer.postMessage({ userId, scopes: ['category'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(fired).toEqual(['category']);
+
+      fired.length = 0;
+      peer.postMessage(userId);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(fired).toEqual(['category', 'transaction', 'syncStatus']);
+    } finally {
+      peer.close();
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    }
+  });
+
+  it('benchmarks scoped vs unscoped fan-out across 18 dashboard-like subscribers', async () => {
+    const userId = 'user-web-benchmark';
+    const dashboardEntities: repository.LocalEntity[] = [
+      'profile',
+      'settings',
+      'account',
+      'accountMember',
+      'category',
+      'transaction',
+      'transactionTag',
+      'group',
+      'groupMember',
+      'expensePayer',
+      'expenseParticipant',
+      'settlement',
+      'budget',
+      'goal',
+      'goalContribution',
+      'recurringRule',
+      'notification',
+    ];
+    await repository.upsertCloudPages(
+      userId,
+      dashboardEntities.map((entityType) => ({
+        entityType,
+        records: Array.from({ length: 20 }, (_, index) => ({
+          _id: `${entityType}-${index}`,
+          updatedAt: index + 1,
+        })),
+      })),
+    );
+
+    const runScenario = async (scoped: boolean) => {
+      let readCount = 0;
+      let pending: Promise<unknown>[] = [];
+      const unsubscribes = [
+        ...dashboardEntities.map((entity) =>
+          repository.subscribeLocalData(
+            userId,
+            () => {
+              readCount += 1;
+              pending.push(repository.readLocal(userId, entity));
+            },
+            scoped ? [entity] : ['*'],
+          ),
+        ),
+        repository.subscribeLocalData(
+          userId,
+          () => {
+            readCount += 1;
+            pending.push(repository.getLocalSyncStatus(userId));
+          },
+          scoped ? ['syncStatus'] : ['*'],
+        ),
+      ];
+      try {
+        const startedAt = performance.now();
+        for (let index = 0; index < 10; index += 1) {
+          pending = [];
+          await repository.commitLocalWrite(
+            userId,
+            'notification',
+            'notification.markRead',
+            { id: `notif-bench-${index}`, readAt: index },
+            { id: `notif-bench-${index}` },
+            { recordId: `notif-bench-${index}`, clientMutationId: `bench-${scoped}-${index}` },
+          );
+          await Promise.all(pending);
+        }
+        return { readCount, durationMs: performance.now() - startedAt };
+      } finally {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+      }
+    };
+
+    const unscoped = await runScenario(false);
+    const scoped = await runScenario(true);
+
+    expect(unscoped.readCount).toBe(180);
+    expect(scoped.readCount).toBe(20);
+    expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
+  });
 });
