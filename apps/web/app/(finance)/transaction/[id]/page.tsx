@@ -26,6 +26,7 @@ import {
   minorToInput,
   SignInGate,
 } from '../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Transaction = LocalRecord & {
   title?: string;
@@ -167,7 +168,7 @@ export default function PersonalTransactionDetailPage() {
       );
       router.push('/transactions');
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not delete transaction.');
+      setActionError(describeSyncError(cause, 'Could not delete transaction.'));
     } finally {
       setDeletePending(false);
     }

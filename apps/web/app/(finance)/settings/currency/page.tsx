@@ -17,6 +17,7 @@ import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = LocalRecord & { displayName?: string; defaultCurrency?: string };
 type Settings = LocalRecord & { currency?: string; defaultCurrency?: string };
@@ -90,7 +91,7 @@ export default function CurrencySettingsPage() {
       );
       setMessage(`Default currency is now ${currencyLabel(value)}.`);
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'Could not save the default currency.');
+      setMessage(describeSyncError(cause, 'Could not save the default currency.'));
     } finally {
       setSaving(false);
     }

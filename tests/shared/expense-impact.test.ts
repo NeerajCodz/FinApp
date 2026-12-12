@@ -145,11 +145,13 @@ describe('sync error messages', () => {
     expect(syncErrorCode(new Error('network down'))).toBeNull();
   });
 
-  it('describes known failures and keeps unknown ones bounded', () => {
+  it('describes known failures and falls back safely for unknown ones', () => {
     expect(describeSyncError(wrapped)).toMatch(/Someone else changed this expense/);
     expect(describeSyncError('OUTSTANDING_BALANCE')).toMatch(/outstanding balance/);
     expect(describeSyncError(new Error('weird'), 'fallback')).toBe('fallback');
     expect(outboxErrorText(new Error('INSUFFICIENT_PERMISSION'))).toMatch(/permission/);
-    expect(outboxErrorText(new Error(`line1\nline2${'x'.repeat(400)}`))).toHaveLength(240);
+    expect(outboxErrorText(new Error(`line1\nline2${'x'.repeat(400)}`))).toBe(
+      'This change could not sync. Try again.',
+    );
   });
 });

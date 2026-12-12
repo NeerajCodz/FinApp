@@ -43,6 +43,7 @@ import { useLocalRecords } from '@/lib/offline/hooks';
 import { clearLocalData, commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { signOutAndClearLocalData } from '@/lib/offline/signOut';
 import { toast } from 'sonner';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Profile = LocalRecord & {
   displayName?: string;
@@ -111,7 +112,7 @@ export default function ProfilePage() {
       );
       setCurrencyOpen(false);
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'Could not save currency.');
+      setMessage(describeSyncError(cause, 'Could not save currency.'));
     }
   }
   async function leave() {
@@ -126,16 +127,16 @@ export default function ProfilePage() {
         resumeSyncAfterSignOutFailure,
       );
       if (cleanupError) {
-        const detail =
-          cleanupError instanceof Error
-            ? cleanupError.message
-            : 'Could not clear this browser’s saved data.';
+        const detail = describeSyncError(
+          cleanupError,
+          'Could not clear this browser’s saved data.',
+        );
         setMessage(detail);
         toast.error(`Signed out, but local data cleanup failed: ${detail}`);
       }
       router.replace('/sign-in');
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'Could not sign out.');
+      setMessage(describeSyncError(cause, 'Could not sign out.'));
     }
   }
   const name = profile?.displayName ?? 'Your profile';

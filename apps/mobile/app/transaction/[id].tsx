@@ -20,6 +20,7 @@ import { commitLocalWrite } from '@/local/commands';
 import { displayAccountName, ledgerTransaction, recordIds, recordIndex } from '@/lib/ledger';
 import { GroupExpenseDetail } from '@/components/finance/GroupExpenseDetail';
 import { readLineItems } from '@finapp/ui/finance/line-items';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 export default function TransactionDetailRoute() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -123,9 +124,7 @@ export default function TransactionDetailRoute() {
           )
             .then(() => router.replace('/transactions' as never))
             .catch((cause: unknown) =>
-              setActionError(
-                cause instanceof Error ? cause.message : 'Could not delete transaction.',
-              ),
+              setActionError(describeSyncError(cause, 'Could not delete transaction.')),
             )
             .finally(() => setDeletePending(false));
         },
@@ -203,7 +202,7 @@ export default function TransactionDetailRoute() {
       merchant={transaction?.merchant}
       note={typeof record?.note === 'string' ? record.note.trim() : undefined}
       loading={loading}
-      error={error?.message ?? null}
+      error={error ? describeSyncError(error, 'Could not load this transaction.') : null}
       unavailable={!loading && !error && (!transaction || record?.deletedAt !== undefined)}
       missingId={!id}
       canEdit={editable}

@@ -24,6 +24,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useFinaiDecide } from '@/lib/finai/useFinaiDecide';
 import { FinaiSurface } from '@finapp/ui/ai';
 import { FINAI_MENTION, finaiChatOverrides, finaiTypingNames } from '@finapp/ui/ai/finai';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 const PAGE_SIZE = 30;
 type Presence = {
@@ -36,8 +37,7 @@ const presenceLabel = (presence?: Presence['participants'][number]) => {
     return `Last seen ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(presence.lastSeenAt)}`;
   return '';
 };
-const errorText = (cause: unknown, fallback: string) =>
-  cause instanceof Error ? cause.message : fallback;
+const errorText = (cause: unknown, fallback: string) => describeSyncError(cause, fallback);
 
 export default function DirectConversationPage() {
   const params = useParams<{ conversationId: string }>();

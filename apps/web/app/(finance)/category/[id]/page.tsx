@@ -21,6 +21,7 @@ import {
   minorToInput,
   SignInGate,
 } from '../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Category = LocalRecord & {
   name?: string;
@@ -125,9 +126,7 @@ export default function PersonalCategoryDetailPage() {
     void fetchTransactionRange(historyRange.startAt, historyRange.endAt).catch((cause: unknown) => {
       if (active)
         setRangeError(
-          cause instanceof Error
-            ? cause.message
-            : 'Could not refresh this category’s activity range.',
+          describeSyncError(cause, 'Could not refresh this category’s activity range.'),
         );
     });
     return () => {
@@ -180,7 +179,7 @@ export default function PersonalCategoryDetailPage() {
       );
       return true;
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this category.');
+      setFormError(describeSyncError(cause, 'Could not update this category.'));
       return false;
     } finally {
       setPending(false);
@@ -210,9 +209,7 @@ export default function PersonalCategoryDetailPage() {
         },
       );
     } catch (cause) {
-      setFormError(
-        cause instanceof Error ? cause.message : 'Could not update the default category.',
-      );
+      setFormError(describeSyncError(cause, 'Could not update the default category.'));
     } finally {
       setPending(false);
     }
@@ -241,7 +238,7 @@ export default function PersonalCategoryDetailPage() {
         { amountMinor, currency, alertPercent },
       );
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Enter a valid limit.');
+      setFormError(describeSyncError(cause, 'Enter a valid limit.'));
     }
   }
   async function clearLimit() {
@@ -319,7 +316,7 @@ export default function PersonalCategoryDetailPage() {
       }
       router.replace('/categories');
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not archive this category.');
+      setFormError(describeSyncError(cause, 'Could not archive this category.'));
     } finally {
       setPending(false);
     }

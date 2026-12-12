@@ -7,6 +7,7 @@ import { useFinaiAssistant } from '@/hooks/useFinaiAssistant';
 import { useFinaiDecide } from '@/hooks/useFinaiDecide';
 import { pickFinaiFiles } from '@/hooks/finaiFiles';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { ChatRouteOptions } from '@/components/ChatRouteOptions';
 
@@ -56,11 +57,7 @@ export default function FinaiScreen() {
                 pickFinaiFiles(source)
                   .then((picked) => picked.length && assistant.attach(picked))
                   .catch((cause: unknown) =>
-                    toast.error(
-                      cause instanceof Error && cause.message === 'CAMERA_PERMISSION'
-                        ? 'Allow camera access in Settings to take a photo.'
-                        : 'Couldn’t open the picker.',
-                    ),
+                    toast.error(describeSyncError(cause, 'Couldn’t open the picker.')),
                   );
               }
         }

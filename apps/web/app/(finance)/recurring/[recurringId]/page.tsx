@@ -7,6 +7,7 @@ import { useLocalRecords } from '@/lib/offline/hooks';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { Button } from '@finapp/ui/web';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Rule = LocalRecord &
   RecurringRuleView & {
@@ -49,7 +50,7 @@ export default function RecurringDetailPage() {
         { recordId: id, dependencies: rule.cloudId || rule._id ? [] : [`recurringRule:${id}`] },
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this schedule.');
+      setError(describeSyncError(cause, 'Could not update this schedule.'));
     } finally {
       setPending(false);
     }
@@ -80,7 +81,7 @@ export default function RecurringDetailPage() {
       );
       router.push('/recurring');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not delete this schedule.');
+      setError(describeSyncError(cause, 'Could not delete this schedule.'));
     } finally {
       setPending(false);
     }

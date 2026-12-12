@@ -13,6 +13,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { deliverDueReminders } from '@/lib/browser/recurring-reminders';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Account = LocalRecord & {
   name?: string;
@@ -150,7 +151,7 @@ export default function RecurringPage() {
       );
       return true;
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not save this reminder.');
+      setActionError(describeSyncError(cause, 'Could not save this reminder.'));
       return false;
     } finally {
       setPending(false);
@@ -179,7 +180,7 @@ export default function RecurringPage() {
         },
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update this reminder.');
+      setActionError(describeSyncError(cause, 'Could not update this reminder.'));
     } finally {
       setPending(false);
     }

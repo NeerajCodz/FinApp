@@ -8,6 +8,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
 import { Button, useTheme } from '@finapp/ui/native';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Rule = LocalRecord &
   RecurringRuleView & {
@@ -55,7 +56,7 @@ export default function RecurringDetailScreen() {
         { recordId: id, dependencies: rule.cloudId || rule._id ? [] : [`recurringRule:${id}`] },
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update this schedule.');
+      setActionError(describeSyncError(cause, 'Could not update this schedule.'));
     } finally {
       setPending(false);
     }
@@ -90,9 +91,7 @@ export default function RecurringDetailScreen() {
           )
             .then(() => router.push('/recurring'))
             .catch((cause: unknown) =>
-              setActionError(
-                cause instanceof Error ? cause.message : 'Could not delete this schedule.',
-              ),
+              setActionError(describeSyncError(cause, 'Could not delete this schedule.')),
             )
             .finally(() => setPending(false));
         },

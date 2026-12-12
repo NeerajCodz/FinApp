@@ -19,6 +19,7 @@ import {
   type UsernameStatus,
 } from '@finapp/ui/finance';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { commitLocalWrite } from '@/local/commands';
 import { upsertCloudPage, type LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
@@ -168,10 +169,7 @@ export default function EditProfileScreen() {
         }
         if (saved) await upsertCloudPage(userId, 'profile', [saved as unknown as LocalRecord]);
       } catch (cause) {
-        const text =
-          cause instanceof Error && !/^[A-Z_]+$/.test(cause.message) && cause.message.includes(' ')
-            ? cause.message
-            : profileSaveErrorText(cause);
+        const text = describeSyncError(cause, profileSaveErrorText(cause));
         warnings.push(`Photo not updated: ${text}`);
       }
     }

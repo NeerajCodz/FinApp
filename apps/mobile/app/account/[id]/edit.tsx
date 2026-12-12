@@ -8,6 +8,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type AccountRecord = LocalRecord & {
   ownerId?: string;
@@ -167,7 +168,7 @@ export default function EditAccountScreen() {
       }
       router.replace(`/account/${encodeURIComponent(accountId)}` as never);
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this account.');
+      setFormError(describeSyncError(cause, 'Could not update this account.'));
     } finally {
       setSaving(false);
     }
@@ -178,7 +179,11 @@ export default function EditAccountScreen() {
     return (
       <>
         <Typography variant="title">Account unavailable</Typography>
-        <Typography>{error?.message ?? 'This account could not be found.'}</Typography>
+        <Typography>
+          {error
+            ? describeSyncError(error, 'This account could not be found.')
+            : 'This account could not be found.'}
+        </Typography>
         <Button variant="outline" onPress={() => router.replace('/accounts' as never)}>
           Back to accounts
         </Button>

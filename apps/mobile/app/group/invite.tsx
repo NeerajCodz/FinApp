@@ -6,6 +6,7 @@ import { api } from '@convex/_generated/api';
 import { GroupInvitationJoinScreen } from '@finapp/ui/finance';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { isGroupInvitationOffline } from '@/lib/groupInvitationNetwork';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 export default function GroupInvitationRoute() {
   const params = useLocalSearchParams<{ token?: string | string[] }>();
   const token = Array.isArray(params.token) ? (params.token[0] ?? '') : (params.token ?? '');
@@ -32,7 +33,7 @@ export default function GroupInvitationRoute() {
       }
       router.replace(`/group/${encodeURIComponent(String(groupId))}` as never);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not join this group.');
+      setError(describeSyncError(cause, 'Could not join this group.'));
     } finally {
       setJoining(false);
     }

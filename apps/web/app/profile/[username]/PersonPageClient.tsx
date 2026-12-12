@@ -30,6 +30,7 @@ import {
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Group = LocalRecord & { name?: string; currency?: string };
 type Member = LocalRecord & {
@@ -118,7 +119,7 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
     try {
       await action();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'That didn\u2019t work. Try again.');
+      setActionError(describeSyncError(cause, 'That didn\u2019t work. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -224,9 +225,7 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
         if (active) {
           setRangeState('error');
           setRangeError(
-            cause instanceof Error
-              ? cause.message
-              : 'One or more shared group ranges could not be loaded.',
+            describeSyncError(cause, 'One or more shared group ranges could not be loaded.'),
           );
         }
       },

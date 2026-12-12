@@ -10,6 +10,7 @@ import { pickDeviceContact, type DeviceContact } from '@/lib/contacts';
 import type { LocalRecord } from '@/local/repository';
 import { DEFAULT_GROUP_COLOR, GroupCreateScreen } from '@finapp/ui/finance';
 import { groupMetadataDraft, groupMetadataPayload } from '@/components/finance/groupFormData';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 function normalizeHandle(value: string) {
   return value.trim().replace(/^@+/, '').toLowerCase();
 }
@@ -131,7 +132,7 @@ export default function NewGroupScreen() {
       );
       router.replace(`/group/${groupId}` as never);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create group');
+      setError(describeSyncError(cause, 'Could not create group'));
     } finally {
       saveLock.current = false;
       setSaving(false);

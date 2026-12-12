@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Empty, IconButton, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useGroupLedger } from '@/hooks/useGroupLedger';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
@@ -114,7 +115,10 @@ export default function GroupAnalyticsScreen() {
         <View style={{ gap: 12 }} accessibilityRole="alert">
           <Empty
             title="Analytics unavailable"
-            description={`The complete group ledger could not be loaded. ${error.message}`}
+            description={describeSyncError(
+              error,
+              'The complete group ledger could not be loaded. Try again.',
+            )}
           />
           <Button onPress={retry}>Retry</Button>
         </View>

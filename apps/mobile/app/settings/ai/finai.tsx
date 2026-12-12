@@ -36,6 +36,7 @@ import {
 } from '@finapp/ui/finance';
 import { toast } from '@/lib/toast';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Patch = Partial<Omit<FinaiSettings, 'dataScopes'>> & {
   dataScopes?: Partial<FinaiSettings['dataScopes']>;
@@ -68,7 +69,7 @@ export default function FinaiSettingsScreen() {
       await update(patch);
     } catch (cause) {
       setLocal(previous);
-      toast.error(cause instanceof Error ? cause.message : 'Could not save. Try again.');
+      toast.error(describeSyncError(cause, 'Could not save. Try again.'));
     }
   };
   const wipe = () =>

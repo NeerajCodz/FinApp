@@ -9,6 +9,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, readLocal, type LocalRecord } from '@/lib/offline/repository';
 import { aliasesOf, asMinor, belongsToUser, idOf, SignInGate } from '../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Transaction = LocalRecord & {
   title?: string;
@@ -86,9 +87,7 @@ export default function TransactionsPage() {
         setRangeError(
           !isConnected
             ? 'Offline: showing transactions already saved in this browser.'
-            : cause instanceof Error
-              ? cause.message
-              : 'Could not refresh this date range.',
+            : describeSyncError(cause, 'Could not refresh this date range.'),
         );
     });
     return () => {
@@ -197,7 +196,7 @@ export default function TransactionsPage() {
       );
       setSelectedIds([]);
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not delete transactions.');
+      setActionError(describeSyncError(cause, 'Could not delete transactions.'));
     } finally {
       setDeletePending(false);
     }

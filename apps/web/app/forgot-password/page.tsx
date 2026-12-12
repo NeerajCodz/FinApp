@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { Button, Input, InputOTP, Label } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = React.useState('');
@@ -34,7 +35,7 @@ export default function ForgotPasswordPage() {
       setRequested(true);
       setCode('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not send a reset code.');
+      setError(describeSyncError(cause, 'Could not send a reset code.'));
     } finally {
       setPending(false);
     }
@@ -62,7 +63,7 @@ export default function ForgotPasswordPage() {
       }
       router.replace('/dashboard');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not reset the password.');
+      setError(describeSyncError(cause, 'Could not reset the password.'));
     } finally {
       setPending(false);
     }

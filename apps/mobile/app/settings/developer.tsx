@@ -16,6 +16,7 @@ import {
   SettingsSwitch,
 } from '@finapp/ui/finance';
 import { Button, Input, Pressable, Text, Textarea, useTheme } from '@finapp/ui/native';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 /** Same docs target as web: the docs site when configured, otherwise the repo docs. */
@@ -39,10 +40,7 @@ const when = (at: number | undefined) =>
 
 /** Readable error from a Convex mutation failure (codes like TOO_MANY_TOKENS). */
 function errorText(cause: unknown, fallback: string) {
-  const data = (cause as { data?: { message?: string } })?.data;
-  if (data?.message) return data.message;
-  const code = cause instanceof Error ? /\b([A-Z][A-Z_]{3,})\b/.exec(cause.message)?.[1] : null;
-  return code ? `${fallback} (${code.toLowerCase().replace(/_/g, ' ')})` : fallback;
+  return describeSyncError(cause, fallback);
 }
 
 function confirm(title: string, message: string, action: string, onConfirm: () => void) {

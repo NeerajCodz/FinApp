@@ -8,6 +8,7 @@ import { api } from '@convex/_generated/api';
 import { Button, ThemeProvider } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { authorizationDenialUrl } from '@finapp/mcp/authorizationCallback';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type AuthorizationRequest = {
   clientId: string;
@@ -131,7 +132,7 @@ export function McpAuthorizeScreen() {
       callback.searchParams.set('iss', configuredIssuer.origin);
       window.location.assign(callback.toString());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not authorize this connection.');
+      setError(describeSyncError(cause, 'Could not authorize this connection.'));
       setPending(false);
     }
   }

@@ -23,6 +23,7 @@ import {
   type OutstandingBalance,
 } from '@finapp/ui/finance';
 import { useGroupLedger } from '@/lib/groups/useGroupLedger';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Group = LocalRecord & {
   name?: string;
@@ -115,9 +116,7 @@ export default function GroupSettingsPage() {
       setInvitationExpiresAt(result.expiresAt);
       setInvitationStatus('New link generated. Any previous active link was invalidated.');
     } catch (cause) {
-      setInvitationError(
-        cause instanceof Error ? cause.message : 'Could not create an invitation link.',
-      );
+      setInvitationError(describeSyncError(cause, 'Could not create an invitation link.'));
     } finally {
       actionLock.current = false;
       setInvitationBusy(false);
@@ -139,9 +138,7 @@ export default function GroupSettingsPage() {
       setInvitationExpiresAt(undefined);
       setInvitationStatus('Invitation link reset and revoked.');
     } catch (cause) {
-      setInvitationError(
-        cause instanceof Error ? cause.message : 'Could not revoke the invitation link.',
-      );
+      setInvitationError(describeSyncError(cause, 'Could not revoke the invitation link.'));
     } finally {
       actionLock.current = false;
       setInvitationBusy(false);
@@ -282,7 +279,7 @@ export default function GroupSettingsPage() {
         },
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this group.');
+      setError(describeSyncError(cause, 'Could not update this group.'));
     } finally {
       actionLock.current = false;
       setSaving('');
@@ -309,7 +306,7 @@ export default function GroupSettingsPage() {
         newOwnerId: memberUserId as Id<'users'>,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not hand over the group.');
+      setError(describeSyncError(cause, 'Could not hand over the group.'));
     } finally {
       actionLock.current = false;
       setSaving('');
@@ -335,7 +332,7 @@ export default function GroupSettingsPage() {
         role,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this member role.');
+      setError(describeSyncError(cause, 'Could not update this member role.'));
     } finally {
       actionLock.current = false;
       setSaving('');
@@ -358,7 +355,7 @@ export default function GroupSettingsPage() {
         color: colorDraft,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update the group appearance.');
+      setError(describeSyncError(cause, 'Could not update the group appearance.'));
     } finally {
       actionLock.current = false;
       setSaving('');
@@ -380,7 +377,7 @@ export default function GroupSettingsPage() {
         messageRetentionMs: retentionDraft,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update message retention.');
+      setError(describeSyncError(cause, 'Could not update message retention.'));
     } finally {
       actionLock.current = false;
       setSaving('');
@@ -405,7 +402,7 @@ export default function GroupSettingsPage() {
       setMemberInput('');
       setSuccessMessage('Invitation sent. The recipient can accept it from their notifications.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not add this member.');
+      setError(describeSyncError(cause, 'Could not add this member.'));
     } finally {
       actionLock.current = false;
       setSaving('');

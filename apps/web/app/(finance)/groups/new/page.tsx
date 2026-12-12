@@ -12,6 +12,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { groupMetadataDraft, groupMetadataPayload } from '../../group/formData';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type ContactPicker = {
   select: (
@@ -114,7 +115,7 @@ export default function NewGroupPage() {
         .filter((phone) => /^\+[1-9]\d{7,14}$/.test(phone));
       setPhones((current) => [...new Set([...current, ...chosenPhones])]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The selected contacts were not added.');
+      setError(describeSyncError(cause, 'The selected contacts were not added.'));
     } finally {
       contactLock.current = false;
       setContactBusy(false);
@@ -173,7 +174,7 @@ export default function NewGroupPage() {
       );
       router.replace(`/group/${encodeURIComponent(localId)}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create the group.');
+      setError(describeSyncError(cause, 'Could not create the group.'));
     } finally {
       submitLock.current = false;
       setBusy(false);

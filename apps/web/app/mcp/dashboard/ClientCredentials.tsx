@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import styles from './ClientCredentials.module.css';
 
 const CHATGPT_REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -70,14 +71,7 @@ export function ClientCredentials({ origin, endpoint }: { origin: string; endpoi
       });
       setCreated(result);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '';
-      setError(
-        message.includes('INVALID_REDIRECT_URI')
-          ? 'Redirect URIs must be HTTPS (or http://localhost).'
-          : message.includes('TOO_MANY_CLIENTS')
-            ? 'You already have 20 clients. Delete one first.'
-            : 'Could not create the client. Try again.',
-      );
+      setError(describeSyncError(cause, 'Could not create the client. Try again.'));
     } finally {
       setBusy(false);
     }

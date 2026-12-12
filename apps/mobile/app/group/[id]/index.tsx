@@ -5,6 +5,7 @@ import type { Id } from '@convex/_generated/dataModel';
 import { formatMinor } from '@convex/shared/money';
 import { router, useLocalSearchParams } from 'expo-router';
 import { recordTime } from '@finapp/ui/chat';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useNudge } from '@/hooks/useNudge';
 import { useGroupLedger } from '@/hooks/useGroupLedger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
@@ -213,7 +214,9 @@ export default function GroupHomeScreen() {
         balanceMinor={balance}
         balanceCurrency={ledger?.currency ?? ''}
         balanceMeaning={balance > 0n ? 'Owed to you' : balance < 0n ? 'You owe' : 'You are settled'}
-        balanceError={error?.message}
+        balanceError={
+          error ? describeSyncError(error, 'Could not load the group balance.') : undefined
+        }
         canSettle={ledgerComplete && balance !== 0n}
         totalSpend={
           ledgerComplete && ledger
@@ -241,7 +244,11 @@ export default function GroupHomeScreen() {
         activities={detailActivities}
         settlements={detailSettlements}
         settlementsLoading={localSettlements.loading}
-        settlementsError={localSettlements.error?.message}
+        settlementsError={
+          localSettlements.error
+            ? describeSyncError(localSettlements.error, 'Could not load settlements.')
+            : undefined
+        }
         chat={{
           items: groupChatItems,
           loading: canUseGroupChat && chatMessages === undefined,

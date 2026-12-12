@@ -12,6 +12,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
 import { parseMinor } from '@convex/shared/money';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 // Explicit view-model fields mirror the goal and contribution records from offline storage.
 type Goal = LocalRecord & {
@@ -134,9 +135,7 @@ export default function GoalDetailPage() {
         { dependencies: goal._id || goal.cloudId ? [] : [`goal:${localId}`] },
       );
     } catch (cause) {
-      setActionError(
-        cause instanceof Error ? cause.message : 'Could not record this contribution.',
-      );
+      setActionError(describeSyncError(cause, 'Could not record this contribution.'));
     } finally {
       setSaving(false);
     }
@@ -161,7 +160,7 @@ export default function GoalDetailPage() {
         },
       );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not update this goal icon.');
+      setActionError(describeSyncError(cause, 'Could not update this goal icon.'));
     } finally {
       setIconSaving(false);
     }

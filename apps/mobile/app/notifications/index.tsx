@@ -25,6 +25,7 @@ import {
   markNotificationAsUnread,
   type NotificationRecord,
 } from '@/local/notification-events';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 const OFFLINE_ANSWER = 'You are offline. Reconnect to answer this.';
 
@@ -63,7 +64,7 @@ export default function NotificationsRoute() {
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : failure);
+      setError(describeSyncError(cause, failure));
     }
   }
   const withRecord =

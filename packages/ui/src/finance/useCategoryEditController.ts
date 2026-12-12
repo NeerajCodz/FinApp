@@ -12,6 +12,7 @@ import {
   type CommitCategoryWrite,
 } from './categoryForm';
 import { deriveFormActivity } from './formActivity';
+import { describeSyncError } from './syncErrors';
 
 export type UseCategoryEditControllerOptions = {
   userId: string | null | undefined;
@@ -80,11 +81,10 @@ export function useCategoryEditController({
 
   async function save() {
     if (!userId || !category || !routeId || saveLock.current || !name.trim()) return;
-    saveLock.current = true;
-    setPending(true);
     setFormError(null);
+    let steps: ReturnType<typeof buildCategoryEditWrites>;
     try {
-      const steps = buildCategoryEditWrites({
+      steps = buildCategoryEditWrites({
         category,
         profile,
         name,
@@ -97,6 +97,18 @@ export function useCategoryEditController({
         currency,
         defaultDraft,
       });
+    } catch (cause) {
+      setFormError(
+        describeSyncError(
+          cause,
+          cause instanceof Error ? cause.message : 'Could not update this category.',
+        ),
+      );
+      return;
+    }
+    saveLock.current = true;
+    setPending(true);
+    try {
       for (const step of steps) {
         await commitWrite(
           userId,
@@ -109,7 +121,7 @@ export function useCategoryEditController({
       }
       onSaved(routeId);
     } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not update this category.');
+      setFormError(describeSyncError(cause, 'Could not update this category.'));
     } finally {
       saveLock.current = false;
       setPending(false);

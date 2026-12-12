@@ -26,6 +26,7 @@ import { FinaiSurface } from '@finapp/ui/ai';
 import { FINAI_MENTION, finaiChatOverrides, finaiTypingNames } from '@finapp/ui/ai/finai';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { ChatRouteOptions } from '@/components/ChatRouteOptions';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 const PAGE_SIZE = 30;
 const extensionMimeTypes: Record<string, string> = {
@@ -85,7 +86,7 @@ export default function DirectConversationScreen() {
   const decideFinai = useFinaiDecide();
   const setPinned = useMutation(api.directMessages.mutations.setPinned);
   const optimistic = useOptimisticMessages((error) =>
-    toast.error(error instanceof Error ? error.message : 'Message could not be sent'),
+    toast.error(describeSyncError(error, 'Message could not be sent')),
   );
   const typing = useTypingSender(
     live
@@ -208,7 +209,7 @@ export default function DirectConversationScreen() {
       setUploading(false);
     } catch (error) {
       setUploading(false);
-      toast.error(error instanceof Error ? error.message : 'Image could not be sent');
+      toast.error(describeSyncError(error, 'Image could not be sent'));
     }
   }
 
@@ -312,14 +313,12 @@ export default function DirectConversationScreen() {
             }))}
             onTogglePin={(id, pinned) =>
               void setPinned({ messageId: id as Id<'directMessages'>, pinned }).catch((error) =>
-                toast.error(error instanceof Error ? error.message : 'Could not update the pin'),
+                toast.error(describeSyncError(error, 'Could not update the pin')),
               )
             }
             onReact={(id, emoji) =>
               void toggleReaction({ messageId: id as Id<'directMessages'>, emoji }).catch((error) =>
-                toast.error(
-                  error instanceof Error ? error.message : 'Could not update this reaction',
-                ),
+                toast.error(describeSyncError(error, 'Could not update this reaction')),
               )
             }
             onRetry={optimistic.retry}

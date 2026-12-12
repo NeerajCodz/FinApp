@@ -34,6 +34,7 @@ import { bilateralBalancesByCurrency } from '../../../convex/splits/domain';
 import type { LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type GroupRecord = LocalRecord & { id?: string; _id?: string; name?: string; currency?: string };
 type GroupMemberRecord = LocalRecord & {
@@ -229,7 +230,7 @@ export default function PublicProfileScreen() {
     try {
       await action();
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'That didn’t work. Try again.');
+      toast.error(describeSyncError(cause, 'That didn’t work. Try again.'));
     } finally {
       setBusy(false);
     }

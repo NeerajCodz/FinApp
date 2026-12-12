@@ -8,6 +8,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button, InputOTP } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { safeMcpReturnPath } from '@/lib/authRoutes';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 export default function VerifyPage() {
   const router = useRouter();
@@ -44,7 +45,7 @@ export default function VerifyPage() {
         : '/onboarding';
       router.replace(next === 'onboarding' ? onboardingUrl : '/dashboard');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not verify this code.');
+      setError(describeSyncError(cause, 'Could not verify this code.'));
     } finally {
       setPending(false);
     }

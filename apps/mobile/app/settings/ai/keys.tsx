@@ -16,22 +16,12 @@ import {
 } from '@finapp/ui/finance';
 import { Text, useTheme } from '@finapp/ui/native';
 import { toast } from '@/lib/toast';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 const back = () => (router.canGoBack() ? router.back() : router.navigate('/settings/ai' as never));
-const errorCopy: Record<string, string> = {
-  AI_KEY_INVALID: 'The provider rejected this key.',
-  INVALID_KEY: 'Paste the whole key, without spaces.',
-  INVALID_MODEL: 'Enter a model id.',
-  INVALID_BASE_URL: 'Enter an HTTPS base URL.',
-  TOO_MANY_KEYS: 'You can save up to 10 keys.',
-  AI_KEYS_NOT_CONFIGURED: 'Key storage isn’t set up on this server yet.',
-};
-const messageFor = (cause: unknown) => {
-  const raw = cause instanceof Error ? cause.message : '';
-  const code = Object.keys(errorCopy).find((key) => raw.includes(key));
-  return code ? errorCopy[code]! : 'Couldn’t save the key. Try again.';
-};
+const messageFor = (cause: unknown) =>
+  describeSyncError(cause, 'Couldn’t save the key. Try again.');
 
 function Field({
   label,

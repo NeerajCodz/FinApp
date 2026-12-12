@@ -7,6 +7,7 @@ import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type ProfileRecord = LocalRecord & { defaultCurrency?: string };
 const maxInt64 = 9_223_372_036_854_775_807n;
@@ -79,7 +80,7 @@ export default function NewAccountScreen() {
       );
       router.back();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create account.');
+      setError(describeSyncError(cause, 'Could not create account.'));
     } finally {
       setSaving(false);
     }
@@ -94,7 +95,9 @@ export default function NewAccountScreen() {
       disabled={!userId}
       error={
         error ||
-        profileState.error?.message ||
+        (profileState.error
+          ? describeSyncError(profileState.error, 'Could not load your profile.')
+          : undefined) ||
         (!userId ? 'Sign in to create an account.' : undefined)
       }
       onChange={setForm}

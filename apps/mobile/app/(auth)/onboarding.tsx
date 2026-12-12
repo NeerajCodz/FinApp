@@ -29,6 +29,7 @@ import { Button, Input, Label, Progress, Tabs, Typography, useTheme } from '@fin
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
 import { isAuthReturnPath, isGroupInvitationToken } from '@/lib/authRoutes';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type CurrencyCode = (typeof currencies)[number];
 type AccountType = 'cash' | 'bank' | 'card' | 'wallet' | 'loan' | 'other';
@@ -344,7 +345,7 @@ export default function OnboardingScreen() {
               : '/(tabs)',
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your profile');
+      setError(describeSyncError(cause, 'Could not save your profile'));
     } finally {
       setPending(false);
     }
@@ -551,7 +552,12 @@ export default function OnboardingScreen() {
             )}
             {!!profileState.error && (
               <>
-                <AuthError message={profileState.error.message} />
+                <AuthError
+                  message={describeSyncError(
+                    profileState.error,
+                    'Could not load your profile. Try again.',
+                  )}
+                />
                 <Button variant="ghost" onPress={profileState.retry}>
                   Reload profile
                 </Button>

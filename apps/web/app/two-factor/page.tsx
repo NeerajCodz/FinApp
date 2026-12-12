@@ -10,6 +10,7 @@ import { formatAuthError } from '@convex/shared/authErrors';
 import { ArrowLeft, KeyRound, Mail, Smartphone } from 'lucide-react';
 import { Button, Input, InputOTP } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { pendingGroupInvitationPath } from '@/lib/authRoutes';
 
 type Method = 'totp' | 'email' | 'recovery';
@@ -131,11 +132,7 @@ export default function TwoFactorPage() {
       if (!result.signingIn) throw new Error('That code didn’t work. Check it and try again.');
       router.replace(nextPath ?? pendingGroupInvitationPath() ?? '/dashboard');
     } catch (cause) {
-      setError(
-        cause instanceof Error && cause.message.startsWith('That code')
-          ? cause.message
-          : 'That code didn’t work. Check it and try again.',
-      );
+      setError(describeSyncError(cause, 'That code didn’t work. Check it and try again.'));
       setCode('');
     } finally {
       setPending(false);

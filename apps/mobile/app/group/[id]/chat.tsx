@@ -23,6 +23,7 @@ import { recordId, recordIds } from '@/lib/ledger';
 import type { LocalRecord } from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { ChatRouteOptions } from '@/components/ChatRouteOptions';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 const PAGE_SIZE = 30;
 
@@ -93,7 +94,7 @@ export default function GroupChatRoute() {
     chatMeta?.myLastReadAt,
   );
   const optimistic = useOptimisticMessages((cause) =>
-    toast.error(cause instanceof Error ? cause.message : 'Could not send this message.'),
+    toast.error(describeSyncError(cause, 'Could not send this message.')),
   );
   const typistIds = useLiveTypists(scopeState?.typing);
   const createChatUploadUrl = useMutation(api.groups.mutations.createChatUploadUrl);
@@ -300,7 +301,7 @@ export default function GroupChatRoute() {
         quality: 0.85,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not open the image library.');
+      setError(describeSyncError(cause, 'Could not open the image library.'));
       return;
     }
     if (selection.canceled || !selection.assets[0]) return;
@@ -387,15 +388,12 @@ export default function GroupChatRoute() {
         }))}
         onTogglePin={(messageId, pinned) =>
           void setPinned({ messageId: messageId as Id<'groupMessages'>, pinned }).catch((cause) =>
-            toast.error(cause instanceof Error ? cause.message : 'Could not update the pin.'),
+            toast.error(describeSyncError(cause, 'Could not update the pin.')),
           )
         }
         onReact={(messageId, emoji) =>
           void toggleReaction({ messageId: messageId as Id<'groupMessages'>, emoji }).catch(
-            (cause) =>
-              toast.error(
-                cause instanceof Error ? cause.message : 'Could not update this reaction.',
-              ),
+            (cause) => toast.error(describeSyncError(cause, 'Could not update this reaction.')),
           )
         }
         onRetry={optimistic.retry}
@@ -407,9 +405,12 @@ export default function GroupChatRoute() {
         pending={uploading}
         error={
           error ||
-          groups.error?.message ||
-          memberships.error?.message ||
-          transactions.error?.message
+          (groups.error || memberships.error || transactions.error
+            ? describeSyncError(
+                groups.error ?? memberships.error ?? transactions.error,
+                'Could not load group chat data.',
+              )
+            : undefined)
         }
         onDraftChange={setDraft}
         onSend={sendMessage}

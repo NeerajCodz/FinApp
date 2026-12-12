@@ -12,6 +12,7 @@ import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { aliasesOf, asMinor, belongsToUser, idOf, SignInGate } from '../../_personal';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Category = LocalRecord & {
   name?: string;
@@ -57,9 +58,7 @@ export default function CategoryAnalyticsPage() {
     setRangeError('');
     void fetchTransactionRange(range.startAt, range.endAt).catch((cause: unknown) => {
       if (active)
-        setRangeError(
-          cause instanceof Error ? cause.message : 'Could not refresh category analytics activity.',
-        );
+        setRangeError(describeSyncError(cause, 'Could not refresh category analytics activity.'));
     });
     return () => {
       active = false;
