@@ -112,7 +112,7 @@
   --finapp-foreground: #000000;
   --finapp-foreground-strong: #000000cc;
   --finapp-foreground-muted: #000000a3;
-  --finapp-foreground-subtle: #0000007a;
+  --finapp-foreground-subtle: #00000099;
   --finapp-foreground-disabled: #00000052;
   --finapp-card: #0000000a;
   --finapp-card-foreground: #000000;
@@ -125,10 +125,10 @@
   --finapp-secondary: #000000;
   --finapp-secondary-foreground: #ffffff;
   --finapp-muted: #0000000f;
-  --finapp-muted-foreground: #0000007a;
+  --finapp-muted-foreground: #00000099;
   --finapp-accent: #365d00;
   --finapp-accent-foreground: #ffffff;
-  --finapp-destructive: #ff5c5c;
+  --finapp-destructive: #b91c1c;
   --finapp-destructive-foreground: #ffffff;
   --finapp-border: #0000001f;
   --finapp-border-subtle: #00000014;
