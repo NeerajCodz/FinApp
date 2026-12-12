@@ -54,6 +54,8 @@
   --finapp-type-overline-line: 14px;
   --finapp-type-overline-weight: 600;
   --finapp-type-overline-tracking: 1.1px;
+  /* WCAG 2.2 SC 2.5.8 minimum interactive pointer target size. */
+  --finapp-target-min: 24px;
 }
 
 :root,
