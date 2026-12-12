@@ -69,3 +69,14 @@ When `CONVEX_DEPLOYMENT` is configured in the environment, run full codegen:
 ```sh
 bunx convex codegen
 ```
+
+### Backend pre-deploy checks
+
+Before pushing or merging Convex backend changes, also run:
+
+```sh
+bun run version:check
+bun run typecheck:mobile
+bun run test:convex
+bunx convex codegen --system-udfs --dry-run --typecheck disable
+```

@@ -48,7 +48,7 @@ The **Deploy Convex** workflow runs on every push to `main` (including merged pu
 on manual `workflow_dispatch`, independently of release tags and frontend or APK builds. It runs
 the reusable **CI** (`validate`) workflow before deploying the root Convex backend, using the
 pinned Bun version and frozen lockfile. Validation runs without blocking the deploy queue,
-production deployments are serialized on the `deploy` job, and superseded commits are skipped.
+an isolated `verify` job also runs version checks, mobile/backend typechecking, Convex tests, and dry-run codegen without the production deploy key. The `deploy` job waits for both jobs, serializes production deployments, and skips superseded commits.
 
 One-time setup:
 
