@@ -73,7 +73,12 @@ class MockElement {
 
   closest(selector: string): MockElement | null {
     if (this.matches(selector)) return this;
-    return this.parentElement?.closest(selector) ?? null;
+    let current = this.parentElement;
+    while (current) {
+      if (current.matches(selector)) return current;
+      current = current.parentElement;
+    }
+    return null;
   }
 
   matches(selector: string): boolean {
