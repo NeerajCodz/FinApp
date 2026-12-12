@@ -171,6 +171,10 @@ form.auth-form {
   gap: 8px 12px;
 }
 .auth-label-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
+  margin-block: -2px;
   color: #b5b5b0;
   font-size: 0.75rem;
   text-decoration: none;
@@ -290,6 +294,9 @@ form.auth-form {
   text-align: center;
 }
 .auth-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
   color: #fff;
   text-decoration-color: #ffffff40;
   text-underline-offset: 4px;
@@ -303,6 +310,9 @@ form.auth-form {
   text-align: center;
 }
 .auth-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
   color: #b5b5b0;
   text-decoration-color: #ffffff30;
   text-underline-offset: 3px;

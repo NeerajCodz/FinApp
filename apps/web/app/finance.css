@@ -940,6 +940,9 @@
 .privacy-nav > a:last-child,
 .privacy-back-link,
 .privacy-settings-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
   color: var(--finance-lime);
   font-size: 0.82rem;
   text-decoration: none;
@@ -983,7 +986,6 @@
 }
 .privacy-settings-link,
 .privacy-back-link {
-  display: inline-block;
   margin-top: 8px;
 }
 @media (max-width: 860px) {

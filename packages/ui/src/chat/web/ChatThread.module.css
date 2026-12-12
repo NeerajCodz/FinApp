@@ -285,6 +285,11 @@
 .actions button,
 .reactions button,
 .meta button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   border: 1px solid var(--finapp-border-subtle);
   background: var(--finapp-surface-raised);
   color: var(--finapp-foreground);
