@@ -52,6 +52,18 @@
   --finapp-type-overline-line: 14px;
   --finapp-type-overline-weight: 600;
   --finapp-type-overline-tracking: 1.1px;
+  /* Focus-ring tokens derived from --finapp-ring (WCAG 2.2 SC 2.4.7 / G195). */
+  --finapp-focus-ring-width: 2px;
+  --finapp-focus-ring-offset: 2px;
+  --finapp-focus-ring-color: var(--finapp-ring);
+  --finapp-focus-ring-halo: color-mix(in srgb, var(--finapp-ring) 22%, transparent);
+  /* Static chrome offsets for scroll-padding (WCAG 2.2 SC 2.4.11 / C43). */
+  --finapp-chrome-top-offset: 24px;
+  --finapp-chrome-bottom-offset: 180px;
+}
+
+:root[data-update-banner='visible'] {
+  --finapp-chrome-top-offset: 84px;
 }
 
 :root,
@@ -112,7 +124,7 @@
   --finapp-foreground: #000000;
   --finapp-foreground-strong: #000000cc;
   --finapp-foreground-muted: #000000a3;
-  --finapp-foreground-subtle: #0000007a;
+  --finapp-foreground-subtle: #00000099;
   --finapp-foreground-disabled: #00000052;
   --finapp-card: #0000000a;
   --finapp-card-foreground: #000000;
@@ -125,10 +137,10 @@
   --finapp-secondary: #000000;
   --finapp-secondary-foreground: #ffffff;
   --finapp-muted: #0000000f;
-  --finapp-muted-foreground: #0000007a;
+  --finapp-muted-foreground: #00000099;
   --finapp-accent: #365d00;
   --finapp-accent-foreground: #ffffff;
-  --finapp-destructive: #ff5c5c;
+  --finapp-destructive: #b91c1c;
   --finapp-destructive-foreground: #ffffff;
   --finapp-border: #0000001f;
   --finapp-border-subtle: #00000014;
@@ -181,6 +193,8 @@
   font-size: 16px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  --finapp-focus-ring-color: var(--finapp-ring);
+  --finapp-focus-ring-halo: color-mix(in srgb, var(--finapp-ring) 22%, transparent);
 }
 
 .finapp-text,
@@ -392,9 +406,26 @@
 
 .finapp-input:focus-visible,
 .finapp-input:focus {
-  border-color: var(--finapp-ring);
-  outline: 2px solid color-mix(in srgb, var(--finapp-ring) 35%, transparent);
+  border-color: var(--finapp-focus-ring-color);
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
   outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+.finapp-input-group:has(:focus-visible) {
+  border-color: var(--finapp-focus-ring-color) !important;
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+@supports not selector(:has(*)) {
+  .finapp-input-group:focus-within {
+    border-color: var(--finapp-focus-ring-color) !important;
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
 }
 
 .finapp-input[aria-invalid='true'],
@@ -432,9 +463,10 @@
 }
 
 .finapp-search-field:focus-within {
-  border-color: var(--finapp-ring);
-  outline: 2px solid var(--finapp-ring);
-  outline-offset: 1px;
+  border-color: var(--finapp-focus-ring-color);
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
 }
 
 .finapp-search-field:focus-within .finapp-search-field__icon {
@@ -1287,6 +1319,15 @@
 }
 
 @media (max-width: 790px) {
+  :root {
+    --finapp-chrome-top-offset: 80px;
+    --finapp-chrome-bottom-offset: calc(144px + env(safe-area-inset-bottom));
+  }
+
+  :root[data-update-banner='visible'] {
+    --finapp-chrome-top-offset: 120px;
+  }
+
   /* A solid bar (nothing shows through it); tabs share the width around the + button. */
   .finapp-mobile-finance-nav {
     position: fixed;

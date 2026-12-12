@@ -3395,9 +3395,19 @@
   background: var(--finance-panel);
   color: var(--finance-muted);
 }
-.people-search:focus-within {
-  border-color: var(--finance-lime);
-  outline: 2px solid color-mix(in srgb, var(--finance-lime) 18%, transparent);
+.people-search:has(:focus-visible) {
+  border-color: var(--finapp-focus-ring-color);
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+@supports not selector(:has(*)) {
+  .people-search:focus-within {
+    border-color: var(--finapp-focus-ring-color);
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
 }
 .people-search input {
   width: 100%;
@@ -3408,7 +3418,8 @@
   color: var(--finance-text);
   box-shadow: none;
 }
-.people-search input:focus {
+.people-search input:focus,
+.people-search input:focus-visible {
   outline: none;
 }
 .people-toolbar select {

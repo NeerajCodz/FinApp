@@ -126,6 +126,10 @@
   height: 40px;
 }
 
+.search input:focus-visible {
+  outline: none;
+}
+
 .domain {
   border-top: 1px solid var(--finapp-border-subtle);
 }

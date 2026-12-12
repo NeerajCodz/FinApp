@@ -54,6 +54,10 @@
   border-radius: 14px;
 }
 
+.search input:focus-visible {
+  outline: none;
+}
+
 .sectionTitle {
   display: inline-flex;
   align-items: center;
