@@ -66,8 +66,8 @@ export function ActivityFilters({
     },
   ];
   return (
-    <Card className="activity-toolbar" aria-label="Activity filters">
-      <div className="activity-period-switch" aria-label="Period">
+    <Card className="activity-toolbar" role="region" aria-label="Activity filters">
+      <div className="activity-period-switch" role="group" aria-label="Period">
         <span>Period</span>
         {presets
           .filter((preset) => preset.value.startsWith('period:'))
@@ -83,7 +83,7 @@ export function ActivityFilters({
             </button>
           ))}
       </div>
-      <div className="activity-type-switch" aria-label="Transaction type">
+      <div className="activity-type-switch" role="group" aria-label="Transaction type">
         <span>Type</span>
         {filters.map((option) => (
           <button

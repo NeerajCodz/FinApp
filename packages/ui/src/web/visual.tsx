@@ -210,11 +210,20 @@ export function HeroCard({
   );
 }
 
-export function ListSkeleton({ rows = 4, avatar = true }: { rows?: number; avatar?: boolean }) {
+export function ListSkeleton({
+  rows = 4,
+  avatar = true,
+  label = 'Loading',
+}: {
+  rows?: number;
+  avatar?: boolean;
+  label?: string;
+}) {
   return (
-    <div className={styles.skeletonList} role="progressbar" aria-label="Loading">
+    <div className={styles.skeletonList} role="status" aria-busy="true">
+      <span className="finapp-sr-only">{label}</span>
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className={styles.skeletonRow}>
+        <div key={index} className={styles.skeletonRow} aria-hidden="true">
           {avatar ? <Skeleton width={42} height={42} /> : null}
           <div className={styles.skeletonLines}>
             <Skeleton width={index % 2 ? '55%' : '70%'} height={14} />

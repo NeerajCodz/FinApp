@@ -182,6 +182,7 @@ export function InvitationNotificationActions({
   };
   return (
     <div
+      role="group"
       aria-label={`Invitation actions for ${invitation.groupName}`}
       style={{ display: 'flex', gap: 8, alignItems: 'center', paddingBottom: 12 }}
     >

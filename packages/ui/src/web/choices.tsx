@@ -106,62 +106,185 @@ export function Switch({
   );
 }
 
+export type TabItem = {
+  label: React.ReactNode;
+  value: string;
+  id?: string;
+  panelId?: string;
+};
+
+export type TabPanelProps = {
+  id: string;
+  labelledBy: string;
+  hidden?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+};
+
+export function TabPanel({
+  id,
+  labelledBy,
+  hidden = false,
+  className,
+  style,
+  children,
+}: TabPanelProps) {
+  return (
+    <div
+      id={id}
+      role="tabpanel"
+      aria-labelledby={labelledBy}
+      hidden={hidden}
+      className={className}
+      style={style}
+    >
+      {children}
+    </div>
+  );
+}
+
+export type TabsProps = {
+  tabs: TabItem[];
+  value: string;
+  onChange: (value: string) => void;
+  label?: string;
+  className?: string;
+  idPrefix?: string;
+  panelId?: string;
+  variant?: 'tabs' | 'segmented';
+  renderPanel?: (value: string) => React.ReactNode;
+  children?: React.ReactNode;
+  panelClassName?: string;
+  panelStyle?: React.CSSProperties;
+};
+
 export function Tabs({
   tabs,
   value,
   onChange,
   label,
   className,
-}: {
-  tabs: { label: string; value: string }[];
-  value: string;
-  onChange: (value: string) => void;
-  label?: string;
-  className?: string;
-}) {
+  idPrefix,
+  panelId,
+  variant = 'tabs',
+  renderPanel,
+  children,
+  panelClassName,
+  panelStyle,
+}: TabsProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const id = useId().replace(/:/g, '');
+  const generatedId = useId().replace(/:/g, '');
+  const prefix = idPrefix ?? generatedId;
+  const activeIndex = tabs.findIndex((tab) => tab.value === value);
+  const fallbackIndex = activeIndex >= 0 ? activeIndex : 0;
+  const hasInlinePanel =
+    variant === 'tabs' && (renderPanel !== undefined || children !== undefined);
+
+  const getTabId = (tab: TabItem, index: number) => tab.id ?? `${prefix}-tab-${index}`;
+  const getPanelId = (tab: TabItem, index: number) =>
+    tab.panelId ?? panelId ?? (hasInlinePanel ? `${prefix}-panel-${index}` : undefined);
+
   const selectByKeyboard: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || tabs.length === 0)
+    if (
+      variant !== 'tabs' ||
+      !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
+      tabs.length === 0
+    )
       return;
     event.preventDefault();
-    const current = tabs.findIndex((tab) => tab.value === value);
+    const current = activeIndex;
     const next =
       event.key === 'Home'
         ? 0
         : event.key === 'End'
           ? tabs.length - 1
-          : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          : current < 0
+            ? event.key === 'ArrowRight'
+              ? 0
+              : tabs.length - 1
+            : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     const selected = tabs[next];
     if (!selected) return;
     onChange(selected.value);
     refs.current[next]?.focus();
   };
-  return (
+
+  if (variant === 'segmented') {
+    return (
+      <div
+        role="group"
+        aria-label={label ?? 'Options'}
+        className={['finapp-tabs', className].filter(Boolean).join(' ')}
+      >
+        {tabs.map((tab, index) => (
+          <button
+            key={tab.value}
+            id={getTabId(tab, index)}
+            type="button"
+            aria-pressed={tab.value === value}
+            onClick={() => onChange(tab.value)}
+            className="finapp-tab"
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  const tablist = (
     <div
       role="tablist"
       aria-label={label ?? 'Sections'}
       onKeyDown={selectByKeyboard}
       className={['finapp-tabs', className].filter(Boolean).join(' ')}
     >
-      {tabs.map((tab, index) => (
-        <button
-          key={tab.value}
-          id={`${id}-tab-${index}`}
-          ref={(element) => {
-            refs.current[index] = element;
-          }}
-          type="button"
-          role="tab"
-          aria-selected={tab.value === value}
-          tabIndex={tab.value === value ? 0 : -1}
-          onClick={() => onChange(tab.value)}
-          className="finapp-tab"
-        >
-          {tab.label}
-        </button>
-      ))}
+      {tabs.map((tab, index) => {
+        const selected = tab.value === value;
+        const resolvedPanelId = getPanelId(tab, index);
+        return (
+          <button
+            key={tab.value}
+            id={getTabId(tab, index)}
+            ref={(element) => {
+              refs.current[index] = element;
+            }}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={resolvedPanelId}
+            tabIndex={index === fallbackIndex ? 0 : -1}
+            onClick={() => onChange(tab.value)}
+            className="finapp-tab"
+          >
+            {tab.label}
+          </button>
+        );
+      })}
     </div>
+  );
+
+  if (!hasInlinePanel) return tablist;
+
+  const activeTab = tabs[fallbackIndex];
+  const activeTabId = activeTab ? getTabId(activeTab, fallbackIndex) : `${prefix}-tab-0`;
+  const activePanelId = activeTab
+    ? (getPanelId(activeTab, fallbackIndex) ?? `${prefix}-panel-0`)
+    : `${prefix}-panel-0`;
+
+  return (
+    <>
+      {tablist}
+      <TabPanel
+        id={activePanelId}
+        labelledBy={activeTabId}
+        className={panelClassName}
+        style={panelStyle}
+      >
+        {renderPanel ? renderPanel(value) : children}
+      </TabPanel>
+    </>
   );
 }
 

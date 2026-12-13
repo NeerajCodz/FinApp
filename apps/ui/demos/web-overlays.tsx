@@ -52,6 +52,7 @@ import {
   Skeleton,
   Spinner,
   Tabs,
+  TabPanel,
   Text,
   ThinkingOrb,
   Toast,
@@ -557,6 +558,50 @@ import { ThemedFrame } from '@/components/docs/themed-frame';
         />
       );
     },
+  },
+  'tab-panel': {
+    code: `import { TabPanel, Tabs } from '@finapp/ui/web';
+
+<Tabs
+  label="Period"
+  idPrefix="period"
+  panelId="period-panel"
+  value={period}
+  onChange={setPeriod}
+  tabs={[{ label: 'Week', value: 'week', id: 'period-tab-week' }, { label: 'Month', value: 'month', id: 'period-tab-month' }]}
+/>
+<TabPanel id="period-panel" labelledBy={\`period-tab-\${period}\`}>
+  Showing {period} summary.
+</TabPanel>`,
+    Preview: () => {
+      const [value, setValue] = React.useState('week');
+      return (
+        <div className="sc-demo-col">
+          <Tabs
+            label="Period"
+            idPrefix="demo-period"
+            panelId="demo-period-panel"
+            value={value}
+            onChange={setValue}
+            tabs={[
+              { label: 'Week', value: 'week', id: 'demo-period-tab-week' },
+              { label: 'Month', value: 'month', id: 'demo-period-tab-month' },
+            ]}
+          />
+          <TabPanel id="demo-period-panel" labelledBy={`demo-period-tab-${value}`}>
+            <Text>Showing {value} summary.</Text>
+          </TabPanel>
+        </div>
+      );
+    },
+    Playground: ({ state }) => (
+      <TabPanel
+        id={str(state, 'id', 'demo-panel') || 'demo-panel'}
+        labelledBy={str(state, 'labelledBy', 'demo-tab') || 'demo-tab'}
+      >
+        <Text>{str(state, 'children', 'Active tab panel content.')}</Text>
+      </TabPanel>
+    ),
   },
   breadcrumb: {
     code: `import { Breadcrumb } from '@finapp/ui/web';

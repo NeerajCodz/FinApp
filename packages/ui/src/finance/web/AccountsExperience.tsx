@@ -130,7 +130,12 @@ export function AccountsIndexView({
       </header>
 
       {loading ? (
-        <div className={styles.summaryGrid} aria-label="Loading accounts" aria-busy="true">
+        <div
+          className={styles.summaryGrid}
+          role="status"
+          aria-label="Loading accounts"
+          aria-busy="true"
+        >
           {[0, 1, 2].map((item) => (
             <div className={`${styles.summaryCard} ${styles.skeleton}`} key={item} />
           ))}
@@ -508,7 +513,11 @@ export function AccountDetailView({
         <div className={styles.balancePanel}>
           <Typography variant="small">Current balance</Typography>
           <Money amountMinor={account.balanceMinor} currency={account.currency} size="hero" />
-          <div className={styles.flowCards} aria-label="Account cash flow for the last 30 days">
+          <div
+            className={styles.flowCards}
+            role="region"
+            aria-label="Account cash flow for the last 30 days"
+          >
             <div>
               <span className={`${styles.flowIcon} ${styles.flowIn}`}>
                 <ArrowUpRight size={17} aria-hidden="true" />

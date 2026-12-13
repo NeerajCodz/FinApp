@@ -870,7 +870,8 @@
   cursor: pointer;
 }
 
-.finapp-tab[aria-selected='true'] {
+.finapp-tab[aria-selected='true'],
+.finapp-tab[aria-pressed='true'] {
   background: var(--finapp-primary);
   color: var(--finapp-primary-foreground);
   font-weight: 600;

@@ -8,7 +8,7 @@ import { useAuthActions } from '@convex-dev/auth/react';
 import { api } from '@convex/_generated/api';
 import { formatAuthError } from '@convex/shared/authErrors';
 import { ArrowLeft, KeyRound, Mail, Smartphone } from 'lucide-react';
-import { Button, Input, InputOTP } from '@finapp/ui/web';
+import { Button, Input, InputOTP, TabPanel, Tabs } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { pendingGroupInvitationPath } from '@/lib/authRoutes';
@@ -54,6 +54,8 @@ export default function TwoFactorPage() {
   const [error, setError] = React.useState('');
   const [notice, setNotice] = React.useState('');
   const [pending, setPending] = React.useState(false);
+  const methodTabsId = React.useId().replace(/:/g, '');
+  const methodPanelId = `${methodTabsId}-panel`;
 
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -140,6 +142,78 @@ export default function TwoFactorPage() {
   }
 
   const copy = COPY[method];
+  const verificationForm = (
+    <form method="post" onSubmit={submit} noValidate className="auth-form">
+      {method === 'email' && !emailSent ? (
+        <div className="auth-field">
+          <p className="auth-helper">
+            We’ll email a six-digit code to the address on your account.
+          </p>
+          <Button type="button" size="lg" onPress={() => void requestEmail()} disabled={pending}>
+            {pending ? 'Sending…' : 'Email me a code'}
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div className="auth-field">
+            <span className="auth-label">
+              {method === 'recovery' ? 'Recovery code' : 'Six-digit code'}
+            </span>
+            {method === 'recovery' ? (
+              <Input
+                aria-label="Recovery code"
+                autoComplete="one-time-code"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="xxxx-xxxx-xxxx"
+                maxLength={16}
+                value={code}
+                onChangeText={setCode}
+              />
+            ) : (
+              <InputOTP value={code} onChangeText={setCode} />
+            )}
+          </div>
+          {notice ? (
+            <p className="auth-helper" role="status">
+              {notice}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="auth-error" role="alert" aria-live="polite">
+              {error}
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            size="lg"
+            disabled={pending || !ready || !challengeId}
+            aria-busy={pending}
+          >
+            {pending ? 'Verifying…' : 'Verify and sign in'}
+          </Button>
+          {method === 'email' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onPress={() => void requestEmail()}
+              disabled={pending}
+            >
+              Send a new code
+            </Button>
+          ) : null}
+        </>
+      )}
+      {method === 'email' && !emailSent && error ? (
+        <p className="auth-error" role="alert" aria-live="polite">
+          {error}
+        </p>
+      ) : null}
+      <Link className="auth-back-link" href="/sign-in">
+        <ArrowLeft size={15} /> Return to sign in
+      </Link>
+    </form>
+  );
   return (
     <main className="auth-layout">
       <section className="auth-content" aria-labelledby="auth-title">
@@ -157,100 +231,37 @@ export default function TwoFactorPage() {
           <h1 id="auth-title">{copy.title}</h1>
           <p className="auth-description">{copy.description}</p>
           {methods.length > 1 ? (
-            <div
-              role="tablist"
-              aria-label="Verification method"
-              style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}
-            >
-              {methods.map((value) => (
-                <Button
-                  key={value}
-                  role="tab"
-                  aria-selected={method === value}
-                  size="sm"
-                  variant={method === value ? 'primary' : 'outline'}
-                  onPress={() => choose(value)}
-                >
-                  {ICONS[value]} {COPY[value].label}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          <form method="post" onSubmit={submit} noValidate className="auth-form">
-            {method === 'email' && !emailSent ? (
-              <div className="auth-field">
-                <p className="auth-helper">
-                  We’ll email a six-digit code to the address on your account.
-                </p>
-                <Button
-                  type="button"
-                  size="lg"
-                  onPress={() => void requestEmail()}
-                  disabled={pending}
-                >
-                  {pending ? 'Sending…' : 'Email me a code'}
-                </Button>
-              </div>
-            ) : (
-              <>
-                <div className="auth-field">
-                  <span className="auth-label">
-                    {method === 'recovery' ? 'Recovery code' : 'Six-digit code'}
-                  </span>
-                  {method === 'recovery' ? (
-                    <Input
-                      aria-label="Recovery code"
-                      autoComplete="one-time-code"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      placeholder="xxxx-xxxx-xxxx"
-                      maxLength={16}
-                      value={code}
-                      onChangeText={setCode}
-                    />
-                  ) : (
-                    <InputOTP value={code} onChangeText={setCode} />
-                  )}
-                </div>
-                {notice ? (
-                  <p className="auth-helper" role="status">
-                    {notice}
-                  </p>
-                ) : null}
-                {error ? (
-                  <p className="auth-error" role="alert" aria-live="polite">
-                    {error}
-                  </p>
-                ) : null}
-                <Button
-                  type="submit"
-                  size="lg"
-                  disabled={pending || !ready || !challengeId}
-                  aria-busy={pending}
-                >
-                  {pending ? 'Verifying…' : 'Verify and sign in'}
-                </Button>
-                {method === 'email' ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onPress={() => void requestEmail()}
-                    disabled={pending}
-                  >
-                    Send a new code
-                  </Button>
-                ) : null}
-              </>
-            )}
-            {method === 'email' && !emailSent && error ? (
-              <p className="auth-error" role="alert" aria-live="polite">
-                {error}
-              </p>
-            ) : null}
-            <Link className="auth-back-link" href="/sign-in">
-              <ArrowLeft size={15} /> Return to sign in
-            </Link>
-          </form>
+            <>
+              <Tabs
+                label="Verification method"
+                idPrefix={methodTabsId}
+                panelId={methodPanelId}
+                value={method}
+                onChange={(next) => choose(next as Method)}
+                tabs={methods.map((value) => ({
+                  value,
+                  id: `${methodTabsId}-tab-${value}`,
+                  label: (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      {ICONS[value]} {COPY[value].label}
+                    </span>
+                  ),
+                }))}
+              />
+              <TabPanel id={methodPanelId} labelledBy={`${methodTabsId}-tab-${method}`}>
+                {verificationForm}
+              </TabPanel>
+            </>
+          ) : (
+            verificationForm
+          )}
         </div>
         <span className="auth-legal">
           Your account stays yours. <Link href="/privacy">Read our privacy notes</Link>

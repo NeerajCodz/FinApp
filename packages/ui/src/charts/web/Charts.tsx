@@ -147,7 +147,7 @@ function Tooltip({
 }) {
   const left = Math.min(Math.max(x, 80), Math.max(80, width - 80));
   return (
-    <div className={styles.tooltip} style={{ left }} role="status">
+    <div className={styles.tooltip} style={{ left }} aria-hidden="true">
       <strong>{title}</strong>
       {rows.map((row) => (
         <span key={row.label} className={styles.tooltipRow}>
@@ -295,7 +295,8 @@ export function LineChart({
         <svg
           width={width}
           height={height}
-          role="img"
+          role="group"
+          aria-roledescription="interactive chart"
           aria-label={caption}
           tabIndex={0}
           onKeyDown={hover.onKey}
@@ -398,6 +399,13 @@ export function LineChart({
             }))}
           />
         ) : null}
+        <span className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
+          {hover.index !== null
+            ? `${titles?.[hover.index] ?? labels[hover.index] ?? ''}: ${colored
+                .map((s) => `${s.label} ${format(s.values[hover.index!] ?? 0, hover.index!)}`)
+                .join(', ')}`
+            : ''}
+        </span>
       </div>
       <DataTable caption={caption} labels={labels} series={colored} format={format} />
     </div>
@@ -485,7 +493,8 @@ export function ColumnChart({
         <svg
           width={width}
           height={height}
-          role="img"
+          role="group"
+          aria-roledescription="interactive chart"
           aria-label={caption}
           tabIndex={0}
           onKeyDown={hover.onKey}
@@ -635,6 +644,18 @@ export function ColumnChart({
             ]}
           />
         ) : null}
+        <span className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
+          {hover.index !== null
+            ? `${titles?.[hover.index] ?? labels[hover.index] ?? ''}: ${[
+                ...colored.map(
+                  (s) => `${s.label} ${format(s.values[hover.index!] ?? 0, hover.index!)}`,
+                ),
+                ...(line
+                  ? [`${line.label} ${format(line.values[hover.index!] ?? 0, hover.index!)}`]
+                  : []),
+              ].join(', ')}`
+            : ''}
+        </span>
       </div>
       <DataTable
         caption={caption}
@@ -776,7 +797,8 @@ export function DonutChart({
         <svg
           width={size}
           height={size}
-          role="img"
+          role={keyboardFocusable ? 'group' : 'img'}
+          aria-roledescription={keyboardFocusable ? 'interactive chart' : undefined}
           aria-label={caption}
           tabIndex={keyboardFocusable ? 0 : undefined}
           onKeyDown={keyboardFocusable ? onKeyDown : undefined}
@@ -826,13 +848,11 @@ export function DonutChart({
               : centerLabel}
           </span>
         </div>
-        {keyboardFocusable ? (
-          <span className={styles.srOnly} role="status">
-            {focus
-              ? `${focus.label}: ${focus.display}, ${Math.round((Math.max(0, focus.value) / (total || 1)) * 100)}%`
-              : ''}
-          </span>
-        ) : null}
+        <span className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
+          {focus
+            ? `${focus.label}: ${focus.display}, ${Math.round((Math.max(0, focus.value) / (total || 1)) * 100)}%`
+            : ''}
+        </span>
       </div>
       {legend ? (
         <ul className={styles.donutLegend}>
@@ -846,8 +866,8 @@ export function DonutChart({
                   data-active={active === index || undefined}
                   onPointerEnter={() => setActive(index)}
                   onPointerLeave={() => setActive(null)}
-                  onFocus={() => setActive(index)}
-                  onBlur={() => setActive(null)}
+                  onFocus={onSelect ? () => setActive(index) : undefined}
+                  onBlur={onSelect ? () => setActive(null) : undefined}
                   onClick={onSelect ? () => onSelect(item) : undefined}
                 >
                   <span className={styles.keyDot} style={{ background: item.color }} aria-hidden />
@@ -1207,7 +1227,8 @@ export function Heatmap({
         <svg
           width={width}
           height={height}
-          role="img"
+          role={hasCells ? 'group' : 'img'}
+          aria-roledescription={hasCells ? 'interactive chart' : undefined}
           aria-label={caption}
           tabIndex={hasCells ? 0 : undefined}
           onKeyDown={hasCells ? onKeyDown : undefined}
@@ -1286,7 +1307,7 @@ export function Heatmap({
               Math.max(72, width - 72),
             ),
           }}
-          role="status"
+          aria-hidden="true"
         >
           <span
             className={styles.keyDot}
@@ -1302,6 +1323,11 @@ export function Heatmap({
           <b>{format(activeValue)}</b>
         </div>
       ) : null}
+      <span className={styles.srOnly} role="status" aria-live="polite" aria-atomic="true">
+        {hover !== null
+          ? `${rows[hover.r]?.label ?? ''}, ${columns[hover.c] ?? ''}: ${format(activeValue)}`
+          : ''}
+      </span>
       <DataTable
         caption={caption}
         rowHeader="Row"
