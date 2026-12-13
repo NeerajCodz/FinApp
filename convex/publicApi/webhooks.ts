@@ -4,7 +4,6 @@
  */
 import { ConvexError, v } from 'convex/values';
 import {
-  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -26,18 +25,15 @@ import {
 } from './webhookEvents';
 import {
   checkWebhookUrl,
-  classifyResponse,
   deriveWebhookSecret,
   DISABLE_AFTER_CONSECUTIVE_FAILURES,
   randomSalt,
   retryDelay,
-  signatureHeader,
 } from './webhookSigning';
 import { base64url } from './tokens';
 
 const ROTATION_GRACE_MS = 24 * 3_600_000;
 const MAX_PAYLOAD_BYTES = 64 * 1024;
-const DELIVERY_TIMEOUT_MS = 10_000;
 
 /** Errors thrown here surface through the API with these codes. */
 function fail(code: string, status: number, message: string): never {
@@ -331,7 +327,7 @@ export async function emitWebhookEvent(
       createdAt: now,
       updatedAt: now,
     });
-    await ctx.scheduler.runAfter(0, internal.publicApi.webhooks.deliver, { deliveryId });
+    await ctx.scheduler.runAfter(0, internal.publicApi.webhookDeliveryNode.deliver, { deliveryId });
   }
   return eventId;
 }
@@ -382,83 +378,6 @@ export const deliveryContext = internalQuery({
       publicEventId: (JSON.parse(event.payload) as { id: string }).id,
       attempt: delivery.attempt,
     };
-  },
-});
-
-export const deliver = internalAction({
-  args: { deliveryId: v.id('webhookDeliveries') },
-  handler: async (ctx, { deliveryId }) => {
-    const context = await ctx.runQuery(internal.publicApi.webhooks.deliveryContext, {
-      deliveryId,
-    });
-    if (!context) {
-      await ctx.runMutation(internal.publicApi.webhooks.recordDelivery, {
-        deliveryId,
-        outcome: 'skipped',
-      });
-      return;
-    }
-    const checked = checkWebhookUrl(context.url);
-    if (!checked.ok) {
-      await ctx.runMutation(internal.publicApi.webhooks.recordDelivery, {
-        deliveryId,
-        outcome: 'retry',
-        errorCode: 'blocked_url',
-      });
-      return;
-    }
-    let secrets: string[];
-    try {
-      secrets = await Promise.all(
-        context.salts.map((salt) =>
-          deriveWebhookSecret(process.env.WEBHOOK_SECRET_KEY, context.endpointId, salt),
-        ),
-      );
-    } catch {
-      await ctx.runMutation(internal.publicApi.webhooks.recordDelivery, {
-        deliveryId,
-        outcome: 'retry',
-        errorCode: 'not_configured',
-      });
-      return;
-    }
-    const timestamp = Math.floor(Date.now() / 1000);
-    const started = Date.now();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DELIVERY_TIMEOUT_MS);
-    let status: number | undefined;
-    let errorCode: string | undefined;
-    try {
-      const response = await fetch(checked.url, {
-        method: 'POST',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'FinApp-Webhooks/1.0',
-          'FinApp-Event-Id': context.publicEventId,
-          'FinApp-Event-Type': context.eventType,
-          'FinApp-Delivery-Attempt': String(context.attempt),
-          'FinApp-Signature': await signatureHeader(secrets, timestamp, context.payload),
-        },
-        body: context.payload,
-      });
-      status = response.status;
-      await response.body?.cancel().catch(() => undefined);
-    } catch (cause) {
-      errorCode =
-        cause instanceof Error && cause.name === 'AbortError' ? 'timeout' : 'network_error';
-    } finally {
-      clearTimeout(timer);
-    }
-    const kind = status === undefined ? 'retry' : classifyResponse(status);
-    await ctx.runMutation(internal.publicApi.webhooks.recordDelivery, {
-      deliveryId,
-      outcome: kind === 'success' ? 'success' : kind === 'gone' ? 'gone' : 'retry',
-      responseStatus: status,
-      durationMs: Date.now() - started,
-      errorCode,
-    });
   },
 });
 
@@ -513,7 +432,7 @@ export const recordDelivery = internalMutation({
         createdAt: now + delay,
         updatedAt: now,
       });
-      await ctx.scheduler.runAfter(delay, internal.publicApi.webhooks.deliver, {
+      await ctx.scheduler.runAfter(delay, internal.publicApi.webhookDeliveryNode.deliver, {
         deliveryId: nextId,
       });
       return;
@@ -527,7 +446,12 @@ export const recordDelivery = internalMutation({
       ...(disable
         ? {
             enabled: false,
-            disabledReason: args.outcome === 'gone' ? 'endpoint_gone' : 'too_many_failures',
+            disabledReason:
+              args.outcome === 'gone'
+                ? args.errorCode === 'blocked_url'
+                  ? 'blocked_url'
+                  : 'endpoint_gone'
+                : 'too_many_failures',
           }
         : {}),
     });

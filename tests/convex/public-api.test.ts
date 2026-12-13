@@ -1,4 +1,9 @@
 import { createHash, createHmac } from 'node:crypto';
+import dns from 'node:dns';
+import { EventEmitter } from 'node:events';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
@@ -16,10 +21,81 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete process.env.WEBHOOK_SECRET_KEY;
   delete process.env.PUBLIC_API_IP_SALT;
 });
+
+function mockDnsLookup(addresses: dns.LookupAddress[]) {
+  return vi.spyOn(dns, 'lookup').mockImplementation(((
+    _hostname: string,
+    optionsOrCb: unknown,
+    maybeCb?: unknown,
+  ) => {
+    const callback = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as (
+      err: NodeJS.ErrnoException | null,
+      address: string | dns.LookupAddress[],
+      family?: number,
+    ) => void;
+    const all =
+      typeof optionsOrCb === 'object' &&
+      optionsOrCb !== null &&
+      Boolean((optionsOrCb as dns.LookupOptions).all);
+    if (all) {
+      callback(null, addresses);
+    } else {
+      const first = addresses[0]!;
+      callback(null, first.address, first.family);
+    }
+  }) as typeof dns.lookup);
+}
+
+function mockWebhookHttps(
+  status: number,
+  onCall?: (req: { headers: Record<string, string>; body: string }) => void,
+  addresses: dns.LookupAddress[] = [{ address: '93.184.216.34', family: 4 }],
+) {
+  mockDnsLookup(addresses);
+  return vi.spyOn(https, 'request').mockImplementation(((
+    urlOrOpts: string | URL | https.RequestOptions,
+    optionsOrCb?: https.RequestOptions | ((res: IncomingMessage) => void),
+    maybeCb?: (res: IncomingMessage) => void,
+  ) => {
+    const opts = (
+      typeof optionsOrCb === 'function' ? {} : (optionsOrCb ?? {})
+    ) as https.RequestOptions;
+    const cb = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as
+      ((res: IncomingMessage) => void) | undefined;
+    const target = typeof urlOrOpts === 'string' ? new URL(urlOrOpts) : (urlOrOpts as URL);
+    const req = new EventEmitter() as ClientRequest;
+    let body = '';
+    req.end = ((chunk?: unknown) => {
+      if (chunk !== undefined && typeof chunk !== 'function') body += String(chunk);
+      const finish = () => {
+        onCall?.({
+          headers: (opts.headers ?? {}) as Record<string, string>,
+          body,
+        });
+        const res = { statusCode: status, destroy: vi.fn() } as unknown as IncomingMessage;
+        cb?.(res);
+      };
+      if (typeof opts.lookup === 'function') {
+        opts.lookup(target.hostname, { all: true }, (err) => {
+          if (err) {
+            req.emit('error', err);
+            return;
+          }
+          finish();
+        });
+      } else {
+        finish();
+      }
+      return req;
+    }) as ClientRequest['end'];
+    return req;
+  }) as typeof https.request);
+}
 
 async function setup(subject = 'api-user') {
   const t = convexTest(schema, modules);
@@ -358,13 +434,7 @@ describe('webhooks', () => {
     expect(JSON.stringify(stored)).not.toContain(secret);
 
     const calls: { headers: Record<string, string>; body: string }[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: string, init: RequestInit) => {
-        calls.push({ headers: init.headers as Record<string, string>, body: String(init.body) });
-        return new Response(null, { status: 204 });
-      }),
-    );
+    mockWebhookHttps(204, (entry) => calls.push(entry));
     const account = await call(token, 'POST', '/accounts', {
       name: 'Bank',
       type: 'bank',
@@ -403,10 +473,7 @@ describe('webhooks', () => {
       url: 'https://hooks.example.com/gone',
       events: ['account.created'],
     });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(null, { status: 410 })),
-    );
+    mockWebhookHttps(410);
     await call(token, 'POST', '/accounts', {
       name: 'Cash',
       type: 'cash',
@@ -416,6 +483,75 @@ describe('webhooks', () => {
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     const endpoint = await call(token, 'GET', `/webhooks/${created.json.data.id}`);
     expect(endpoint.json.data).toMatchObject({ enabled: false, disabledReason: 'endpoint_gone' });
+  });
+
+  it('rejects arbitrary high-port webhook URLs at registration and never issues outbound delivery', async () => {
+    const { user, pat, call } = await setup();
+    const { token } = await pat(ALL);
+    const requestSpy = vi.spyOn(https, 'request');
+    const targetUrl = 'https://private-target.example.test:9200/hook';
+
+    await expect(
+      user.mutation(api.publicApi.webhooks.create, {
+        url: targetUrl,
+        events: ['transaction.created'],
+      }),
+    ).rejects.toThrow();
+
+    const apiRes = await call(token, 'POST', '/webhooks', {
+      url: targetUrl,
+      events: ['transaction.created'],
+    });
+    expect(apiRes.status).toBe(400);
+    expect(apiRes.json.error.code).toBe('invalid_webhook_url');
+    expect(requestSpy).not.toHaveBeenCalled();
+  });
+
+  it('aborts delivery when DNS resolves to loopback, RFC 1918, IPv4-mapped IPv6, or mixed dual-stack addresses without opening a socket', async () => {
+    const { t, user, pat, call } = await setup();
+    const { token } = await pat(ALL);
+    const created = await user.mutation(api.publicApi.webhooks.create, {
+      url: 'https://private-target.example.test:8443/hook',
+      events: ['transaction.created'],
+    });
+
+    let tcpConnections = 0;
+    const server = net.createServer((socket) => {
+      tcpConnections += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(8443, '127.0.0.1', resolve));
+
+    const cases: dns.LookupAddress[][] = [
+      [{ address: '127.0.0.1', family: 4 }],
+      [{ address: '10.0.0.5', family: 4 }],
+      [{ address: '::ffff:7f00:1', family: 6 }],
+      [
+        { address: '93.184.216.34', family: 4 },
+        { address: '192.168.1.10', family: 4 },
+      ],
+    ];
+
+    try {
+      for (const [index, addresses] of cases.entries()) {
+        const dnsSpy = mockDnsLookup(addresses);
+        await user.mutation(api.publicApi.webhooks.sendTest, { endpointId: created.id });
+        await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+        dnsSpy.mockRestore();
+
+        expect(tcpConnections).toBe(0);
+        const log = await call(token, 'GET', `/webhooks/${created.id}/deliveries`);
+        expect(log.json.data).toHaveLength(index + 1);
+        expect(log.json.data[0]).toMatchObject({
+          status: 'failed',
+          errorCode: 'blocked_url',
+          attempt: 1,
+        });
+        expect(log.json.data[0].responseStatus).toBeUndefined();
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 
