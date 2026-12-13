@@ -51,6 +51,7 @@ import {
   type ListRole,
 } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { toast } from '@/lib/toast';
 
 type ListId = Id<'transactionLists'>;
@@ -343,7 +344,7 @@ export function ListsIndexScreen() {
       if (action === 'trash' || action === 'remove') router.replace('/lists' as never);
     } catch (cause) {
       toast.error('Could not update the list', {
-        description: cause instanceof Error ? cause.message : 'Try again.',
+        description: describeSyncError(cause, 'Try again.'),
       });
     }
   }
@@ -750,7 +751,7 @@ function ListShareSheet({
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update sharing. Try again.');
+      setError(describeSyncError(cause, 'Could not update sharing. Try again.'));
     } finally {
       setBusy('');
     }
@@ -1248,7 +1249,7 @@ function AddTransactionsSheet({
       onClose();
     } catch (cause) {
       toast.error('Could not add transactions', {
-        description: cause instanceof Error ? cause.message : 'Try again.',
+        description: describeSyncError(cause, 'Try again.'),
       });
     } finally {
       setBusy(false);
@@ -1851,7 +1852,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
       router.replace('/lists' as never);
     } catch (cause) {
       toast.error('Could not update the list', {
-        description: cause instanceof Error ? cause.message : 'Try again.',
+        description: describeSyncError(cause, 'Try again.'),
       });
     } finally {
       setBusy(false);
