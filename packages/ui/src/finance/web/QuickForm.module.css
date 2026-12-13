@@ -177,6 +177,24 @@
   border-color: var(--finapp-primary);
 }
 
+.amount:has(.amountInput:focus-visible) {
+  border-color: var(--finapp-focus-ring-color, var(--finapp-ring));
+  outline: var(--finapp-focus-ring-width, 2px) solid var(--finapp-ring);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px
+    var(--finapp-focus-ring-halo, color-mix(in srgb, var(--finapp-ring) 22%, transparent));
+}
+
+@supports not selector(:has(*)) {
+  .amount:focus-within {
+    border-color: var(--finapp-focus-ring-color, var(--finapp-ring));
+    outline: var(--finapp-focus-ring-width, 2px) solid var(--finapp-ring);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 4px
+      var(--finapp-focus-ring-halo, color-mix(in srgb, var(--finapp-ring) 22%, transparent));
+  }
+}
+
 .currency {
   flex: none;
   padding: 6px 10px;
@@ -208,6 +226,10 @@
   color: var(--finapp-foreground-subtle);
 }
 
+.amount .amountInput:focus-visible {
+  outline: none;
+}
+
 .input {
   width: 100%;
   min-height: 48px;
@@ -221,7 +243,14 @@
 
 .input:focus {
   border-color: var(--finapp-primary);
-  outline: none;
+}
+
+.input:focus-visible {
+  border-color: var(--finapp-focus-ring-color, var(--finapp-ring));
+  outline: var(--finapp-focus-ring-width, 2px) solid var(--finapp-ring);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px
+    var(--finapp-focus-ring-halo, color-mix(in srgb, var(--finapp-ring) 22%, transparent));
 }
 
 .input[data-flagged] {
@@ -682,4 +711,19 @@ textarea.input {
 .tile[data-tone='warning'] .tileIcon {
   color: var(--finapp-warning);
   background: color-mix(in srgb, var(--finapp-warning) 12%, transparent);
+}
+
+@media (forced-colors: active) {
+  .input:focus-visible,
+  .amount:has(.amountInput:focus-visible) {
+    outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+    outline-offset: 1px;
+  }
+
+  @supports not selector(:has(*)) {
+    .amount:focus-within {
+      outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+      outline-offset: 1px;
+    }
+  }
 }

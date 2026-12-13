@@ -1103,6 +1103,7 @@
   display: flex;
   gap: clamp(0.375rem, 2vw, 0.5rem);
   justify-content: space-between;
+  border-radius: 0.75rem;
   cursor: text;
 }
 
@@ -1130,6 +1131,20 @@
   border-color: var(--finapp-destructive);
 }
 
+.finapp-otp:has(.finapp-otp__input:focus-visible) .finapp-otp__cells {
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+@supports not selector(:has(*)) {
+  .finapp-otp:focus-within .finapp-otp__cells {
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
+}
+
 .finapp-otp__input {
   position: absolute;
   inset: 0;
@@ -1138,11 +1153,6 @@
   border: 0;
   opacity: 0;
   cursor: text;
-}
-
-.finapp-otp__input:focus-visible {
-  outline: 2px solid var(--finapp-ring);
-  outline-offset: 3px;
 }
 
 .finapp-collapsible {
@@ -1642,4 +1652,27 @@
   white-space: normal;
   outline: 2px solid var(--finapp-ring);
   outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .finapp-input:focus-visible,
+  .finapp-input:focus {
+    outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+    outline-offset: 1px;
+  }
+
+  .finapp-input-group:has(:focus-visible),
+  .finapp-search-field:focus-within,
+  .finapp-otp:has(.finapp-otp__input:focus-visible) .finapp-otp__cells {
+    outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+    outline-offset: var(--finapp-focus-ring-offset, 2px);
+  }
+
+  @supports not selector(:has(*)) {
+    .finapp-input-group:focus-within,
+    .finapp-otp:focus-within .finapp-otp__cells {
+      outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+      outline-offset: var(--finapp-focus-ring-offset, 2px);
+    }
+  }
 }
