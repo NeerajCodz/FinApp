@@ -18,7 +18,6 @@ import type {
 import {
   applyCloudChanges,
   discardFailedEntry,
-  getLocalSyncStatus,
   getMappedCloudId,
   getLocalRecord,
   getSyncCursor,
@@ -39,6 +38,7 @@ import {
   retryFailed,
   retryFailedEntry,
   subscribeLocalData,
+  summarizeLocalSyncStatus,
   upsertCloudPage,
   upsertCloudPages,
   recordGroupRangeCoverage,
@@ -46,6 +46,7 @@ import {
 import { syncOutbox } from './sync';
 import { pullStart, revisionCursor } from '@finapp/ui/finance/sync-cursor';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import { createSyncStatusRefreshCoalescer } from '@finapp/ui/finance/sync-refresh-coalescer';
 import { legacyBudgetReceipt } from './legacyBudgetReceipt';
 import {
   deleteGroupExpense,
@@ -988,16 +989,16 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       return;
     }
     let active = true;
-    const refresh = () => {
-      void Promise.all([
-        getLocalSyncStatus(userId),
+    const refresh = () =>
+      Promise.all([
+        getSyncState(userId),
         getSyncWindow(userId),
         listOutbox(userId),
         readConflicts(userId),
       ])
-        .then(([next, nextWindow, entries, nextConflicts]) => {
+        .then(([cursorState, nextWindow, entries, nextConflicts]) => {
           if (active) {
-            setStatus(next);
+            setStatus(summarizeLocalSyncStatus(entries, cursorState.lastSyncedAt));
             setFailedEntries(entries.filter((entry) => entry.status === 'failed'));
             setConflicts(nextConflicts);
             const retryTimes = entries
@@ -1013,11 +1014,12 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           if (active)
             setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
         });
-    };
-    const unsubscribe = subscribeLocalData(userId, refresh, ['syncStatus']);
-    refresh();
+    const coalescer = createSyncStatusRefreshCoalescer(refresh);
+    coalescer.runNow();
+    const unsubscribe = subscribeLocalData(userId, coalescer.schedule, ['syncStatus']);
     return () => {
       active = false;
+      coalescer.dispose();
       unsubscribe();
     };
   }, [userId]);

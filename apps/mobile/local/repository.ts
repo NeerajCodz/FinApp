@@ -1357,12 +1357,14 @@ export async function recoverInterruptedSync(userId: string): Promise<void> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  db.runSync(
+  const result = db.runSync(
     "UPDATE outbox SET status = 'pending', nextRetryAt = NULL WHERE userId = ? AND status = 'syncing'",
     userId,
   );
-  await persistLocalDatabase();
-  notify(userId, ['syncStatus']);
+  if (Number(result.changes) > 0) {
+    await persistLocalDatabase();
+    notify(userId, ['syncStatus']);
+  }
 }
 
 export async function recordOutboxConflict(
@@ -1805,10 +1807,17 @@ export type LocalConflict = {
   resolvedAt: number | null;
 };
 
-export async function readConflicts(userId: string): Promise<LocalConflict[]> {
+export async function readConflicts(
+  userId: string,
+  options: { includeResolved?: boolean } = {},
+): Promise<LocalConflict[]> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
+  const includeResolved = options.includeResolved ?? true;
+  const sql = includeResolved
+    ? 'SELECT * FROM conflicts WHERE userId = ? ORDER BY createdAt DESC'
+    : 'SELECT * FROM conflicts WHERE userId = ? AND resolvedAt IS NULL ORDER BY createdAt DESC';
   const rows = db.getAllSync<{
     id: string;
     entityType: LocalEntity;
@@ -1819,7 +1828,7 @@ export async function readConflicts(userId: string): Promise<LocalConflict[]> {
     cloudUpdatedAt: number;
     createdAt: number;
     resolvedAt: number | null;
-  }>('SELECT * FROM conflicts WHERE userId = ? ORDER BY createdAt DESC', userId);
+  }>(sql, userId);
   return rows.map((row) => ({
     id: row.id,
     entityType: row.entityType,
