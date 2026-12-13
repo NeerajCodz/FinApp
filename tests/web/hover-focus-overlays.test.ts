@@ -229,7 +229,7 @@ describe('Tooltip accessibility and deduplication', () => {
     const tooltipId = tooltipIdMatch![1]!;
 
     expect(markup).toContain('data-placement="bottom"');
-    expect(markup).toContain('class="finapp-tooltip__trigger"');
+    expect(markup).toContain('class="finapp-tooltip__trigger finapp-target"');
     expect(markup).toMatch(
       new RegExp(`<button[^>]*type="button"[^>]*aria-describedby="${tooltipId}"`),
     );
