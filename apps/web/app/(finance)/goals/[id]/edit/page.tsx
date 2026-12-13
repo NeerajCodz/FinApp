@@ -9,6 +9,7 @@ import {
   type GoalContributionRecord,
   type GoalRecord,
 } from '@finapp/ui/finance';
+import { useConfirm } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -18,6 +19,7 @@ export default function EditGoalPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { userId } = useBrowserSync();
+  const confirm = useConfirm();
   const { records: goals, loading, error: loadError } = useLocalRecords<GoalRecord>('goal');
   const accountState = useLocalRecords<GoalAccountRecord>('account');
   const {
@@ -32,7 +34,13 @@ export default function EditGoalPage() {
     accounts: accountState.records,
     contributions: contributionRecords,
     commitWrite: commitLocalWrite,
-    confirmArchive: (name) => window.confirm(`Archive “${name}”?`),
+    confirmArchive: (name) =>
+      confirm({
+        title: `Archive “${name}”?`,
+        description: 'Archived goals move to Trash and stay recoverable for 30 days.',
+        confirmLabel: 'Archive goal',
+        destructive: true,
+      }),
     onSaved: (goalId) => router.push(`/goals/${encodeURIComponent(goalId)}`),
     onArchived: () => router.push('/goals'),
   });

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
+import { useConfirm } from '@finapp/ui/web';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import styles from './ClientCredentials.module.css';
 
@@ -44,6 +45,7 @@ function CopyField({ label, value, secret }: { label: string; value: string; sec
  * (Dynamic Client Registration) or use its hosted client document (CIMD); no setup needed.
  */
 export function ClientCredentials({ origin, endpoint }: { origin: string; endpoint: string }) {
+  const confirm = useConfirm();
   const clients = useQuery(api.mcpOAuth.listMyClients, {});
   const createClient = useMutation(api.mcpOAuth.createStaticClient);
   const deleteClient = useMutation(api.mcpOAuth.deleteMyClient);
@@ -165,13 +167,14 @@ export function ClientCredentials({ origin, endpoint }: { origin: string; endpoi
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Delete ${client.clientName}? Apps connected with it will be disconnected.`,
-                      )
-                    )
-                      void deleteClient({ clientId: client.clientId });
+                  onClick={async () => {
+                    const confirmed = await confirm({
+                      title: `Delete ${client.clientName}?`,
+                      description: 'Apps connected with it will be disconnected.',
+                      confirmLabel: 'Delete client',
+                      destructive: true,
+                    });
+                    if (confirmed) void deleteClient({ clientId: client.clientId });
                   }}
                 >
                   Delete

@@ -6,7 +6,7 @@ import { ConvexAuthProvider } from '@convex-dev/auth/react';
 import { ConvexReactClient, useQuery } from 'convex/react';
 import { usePathname } from 'next/navigation';
 import { api } from '@convex/_generated/api';
-import { ThemeProvider, useTheme } from '@finapp/ui/web';
+import { ConfirmDialogProvider, ThemeProvider, useTheme } from '@finapp/ui/web';
 import type { AccentValue } from '@finapp/ui/tokens';
 import { BrowserSyncProvider, useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { CrashReporting } from '@/components/CrashReporting';
@@ -114,10 +114,12 @@ function ApplicationProviders({ children }: { children: ReactNode }) {
     <ConvexAuthProvider client={client}>
       <CrashReporting />
       <ThemeProvider syncDocumentRoot>
-        <BrowserSyncProvider>
-          <AccentSync>{children}</AccentSync>
-          <ThemedToaster />
-        </BrowserSyncProvider>
+        <ConfirmDialogProvider>
+          <BrowserSyncProvider>
+            <AccentSync>{children}</AccentSync>
+            <ThemedToaster />
+          </BrowserSyncProvider>
+        </ConfirmDialogProvider>
       </ThemeProvider>
     </ConvexAuthProvider>
   );

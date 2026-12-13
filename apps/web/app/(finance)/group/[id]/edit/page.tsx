@@ -7,7 +7,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { ArrowRight } from 'lucide-react';
-import { Empty, ListSkeleton } from '@finapp/ui/web';
+import { Empty, ListSkeleton, useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
@@ -64,6 +64,7 @@ function canSettleWith(
 
 export default function GroupSettingsPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { id: routeId } = useParams<{ id: string }>();
   const { userId, isConnected } = useBrowserSync();
   const {
@@ -296,7 +297,12 @@ export default function GroupSettingsPage() {
     const memberId = localId(member);
     if (!memberUserId || !memberId) return;
     const name = String(member.displayName ?? member.name ?? 'this member');
-    if (!window.confirm(`Make ${name} the owner? You will stay in the group as an admin.`)) return;
+    const confirmed = await confirm({
+      title: `Make ${name} the owner?`,
+      description: 'You will stay in the group as an admin.',
+      confirmLabel: 'Transfer ownership',
+    });
+    if (!confirmed) return;
     actionLock.current = true;
     setSaving(memberId);
     setError('');

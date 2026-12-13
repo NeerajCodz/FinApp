@@ -6,7 +6,7 @@ import { RecurringDetailView, type RecurringRuleView } from '@finapp/ui/finance'
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
-import { Button } from '@finapp/ui/web';
+import { Button, useConfirm } from '@finapp/ui/web';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Rule = LocalRecord &
@@ -21,6 +21,7 @@ function idOf(record: LocalRecord) {
 export default function RecurringDetailPage() {
   const { recurringId } = useParams<{ recurringId: string }>();
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId } = useBrowserSync();
   const rulesState = useLocalRecords<Rule>('recurringRule');
   const accountsState = useLocalRecords<Account>('account');
@@ -57,7 +58,14 @@ export default function RecurringDetailPage() {
   }
   async function remove() {
     if (!userId || !rule || pending) return;
-    if (!window.confirm('Move this recurring schedule to Trash?')) return;
+    const confirmed = await confirm({
+      title: 'Move recurring schedule to Trash?',
+      description:
+        'This recurring schedule will move to Trash and stay recoverable for 30 days before permanent removal.',
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    if (!confirmed) return;
     const id = idOf(rule);
     setPending(true);
     setError(null);

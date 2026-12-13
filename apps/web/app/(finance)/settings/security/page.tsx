@@ -18,7 +18,7 @@ import {
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button } from '@finapp/ui/web';
+import { Button, useConfirm } from '@finapp/ui/web';
 import {
   OfflineStateNotice,
   SettingsField,
@@ -69,6 +69,7 @@ const errorText = (cause: unknown, fallback: string) => describeSyncError(cause,
 /** Sign-in protection, devices on the account, alerts, and this browser's screen lock. */
 export default function SecuritySettingsPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected, retryNow } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const preferences = useQuery(api.users.queries.securityPreferences, live ? {} : 'skip');
@@ -287,11 +288,14 @@ export default function SecuritySettingsPage() {
             onPress={
               busy
                 ? undefined
-                : () => {
-                    if (
-                      !window.confirm('Sign out every other device? They’ll need to sign in again.')
-                    )
-                      return;
+                : async () => {
+                    const confirmed = await confirm({
+                      title: 'Sign out every other device?',
+                      description: 'They’ll need to sign in again.',
+                      confirmLabel: 'Sign out devices',
+                      destructive: true,
+                    });
+                    if (!confirmed) return;
                     void run('others', async () => {
                       const count = await signOutOthers({});
                       setMessage(`Signed out ${count} device${count === 1 ? '' : 's'}.`);

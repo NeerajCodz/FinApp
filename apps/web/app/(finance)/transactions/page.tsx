@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { TransactionsScreen } from '@finapp/ui/finance';
 import { formatTransactionDate, type TransactionType } from '@finapp/ui/finance';
 import { formatMinor } from '@convex/shared/money';
+import { useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, readLocal, type LocalRecord } from '@/lib/offline/repository';
@@ -38,6 +39,7 @@ const validTypes: Record<TransactionType, true> = {
 
 export default function TransactionsPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected, fetchTransactionRange } = useBrowserSync();
   const transactionState = useLocalRecords<Transaction>('transaction');
   const accountState = useLocalRecords<Entity>('account');
@@ -175,7 +177,15 @@ export default function TransactionsPage() {
   }, [selectableIds]);
   async function deleteSelected() {
     if (!userId || deletePending || selectedIds.length === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected transaction(s)?`)) return;
+    const count = selectedIds.length;
+    const confirmed = await confirm({
+      title: `Move ${count} selected ${count === 1 ? 'transaction' : 'transactions'} to Trash?`,
+      description:
+        'Deleted transactions move to Trash and stay recoverable for 30 days before permanent removal.',
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setDeletePending(true);
     setActionError(null);
     try {

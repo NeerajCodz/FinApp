@@ -34,6 +34,7 @@ import {
   InputGroup,
   Switch,
   Textarea,
+  useConfirm,
   useTheme,
 } from '@finapp/ui/web';
 import { Illustration } from '@finapp/ui/illustrations';
@@ -188,6 +189,7 @@ function MoreMenu({
 
 export function ListsIndexScreen() {
   const vars = useListVars();
+  const confirm = useConfirm();
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
   const lists = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
@@ -322,12 +324,15 @@ export function ListsIndexScreen() {
                             label: 'Move to Trash',
                             icon: <Trash2 size={15} />,
                             destructive: true,
-                            onSelect: () => {
-                              if (
-                                window.confirm(
-                                  `Move “${list.name}” to Trash? Transactions stay in their owners’ records.`,
-                                )
-                              )
+                            onSelect: async () => {
+                              const confirmed = await confirm({
+                                title: `Move “${list.name}” to Trash?`,
+                                description:
+                                  'Transactions stay in their owners’ records. The list stays in Trash for 30 days.',
+                                confirmLabel: 'Move to Trash',
+                                destructive: true,
+                              });
+                              if (confirmed)
                                 void runRowAction(
                                   () => trash({ listId: list.id as ListId }),
                                   'trash',
@@ -348,8 +353,15 @@ export function ListsIndexScreen() {
                           {
                             label: 'Remove for me',
                             icon: <UserMinus size={15} />,
-                            onSelect: () => {
-                              if (window.confirm(`Remove “${list.name}” from your shared lists?`))
+                            onSelect: async () => {
+                              const confirmed = await confirm({
+                                title: `Remove “${list.name}” from your shared lists?`,
+                                description:
+                                  'You will no longer see this list in your shared directory.',
+                                confirmLabel: 'Remove',
+                                destructive: true,
+                              });
+                              if (confirmed)
                                 void runRowAction(
                                   () => removeForMe({ listId: list.id as ListId }),
                                   'remove',
@@ -756,6 +768,7 @@ function ShareDialog({
   onClose: () => void;
 }) {
   const vars = useListVars();
+  const confirm = useConfirm();
   const { tokens } = useTheme();
   const listId = list.id as ListId;
   const setMember = useMutation(api.lists.mutations.setMember);
@@ -965,8 +978,14 @@ function ShareDialog({
                   size="sm"
                   aria-label={`Remove ${name}`}
                   disabled={pending || locked}
-                  onPress={() => {
-                    if (window.confirm(`Remove ${name} from this list?`))
+                  onPress={async () => {
+                    const confirmed = await confirm({
+                      title: `Remove ${name} from this list?`,
+                      description: 'They will immediately lose access to this list.',
+                      confirmLabel: 'Remove member',
+                      destructive: true,
+                    });
+                    if (confirmed)
                       void perform(
                         () => removeMember({ listId, recipient: identity }),
                         `${name} removed.`,
@@ -1437,6 +1456,7 @@ function AddTransactionsDialog({
 
 export function ListDetailScreen({ listId, linkToken }: { listId: string; linkToken?: string }) {
   const vars = useListVars();
+  const confirm = useConfirm();
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
   const id = listId as ListId;
@@ -1491,12 +1511,14 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   );
 
   async function ownerTrash() {
-    if (
-      !window.confirm(
-        `Move “${list?.name ?? 'this list'}” to Trash? The transactions stay in their owners’ records.`,
-      )
-    )
-      return;
+    const confirmed = await confirm({
+      title: `Move “${list?.name ?? 'this list'}” to Trash?`,
+      description:
+        'The transactions stay in their owners’ records. The list stays in Trash for 30 days.',
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setPending(true);
     setError('');
     try {
@@ -1510,7 +1532,13 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   }
 
   async function leaveList() {
-    if (!window.confirm('Leave this list? Another owner must remain.')) return;
+    const confirmed = await confirm({
+      title: 'Leave this list?',
+      description: 'You will lose access to this list. Another owner must remain.',
+      confirmLabel: 'Leave list',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setPending(true);
     setError('');
     try {
@@ -1616,7 +1644,13 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
                       icon: <UserMinus size={15} />,
                       destructive: true,
                       onSelect: async () => {
-                        if (!window.confirm('Remove this list from your shared directory?')) return;
+                        const confirmed = await confirm({
+                          title: 'Remove this list from your shared directory?',
+                          description: 'You will no longer see this list in your shared directory.',
+                          confirmLabel: 'Remove',
+                          destructive: true,
+                        });
+                        if (!confirmed) return;
                         try {
                           await removeForMe({ listId: id });
                           router.replace('/lists');

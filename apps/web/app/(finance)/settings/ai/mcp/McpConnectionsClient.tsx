@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   Unplug,
 } from 'lucide-react';
-import { SearchField } from '@finapp/ui/web';
+import { SearchField, useConfirm } from '@finapp/ui/web';
 import {
   SettingsGroup,
   SettingsHero,
@@ -68,6 +68,7 @@ const when = (at: number) =>
 /** MCP: connected apps, their permissions, access control, tool blocks and client credentials. */
 export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary[] }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const grants = useQuery(api.mcpOAuth.listGrants, live ? { limit: 100 } : 'skip');
@@ -249,13 +250,14 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
                     <button
                       type="button"
                       className={styles.danger}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Disconnect ${grant.clientName}? It loses access right away.`,
-                          )
-                        )
-                          void revoke({ grantId: grant.id as Id<'mcpOAuthGrants'> });
+                      onClick={async () => {
+                        const confirmed = await confirm({
+                          title: `Disconnect ${grant.clientName}?`,
+                          description: 'It loses access right away.',
+                          confirmLabel: 'Disconnect',
+                          destructive: true,
+                        });
+                        if (confirmed) void revoke({ grantId: grant.id as Id<'mcpOAuthGrants'> });
                       }}
                     >
                       Disconnect {grant.clientName}
@@ -380,9 +382,14 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
               title={client.clientName}
               description={`${client.clientId.slice(0, 12)}… · ${client.tokenEndpointAuthMethod} · ${when(client.createdAt)}`}
               value="Delete"
-              onPress={() => {
-                if (window.confirm(`Delete ${client.clientName}? Apps using it are disconnected.`))
-                  void removeClient({ clientId: client.clientId });
+              onPress={async () => {
+                const confirmed = await confirm({
+                  title: `Delete ${client.clientName}?`,
+                  description: 'Apps using it are disconnected.',
+                  confirmLabel: 'Delete client',
+                  destructive: true,
+                });
+                if (confirmed) void removeClient({ clientId: client.clientId });
               }}
             />
           ))

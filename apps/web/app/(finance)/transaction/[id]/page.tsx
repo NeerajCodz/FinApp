@@ -9,6 +9,7 @@ import {
   type SemanticType,
   type TransactionType,
 } from '@finapp/ui/finance';
+import { useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
@@ -51,6 +52,7 @@ type Profile = LocalRecord & { timezone?: string };
 export default function PersonalTransactionDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId } = useBrowserSync();
   const transactionState = useLocalRecords<Transaction>('transaction');
   const accountState = useLocalRecords<Account>('account');
@@ -149,7 +151,14 @@ export default function PersonalTransactionDetailPage() {
   );
   async function deleteTransaction() {
     if (!transaction || !userId || !canDelete || deletePending) return;
-    if (!window.confirm('Delete this transaction? It will be removed from your ledger.')) return;
+    const confirmed = await confirm({
+      title: 'Move transaction to Trash?',
+      description:
+        'This transaction will move to Trash and stay recoverable for 30 days before permanent removal.',
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    if (!confirmed) return;
     const id = String(transaction.id ?? transaction._id ?? transaction.cloudId ?? '');
     if (!id) {
       setActionError('Transaction is unavailable.');
