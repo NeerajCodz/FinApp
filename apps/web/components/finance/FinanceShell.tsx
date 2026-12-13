@@ -109,11 +109,30 @@ const personalMobileNavigation: NavItem[] = [
 const sharedMobileNavigation: NavItem[] = [
   mobileNavigation[0],
   mobileNavigation[1],
-  groupsNavigation,
+  mobileNavigation[2],
   mobileNavigation[3],
 ];
 /** People covers the hub and everything under it: people, groups, chats and profiles. */
 const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];
+/** In shared mode, Groups has its own sidebar entry so People excludes /groups and /group. */
+const SHARED_PEOPLE_SECTION = ['/network', '/people', '/messages', '/profile/'];
+
+export function isFinanceNavItemActive(href: string, pathname: string, usageMode: UsageMode) {
+  if (href === '/groups') {
+    return (
+      pathname === '/groups' || pathname.startsWith('/groups/') || pathname.startsWith('/group/')
+    );
+  }
+  if (href === '/network') {
+    const prefixes = usageMode === 'shared' ? SHARED_PEOPLE_SECTION : PEOPLE_SECTION;
+    return prefixes.some((prefix) =>
+      prefix.endsWith('/')
+        ? pathname.startsWith(prefix)
+        : pathname === prefix || pathname.startsWith(`${prefix}/`),
+    );
+  }
+  return pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
+}
 const SHARED_QUICK_ADD_LABELS = new Set<QuickAddLabel>(['Split expense', 'Settlement']);
 type QuickAddLabel = (typeof quickAddActions)[number]['label'];
 const quickAddIcons: Record<QuickAddLabel, LucideIcon> = {
@@ -226,16 +245,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
       .toLocaleUpperCase() || 'U';
 
   const profileHref = '/profile';
-  const isActive = (href: string) =>
-    href === '/groups'
-      ? pathname === '/groups' || pathname.startsWith('/groups/') || pathname.startsWith('/group/')
-      : href === '/network'
-        ? PEOPLE_SECTION.some((prefix) =>
-            prefix.endsWith('/')
-              ? pathname.startsWith(prefix)
-              : pathname === prefix || pathname.startsWith(`${prefix}/`),
-          )
-        : pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
+  const isActive = (href: string) => isFinanceNavItemActive(href, pathname, usageMode);
   const isProfileActive =
     pathname === '/profile' ||
     pathname.startsWith('/profile/') ||
