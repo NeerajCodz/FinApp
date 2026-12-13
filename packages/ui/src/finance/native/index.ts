@@ -252,6 +252,11 @@ export { deriveFormActivity } from '../formActivity';
 export { minorToDecimal } from '../money';
 export { transactionViews } from '../transactionViews';
 export {
+  compareTransactionAmounts,
+  type TransactionComparison,
+  type TransactionComparisonPeriod,
+} from '../transactionComparison';
+export {
   SETTLEMENT_NOTE_MAX,
   applyTransfers,
   balanceBarRatios,

@@ -255,6 +255,11 @@ export {
   type TransactionsScreenProps,
 } from './TransactionsScreen';
 export { transactionViews } from '../transactionViews';
+export {
+  compareTransactionAmounts,
+  type TransactionComparison,
+  type TransactionComparisonPeriod,
+} from '../transactionComparison';
 export { deriveFormActivity } from '../formActivity';
 export { minorToDecimal } from '../money';
 export {

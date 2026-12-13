@@ -1,0 +1,72 @@
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.heading > .selectionBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.selectionCount {
+  color: var(--finapp-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.selectionClear {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--finapp-foreground-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.selectionClear:hover:not(:disabled) {
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground);
+}
+.selectionClear:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.selectionDelete {
+  border-color: var(--finapp-expense) !important;
+  color: var(--finapp-expense) !important;
+}
+.actionError {
+  margin: 0;
+  color: var(--finapp-expense);
+  font-size: 13px;
+}
+.rowSelectable {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rowSelected {
+  background: color-mix(in srgb, var(--finapp-surface-raised) 55%, transparent);
+  border-radius: 10px;
+  padding-inline: 8px;
+}
+.rowBody {
+  flex: 1;
+  min-width: 0;
+}
+.checkbox {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  accent-color: var(--finapp-primary);
+  cursor: pointer;
+}
+.checkbox:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
