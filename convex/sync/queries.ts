@@ -176,7 +176,11 @@ export const bootstrapSection = query({
           .withIndex('by_group', (index) => index.eq('groupId', groupId))
           .collect(),
       ),
-    ).then((items) => items.flat());
+    ).then((items) =>
+      items
+        .flat()
+        .filter((invite) => invite.inviterId === user._id || invite.inviteeUserId === user._id),
+    );
     return {
       section,
       ...page,
@@ -187,6 +191,7 @@ export const bootstrapSection = query({
 
 async function relatedTransactionData(
   ctx: Parameters<typeof getOptionalUser>[0],
+  userId: Id<'users'>,
   transactions: readonly {
     accountId?: Id<'accounts'>;
     categoryId?: string;
@@ -222,7 +227,7 @@ async function relatedTransactionData(
       items.flatMap((item) => (item ? [item] : [])),
     ),
     Promise.all(categoryIds.map((id) => ctx.db.get(id))).then((items) =>
-      items.flatMap((item) => (item ? [item] : [])),
+      items.flatMap((item) => (item && item.ownerId === userId ? [item] : [])),
     ),
     Promise.all(groupIds.map((id) => ctx.db.get(id))).then((items) =>
       items.flatMap((item) => (item ? [item] : [])),
@@ -325,7 +330,7 @@ export const bootstrapTransactions = query({
         index.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    return { ...page, related: await relatedTransactionData(ctx, page.page) };
+    return { ...page, related: await relatedTransactionData(ctx, user._id, page.page) };
   },
 });
 
@@ -341,7 +346,7 @@ export const transactionRange = query({
         index.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    return { ...page, related: await relatedTransactionData(ctx, page.page) };
+    return { ...page, related: await relatedTransactionData(ctx, user._id, page.page) };
   },
 });
 
@@ -396,7 +401,7 @@ export const groupTransactionRange = query({
         index.eq('groupId', groupId).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    const related = await relatedTransactionData(ctx, transactions.page);
+    const related = await relatedTransactionData(ctx, user._id, transactions.page);
     return { ...context, transactions, related };
   },
 });
