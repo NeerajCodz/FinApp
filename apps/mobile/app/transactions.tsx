@@ -1,11 +1,20 @@
 import React from 'react';
 import { Alert, View } from 'react-native';
 import { router } from 'expo-router';
-import { TransactionsScreen, transactionViews } from '@finapp/ui/finance';
+import { TransactionsScreen } from '@finapp/ui/finance';
 import { Typography } from '@finapp/ui/native';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
+import {
+  buildMobileRecordByIdMap,
+  deriveMobileSelectableIds,
+  filterActiveMobileTransactions,
+  filterMobileTransactionRows,
+  prepareMobileTransactionRows,
+  summarizeMobileTransactions,
+  summarizePreviousMobileTransactions,
+} from '@/lib/transactionsPipeline';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 export default function TransactionsRoute() {
@@ -38,69 +47,40 @@ export default function TransactionsRoute() {
     accounts = useLocalRecords<LocalRecord>(userId, 'account'),
     categories = useLocalRecords<LocalRecord>(userId, 'category'),
     profiles = useLocalRecords<LocalRecord>(userId, 'profile');
-  const records = (transactions.data ?? []).filter(
-    (record) => record.deletedAt === undefined && record.status !== 'voided',
+  const records = React.useMemo(
+    () => filterActiveMobileTransactions(transactions.data),
+    [transactions.data],
   );
-  const currency = String(profiles.data?.[0]?.defaultCurrency ?? records[0]?.currency ?? 'INR');
-  const expenses = records.filter(
-      (r) => r.type === 'expense' && r.status === 'posted' && r.currency === currency,
-    ),
-    income = records.filter(
-      (r) => r.type === 'income' && r.status === 'posted' && r.currency === currency,
-    );
-  const refunds = records.filter(
-    (r) => r.type === 'refund' && r.status === 'posted' && r.currency === currency,
+  const defaultCurrency = profiles.data?.[0]?.defaultCurrency;
+  const timeZone =
+    typeof profiles.data?.[0]?.timezone === 'string' ? profiles.data[0].timezone : undefined;
+  const currency = String(defaultCurrency ?? records[0]?.currency ?? 'INR');
+  const currentSummary = React.useMemo(
+    () => summarizeMobileTransactions(records, currency),
+    [records, currency],
   );
-  const previousRecords = previousRange.covered
-    ? (previousRange.data ?? []).filter(
-        (record) => record.deletedAt === undefined && record.status !== 'voided',
-      )
-    : undefined;
-  const previousExpenses = previousRecords?.filter(
-    (record) =>
-      record.type === 'expense' &&
-      record.status === 'posted' &&
-      String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
+  const previousSummary = React.useMemo(
+    () =>
+      summarizePreviousMobileTransactions(
+        previousRange.data,
+        previousRange.covered,
+        currency,
+        defaultCurrency,
+      ),
+    [previousRange.data, previousRange.covered, currency, defaultCurrency],
   );
-  const previousTotalExpense = previousRecords
-    ?.filter(
-      (record) =>
-        (record.type === 'expense' || record.type === 'refund') &&
-        record.status === 'posted' &&
-        String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
-    )
-    .reduce(
-      (sum, record) =>
-        sum + (record.type === 'refund' ? -1n : 1n) * BigInt(String(record.amountMinor ?? 0)),
-      0n,
-    );
-  const previousTotalIncome = previousRecords
-    ?.filter(
-      (record) =>
-        record.type === 'income' &&
-        record.status === 'posted' &&
-        String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
-    )
-    .reduce((sum, record) => sum + BigInt(String(record.amountMinor ?? 0)), 0n);
-  const items = transactionViews(
-    records.slice().sort((a, b) => Number(b.occurredAt) - Number(a.occurredAt)),
-    accounts.data ?? [],
-    categories.data ?? [],
-    typeof profiles.data?.[0]?.timezone === 'string' ? profiles.data[0].timezone : undefined,
-  ).filter(
-    (item) =>
-      (typeFilter === 'all' || item.type === typeFilter) &&
-      `${item.title} ${item.note ?? ''} ${item.merchant ?? ''} ${item.category} ${item.account ?? ''}`
-        .toLocaleLowerCase()
-        .includes(query.trim().toLocaleLowerCase()),
+  const preparedRows = React.useMemo(
+    () => prepareMobileTransactionRows(records, accounts.data, categories.data, timeZone),
+    [records, accounts.data, categories.data, timeZone],
   );
-  const selectableIds = new Set(
-    items.flatMap((item) => {
-      const record = records.find(
-        (candidate) => String(candidate.id ?? candidate._id ?? candidate.cloudId ?? '') === item.id,
-      );
-      return record?.ownerId === userId && record.groupId === undefined ? [item.id] : [];
-    }),
+  const items = React.useMemo(
+    () => filterMobileTransactionRows(preparedRows, query, typeFilter),
+    [preparedRows, query, typeFilter],
+  );
+  const recordById = React.useMemo(() => buildMobileRecordByIdMap(records), [records]);
+  const selectableIds = React.useMemo(
+    () => deriveMobileSelectableIds(items, recordById, userId),
+    [items, recordById, userId],
   );
   React.useEffect(() => {
     setSelectedIds((current) => {
@@ -121,10 +101,7 @@ export default function TransactionsRoute() {
           void Promise.all(
             selectedIds.map(async (id) => {
               if (!selectableIds.has(id)) throw new Error('Transaction is not deletable.');
-              const record = records.find(
-                (candidate) =>
-                  String(candidate.id ?? candidate._id ?? candidate.cloudId ?? '') === id,
-              );
+              const record = recordById.get(id);
               if (!record) throw new Error('Transaction is unavailable.');
               await commitLocalWrite(
                 userId,
@@ -158,17 +135,14 @@ export default function TransactionsRoute() {
       month={month}
       typeFilter={typeFilter}
       currency={currency}
-      totalExpense={
-        expenses.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n) -
-        refunds.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)
-      }
-      totalIncome={income.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)}
-      previousTotalExpense={previousTotalExpense}
-      previousTotalIncome={previousTotalIncome}
-      previousExpenseCount={previousExpenses?.length}
+      totalExpense={currentSummary.totalExpense}
+      totalIncome={currentSummary.totalIncome}
+      previousTotalExpense={previousSummary?.totalExpense}
+      previousTotalIncome={previousSummary?.totalIncome}
+      previousExpenseCount={previousSummary?.expenseCount}
       transactionCount={records.length}
-      expenseCount={expenses.length}
-      incomeCount={records.filter((r) => r.type === 'income').length}
+      expenseCount={currentSummary.expenseCount}
+      incomeCount={currentSummary.incomeCount}
       loading={transactions.loading || accounts.loading || categories.loading || profiles.loading}
       error={
         accounts.error || categories.error || profiles.error

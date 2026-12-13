@@ -1,14 +1,28 @@
+const MAX_DATE_FORMATTERS = 64;
+const transactionDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
 export function formatTransactionDate(
   occurredAt: number,
   hasTime?: boolean,
   timeZone?: string,
 ): string {
   const includeTime = hasTime === true;
-  return new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    ...(includeTime ? { timeStyle: 'short' } : {}),
-    ...(timeZone ? { timeZone } : {}),
-  }).format(occurredAt);
+  const normalizedTimeZone = timeZone || '';
+  const cacheKey = `${includeTime ? '1' : '0'}:${normalizedTimeZone}`;
+  let formatter = transactionDateFormatters.get(cacheKey);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium',
+      ...(includeTime ? { timeStyle: 'short' } : {}),
+      ...(normalizedTimeZone ? { timeZone: normalizedTimeZone } : {}),
+    });
+    if (transactionDateFormatters.size >= MAX_DATE_FORMATTERS) {
+      const oldestKey = transactionDateFormatters.keys().next().value;
+      if (oldestKey !== undefined) transactionDateFormatters.delete(oldestKey);
+    }
+    transactionDateFormatters.set(cacheKey, formatter);
+  }
+  return formatter.format(occurredAt);
 }
 
 export function formDateLabel(
