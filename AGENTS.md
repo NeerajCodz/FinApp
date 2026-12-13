@@ -71,10 +71,11 @@ bun run build:ui
 
 ### 3. Docker Compose validation (`checks` job)
 
-Validate `docker-compose.yml`:
+Validate `docker-compose.yml` and Dockerfile workspace manifest parity:
 
 ```sh
 docker compose config --quiet
+bun run docker:check
 ```
 
 ### 4. Convex codegen validation (`checks` job)
