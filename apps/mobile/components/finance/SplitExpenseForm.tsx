@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
-import { GroupExpenseFormScreen, useExpenseComposer } from '@finapp/ui/finance';
+import {
+  buildQuickAccountCreateWrite,
+  GroupExpenseFormScreen,
+  useExpenseComposer,
+  type QuickAccountInput,
+} from '@finapp/ui/finance';
 import { ownerPaidMinor, requiresPayerAccount } from '@finapp/ui/finance/expense-draft';
 import { planExpenseCreate } from '@finapp/ui/finance/expense-outbox';
 import { commitLocalWrite } from '@/local/commands';
@@ -121,6 +126,26 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
     setError('');
   }
 
+  async function createAccount(input: QuickAccountInput): Promise<string> {
+    if (!userId || !currency) throw new Error('Choose a group with a currency first.');
+    const write = buildQuickAccountCreateWrite({
+      ownerId: userId,
+      name: input.name,
+      type: input.type,
+      currency,
+    });
+    const id = await commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      write.record,
+      write.payload,
+    );
+    composer.set('accountId', id);
+    setError('');
+    return id;
+  }
+
   async function save() {
     const totalMinor = composer.draft.totalMinor;
     const payers = composer.payerDraft.payers;
@@ -231,6 +256,7 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
         } as never)
       }
       onCreateGroup={() => router.push('/groups/new' as never)}
+      onCreateAccount={userId && currency ? createAccount : undefined}
       onSignIn={() => router.push('/(auth)/sign-in' as never)}
       receiptScan={receiptScanner.card}
       attachments={files.attachments}

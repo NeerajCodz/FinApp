@@ -43,6 +43,7 @@ import { EntityIcon } from './EntityIconPicker';
 import { GroupAvatar, GroupTile } from './GroupPrimitives';
 import { allocationVisualTone } from './SplitVisuals';
 import { LineItemsEditor } from './LineItems';
+import { QuickAccountSheet } from './QuickAccountSheet';
 import { ReceiptReviewNotice } from './ReceiptScan';
 import {
   AmountRow,
@@ -332,7 +333,16 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           />
         </ExtraTiles>
         {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
-          <InlineError text={`No ${p.currency} account.`} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <InlineError text={`No ${p.currency} account.`} />
+            </View>
+            {p.onCreateAccount ? (
+              <Button size="sm" variant="outline" onPress={() => setSheet('new-account')}>
+                Add {p.currency} account
+              </Button>
+            ) : null}
+          </View>
         ) : null}
         {groupReady ? (
           <MemberRow p={p} shareOf={shareOf} error={err('split') || err('paid')} />
@@ -435,7 +445,28 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         onSelect={(id) => c.set('accountId', id)}
         onClose={() => setSheet(null)}
         empty={`No account uses ${p.currency}.`}
+        footer={
+          p.onCreateAccount ? (
+            <Button
+              variant="outline"
+              onPress={() => {
+                setSheet('new-account');
+              }}
+            >
+              New {p.currency} account
+            </Button>
+          ) : null
+        }
       />
+      {p.onCreateAccount ? (
+        <QuickAccountSheet
+          visible={sheet === 'new-account'}
+          currency={p.currency}
+          onClose={() => setSheet(null)}
+          onCreateAccount={p.onCreateAccount}
+          onCreated={(accountId) => c.set('accountId', accountId)}
+        />
+      ) : null}
       <Sheet visible={sheet === 'date'} title="Date" onClose={() => setSheet(null)}>
         <DateTimePicker value={c.occurredAt} onChange={(value) => c.set('occurredAt', value)} />
         <Button style={{ marginTop: 8 }} onPress={() => setSheet(null)}>

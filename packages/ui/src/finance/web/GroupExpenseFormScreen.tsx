@@ -31,6 +31,7 @@ import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
 import { PersonAvatar, Tile } from './GroupUI';
 import { LineItemsEditor } from './LineItems';
+import { QuickAccountSheet } from './QuickAccountSheet';
 import { ReceiptReviewNotice } from './ReceiptScan';
 import {
   AmountRow,
@@ -315,7 +316,17 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           />
         </ExtraTiles>
         {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
-          <InlineError text={`No ${p.currency} account.`} />
+          <p role="alert" className={s.error}>
+            No {p.currency} account.
+            {p.onCreateAccount ? (
+              <>
+                {' '}
+                <button type="button" className={s.link} onClick={() => setSheet('new-account')}>
+                  Add {p.currency} account
+                </button>
+              </>
+            ) : null}
+          </p>
         ) : null}
         {groupReady ? (
           <div className={s.stack} style={{ gap: 6 }}>
@@ -457,7 +468,28 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         onSelect={(id) => c.set('accountId', id)}
         onClose={() => setSheet(null)}
         empty={`No account uses ${p.currency}.`}
+        footer={
+          p.onCreateAccount ? (
+            <Button
+              variant="outline"
+              onPress={() => {
+                setSheet('new-account');
+              }}
+            >
+              New {p.currency} account
+            </Button>
+          ) : null
+        }
       />
+      {p.onCreateAccount ? (
+        <QuickAccountSheet
+          visible={sheet === 'new-account'}
+          currency={p.currency}
+          onClose={() => setSheet(null)}
+          onCreateAccount={p.onCreateAccount}
+          onCreated={(accountId) => c.set('accountId', accountId)}
+        />
+      ) : null}
       <Sheet visible={sheet === 'date'} title="Date" onClose={() => setSheet(null)}>
         <DateTimePicker value={c.occurredAt} onChange={(value) => c.set('occurredAt', value)} />
         <div className={s.sheetActions}>

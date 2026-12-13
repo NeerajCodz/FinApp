@@ -19,6 +19,7 @@ export function SettlementEditor({
   maxAmountMinor,
   suggestedMinor,
   disabledReason,
+  blockedAction,
   saving = false,
   error,
   onSave,
@@ -30,6 +31,7 @@ export function SettlementEditor({
   /** Amount from the suggested plan, offered as a quick fill. */
   suggestedMinor?: bigint;
   disabledReason?: string;
+  blockedAction?: React.ReactNode;
   saving?: boolean;
   error?: string;
   onSave: (amountMinor: bigint, note?: string) => void;
@@ -63,6 +65,8 @@ export function SettlementEditor({
     ...(maxAmountMinor > 1n ? [{ label: 'Half', value: maxAmountMinor / 2n }] : []),
   ];
   const tone = direction === 'pay' ? tokens.expense : tokens.income;
+  const showBlockedAction =
+    !tooMuch && !invalidAmount && !error && Boolean(disabledReason) && Boolean(blockedAction);
   return (
     <View style={{ gap: space.lg }}>
       <View style={{ gap: space.xs }}>
@@ -154,13 +158,16 @@ export function SettlementEditor({
             size={16}
             color={tooMuch || error || invalidAmount ? tokens.destructive : tokens.warning}
           />
-          <Typography variant="small" style={{ flex: 1 }}>
-            {tooMuch
-              ? `That is more than the ${formatMinor(maxAmountMinor, currency)} still open with ${memberName}. Lower the amount; balances may have changed.`
-              : invalidAmount
-                ? `Enter a positive amount in ${currency}.`
-                : (error ?? disabledReason)}
-          </Typography>
+          <View style={{ flex: 1, gap: space.sm, alignItems: 'flex-start' }}>
+            <Typography variant="small">
+              {tooMuch
+                ? `That is more than the ${formatMinor(maxAmountMinor, currency)} still open with ${memberName}. Lower the amount; balances may have changed.`
+                : invalidAmount
+                  ? `Enter a positive amount in ${currency}.`
+                  : (error ?? disabledReason)}
+            </Typography>
+            {showBlockedAction ? blockedAction : null}
+          </View>
         </View>
       )}
       <Button
