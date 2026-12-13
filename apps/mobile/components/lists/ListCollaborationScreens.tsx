@@ -42,7 +42,7 @@ import {
   Typography,
   useTheme,
 } from '@finapp/ui/native';
-import { EntityIcon } from '@finapp/ui/finance';
+import { EntityIcon, formatTransactionDate } from '@finapp/ui/finance';
 import { Illustration } from '@finapp/ui/illustrations';
 import {
   isListShared,
@@ -1656,11 +1656,7 @@ export function ListTransactionSection({
                   ) : null}
                   {showDateTime && item.occurredAt ? (
                     <Typography variant="caption">
-                      {new Date(item.occurredAt).toLocaleDateString('en-GB', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
+                      {formatTransactionDate(item.occurredAt)}
                     </Typography>
                   ) : null}
                 </View>
