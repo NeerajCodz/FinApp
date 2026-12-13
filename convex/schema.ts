@@ -320,6 +320,8 @@ export default defineSchema({
     startAt: optionalTime,
     endAt: optionalTime,
     messageRetentionMs: optionalTime,
+    /** Materialized group balance state; absent on unbackfilled groups until migrated. */
+    balancesStatus: v.optional(v.union(v.literal('ready'), v.literal('incomplete'))),
     archivedAt: optionalTime,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -336,6 +338,15 @@ export default defineSchema({
     .index('by_user', ['userId'])
     .index('by_group_user', ['groupId', 'userId'])
     .index('by_user_group', ['userId', 'groupId']),
+  /** Materialized per-member net balance and live settlement count for a group. */
+  groupMemberBalances: defineTable({
+    groupId: v.id('groups'),
+    userId: v.id('users'),
+    balanceMinor: v.int64(),
+    settlementCount: v.number(),
+  })
+    .index('by_group', ['groupId'])
+    .index('by_group_user', ['groupId', 'userId']),
   /** Curated, ordered transaction collections owned by one user. */
   transactionLists: defineTable({
     ownerId: v.id('users'),
