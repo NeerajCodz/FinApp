@@ -102,6 +102,30 @@ export {
   type ExpenseComposer,
   type ExpenseComposerValues,
 } from '../useExpenseComposer';
+export {
+  dateInput,
+  dateTimestamp,
+  groupMetadataDraft,
+  groupMetadataPayload,
+  type GroupMetadataDraft,
+} from '../groupFormData';
+export {
+  useGroupExpenseEditController,
+  type GroupExpensePerson,
+  type GroupExpenseRecord,
+  type UpdateGroupExpenseInput,
+  type UseGroupExpenseEditControllerOptions,
+} from '../useGroupExpenseEditController';
+export {
+  useSplitExpenseCreateController,
+  type UseSplitExpenseCreateControllerOptions,
+} from '../useSplitExpenseCreateController';
+export {
+  expenseCloudId,
+  useGroupExpenseDetailController,
+  type RawExpenseHistoryEvent,
+  type UseGroupExpenseDetailControllerOptions,
+} from '../useGroupExpenseDetailController';
 export { CategoryEmojiPicker } from './CategoryEmojiPicker';
 export { CurrencyInput } from './CurrencyInput';
 export { GroupCard } from './GroupCard';

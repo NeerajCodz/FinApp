@@ -9,7 +9,7 @@ import { commitLocalWrite } from '@/local/commands';
 import { pickDeviceContact, type DeviceContact } from '@/lib/contacts';
 import type { LocalRecord } from '@/local/repository';
 import { DEFAULT_GROUP_COLOR, GroupCreateScreen } from '@finapp/ui/finance';
-import { groupMetadataDraft, groupMetadataPayload } from '@/components/finance/groupFormData';
+import { groupMetadataDraft, groupMetadataPayload } from '@finapp/ui/finance/group-form-data';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 function normalizeHandle(value: string) {
   return value.trim().replace(/^@+/, '').toLowerCase();
