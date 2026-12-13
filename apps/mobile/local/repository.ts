@@ -1711,6 +1711,47 @@ export async function setSyncWindow(userId: string, days: LocalSyncWindow): Prom
   notify(userId, ['syncStatus']);
 }
 
+export const ACTIVE_OUTBOX_STATUSES = ['pending', 'syncing', 'failed', 'conflict'] as const;
+export const SYNCED_OUTBOX_RETENTION_MS = 5 * 60 * 1000;
+export const SYNCED_OUTBOX_MAX_RETAINED = 100;
+
+export type PruneSyncedOutboxOptions = {
+  olderThanMs?: number;
+  maxRetained?: number;
+  now?: number;
+};
+
+type OutboxRow = {
+  localId: string;
+  operation: string;
+  payload: string;
+  clientMutationId: string;
+  entityType: string | null;
+  recordId: string | null;
+  createdAt: number;
+  clientUpdatedAt: number;
+  baseUpdatedAt: number | null;
+  deviceId: string | null;
+  dependencies: string;
+  retryCount: number;
+  nextRetryAt: number | null;
+  lastError: string | null;
+  status: OutboxEntry['status'];
+};
+
+function mapOutboxRow(row: OutboxRow): OutboxEntry {
+  return {
+    ...row,
+    nextRetryAt: row.nextRetryAt ?? undefined,
+    entityType: row.entityType ?? undefined,
+    recordId: row.recordId ?? undefined,
+    dependencies: JSON.parse(row.dependencies) as string[],
+    baseUpdatedAt: row.baseUpdatedAt ?? undefined,
+    deviceId: row.deviceId ?? undefined,
+    lastError: row.lastError ?? undefined,
+  };
+}
+
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
   requireUser(userId);
   await initializeLocalDatabase();
@@ -1726,7 +1767,8 @@ export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatu
        SUM(CASE WHEN status = 'syncing' THEN 1 ELSE 0 END) AS syncing,
        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
        SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
-     FROM outbox WHERE userId = ?`,
+     FROM outbox
+     WHERE userId = ? AND status IN ('pending', 'syncing', 'failed', 'conflict')`,
     userId,
   );
   const state = db.getFirstSync<{ lastSyncedAt: number | null }>(
@@ -1746,33 +1788,81 @@ export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  const rows = db.getAllSync<{
-    localId: string;
-    operation: string;
-    payload: string;
-    clientMutationId: string;
-    entityType: string | null;
-    recordId: string | null;
-    createdAt: number;
-    clientUpdatedAt: number;
-    baseUpdatedAt: number | null;
-    deviceId: string | null;
-    dependencies: string;
-    retryCount: number;
-    nextRetryAt: number | null;
-    lastError: string | null;
-    status: OutboxEntry['status'];
-  }>('SELECT * FROM outbox WHERE userId = ? ORDER BY createdAt, localId', userId);
-  return rows.map((row) => ({
-    ...row,
-    nextRetryAt: row.nextRetryAt ?? undefined,
-    entityType: row.entityType ?? undefined,
-    recordId: row.recordId ?? undefined,
-    dependencies: JSON.parse(row.dependencies) as string[],
-    baseUpdatedAt: row.baseUpdatedAt ?? undefined,
-    deviceId: row.deviceId ?? undefined,
-    lastError: row.lastError ?? undefined,
-  }));
+  const rows = db.getAllSync<OutboxRow>(
+    'SELECT * FROM outbox WHERE userId = ? ORDER BY createdAt, localId',
+    userId,
+  );
+  return rows.map(mapOutboxRow);
+}
+
+export async function listActiveOutbox(
+  userId: string,
+  statuses: readonly OutboxEntry['status'][] = ACTIVE_OUTBOX_STATUSES,
+): Promise<OutboxEntry[]> {
+  requireUser(userId);
+  if (statuses.length === 0) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const placeholders = statuses.map(() => '?').join(', ');
+  const rows = db.getAllSync<OutboxRow>(
+    `SELECT * FROM outbox
+     WHERE userId = ? AND status IN (${placeholders})
+     ORDER BY createdAt, localId`,
+    userId,
+    ...statuses,
+  );
+  return rows.map(mapOutboxRow);
+}
+
+export async function getOutboxEntry(userId: string, localId: string): Promise<OutboxEntry | null> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const row = db.getFirstSync<OutboxRow>(
+    'SELECT * FROM outbox WHERE userId = ? AND localId = ?',
+    userId,
+    localId,
+  );
+  return row ? mapOutboxRow(row) : null;
+}
+
+export async function pruneSyncedOutbox(
+  userId: string,
+  options: PruneSyncedOutboxOptions = {},
+): Promise<number> {
+  requireUser(userId);
+  const olderThanMs = Math.max(0, options.olderThanMs ?? SYNCED_OUTBOX_RETENTION_MS);
+  const maxRetained = Math.max(0, Math.floor(options.maxRetained ?? SYNCED_OUTBOX_MAX_RETAINED));
+  const now = options.now ?? Date.now();
+  const cutoff = now - olderThanMs;
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  let deleted = 0;
+  db.withTransactionSync(() => {
+    const expired = db.runSync(
+      `DELETE FROM outbox
+       WHERE userId = ? AND status = 'synced' AND createdAt < ?`,
+      userId,
+      cutoff,
+    );
+    deleted += Number(expired.changes ?? 0);
+    const excess = db.runSync(
+      `DELETE FROM outbox
+       WHERE userId = ? AND status = 'synced'
+         AND localId NOT IN (
+           SELECT localId FROM outbox
+           WHERE userId = ? AND status = 'synced'
+           ORDER BY createdAt DESC, localId DESC
+           LIMIT ?
+         )`,
+      userId,
+      userId,
+      maxRetained,
+    );
+    deleted += Number(excess.changes ?? 0);
+  });
+  if (deleted > 0) await persistLocalDatabase();
+  return deleted;
 }
 
 export async function getMappedCloudId(

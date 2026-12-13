@@ -30,8 +30,9 @@ import {
   markSyncWindowBackfillCompleted,
   setSyncWindow as persistSyncWindow,
   hasCompletedBootstrap,
-  listOutbox,
+  listActiveOutbox,
   markBootstrapCompleted,
+  pruneSyncedOutbox,
   readConflicts,
   readLocal,
   recoverInterruptedSync,
@@ -921,6 +922,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           },
         });
         await pullChanges(userId);
+        await pruneSyncedOutbox(userId);
       } catch (error) {
         console.warn('[sync] flush failed', error);
         setSyncError(describeSyncError(error, describeSyncError('SYNC_FAILED')));
@@ -992,7 +994,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       void Promise.all([
         getLocalSyncStatus(userId),
         getSyncWindow(userId),
-        listOutbox(userId),
+        listActiveOutbox(userId),
         readConflicts(userId),
       ])
         .then(([next, nextWindow, entries, nextConflicts]) => {

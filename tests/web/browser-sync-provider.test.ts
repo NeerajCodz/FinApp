@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, it, vi } from 'vitest';
 import { revisionCursor } from '@finapp/ui/finance/sync-cursor';
+import { openWebDatabase } from '../../apps/web/lib/offline/database';
 import * as repository from '../../apps/web/lib/offline/repository';
 import { signOutAndClearLocalData } from '../../apps/web/lib/offline/signOut';
 
@@ -584,5 +585,84 @@ describe('BrowserSyncProvider incremental pulls', () => {
       peer.close();
       for (const unsubscribe of unsubscribes) unsubscribe();
     }
+  });
+
+  it('prunes historical synced outbox rows after post-sync pullChanges finishes', async () => {
+    const pruneUserId = 'user-provider-prune';
+    await repository.markBootstrapCompleted(pruneUserId);
+    await repository.markAccountSnapshotRefreshed(pruneUserId);
+    await repository.applyCloudChanges(pruneUserId, [], revisionCursor(1n));
+
+    const db = await openWebDatabase();
+    const tx = db.transaction('outbox', 'readwrite');
+    const store = tx.objectStore('outbox');
+    const now = Date.now();
+    store.put({
+      userId: pruneUserId,
+      localId: 'historical-synced-row',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'hist-mut-1',
+      createdAt: now - 10 * 60 * 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'synced',
+    });
+    store.put({
+      userId: pruneUserId,
+      localId: 'recent-synced-row',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'recent-mut-1',
+      createdAt: now - 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'synced',
+    });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    useConvex.mockReturnValue({
+      query: vi.fn((reference: never) => {
+        if (getFunctionName(reference) !== 'sync/queries:changes')
+          throw new Error(`UNEXPECTED_QUERY:${getFunctionName(reference)}`);
+        return Promise.resolve({
+          page: [],
+          isDone: true,
+          continueCursor: '_end_cursor',
+          latestRevision: 1n,
+        });
+      }),
+      mutation: vi.fn(),
+    });
+    useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+    useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
+    useQuery.mockReset();
+    useQuery.mockReturnValueOnce({ _id: pruneUserId }).mockReturnValueOnce(undefined);
+
+    let sync: { retryNow: () => Promise<void> } | undefined;
+    function CaptureSync() {
+      sync = useBrowserSync();
+      return null;
+    }
+    const originalUseState = React.useState;
+    let stateCalls = 0;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+      stateCalls += 1;
+      return originalUseState(stateCalls === 3 ? true : (initial as never));
+    }) as typeof React.useState);
+    try {
+      renderToStaticMarkup(
+        React.createElement(BrowserSyncProvider, null, React.createElement(CaptureSync)),
+      );
+    } finally {
+      useStateSpy.mockRestore();
+    }
+
+    await sync!.retryNow();
+    const remaining = await repository.listOutbox(pruneUserId);
+    expect(remaining.map((entry) => entry.localId)).toEqual(['recent-synced-row']);
   });
 });

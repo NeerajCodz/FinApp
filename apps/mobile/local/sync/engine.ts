@@ -4,7 +4,7 @@ import {
   areDependenciesMapped,
   dropRejectedDefault,
   getLocalRecord,
-  listOutbox,
+  getOutboxEntry,
   markOperationSynced,
   markSynced,
   recordOutboxConflict,
@@ -73,6 +73,67 @@ export type SyncResult = {
   retryAfter?: number;
   conflict?: ConflictReview;
 };
+function orderBatchCandidates(candidates: readonly OutboxEntry[]): OutboxEntry[] {
+  const count = candidates.length;
+  if (count <= 1) return [...candidates];
+  const producers = new Map<string, number>();
+  const lastByRecord = new Map<string, number>();
+  const dependents = Array.from({ length: count }, () => new Set<number>());
+  const inDegree = new Array<number>(count).fill(0);
+
+  const addEdge = (from: number, to: number) => {
+    if (from === to || dependents[from]!.has(to)) return;
+    dependents[from]!.add(to);
+    inDegree[to] = inDegree[to]! + 1;
+  };
+
+  for (let i = 0; i < count; i += 1) {
+    const entry = candidates[i]!;
+    if (entry.entityType && entry.recordId) {
+      const typedKey = `${entry.entityType}:${entry.recordId}`;
+      const previous = lastByRecord.get(typedKey);
+      if (previous !== undefined) addEdge(previous, i);
+      lastByRecord.set(typedKey, i);
+      if (!BULK_OPERATIONS.has(entry.operation)) {
+        if (!producers.has(typedKey)) producers.set(typedKey, i);
+        if (!producers.has(entry.recordId)) producers.set(entry.recordId, i);
+      }
+    }
+  }
+
+  for (let i = 0; i < count; i += 1) {
+    for (const dependency of candidates[i]!.dependencies ?? []) {
+      const producer = producers.get(dependency);
+      if (producer !== undefined) addEdge(producer, i);
+    }
+  }
+
+  const ordered: OutboxEntry[] = [];
+  const emitted = new Array<boolean>(count).fill(false);
+  while (ordered.length < count) {
+    let nextIndex = -1;
+    for (let i = 0; i < count; i += 1) {
+      if (!emitted[i] && inDegree[i] === 0) {
+        nextIndex = i;
+        break;
+      }
+    }
+    if (nextIndex === -1) break;
+    emitted[nextIndex] = true;
+    ordered.push(candidates[nextIndex]!);
+    for (const dependent of dependents[nextIndex]!) {
+      inDegree[dependent] = inDegree[dependent]! - 1;
+    }
+  }
+
+  if (ordered.length < count) {
+    for (let i = 0; i < count; i += 1) {
+      if (!emitted[i]) ordered.push(candidates[i]!);
+    }
+  }
+  return ordered;
+}
+
 export async function syncOutbox(
   userId: string,
   entries: readonly OutboxEntry[],
@@ -80,7 +141,9 @@ export async function syncOutbox(
   options: SyncOutboxOptions = {},
 ): Promise<SyncResult[]> {
   const results: SyncResult[] = [];
-  const candidates = entries.filter((entry) => entry.status === 'pending').slice(0, 25);
+  const candidates = orderBatchCandidates(
+    entries.filter((entry) => entry.status === 'pending').slice(0, 25),
+  );
   const attempted = new Set<string>();
   const blockedRecords = new Set<string>();
   let madeProgress = true;
@@ -96,9 +159,7 @@ export async function syncOutbox(
         attempted.add(candidate.localId);
         continue;
       }
-      const current = (await listOutbox(userId)).find(
-        (entry) => entry.localId === candidate.localId,
-      );
+      const current = await getOutboxEntry(userId, candidate.localId);
       if (!current || current.status !== 'pending') {
         attempted.add(candidate.localId);
         continue;
