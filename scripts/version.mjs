@@ -31,7 +31,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import console from 'node:console';
 import process from 'node:process';
-import prettier from 'prettier';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const path = (...parts) => join(root, ...parts);
@@ -53,6 +52,7 @@ function writeText(file, text, outputs) {
  * file's existing line endings.
  */
 async function resolveOutputs(outputs) {
+  const { default: prettier } = await import('prettier');
   return Promise.all(
     outputs.map(async ({ file, text }) => {
       const target = path(file);

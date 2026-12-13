@@ -55,10 +55,7 @@ jobs:
           git checkout "finapp-v$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "FILE_VERSION=${version//./_}" >> "$GITHUB_ENV"
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun-deps
       - name: Build ${{ matrix.profile }} on EAS
         working-directory: apps/mobile
         env:

@@ -2,7 +2,9 @@ name: Deploy Convex
 
 # Deploy the backend independently of frontend and Android releases.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -11,33 +13,22 @@ permissions:
 
 jobs:
   validate:
+    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
-  verify:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
-      - name: Versions match version.json
-        run: bun run version:check
-      - name: Typecheck mobile and Convex backend
-        run: bun run typecheck:mobile
-      - name: Run Convex backend tests
-        run: bun run test:convex
-      - name: Dry-run Convex codegen
-        run: bunx convex codegen --system-udfs --dry-run --typecheck disable
-
   deploy:
-    needs: [validate, verify]
-    if: github.ref == 'refs/heads/main'
+    needs: validate
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref == 'refs/heads/main' &&
+         needs.validate.result == 'success')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -46,14 +37,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun-deps
       - name: Deploy production backend
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
           if [ -z "$CONVEX_DEPLOY_KEY" ]; then
             echo "::error::Add the production CONVEX_DEPLOY_KEY repository secret."
@@ -65,7 +55,7 @@ jobs:
             echo "::error::Unable to verify the current main branch."
             exit 1
           fi
-          if [ "$GITHUB_SHA" != "$latest" ]; then
+          if [ "$TARGET_SHA" != "$latest" ]; then
             echo "::notice::Skipping superseded commit; deploy the latest main instead."
             exit 0
           fi
