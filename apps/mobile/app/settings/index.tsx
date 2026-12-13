@@ -1,5 +1,4 @@
 import React from 'react';
-import { Linking } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
@@ -11,13 +10,10 @@ import {
   Coins,
   Eye,
   Info,
-  KeyRound,
   Palette,
-  PlugZap,
   RefreshCw,
   ShieldCheck,
   Trash2,
-  LayoutDashboard,
   Terminal,
   SlidersHorizontal,
 } from 'lucide-react-native';
@@ -79,8 +75,6 @@ export default function SettingsHubScreen() {
   const { appearance } = useTheme();
   const tone = useSettingsToneColor();
   const finai = useQuery(api.ai.settings.get, live ? {} : 'skip');
-  const grants = useQuery(api.mcpOAuth.listGrants, live ? { limit: 50 } : 'skip');
-  const active = grants?.filter((grant) => grant.revokedAt === undefined).length ?? 0;
   const currency = typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR';
   const go = (path: string) => () => router.push(path as never);
   const update = useAppUpdate();
@@ -106,67 +100,11 @@ export default function SettingsHubScreen() {
     }
   }
   return (
-    <SettingsScreen title="Settings" subtitle="Account, preferences, AI and privacy" onBack={back}>
-      <SettingsGroup title="Account">
-        <SettingsLink
-          icon={<CircleUserRound size={19} color={tone('primary')} />}
-          tone="primary"
-          title="Edit profile"
-          description="Name, username, photo and contact details"
-          onPress={go('/profile/edit')}
-        />
-        <SettingsLink
-          icon={<ShieldCheck size={19} color={tone('positive')} />}
-          tone="positive"
-          title="Security"
-          description="Two-factor, devices, sign-in alerts and app lock"
-          onPress={go('/settings/security')}
-        />
-      </SettingsGroup>
-
-      <SettingsGroup title="AI">
-        <SettingsLink
-          icon={<Bot size={19} color={tone('violet')} />}
-          tone="violet"
-          title="FinAI"
-          description="Tone, language, data access, actions and chat mentions"
-          value={finai ? (finai.enabled ? 'On' : 'Off') : undefined}
-          onPress={go('/settings/ai/finai')}
-        />
-        <SettingsLink
-          icon={<KeyRound size={19} color={tone('warning')} />}
-          tone="warning"
-          title="API keys"
-          description="Bring your own OpenAI, Anthropic, Gemini or OpenRouter key"
-          onPress={go('/settings/ai/keys')}
-        />
-        <SettingsLink
-          icon={<PlugZap size={19} color={tone('info')} />}
-          tone="info"
-          title="MCP connections"
-          description="ChatGPT, Claude and other apps connected to your Finapp"
-          value={grants ? `${active} active` : undefined}
-          onPress={go('/settings/ai/mcp')}
-        />
-        <SettingsLink
-          icon={<LayoutDashboard size={19} color={tone('primary')} />}
-          tone="primary"
-          title="MCP dashboard"
-          description="Server URL, tools, widgets, activity and OAuth setup"
-          onPress={() => void Linking.openURL('https://fin.neeraj.fyi/mcp/dashboard')}
-        />
-      </SettingsGroup>
-
-      <SettingsGroup title="Developer">
-        <SettingsLink
-          icon={<Terminal size={19} color={tone('positive')} />}
-          tone="positive"
-          title="API & developer"
-          description="Access tokens, OAuth apps, connected apps, webhooks and API activity"
-          onPress={go('/settings/developer')}
-        />
-      </SettingsGroup>
-
+    <SettingsScreen
+      title="Settings"
+      subtitle="Preferences, account, data and advanced tools"
+      onBack={back}
+    >
       <SettingsGroup title="Preferences">
         <SettingsChoice
           title="Workspace focus"
@@ -184,14 +122,6 @@ export default function SettingsHubScreen() {
           onChange={(next) => void changeUsageMode(next)}
         />
         <SettingsLink
-          icon={<Palette size={19} color={tone('violet')} />}
-          tone="violet"
-          title="Appearance"
-          description="Theme and accent colour"
-          value={`${appearance.charAt(0).toUpperCase()}${appearance.slice(1)}`}
-          onPress={go('/settings/appearance')}
-        />
-        <SettingsLink
           icon={<Coins size={19} color={tone('warning')} />}
           tone="warning"
           title="Currency"
@@ -200,11 +130,12 @@ export default function SettingsHubScreen() {
           onPress={go('/settings/currency')}
         />
         <SettingsLink
-          icon={<SlidersHorizontal size={19} color={tone('primary')} />}
-          tone="primary"
-          title="Transaction defaults"
-          description="Account and categories new transactions start with"
-          onPress={go('/settings/defaults')}
+          icon={<Palette size={19} color={tone('violet')} />}
+          tone="violet"
+          title="Appearance"
+          description="Theme and accent colour"
+          value={`${appearance.charAt(0).toUpperCase()}${appearance.slice(1)}`}
+          onPress={go('/settings/appearance')}
         />
         <SettingsLink
           icon={<Bell size={19} color={tone('info')} />}
@@ -212,6 +143,33 @@ export default function SettingsHubScreen() {
           title="Notifications"
           description="Reminders, group activity and alerts"
           onPress={go('/settings/notifications')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Defaults" description="Pre-selected on new transactions">
+        <SettingsLink
+          icon={<SlidersHorizontal size={19} color={tone('primary')} />}
+          tone="primary"
+          title="Transaction defaults"
+          description="Account and categories new transactions start with"
+          onPress={go('/settings/defaults')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Account and security">
+        <SettingsLink
+          icon={<CircleUserRound size={19} color={tone('primary')} />}
+          tone="primary"
+          title="Edit profile"
+          description="Name, username, photo and contact details"
+          onPress={go('/profile/edit')}
+        />
+        <SettingsLink
+          icon={<ShieldCheck size={19} color={tone('positive')} />}
+          tone="positive"
+          title="Security"
+          description="Two-factor, devices, sign-in alerts and app lock"
+          onPress={go('/settings/security')}
         />
       </SettingsGroup>
 
@@ -250,6 +208,24 @@ export default function SettingsHubScreen() {
           title="About"
           description="Version, updates and diagnostics"
           onPress={go('/about')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="AI and developer">
+        <SettingsLink
+          icon={<Bot size={19} color={tone('violet')} />}
+          tone="violet"
+          title="FinAI & AI settings"
+          description="Assistant behavior, model keys and connected AI apps"
+          value={finai ? (finai.enabled ? 'On' : 'Off') : undefined}
+          onPress={go('/settings/ai')}
+        />
+        <SettingsLink
+          icon={<Terminal size={19} color={tone('positive')} />}
+          tone="positive"
+          title="API & developer"
+          description="Access tokens, OAuth apps, webhooks and API activity"
+          onPress={go('/settings/developer')}
         />
       </SettingsGroup>
     </SettingsScreen>

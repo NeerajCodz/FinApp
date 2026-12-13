@@ -25,6 +25,7 @@ import {
   SettingsSwitch,
 } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
+import { formatTokenEndpointAuthMethod, getMcpServerUrl } from '@finapp/mcp/appOrigin';
 import {
   createScopeUpdateState,
   queueScopeUpdate,
@@ -81,7 +82,9 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
   const [settings, setSettings] = React.useState(stored);
   const [open, setOpen] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
+  const [showToolDetails, setShowToolDetails] = React.useState(false);
   const [message, setMessage] = React.useState('');
+  const mcpServerUrl = getMcpServerUrl(process.env.NEXT_PUBLIC_APP_URL);
   React.useEffect(() => {
     if (stored) setSettings(stored);
   }, [stored]);
@@ -140,7 +143,7 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
             ? 'MCP access is off'
             : `${active.length} active ${active.length === 1 ? 'connection' : 'connections'}`
         }
-        description="Connect ChatGPT, Claude or any MCP client to https://fin.neeraj.fyi/mcp. Changes here apply on the app’s next request."
+        description={`Connect ChatGPT, Claude or any MCP client to ${mcpServerUrl}. Changes here apply on the app’s next request.`}
         action={
           <button
             type="button"
@@ -312,6 +315,14 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
           >
             Block all deletes
           </button>
+          <button
+            type="button"
+            className={styles.secondary}
+            aria-pressed={showToolDetails}
+            onClick={() => setShowToolDetails((prev) => !prev)}
+          >
+            {showToolDetails ? 'Hide technical details' : 'Technical details'}
+          </button>
         </div>
         {Object.entries(byDomain).map(([domain, list]) => (
           <details key={domain} className={styles.domain} open={Boolean(query.trim())}>
@@ -335,7 +346,7 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
                       />
                       <span className={styles.toolText}>
                         <strong>{tool.title}</strong>
-                        <code>{tool.name}</code>
+                        {showToolDetails ? <code>{tool.name}</code> : null}
                       </span>
                       <span className={styles.badges}>
                         {tool.readOnly ? <em>Read</em> : <em data-tone="write">Write</em>}
@@ -373,18 +384,38 @@ export function McpConnectionsClient({ tools }: { tools: readonly McpToolSummary
       >
         {clients?.length ? (
           clients.map((client) => (
-            <SettingsLink
-              key={client.clientId}
-              icon={<KeySquare size={19} />}
-              tone="warning"
-              title={client.clientName}
-              description={`${client.clientId.slice(0, 12)}… · ${client.tokenEndpointAuthMethod} · ${when(client.createdAt)}`}
-              value="Delete"
-              onPress={() => {
-                if (window.confirm(`Delete ${client.clientName}? Apps using it are disconnected.`))
-                  void removeClient({ clientId: client.clientId });
-              }}
-            />
+            <div key={client.clientId} className={styles.credential}>
+              <SettingsLink
+                icon={<KeySquare size={19} />}
+                tone="warning"
+                title={client.clientName}
+                description={`${formatTokenEndpointAuthMethod(client.tokenEndpointAuthMethod)} · ${when(client.createdAt)}`}
+                value="Delete"
+                onPress={() => {
+                  if (
+                    window.confirm(`Delete ${client.clientName}? Apps using it are disconnected.`)
+                  )
+                    void removeClient({ clientId: client.clientId });
+                }}
+              />
+              <details className={styles.techDetails}>
+                <summary>Technical details</summary>
+                <dl className={styles.techList}>
+                  <div>
+                    <dt>Client ID</dt>
+                    <dd>
+                      <code>{client.clientId.slice(0, 12)}…</code>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Auth method</dt>
+                    <dd>
+                      <code>{client.tokenEndpointAuthMethod}</code>
+                    </dd>
+                  </div>
+                </dl>
+              </details>
+            </div>
           ))
         ) : (
           <SettingsLink
