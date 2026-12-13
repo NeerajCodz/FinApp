@@ -14,6 +14,13 @@ import {
   type ActivityTransactionItem,
 } from '@finapp/ui/activity';
 import { Empty, Text, useTheme } from '@finapp/ui/native';
+import {
+  collectAvailableCurrencies,
+  formatActivityAccountLabel,
+  normalizeCurrencyCode,
+  resolveActiveCurrency,
+  useActiveCurrency,
+} from '@finapp/ui/finance';
 import { layoutTokens } from '@finapp/ui/tokens';
 
 import {
@@ -98,7 +105,8 @@ export default function ActivityScreen() {
   const accountState = useLocalRecords<LocalRecord>(userId, 'account');
   const categoryState = useLocalRecords<LocalRecord>(userId, 'category');
   const profile = profileState.data?.[0];
-  const currency = typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR';
+  const defaultCurrency =
+    typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR';
   const timeZone = typeof profile?.timezone === 'string' ? profile.timezone : 'UTC';
   const range = useMemo<Range>(() => {
     if (customRange) return customRange;
@@ -112,8 +120,40 @@ export default function ActivityScreen() {
     range.endAt,
     fetchTransactionRange,
   );
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const availableCurrencies = useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts: accountState.data ?? [],
+        transactions: rangeState.data ?? [],
+      }),
+    [accountState.data, defaultCurrency, rangeState.data],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const multiCurrency = availableCurrencies.length > 1;
   const accounts = useMemo(() => recordIndex(accountState.data ?? []), [accountState.data]);
   const categories = useMemo(() => recordIndex(categoryState.data ?? []), [categoryState.data]);
+  const handleCurrencyChange = (nextCurrency: string) => {
+    setActiveCurrency(nextCurrency);
+    if (accountFilter !== 'all') {
+      const selectedAccount = accounts.get(accountFilter);
+      const selectedCurrency = normalizeCurrencyCode(selectedAccount?.currency);
+      if (selectedCurrency && selectedCurrency !== nextCurrency) {
+        setAccountFilter('all');
+      }
+    }
+  };
+  const handleAccountChange = (nextAccountId: string) => {
+    setAccountFilter(nextAccountId);
+    if (nextAccountId !== 'all') {
+      const selectedAccount = accounts.get(nextAccountId);
+      const selectedCurrency = normalizeCurrencyCode(selectedAccount?.currency);
+      if (selectedCurrency && selectedCurrency !== currency) {
+        setActiveCurrency(selectedCurrency);
+      }
+    }
+  };
 
   const visible = useMemo(() => {
     if (!rangeState.data) return [];
@@ -416,15 +456,32 @@ export default function ActivityScreen() {
         filter={filter}
         onFilterChange={(value) => setFilter(value as ActivityFilter)}
         accounts={(accountState.data ?? [])
-          .filter((record) => record.archivedAt === undefined)
+          .filter(
+            (record) =>
+              record.archivedAt === undefined &&
+              record.trashedAt === undefined &&
+              record.purgingAt === undefined,
+          )
           .flatMap((record) => {
             const id = recordId(record);
             return id && typeof record.name === 'string'
-              ? [{ id, label: displayAccountName(record.name) }]
+              ? [
+                  {
+                    id,
+                    label: formatActivityAccountLabel(
+                      displayAccountName(record.name),
+                      record.currency,
+                      multiCurrency,
+                    ),
+                  },
+                ]
               : [];
           })}
         account={accountFilter}
-        onAccountChange={setAccountFilter}
+        onAccountChange={handleAccountChange}
+        currencies={availableCurrencies}
+        currency={currency}
+        onCurrencyChange={handleCurrencyChange}
         categories={(categoryState.data ?? [])
           .filter((record) => record.archivedAt === undefined)
           .flatMap((record) => {

@@ -94,6 +94,9 @@ export function ActivityFilters({
   categories,
   category,
   onCategoryChange,
+  currencies,
+  currency,
+  onCurrencyChange,
 }: {
   rangeLabel: string;
   rangeStartDate: string;
@@ -111,8 +114,14 @@ export function ActivityFilters({
   categories: readonly Option[];
   category: string;
   onCategoryChange: (value: string) => void;
+  currencies?: readonly string[];
+  currency?: string;
+  onCurrencyChange?: (value: string) => void;
 }) {
   const { tokens } = useTheme();
+  const showCurrencySwitcher = Boolean(
+    currencies && currencies.length > 1 && currency && onCurrencyChange,
+  );
   const groups: QuickFilterGroup[] = [
     {
       id: 'account',
@@ -155,6 +164,14 @@ export function ActivityFilters({
         onSelect={onPresetSelect}
       />
       <SegmentRow label="Type" options={filters} value={filter} onSelect={onFilterChange} />
+      {showCurrencySwitcher ? (
+        <SegmentRow
+          label="Currency"
+          options={currencies!.map((code) => ({ value: code, label: code }))}
+          value={currency}
+          onSelect={onCurrencyChange!}
+        />
+      ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
         <QuickFiltersPopover groups={groups} />
         <DateRangePopover

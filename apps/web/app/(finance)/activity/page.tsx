@@ -31,7 +31,15 @@ import { formatMinor } from '@convex/shared/money';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
-import { formatTransactionDate, type TransactionType } from '@finapp/ui/finance';
+import {
+  collectAvailableCurrencies,
+  formatActivityAccountLabel,
+  formatTransactionDate,
+  normalizeCurrencyCode,
+  resolveActiveCurrency,
+  useActiveCurrency,
+  type TransactionType,
+} from '@finapp/ui/finance';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 type Transaction = LocalRecord & {
   type?: string;
@@ -51,7 +59,10 @@ type Transaction = LocalRecord & {
 type NamedRecord = LocalRecord & {
   name?: string;
   icon?: string;
+  currency?: string;
   archivedAt?: number;
+  trashedAt?: number;
+  purgingAt?: number;
   includeInAnalytics?: boolean;
 };
 type Profile = LocalRecord & { defaultCurrency?: string; timezone?: string };
@@ -133,7 +144,19 @@ export default function ActivityPage() {
 
   const profile = profileState.records[0];
   const timeZone = profile?.timezone ?? 'UTC';
-  const currency = profile?.defaultCurrency ?? 'INR';
+  const defaultCurrency = profile?.defaultCurrency ?? 'INR';
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const availableCurrencies = React.useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts: accountState.records,
+        transactions: transactionState.records,
+      }),
+    [accountState.records, defaultCurrency, transactionState.records],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const multiCurrency = availableCurrencies.length > 1;
   const range = React.useMemo<Range | null>(() => {
     if (customRange) return customRange;
     if (referenceAt === null) return null;
@@ -171,6 +194,32 @@ export default function ActivityPage() {
   }, [fetchTransactionRange, isConnected, range, userId]);
 
   const accountById = React.useMemo(() => entityMap(accountState.records), [accountState.records]);
+  const handleCurrencyChange = React.useCallback(
+    (nextCurrency: string) => {
+      setActiveCurrency(nextCurrency);
+      if (accountFilter !== 'all') {
+        const selectedAccount = accountById.get(accountFilter);
+        const selectedCurrency = normalizeCurrencyCode(selectedAccount?.currency);
+        if (selectedCurrency && selectedCurrency !== nextCurrency) {
+          setAccountFilter('all');
+        }
+      }
+    },
+    [accountById, accountFilter, setActiveCurrency],
+  );
+  const handleAccountChange = React.useCallback(
+    (nextAccountId: string) => {
+      setAccountFilter(nextAccountId);
+      if (nextAccountId !== 'all') {
+        const selectedAccount = accountById.get(nextAccountId);
+        const selectedCurrency = normalizeCurrencyCode(selectedAccount?.currency);
+        if (selectedCurrency && selectedCurrency !== currency) {
+          setActiveCurrency(selectedCurrency);
+        }
+      }
+    },
+    [accountById, currency, setActiveCurrency],
+  );
   const categoryById = React.useMemo(
     () => entityMap(categoryState.records),
     [categoryState.records],
@@ -474,10 +523,19 @@ export default function ActivityPage() {
         filter={filter}
         onFilterChange={(value) => setFilter(value as ActivityFilter)}
         accounts={accountState.records
-          .filter((item) => !item.archivedAt && aliases(item).length > 0)
-          .map((item) => ({ id: aliases(item)[0], label: item.name ?? 'Account' }))}
+          .filter(
+            (item) =>
+              !item.archivedAt && !item.trashedAt && !item.purgingAt && aliases(item).length > 0,
+          )
+          .map((item) => ({
+            id: aliases(item)[0],
+            label: formatActivityAccountLabel(item.name ?? 'Account', item.currency, multiCurrency),
+          }))}
         account={accountFilter}
-        onAccountChange={setAccountFilter}
+        onAccountChange={handleAccountChange}
+        currencies={availableCurrencies}
+        currency={currency}
+        onCurrencyChange={handleCurrencyChange}
         categories={categoryState.records
           .filter((item) => !item.archivedAt && aliases(item).length > 0)
           .map((item) => ({ id: aliases(item)[0], label: item.name ?? 'Category' }))}

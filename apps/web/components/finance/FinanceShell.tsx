@@ -26,6 +26,7 @@ import { Avatar, Sheet, SkipLink } from '@finapp/ui/web';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
 import {
+  ActiveCurrencyProvider,
   FinanceBrand,
   FinanceWorkspace,
   MobileFinanceNav,
@@ -356,7 +357,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
         }
       >
         <main id="main" tabIndex={-1}>
-          {children}
+          <ActiveCurrencyProvider userId={userId}>{children}</ActiveCurrencyProvider>
         </main>
       </FinanceWorkspace>
       <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">

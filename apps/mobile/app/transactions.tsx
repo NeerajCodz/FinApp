@@ -1,7 +1,14 @@
 import React from 'react';
 import { Alert, View } from 'react-native';
 import { router } from 'expo-router';
-import { TransactionsScreen, transactionViews } from '@finapp/ui/finance';
+import {
+  TransactionsScreen,
+  collectAvailableCurrencies,
+  resolveActiveCurrency,
+  resolveRecordCurrency,
+  transactionViews,
+  useActiveCurrency,
+} from '@finapp/ui/finance';
 import { Typography } from '@finapp/ui/native';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
@@ -12,6 +19,7 @@ export default function TransactionsRoute() {
   const { userId, fetchTransactionRange } = useLocalSync();
   const [query, setQuery] = React.useState(''),
     [typeFilter, setTypeFilter] = React.useState('all'),
+    [showAllCurrencies, setShowAllCurrencies] = React.useState(false),
     [month, setMonth] = React.useState(() => {
       const now = new Date();
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -41,33 +49,61 @@ export default function TransactionsRoute() {
   const records = (transactions.data ?? []).filter(
     (record) => record.deletedAt === undefined && record.status !== 'voided',
   );
-  const currency = String(profiles.data?.[0]?.defaultCurrency ?? records[0]?.currency ?? 'INR');
-  const expenses = records.filter(
-      (r) => r.type === 'expense' && r.status === 'posted' && r.currency === currency,
-    ),
-    income = records.filter(
-      (r) => r.type === 'income' && r.status === 'posted' && r.currency === currency,
-    );
-  const refunds = records.filter(
-    (r) => r.type === 'refund' && r.status === 'posted' && r.currency === currency,
+  const accountList = accounts.data ?? [];
+  const defaultCurrency = String(
+    profiles.data?.[0]?.defaultCurrency ?? records[0]?.currency ?? 'INR',
   );
-  const previousRecords = previousRange.covered
-    ? (previousRange.data ?? []).filter(
-        (record) => record.deletedAt === undefined && record.status !== 'voided',
-      )
-    : undefined;
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const availableCurrencies = React.useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts: accountList,
+        transactions: records,
+      }),
+    [accountList, defaultCurrency, records],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const isAllCurrencies = availableCurrencies.length > 1 && showAllCurrencies;
+  const currencyScope = isAllCurrencies ? 'ALL' : currency;
+  const accountForRecord = React.useCallback(
+    (record: LocalRecord) =>
+      accountList.find((candidate) => {
+        const accountId = typeof record.accountId === 'string' ? record.accountId : '';
+        return (
+          accountId.length > 0 &&
+          [candidate.id, candidate._id, candidate.cloudId, candidate.clientId]
+            .filter((value): value is string => typeof value === 'string' && value.length > 0)
+            .includes(accountId)
+        );
+      }),
+    [accountList],
+  );
+  const scopedRecords = isAllCurrencies
+    ? records
+    : records.filter(
+        (record) =>
+          resolveRecordCurrency(record, accountForRecord(record), defaultCurrency) === currency,
+      );
+  const expenses = scopedRecords.filter((r) => r.type === 'expense' && r.status === 'posted'),
+    income = scopedRecords.filter((r) => r.type === 'income' && r.status === 'posted');
+  const refunds = scopedRecords.filter((r) => r.type === 'refund' && r.status === 'posted');
+  const previousRecords =
+    !isAllCurrencies && previousRange.covered
+      ? (previousRange.data ?? []).filter(
+          (record) =>
+            record.deletedAt === undefined &&
+            record.status !== 'voided' &&
+            resolveRecordCurrency(record, accountForRecord(record), defaultCurrency) === currency,
+        )
+      : undefined;
   const previousExpenses = previousRecords?.filter(
-    (record) =>
-      record.type === 'expense' &&
-      record.status === 'posted' &&
-      String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
+    (record) => record.type === 'expense' && record.status === 'posted',
   );
   const previousTotalExpense = previousRecords
     ?.filter(
       (record) =>
-        (record.type === 'expense' || record.type === 'refund') &&
-        record.status === 'posted' &&
-        String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
+        (record.type === 'expense' || record.type === 'refund') && record.status === 'posted',
     )
     .reduce(
       (sum, record) =>
@@ -75,16 +111,11 @@ export default function TransactionsRoute() {
       0n,
     );
   const previousTotalIncome = previousRecords
-    ?.filter(
-      (record) =>
-        record.type === 'income' &&
-        record.status === 'posted' &&
-        String(record.currency ?? profiles.data?.[0]?.defaultCurrency ?? 'INR') === currency,
-    )
+    ?.filter((record) => record.type === 'income' && record.status === 'posted')
     .reduce((sum, record) => sum + BigInt(String(record.amountMinor ?? 0)), 0n);
   const items = transactionViews(
-    records.slice().sort((a, b) => Number(b.occurredAt) - Number(a.occurredAt)),
-    accounts.data ?? [],
+    scopedRecords.slice().sort((a, b) => Number(b.occurredAt) - Number(a.occurredAt)),
+    accountList,
     categories.data ?? [],
     typeof profiles.data?.[0]?.timezone === 'string' ? profiles.data[0].timezone : undefined,
   ).filter(
@@ -158,17 +189,38 @@ export default function TransactionsRoute() {
       month={month}
       typeFilter={typeFilter}
       currency={currency}
-      totalExpense={
-        expenses.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n) -
-        refunds.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)
+      currencies={availableCurrencies}
+      currencyScope={currencyScope}
+      currencyNote={
+        isAllCurrencies
+          ? 'Totals stay separate across currencies. Select a currency to view monthly totals.'
+          : undefined
       }
-      totalIncome={income.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)}
+      onCurrencyChange={(next) => {
+        if (next === 'ALL') {
+          setShowAllCurrencies(true);
+        } else {
+          setShowAllCurrencies(false);
+          setActiveCurrency(next);
+        }
+      }}
+      totalExpense={
+        isAllCurrencies
+          ? 0n
+          : expenses.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n) -
+            refunds.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)
+      }
+      totalIncome={
+        isAllCurrencies
+          ? 0n
+          : income.reduce((sum, r) => sum + BigInt(String(r.amountMinor ?? 0)), 0n)
+      }
       previousTotalExpense={previousTotalExpense}
       previousTotalIncome={previousTotalIncome}
       previousExpenseCount={previousExpenses?.length}
-      transactionCount={records.length}
+      transactionCount={scopedRecords.length}
       expenseCount={expenses.length}
-      incomeCount={records.filter((r) => r.type === 'income').length}
+      incomeCount={income.length}
       loading={transactions.loading || accounts.loading || categories.loading || profiles.loading}
       error={
         accounts.error || categories.error || profiles.error

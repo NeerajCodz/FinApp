@@ -10,7 +10,13 @@ import {
   parseHomeCustomDate,
   type HomeRecord,
 } from '@finapp/ui/home';
-import { resolveDefaultCurrency } from '@finapp/ui/finance';
+import {
+  buildOtherCurrencyAccountGroups,
+  collectAvailableCurrencies,
+  resolveActiveCurrency,
+  resolveDefaultCurrency,
+  useActiveCurrency,
+} from '@finapp/ui/finance';
 import { Spinner, useTheme } from '@finapp/ui/native';
 import { layoutTokens } from '@finapp/ui/tokens';
 import { SpendingPeriodSheet } from '@/components/home/SpendingPeriodSheet';
@@ -89,7 +95,22 @@ export default function HomeScreen() {
   // Reading one snapshot avoids an older range result overwriting a pending local edit.
   const transactions = transactionsState.data ?? none;
 
-  const currency = resolveDefaultCurrency(profiles, settings) ?? 'INR';
+  const defaultCurrency = resolveDefaultCurrency(profiles, settings) ?? 'INR';
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const availableCurrencies = useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts,
+        transactions,
+      }),
+    [accounts, defaultCurrency, transactions],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const otherCurrencyAccounts = useMemo(
+    () => buildOtherCurrencyAccountGroups(accounts, currency, availableCurrencies),
+    [accounts, availableCurrencies, currency],
+  );
   const timeZone = typeof profiles[0]?.timezone === 'string' ? profiles[0].timezone : undefined;
   const eligibleAccounts = accounts.filter(
     (account) =>
@@ -183,6 +204,9 @@ export default function HomeScreen() {
             search={search}
             dateLabel={formatHomeDateLabel(range.startAt, range.endAt)}
             currency={currency}
+            currencies={availableCurrencies}
+            onCurrencyChange={setActiveCurrency}
+            otherCurrencyAccounts={otherCurrencyAccounts}
             onSearchChange={setSearch}
             onAccountChange={setSelectedAccountId}
             onChooseDate={() => setPeriodOpen(true)}

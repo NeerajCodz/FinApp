@@ -2,8 +2,15 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { TransactionsScreen } from '@finapp/ui/finance';
-import { formatTransactionDate, type TransactionType } from '@finapp/ui/finance';
+import {
+  TransactionsScreen,
+  collectAvailableCurrencies,
+  formatTransactionDate,
+  resolveActiveCurrency,
+  resolveRecordCurrency,
+  useActiveCurrency,
+  type TransactionType,
+} from '@finapp/ui/finance';
 import { formatMinor } from '@convex/shared/money';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -45,6 +52,7 @@ export default function TransactionsPage() {
   const profileState = useLocalRecords<Profile>('profile');
   const [query, setQuery] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState('all');
+  const [showAllCurrencies, setShowAllCurrencies] = React.useState(false);
   const [rangeError, setRangeError] = React.useState('');
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [deletePending, setDeletePending] = React.useState(false);
@@ -112,30 +120,64 @@ export default function TransactionsPage() {
     )
     .sort((left, right) => Number(right.occurredAt) - Number(left.occurredAt));
   const profile = profileState.records[0];
-  const items = transactions.flatMap((record) => {
+  const defaultCurrency = String(profile?.defaultCurrency ?? transactions[0]?.currency ?? 'INR');
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const userTransactions = React.useMemo(
+    () =>
+      transactionState.records.filter(
+        (record) => userId && belongsToUser(record, userId) && record.deletedAt === undefined,
+      ),
+    [transactionState.records, userId],
+  );
+  const availableCurrencies = React.useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts,
+        transactions: userTransactions,
+      }),
+    [accounts, defaultCurrency, userTransactions],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const isAllCurrencies = availableCurrencies.length > 1 && showAllCurrencies;
+  const currencyScope = isAllCurrencies ? 'ALL' : currency;
+  const accountForRecord = React.useCallback(
+    (record: Transaction) =>
+      accounts.find(
+        (candidate) =>
+          typeof record.accountId === 'string' && aliasesOf(candidate).includes(record.accountId),
+      ),
+    [accounts],
+  );
+  const scopedTransactions = React.useMemo(
+    () =>
+      isAllCurrencies
+        ? transactions
+        : transactions.filter(
+            (record) =>
+              resolveRecordCurrency(record, accountForRecord(record), defaultCurrency) === currency,
+          ),
+    [accountForRecord, currency, defaultCurrency, isAllCurrencies, transactions],
+  );
+  const items = scopedTransactions.flatMap((record) => {
     const id = idOf(record);
     const type = validTypes[record.type as TransactionType]
       ? (record.type as TransactionType)
       : null;
     if (!id || !type) return [];
-    const account = accounts.find(
-      (candidate) =>
-        typeof record.accountId === 'string' && aliasesOf(candidate).includes(record.accountId),
-    );
+    const account = accountForRecord(record);
     const category = categories.find(
       (candidate) =>
         typeof record.categoryId === 'string' && aliasesOf(candidate).includes(record.categoryId),
     );
-    const currency = String(
-      record.currency ?? account?.currency ?? profile?.defaultCurrency ?? 'INR',
-    );
+    const itemCurrency = resolveRecordCurrency(record, account, defaultCurrency);
     const searchText = [
       record.title,
       record.merchant,
       record.note,
       account?.name,
       category?.name,
-      formatMinor(asMinor(record.amountMinor), currency),
+      formatMinor(asMinor(record.amountMinor), itemCurrency),
     ]
       .filter(Boolean)
       .join(' ')
@@ -156,7 +198,7 @@ export default function TransactionsPage() {
         note: typeof record.note === 'string' ? record.note : undefined,
         date: formatTransactionDate(Number(record.occurredAt), record.hasTime, profile?.timezone),
         amountMinor: asMinor(record.amountMinor),
-        currency,
+        currency: itemCurrency,
         type,
       },
     ];
@@ -201,29 +243,26 @@ export default function TransactionsPage() {
       setDeletePending(false);
     }
   }
-  const currency = String(profile?.defaultCurrency ?? transactions[0]?.currency ?? 'INR');
-  const previousTransactions = previousRecords?.filter(
-    (record) =>
-      userId &&
-      belongsToUser(record, userId) &&
-      record.deletedAt === undefined &&
-      record.status !== 'voided' &&
-      Number.isFinite(Number(record.occurredAt)) &&
-      Number(record.occurredAt) >= previousStartAt &&
-      Number(record.occurredAt) < startAt,
-  );
+  const previousTransactions = isAllCurrencies
+    ? undefined
+    : previousRecords?.filter(
+        (record) =>
+          userId &&
+          belongsToUser(record, userId) &&
+          record.deletedAt === undefined &&
+          record.status !== 'voided' &&
+          Number.isFinite(Number(record.occurredAt)) &&
+          Number(record.occurredAt) >= previousStartAt &&
+          Number(record.occurredAt) < startAt &&
+          resolveRecordCurrency(record, accountForRecord(record), defaultCurrency) === currency,
+      );
   const previousExpenses = previousTransactions?.filter(
-    (record) =>
-      record.type === 'expense' &&
-      record.status === 'posted' &&
-      String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
+    (record) => record.type === 'expense' && record.status === 'posted',
   );
   const previousTotalExpense = previousTransactions
     ?.filter(
       (record) =>
-        (record.type === 'expense' || record.type === 'refund') &&
-        record.status === 'posted' &&
-        String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
+        (record.type === 'expense' || record.type === 'refund') && record.status === 'posted',
     )
     .reduce(
       (sum, record) =>
@@ -232,32 +271,29 @@ export default function TransactionsPage() {
       0n,
     );
   const previousTotalIncome = previousTransactions
-    ?.filter(
-      (record) =>
-        record.type === 'income' &&
-        record.status === 'posted' &&
-        String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
-    )
+    ?.filter((record) => record.type === 'income' && record.status === 'posted')
     .reduce((sum, record) => sum + asMinor(record.amountMinor), 0n);
-  const totalExpense = transactions.reduce(
-    (sum, record) =>
-      (record.type === 'expense' || record.type === 'refund') &&
-      record.status === 'posted' &&
-      String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency
-        ? sum +
-          (record.type === 'refund' ? -asMinor(record.amountMinor) : asMinor(record.amountMinor))
-        : sum,
-    0n,
-  );
-  const totalIncome = transactions.reduce(
-    (sum, record) =>
-      record.type === 'income' &&
-      record.status === 'posted' &&
-      String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency
-        ? sum + asMinor(record.amountMinor)
-        : sum,
-    0n,
-  );
+  const totalExpense = isAllCurrencies
+    ? 0n
+    : scopedTransactions.reduce(
+        (sum, record) =>
+          (record.type === 'expense' || record.type === 'refund') && record.status === 'posted'
+            ? sum +
+              (record.type === 'refund'
+                ? -asMinor(record.amountMinor)
+                : asMinor(record.amountMinor))
+            : sum,
+        0n,
+      );
+  const totalIncome = isAllCurrencies
+    ? 0n
+    : scopedTransactions.reduce(
+        (sum, record) =>
+          record.type === 'income' && record.status === 'posted'
+            ? sum + asMinor(record.amountMinor)
+            : sum,
+        0n,
+      );
   const loading =
     transactionState.loading ||
     accountState.loading ||
@@ -279,21 +315,37 @@ export default function TransactionsPage() {
       month={month}
       typeFilter={typeFilter}
       currency={currency}
+      currencies={availableCurrencies}
+      currencyScope={currencyScope}
+      currencyNote={
+        isAllCurrencies
+          ? 'Totals stay separate across currencies. Select a currency to view monthly totals.'
+          : undefined
+      }
+      onCurrencyChange={(next) => {
+        if (next === 'ALL') {
+          setShowAllCurrencies(true);
+        } else {
+          setShowAllCurrencies(false);
+          setActiveCurrency(next);
+        }
+      }}
       totalExpense={totalExpense}
       totalIncome={totalIncome}
       previousTotalExpense={previousTotalExpense}
       previousTotalIncome={previousTotalIncome}
       previousExpenseCount={previousExpenses?.length}
-      transactionCount={transactions.length}
+      transactionCount={scopedTransactions.length}
       expenseCount={
-        transactions.filter(
-          (record) =>
-            record.type === 'expense' &&
-            record.status === 'posted' &&
-            String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
+        scopedTransactions.filter(
+          (record) => record.type === 'expense' && record.status === 'posted',
         ).length
       }
-      incomeCount={transactions.filter((record) => record.type === 'income').length}
+      incomeCount={
+        scopedTransactions.filter(
+          (record) => record.type === 'income' && record.status === 'posted',
+        ).length
+      }
       loading={loading}
       error={error}
       rangeError={rangeError}

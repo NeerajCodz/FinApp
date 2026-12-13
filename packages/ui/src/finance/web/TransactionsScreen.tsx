@@ -1,6 +1,14 @@
 'use client';
 import React from 'react';
-import { ArrowDownRight, ArrowUpRight, BarChart3, ChevronRight, Plus, Wallet } from 'lucide-react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  BarChart3,
+  ChevronRight,
+  Info,
+  Plus,
+  Wallet,
+} from 'lucide-react';
 import { Button, CustomSelect, SearchField } from '@finapp/ui/web';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
@@ -118,6 +126,10 @@ export type TransactionsScreenProps = {
   month: string;
   typeFilter: string;
   currency: string;
+  currencies?: readonly string[];
+  currencyScope?: string;
+  onCurrencyChange?: (value: string) => void;
+  currencyNote?: string;
   totalExpense: bigint;
   totalIncome: bigint;
   transactionCount: number;
@@ -146,6 +158,11 @@ export type TransactionsScreenProps = {
   selectedCount?: number;
 };
 export function TransactionsScreen(p: TransactionsScreenProps) {
+  const isAllCurrencies = p.currencyScope === 'ALL';
+  const showCurrencySwitcher = Boolean(
+    p.currencies && p.currencies.length > 1 && p.onCurrencyChange,
+  );
+  const selectedScope = p.currencyScope ?? p.currency;
   const average = p.expenseCount ? p.totalExpense / BigInt(p.expenseCount) : 0n;
   const previousAverage =
     p.previousExpenseCount && p.previousExpenseCount > 0
@@ -154,16 +171,20 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
   const metrics = [
     {
       label: 'Total spending',
-      value: <Money amountMinor={p.totalExpense} currency={p.currency} />,
-      note: compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
-      fallback: `${p.currency} · selected month`,
+      value: isAllCurrencies ? '—' : <Money amountMinor={p.totalExpense} currency={p.currency} />,
+      note: isAllCurrencies
+        ? null
+        : compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} · selected month`,
       icon: ArrowDownRight,
     },
     {
       label: 'Total income',
-      value: <Money amountMinor={p.totalIncome} currency={p.currency} />,
-      note: compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
-      fallback: `${p.currency} · selected month`,
+      value: isAllCurrencies ? '—' : <Money amountMinor={p.totalIncome} currency={p.currency} />,
+      note: isAllCurrencies
+        ? null
+        : compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} · selected month`,
       icon: ArrowUpRight,
     },
     {
@@ -175,9 +196,9 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
     },
     {
       label: 'Average expense',
-      value: <Money amountMinor={average} currency={p.currency} />,
-      note: compareTransactionAmounts(average, previousAverage, true),
-      fallback: `${p.currency} expenses`,
+      value: isAllCurrencies ? '—' : <Money amountMinor={average} currency={p.currency} />,
+      note: isAllCurrencies ? null : compareTransactionAmounts(average, previousAverage, true),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} expenses`,
       icon: BarChart3,
     },
   ];
@@ -189,6 +210,24 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
           <p className={styles.subtitle}>All your transactions in one place.</p>
         </div>
         <div className={styles.controls}>
+          {showCurrencySwitcher ? (
+            <div className={styles.currencySwitch} role="group" aria-label="Currency switcher">
+              {[...p.currencies!, 'ALL'].map((option) => {
+                const active = selectedScope === option;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    className={active ? styles.active : undefined}
+                    aria-pressed={active}
+                    onClick={() => p.onCurrencyChange!(option)}
+                  >
+                    {option === 'ALL' ? 'All' : option}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           <SearchField
             className={styles.search}
             accessibilityLabel="Search transactions"
@@ -220,6 +259,12 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
           />
         </div>
       </header>
+      {p.currencyNote && (
+        <p role="status" className={styles.currencyNotice}>
+          <Info size={16} aria-hidden="true" />
+          <span>{p.currencyNote}</span>
+        </p>
+      )}
       <section className={styles.metrics} aria-label="Transaction totals">
         {metrics.map(({ label, value, note, fallback, icon: Icon }) => (
           <div className={styles.metric} key={label}>
