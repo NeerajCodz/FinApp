@@ -851,7 +851,7 @@ html[data-theme='dark'] .shiki span {
     transition: transform 160ms ease;
   }
 
-  body.nav-open .sidebar {
+  .sidebar[data-open='true'] {
     transform: none;
   }
 

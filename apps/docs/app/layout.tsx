@@ -7,7 +7,7 @@ import './docs.css';
 import { THEME_SCRIPT, themeCss } from '@/lib/theme';
 import { navigation } from '@/lib/content';
 import { DocsHeader } from '@/components/DocsHeader';
-import { Sidebar } from '@/components/Sidebar';
+import { DocsNavProvider, Sidebar } from '@/components/Sidebar';
 
 export const metadata: Metadata = {
   title: { default: 'FinApp Docs', template: '%s · FinApp Docs' },
@@ -41,13 +41,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a className="skip" href="#content">
           Skip to content
         </a>
-        <DocsHeader />
-        <div className="shell">
-          <Sidebar nav={nav} />
-          <main id="content" className="main">
-            {children}
-          </main>
-        </div>
+        <DocsNavProvider>
+          <DocsHeader />
+          <div className="shell">
+            <Sidebar nav={nav} />
+            <main id="content" className="main">
+              {children}
+            </main>
+          </div>
+        </DocsNavProvider>
         <Analytics />
         <SpeedInsights />
       </body>
