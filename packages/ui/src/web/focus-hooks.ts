@@ -400,6 +400,8 @@ export function usePopoverDismiss({
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  const hasOnClose = Boolean(onClose);
+
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const popoverElement = popoverRef.current;
@@ -407,13 +409,13 @@ export function usePopoverDismiss({
 
     return attachPopoverDismiss({
       popoverElement,
-      onClose: onClose ? () => onCloseRef.current?.() : undefined,
+      onClose: hasOnClose ? () => onCloseRef.current?.() : undefined,
       triggerElement: triggerRef?.current ?? null,
       role,
       autoFocus,
       ignoreTriggerOutsideClick,
     });
-  }, [open, popoverRef, triggerRef, role, autoFocus, ignoreTriggerOutsideClick, Boolean(onClose)]);
+  }, [open, popoverRef, triggerRef, role, autoFocus, ignoreTriggerOutsideClick, hasOnClose]);
 }
 
 export function getVisibleMenuItems(

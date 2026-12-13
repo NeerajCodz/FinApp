@@ -45,6 +45,7 @@ export function useDialogFocus({
 
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const returnFocusElement = returnFocusRef?.current ?? null;
     const previousOverflow = lockBodyScroll ? document.body.style.overflow : null;
     if (lockBodyScroll) {
       document.body.style.overflow = 'hidden';
@@ -103,7 +104,7 @@ export function useDialogFocus({
       if (lockBodyScroll && previousOverflow !== null) {
         document.body.style.overflow = previousOverflow;
       }
-      const restoreTarget = returnFocusRef?.current ?? previousFocus;
+      const restoreTarget = returnFocusElement ?? previousFocus;
       restoreTarget?.focus();
     };
   }, [containerRef, initialFocus, initialFocusRef, lockBodyScroll, open, returnFocusRef]);

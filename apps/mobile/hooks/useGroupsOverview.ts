@@ -73,9 +73,12 @@ export function useGroupsOverview() {
   const [rangeStates, setRangeStates] = React.useState<Record<string, RangeStatus>>({});
   const rangeEndAt = React.useMemo(() => Date.now() + 1, []);
   const activeGroups = groupsState.data;
-  const targetKey = activeGroups
-    .map((group) => `${recordId(group)}:${group.cloudId ?? group._id ?? ''}`)
-    .join('|');
+  const targetKey = JSON.stringify(
+    activeGroups.map((group) => ({
+      id: recordId(group),
+      synced: Boolean(group.cloudId || group._id),
+    })),
+  );
 
   React.useEffect(() => {
     if (!userId) {
@@ -83,10 +86,7 @@ export function useGroupsOverview() {
       return;
     }
     let active = true;
-    const targets = activeGroups.map((group) => ({
-      id: recordId(group),
-      synced: Boolean(group.cloudId || group._id),
-    }));
+    const targets = JSON.parse(targetKey) as { id: string; synced: boolean }[];
     setRangeStates((current) =>
       Object.fromEntries(targets.map(({ id }) => [id, current[id] ?? 'loading'])),
     );

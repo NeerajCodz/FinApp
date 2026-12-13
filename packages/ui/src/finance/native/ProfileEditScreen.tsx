@@ -468,7 +468,7 @@ export function ProfileEditScreen({
   const twoColumn = width >= 900;
 
   React.useEffect(() => {
-    if (draft?.avatar.kind === 'preset') setGender(draft.avatar.gender);
+    if (editor.baseline?.avatar.kind === 'preset') setGender(editor.baseline.avatar.gender);
     // Follow the saved avatar only when the editor first loads.
   }, [editor.baseline]);
 

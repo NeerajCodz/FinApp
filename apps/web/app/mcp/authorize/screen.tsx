@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useConvexAuth, useAuthToken } from '@convex-dev/auth/react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
@@ -55,6 +55,7 @@ export function McpAuthorizeScreen() {
   const [selectedScopes, setSelectedScopes] = useState<string[]>(['finapp:read']);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [loginUrl, setLoginUrl] = useState('/mcp/login');
   const profile = useQuery(api.mcpOAuth.currentUser, isAuthenticated ? {} : 'skip');
   const registeredClient = useQuery(
     api.mcpOAuth.client,
@@ -63,6 +64,8 @@ export function McpAuthorizeScreen() {
   const createCode = useMutation(api.mcpOAuth.createAuthorizationCode);
 
   useEffect(() => {
+    const next = `${window.location.pathname}${window.location.search}`;
+    setLoginUrl(`/mcp/login?next=${encodeURIComponent(next)}`);
     const params = new URLSearchParams(window.location.search);
     setRequestChecked(true);
     const rawScopes = (params.get('scope') ?? 'finapp:read').split(/\s+/).filter(Boolean);
@@ -89,12 +92,6 @@ export function McpAuthorizeScreen() {
     setRequest(nextRequest);
     setSelectedScopes(['finapp:read']);
   }, []);
-
-  const loginUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '/mcp/login';
-    const next = `${window.location.pathname}${window.location.search}`;
-    return `/mcp/login?next=${encodeURIComponent(next)}`;
-  }, [request]);
 
   async function authorize() {
     if (

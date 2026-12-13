@@ -161,11 +161,15 @@ export default function TransactionsPage() {
       },
     ];
   });
-  const selectableIds = new Set(
+  const selectableIdsKey = JSON.stringify(
     items.flatMap((item) => {
       const record = transactions.find((candidate) => idOf(candidate) === item.id);
       return record?.ownerId === userId && record.groupId === undefined ? [item.id] : [];
     }),
+  );
+  const selectableIds = React.useMemo(
+    () => new Set<string>(JSON.parse(selectableIdsKey) as string[]),
+    [selectableIdsKey],
   );
   React.useEffect(() => {
     setSelectedIds((current) => {

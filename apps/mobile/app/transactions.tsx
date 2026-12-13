@@ -94,13 +94,17 @@ export default function TransactionsRoute() {
         .toLocaleLowerCase()
         .includes(query.trim().toLocaleLowerCase()),
   );
-  const selectableIds = new Set(
+  const selectableIdsKey = JSON.stringify(
     items.flatMap((item) => {
       const record = records.find(
         (candidate) => String(candidate.id ?? candidate._id ?? candidate.cloudId ?? '') === item.id,
       );
       return record?.ownerId === userId && record.groupId === undefined ? [item.id] : [];
     }),
+  );
+  const selectableIds = React.useMemo(
+    () => new Set<string>(JSON.parse(selectableIdsKey) as string[]),
+    [selectableIdsKey],
   );
   React.useEffect(() => {
     setSelectedIds((current) => {
