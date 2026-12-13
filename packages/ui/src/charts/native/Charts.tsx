@@ -16,6 +16,7 @@ import Svg, {
   Stop,
   Text as SvgText,
 } from 'react-native-svg';
+import { contrastForeground } from '../../tokens';
 import { useTheme } from '../../native/ThemeProvider';
 import {
   areaPath,
@@ -1007,14 +1008,16 @@ export function SegmentedBar({
         .map((p) => `${p.label} ${Math.round((Math.max(0, p.value) / (total || 1)) * 100)}%`)
         .join(', ')}
     >
-      {parts.map((part, index) =>
-        part.value > 0 ? (
+      {parts.map((part, index) => {
+        if (part.value <= 0) return null;
+        const fill = part.color ?? seriesColor(index, colors.dark);
+        return (
           <View
             key={part.label}
             style={{
               flexGrow: part.value,
               borderRadius: tall ? 4 : 999,
-              backgroundColor: part.color ?? seriesColor(index, colors.dark),
+              backgroundColor: fill,
               justifyContent: 'center',
               paddingLeft: 6,
             }}
@@ -1022,15 +1025,15 @@ export function SegmentedBar({
             {tall && part.value / (total || 1) >= 0.12 ? (
               <Text
                 style={{
-                  color: '#0b0b0b', // theme-exempt: label inside a coloured fill
+                  color: contrastForeground(fill),
                   fontSize: 11,
                   fontWeight: '700',
                 }}
               >{`${Math.round((part.value / (total || 1)) * 100)}%`}</Text>
             ) : null}
           </View>
-        ) : null,
-      )}
+        );
+      })}
     </View>
   );
 }

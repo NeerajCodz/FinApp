@@ -550,7 +550,7 @@
 }
 
 .finapp-search-field__input::placeholder {
-  color: var(--finapp-foreground-disabled);
+  color: var(--finapp-foreground-subtle);
   opacity: 1;
 }
 
