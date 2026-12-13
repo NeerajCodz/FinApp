@@ -328,7 +328,7 @@ export default function RecurringDetailPage() {
         onToggle={() => void toggle()}
         onUpdate={update}
         onRecord={record}
-        onOpenTransaction={(txId) => router.push(`/transactions/${encodeURIComponent(txId)}`)}
+        onOpenTransaction={(txId) => router.push(`/transaction/${encodeURIComponent(txId)}`)}
       />
       {rule && (
         <div style={{ marginTop: 16 }}>

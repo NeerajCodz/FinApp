@@ -342,7 +342,7 @@ export default function RecurringDetailScreen() {
         onUpdate={update}
         onRecord={record}
         onOpenTransaction={(txId) =>
-          router.push(`/transactions/${encodeURIComponent(txId)}` as never)
+          router.push(`/transaction/${encodeURIComponent(txId)}` as never)
         }
       />
       {rule && (
