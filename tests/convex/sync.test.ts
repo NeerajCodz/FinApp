@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
+import { detail as accountDetail, list as accountList } from '../../convex/accounts/queries';
 import { bootstrapSection } from '../../convex/sync/queries';
 import schema from '../../convex/schema';
 
@@ -1291,5 +1292,161 @@ describe('authenticated local-first sync contract', () => {
     expect(readsByTable.get('accounts')).toBe(5);
     const totalReads = [...readsByTable.values()].reduce((sum, n) => sum + n, 0);
     expect(totalReads).toBeLessThan(25);
+  });
+
+  it('keeps accounts.queries.list O(accounts) and accounts.queries.detail capped at <= 102 document reads at 5,000 transactions', async () => {
+    const { t, userId } = await makeAuthenticatedUser();
+    const accountIds = await t.run(async (ctx) => {
+      const ids = [];
+      for (let i = 0; i < 5; i += 1) {
+        ids.push(
+          await ctx.db.insert('accounts', {
+            ownerId: userId,
+            name: `Account ${i}`,
+            type: 'bank',
+            currency: 'INR',
+            openingBalanceMinor: 100_000n,
+            balanceMinor: 100_000n + BigInt(i) * 1_000n,
+            isIncludedInTotal: true,
+            createdAt: 100 + i,
+            updatedAt: 100 + i,
+          }),
+        );
+      }
+      await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Archived Account',
+        type: 'cash',
+        currency: 'INR',
+        openingBalanceMinor: 50_000n,
+        balanceMinor: 50_000n,
+        isIncludedInTotal: true,
+        archivedAt: 500,
+        createdAt: 200,
+        updatedAt: 200,
+      });
+      for (let i = 0; i < 5_000; i += 1) {
+        const isIncomingTransfer = i % 5 === 1;
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: ids[i % ids.length]!,
+          ...(isIncomingTransfer ? { transferAccountId: String(ids[0]!) } : {}),
+          type: isIncomingTransfer ? 'transfer' : 'expense',
+          amountMinor: 100n,
+          currency: 'INR',
+          title: `Tx ${i}`,
+          occurredAt: 1_000 + i,
+          status: 'posted',
+          createdAt: 1_000 + i,
+          updatedAt: 1_000 + i,
+        });
+      }
+      return ids;
+    });
+
+    const measureReads = async <T>(
+      runHandler: (instrumentedCtx: unknown) => Promise<T>,
+    ): Promise<{ result: T; readsByTable: Map<string, number>; totalReads: number }> => {
+      const readsByTable = new Map<string, number>();
+      const bump = (table: string, count: number) =>
+        readsByTable.set(table, (readsByTable.get(table) ?? 0) + count);
+
+      const result = await t.run(async (ctx) => {
+        const wrapQuery = (table: string, q: unknown): unknown =>
+          new Proxy(q as object, {
+            get(target, prop, receiver) {
+              const value = Reflect.get(target, prop, receiver);
+              if (typeof value !== 'function') return value;
+              if (prop === 'collect' || prop === 'take') {
+                return async (...args: unknown[]) => {
+                  const rows = (await value.apply(target, args)) as unknown[];
+                  bump(table, rows.length);
+                  return rows;
+                };
+              }
+              if (prop === 'paginate') {
+                return async (...args: unknown[]) => {
+                  const pageResult = (await value.apply(target, args)) as { page: unknown[] };
+                  bump(table, pageResult.page.length);
+                  return pageResult;
+                };
+              }
+              if (prop === 'unique' || prop === 'first') {
+                return async (...args: unknown[]) => {
+                  const row = await value.apply(target, args);
+                  if (row !== null) bump(table, 1);
+                  return row;
+                };
+              }
+              return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
+            },
+          });
+
+        const instrumentedDb = new Proxy(ctx.db, {
+          get(target, prop, receiver) {
+            if (prop === 'query') {
+              return (table: string) => wrapQuery(table, target.query(table as never));
+            }
+            if (prop === 'get') {
+              return async (id: unknown) => {
+                const row = await target.get(id as never);
+                if (row !== null) bump('_get', 1);
+                return row;
+              };
+            }
+            return Reflect.get(target, prop, receiver);
+          },
+        });
+
+        const instrumentedCtx = {
+          ...ctx,
+          db: instrumentedDb,
+          auth: {
+            getUserIdentity: async () => ({
+              subject: 'sync-contract-user',
+              email: 'sync@example.com',
+              name: 'Sync User',
+            }),
+          },
+        };
+
+        return runHandler(instrumentedCtx);
+      });
+
+      const totalReads = [...readsByTable.values()].reduce((sum, n) => sum + n, 0);
+      return { result, readsByTable, totalReads };
+    };
+
+    const listHandler = (
+      accountList as unknown as {
+        _handler: (
+          c: unknown,
+          args: Record<string, never>,
+        ) => Promise<Array<{ id: string; balanceMinor: bigint }>>;
+      }
+    )._handler;
+    const listMeasurement = await measureReads((c) => listHandler(c, {}));
+    expect(listMeasurement.result).toHaveLength(accountIds.length);
+    expect(listMeasurement.readsByTable.get('transactions') ?? 0).toBe(0);
+    expect(listMeasurement.readsByTable.get('accounts')).toBe(accountIds.length);
+    expect(listMeasurement.totalReads).toBe(1 + accountIds.length);
+
+    const detailHandler = (
+      accountDetail as unknown as {
+        _handler: (
+          c: unknown,
+          args: { accountId: (typeof accountIds)[number] },
+        ) => Promise<{ balanceMinor: bigint; transactions: Array<{ _id: string }> } | null>;
+      }
+    )._handler;
+    const detailMeasurement = await measureReads((c) =>
+      detailHandler(c, { accountId: accountIds[0]! }),
+    );
+    expect(detailMeasurement.result).not.toBeNull();
+    expect(detailMeasurement.result!.balanceMinor).toBe(100_000n);
+    expect(detailMeasurement.result!.transactions).toHaveLength(50);
+    expect(detailMeasurement.readsByTable.get('accounts') ?? 0).toBe(0);
+    expect(detailMeasurement.readsByTable.get('transactions')).toBeLessThanOrEqual(100);
+    expect(detailMeasurement.totalReads).toBeLessThanOrEqual(102);
   });
 });

@@ -1,5 +1,5 @@
 import type { Doc, Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 
 export type BalanceAffectingTransaction = {
   ownerId?: Id<'users'>;
@@ -91,7 +91,7 @@ export async function applyTransactionBalanceDelta(
 }
 
 export async function computeAccountBalanceMinor(
-  ctx: Pick<MutationCtx, 'db'>,
+  ctx: Pick<QueryCtx, 'db'>,
   account: Pick<Doc<'accounts'>, '_id' | 'ownerId' | 'openingBalanceMinor'>,
 ): Promise<bigint> {
   const [sourceTransactions, transferTransactions] = await Promise.all([

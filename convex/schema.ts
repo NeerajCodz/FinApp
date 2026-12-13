@@ -254,6 +254,20 @@ export default defineSchema({
     .index('by_transferAccountId', ['transferAccountId'])
     .index('by_account_deletedAt_groupId', ['accountId', 'deletedAt', 'groupId'])
     .index('by_transferAccountId_deletedAt_groupId', ['transferAccountId', 'deletedAt', 'groupId'])
+    .index('by_owner_account_deletedAt_status_occurredAt', [
+      'ownerId',
+      'accountId',
+      'deletedAt',
+      'status',
+      'occurredAt',
+    ])
+    .index('by_owner_transferAccountId_deletedAt_status_occurredAt', [
+      'ownerId',
+      'transferAccountId',
+      'deletedAt',
+      'status',
+      'occurredAt',
+    ])
     .index('by_group_occurredAt', ['groupId', 'occurredAt'])
     .index('by_clientId', ['clientId']),
   transactionTags: defineTable({ transactionId: v.id('transactions'), tag: v.string() }).index(

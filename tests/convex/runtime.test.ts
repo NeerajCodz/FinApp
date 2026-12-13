@@ -1721,6 +1721,331 @@ describe('Convex public runtime functions', () => {
     ).rejects.toThrow('INVALID_GOAL');
   });
 
+  it('falls back to computeAccountBalanceMinor for legacy accounts with unset balanceMinor', async () => {
+    const t = convexTest(schema, modules);
+    const userId = await t.run((ctx) =>
+      ctx.db.insert('users', {
+        emailVerificationTime: 1,
+        identityId: identity.subject,
+        email: identity.email,
+        name: identity.name,
+        defaultCurrency: 'INR',
+      }),
+    );
+    const { checkingId, savingsId, archivedId } = await t.run(async (ctx) => {
+      const checking = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy Checking',
+        type: 'bank',
+        currency: 'INR',
+        openingBalanceMinor: 10_000n,
+        isIncludedInTotal: true,
+        createdAt: 100,
+        updatedAt: 100,
+      });
+      const savings = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy Savings',
+        type: 'bank',
+        currency: 'INR',
+        openingBalanceMinor: 5_000n,
+        isIncludedInTotal: true,
+        createdAt: 101,
+        updatedAt: 101,
+      });
+      const archived = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy Archived',
+        type: 'cash',
+        currency: 'INR',
+        openingBalanceMinor: 9_999n,
+        isIncludedInTotal: true,
+        archivedAt: 500,
+        createdAt: 102,
+        updatedAt: 102,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: checking,
+        type: 'expense',
+        amountMinor: 2_000n,
+        currency: 'INR',
+        title: 'Expense',
+        occurredAt: 1_000,
+        status: 'posted',
+        createdAt: 1_000,
+        updatedAt: 1_000,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: checking,
+        type: 'income',
+        amountMinor: 5_000n,
+        currency: 'INR',
+        title: 'Income',
+        occurredAt: 1_001,
+        status: 'posted',
+        createdAt: 1_001,
+        updatedAt: 1_001,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: checking,
+        transferAccountId: String(savings),
+        type: 'transfer',
+        amountMinor: 1_500n,
+        currency: 'INR',
+        title: 'Transfer to Savings',
+        occurredAt: 1_002,
+        status: 'posted',
+        createdAt: 1_002,
+        updatedAt: 1_002,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: checking,
+        type: 'expense',
+        amountMinor: 2_400n,
+        accountAmountMinor: 800n,
+        currency: 'INR',
+        title: 'Group Share Expense',
+        occurredAt: 1_003,
+        status: 'posted',
+        createdAt: 1_003,
+        updatedAt: 1_003,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: checking,
+        type: 'expense',
+        amountMinor: 999n,
+        currency: 'INR',
+        title: 'Pending',
+        occurredAt: 1_004,
+        status: 'pending',
+        createdAt: 1_004,
+        updatedAt: 1_004,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: checking,
+        type: 'expense',
+        amountMinor: 888n,
+        currency: 'INR',
+        title: 'Voided',
+        occurredAt: 1_005,
+        status: 'voided',
+        createdAt: 1_005,
+        updatedAt: 1_005,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: checking,
+        type: 'expense',
+        amountMinor: 777n,
+        currency: 'INR',
+        title: 'Deleted',
+        occurredAt: 1_006,
+        status: 'posted',
+        deletedAt: 2_000,
+        createdAt: 1_006,
+        updatedAt: 1_006,
+      });
+      return { checkingId: checking, savingsId: savings, archivedId: archived };
+    });
+
+    const owner = t.withIdentity(identity);
+    const listed = await owner.query(api.accounts.queries.list, {});
+    expect(listed).toHaveLength(2);
+    expect(listed).toMatchObject([
+      { id: checkingId, balanceMinor: 10_700n },
+      { id: savingsId, balanceMinor: 6_500n },
+    ]);
+
+    const checkingDetail = await owner.query(api.accounts.queries.detail, {
+      accountId: checkingId,
+    });
+    expect(checkingDetail?.balanceMinor).toBe(10_700n);
+    expect(checkingDetail?.transactions.map((tx) => tx.title)).toEqual([
+      'Group Share Expense',
+      'Transfer to Savings',
+      'Income',
+      'Expense',
+    ]);
+
+    const savingsDetail = await owner.query(api.accounts.queries.detail, {
+      accountId: savingsId,
+    });
+    expect(savingsDetail?.balanceMinor).toBe(6_500n);
+    expect(savingsDetail?.transactions.map((tx) => tx.title)).toEqual(['Transfer to Savings']);
+
+    await expect(
+      owner.query(api.accounts.queries.detail, { accountId: archivedId }),
+    ).resolves.toBeNull();
+  });
+
+  it('deduplicates self-transfers, preserves occurredAt and _creationTime order, and caps detail at 50 rows', async () => {
+    const t = convexTest(schema, modules);
+    const userId = await t.run((ctx) =>
+      ctx.db.insert('users', {
+        emailVerificationTime: 1,
+        identityId: identity.subject,
+        email: identity.email,
+        name: identity.name,
+        defaultCurrency: 'INR',
+      }),
+    );
+    const { primaryId, tieSourceFirst, tieTransferSecond, tieSelfTransferThird } = await t.run(
+      async (ctx) => {
+        const primary = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Primary',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 50_000n,
+          balanceMinor: 50_000n,
+          isIncludedInTotal: true,
+          createdAt: 100,
+          updatedAt: 100,
+        });
+        const secondary = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Secondary',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 50_000n,
+          balanceMinor: 50_000n,
+          isIncludedInTotal: true,
+          createdAt: 101,
+          updatedAt: 101,
+        });
+        for (let i = 0; i < 60; i += 1) {
+          await ctx.db.insert('transactions', {
+            ownerId: userId,
+            accountId: primary,
+            type: 'expense',
+            amountMinor: 100n,
+            currency: 'INR',
+            title: `Source ${i}`,
+            occurredAt: 1_000 + i,
+            status: 'posted',
+            createdAt: 1_000 + i,
+            updatedAt: 1_000 + i,
+          });
+        }
+        for (let i = 0; i < 60; i += 1) {
+          await ctx.db.insert('transactions', {
+            ownerId: userId,
+            accountId: secondary,
+            transferAccountId: String(primary),
+            type: 'transfer',
+            amountMinor: 200n,
+            currency: 'INR',
+            title: `Incoming ${i}`,
+            occurredAt: 1_010 + i,
+            status: 'posted',
+            createdAt: 1_010 + i,
+            updatedAt: 1_010 + i,
+          });
+        }
+        const firstTie = await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: primary,
+          type: 'expense',
+          amountMinor: 10n,
+          currency: 'INR',
+          title: 'Tie Source First',
+          occurredAt: 5_000,
+          status: 'posted',
+          createdAt: 5_000,
+          updatedAt: 5_000,
+        });
+        const secondTie = await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: secondary,
+          transferAccountId: String(primary),
+          type: 'transfer',
+          amountMinor: 20n,
+          currency: 'INR',
+          title: 'Tie Transfer Second',
+          occurredAt: 5_000,
+          status: 'posted',
+          createdAt: 5_000,
+          updatedAt: 5_000,
+        });
+        const thirdTie = await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: primary,
+          transferAccountId: String(primary),
+          type: 'transfer',
+          amountMinor: 30n,
+          currency: 'INR',
+          title: 'Tie Self Transfer Third',
+          occurredAt: 5_000,
+          status: 'posted',
+          createdAt: 5_000,
+          updatedAt: 5_000,
+        });
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: primary,
+          type: 'expense',
+          amountMinor: 99n,
+          currency: 'INR',
+          title: 'Ignored Deleted',
+          occurredAt: 9_999,
+          status: 'posted',
+          deletedAt: 10_000,
+          createdAt: 9_999,
+          updatedAt: 9_999,
+        });
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: primary,
+          type: 'expense',
+          amountMinor: 99n,
+          currency: 'INR',
+          title: 'Ignored Pending',
+          occurredAt: 9_999,
+          status: 'pending',
+          createdAt: 9_999,
+          updatedAt: 9_999,
+        });
+        return {
+          primaryId: primary,
+          tieSourceFirst: firstTie,
+          tieTransferSecond: secondTie,
+          tieSelfTransferThird: thirdTie,
+        };
+      },
+    );
+
+    const owner = t.withIdentity(identity);
+    const detail = await owner.query(api.accounts.queries.detail, { accountId: primaryId });
+    expect(detail).not.toBeNull();
+    expect(detail!.balanceMinor).toBe(50_000n);
+    expect(detail!.transactions).toHaveLength(50);
+    expect(detail!.transactions.slice(0, 3).map((tx) => tx._id)).toEqual([
+      tieSelfTransferThird,
+      tieTransferSecond,
+      tieSourceFirst,
+    ]);
+    expect(detail!.transactions.filter((tx) => tx._id === tieSelfTransferThird)).toHaveLength(1);
+    expect(
+      detail!.transactions.some(
+        (tx) => tx.title === 'Ignored Deleted' || tx.title === 'Ignored Pending',
+      ),
+    ).toBe(false);
+    for (let i = 1; i < detail!.transactions.length; i += 1) {
+      const prev = detail!.transactions[i - 1]!;
+      const curr = detail!.transactions[i]!;
+      expect(
+        prev.occurredAt > curr.occurredAt ||
+          (prev.occurredAt === curr.occurredAt && prev._creationTime >= curr._creationTime),
+      ).toBe(true);
+    }
+  });
+
   it('rejects mutation attempts without an authenticated identity', async () => {
     const t = convexTest(schema, modules);
     await expect(
