@@ -97,8 +97,8 @@ describe('MCP OAuth authorization code exchange', () => {
       expect.objectContaining({ _id: grant.grantId, revokedAt: expect.any(Number) }),
     ]);
     await expect(
-      fixture.owner.query(api.mcpOAuth.activeGrant, { grantId: grant.grantId }),
-    ).resolves.toBe(false);
+      fixture.owner.query(api.mcpOAuth.accessPolicy, { grantId: grant.grantId }),
+    ).resolves.toBeNull();
   });
 
   it('does not consume the code when a well-formed verifier fails PKCE', async () => {
@@ -316,15 +316,14 @@ describe('MCP OAuth authorization code exchange', () => {
       await fixture.owner.query(api.mcpOAuth.client, { clientId: client.clientId }),
     ).toBeNull();
     expect(await fixture.owner.query(api.mcpOAuth.listMyClients, {})).toEqual([]);
-    expect(await fixture.owner.query(api.mcpOAuth.activeGrant, { grantId: targetGrantId })).toBe(
-      false,
-    );
     await expect(
-      fixture.t.query(internal.mcpOAuth.refreshTokenScopes, {
+      fixture.t.mutation(internal.mcpOAuth.refreshAccessGrant, {
         refreshToken,
         clientId: client.clientId,
+        clientSecret: client.clientSecret,
+        authTransport: 'basic',
       }),
-    ).rejects.toThrow('INVALID_GRANT');
+    ).rejects.toThrow('INVALID_CLIENT');
     await expect(
       fixture.owner.query(api.mcpOAuth.accessPolicy, { grantId: targetGrantId }),
     ).resolves.toBeNull();

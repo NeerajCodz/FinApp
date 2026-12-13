@@ -425,53 +425,6 @@ export const listGroupMessages = query({
   },
 });
 
-export const listFriends = query({
-  args: {
-    side: v.union(v.literal('low'), v.literal('high')),
-    paginationOpts: paginationOptsValidator,
-  },
-  handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
-    const page =
-      args.side === 'low'
-        ? await ctx.db
-            .query('friendships')
-            .withIndex('by_low', (index) => index.eq('userLowId', user._id))
-            .paginate(args.paginationOpts)
-        : await ctx.db
-            .query('friendships')
-            .withIndex('by_high', (index) => index.eq('userHighId', user._id))
-            .paginate(args.paginationOpts);
-    const friendIds = page.page.map((row) =>
-      args.side === 'low' ? row.userHighId : row.userLowId,
-    );
-    const friends = await Promise.all(friendIds.map((id) => ctx.db.get(id)));
-    return {
-      items: friends.flatMap((friend) =>
-        friend && friend.deletedAt === undefined
-          ? [
-              {
-                id: friend._id,
-                username: friend.username,
-                displayName: friend.displayName ?? friend.name ?? 'Finapp user',
-              },
-            ]
-          : [],
-      ),
-      nextCursor: page.isDone ? null : page.continueCursor,
-      isDone: page.isDone,
-    };
-  },
-});
-
 export const listFriendRequests = query({
   args: {
     direction: v.union(v.literal('incoming'), v.literal('outgoing')),
@@ -699,91 +652,7 @@ export const searchPeople = query({
     return visible;
   },
 });
-export const analyticsPreview = query({
-  args: {
-    startAt: v.number(),
-    endAt: v.number(),
-    previousStartAt: v.number(),
-    paginationOpts: paginationOptsValidator,
-  },
-  handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isFinite(args.startAt) ||
-      !Number.isFinite(args.endAt) ||
-      !Number.isFinite(args.previousStartAt) ||
-      args.endAt <= args.startAt ||
-      args.startAt <= args.previousStartAt ||
-      args.endAt - args.startAt > 366 * 86_400_000 ||
-      args.endAt - args.previousStartAt > 732 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_FILTERS');
-    }
-    const page = await ctx.db
-      .query('transactions')
-      .withIndex('by_owner_occurredAt', (index) =>
-        index
-          .eq('ownerId', user._id)
-          .gte('occurredAt', args.previousStartAt)
-          .lt('occurredAt', args.endAt),
-      )
-      .order('desc')
-      .paginate(args.paginationOpts);
-    const accountIds = [
-      ...new Set(
-        page.page.flatMap((transaction) => (transaction.accountId ? [transaction.accountId] : [])),
-      ),
-    ];
-    const accounts = await Promise.all(accountIds.map((accountId) => ctx.db.get(accountId)));
-    const includedAccounts = new Set(
-      accounts
-        .filter((account) => account?.includeInAnalytics !== false)
-        .map((account) => String(account?._id)),
-    );
-    let currentIncomeMinor = 0n;
-    let currentSpentMinor = 0n;
-    let previousIncomeMinor = 0n;
-    let previousSpentMinor = 0n;
-    for (const transaction of page.page) {
-      if (
-        transaction.deletedAt !== undefined ||
-        transaction.status !== 'posted' ||
-        transaction.currency !== user.defaultCurrency ||
-        !includedAccounts.has(String(transaction.accountId))
-      ) {
-        continue;
-      }
-      const current = transaction.occurredAt >= args.startAt;
-      if (transaction.type === 'income') {
-        if (current) currentIncomeMinor += transaction.amountMinor;
-        else previousIncomeMinor += transaction.amountMinor;
-      } else if (transaction.type === 'expense' || transaction.type === 'refund') {
-        const spending =
-          transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor;
-        if (current) currentSpentMinor += spending;
-        else previousSpentMinor += spending;
-      }
-    }
-    return {
-      currency: user.defaultCurrency,
-      currentIncomeMinor,
-      currentSpentMinor,
-      previousIncomeMinor,
-      previousSpentMinor,
-      recordsRead: page.page.length,
-      partial: !page.isDone,
-      nextCursor: page.isDone ? null : page.continueCursor,
-      isDone: page.isDone,
-      previousStartAt: args.previousStartAt,
-      startAt: args.startAt,
-      endAt: args.endAt,
-    };
-  },
-});
+
 export const listGroupMembers = query({
   args: { groupId: v.id('groups'), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {

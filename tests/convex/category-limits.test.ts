@@ -262,14 +262,15 @@ describe('category limits', () => {
         paginationOpts,
       }),
     ).toMatchObject({ spentMinor: 5000n, incomeMinor: 5000n });
+    const week = 7 * 86_400_000;
     expect(
-      await owner.as.query(api.mcp.analyticsPreview, {
-        previousStartAt: now - 2,
+      await owner.as.query(api.analytics.queries.summary, {
+        period: 'week',
+        previousStartAt: now - week - 1,
         startAt: now - 1,
-        endAt: now + 1,
-        paginationOpts,
+        endAt: now - 1 + week,
       }),
-    ).toMatchObject({ currentSpentMinor: 5000n, currentIncomeMinor: 5000n });
+    ).toMatchObject({ spentMinor: 5000n, incomeMinor: 5000n });
   });
 
   it('sets, edits and removes a limit with its alert level', async () => {
