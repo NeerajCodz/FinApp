@@ -29,6 +29,7 @@
     "compose:up": "docker compose up --build",
     "compose:down": "docker compose down",
     "compose:config": "docker compose config",
+    "docker:check": "node scripts/check-docker-workspaces.mjs",
     "typecheck:mobile": "bun run --cwd apps/mobile typecheck",
     "typecheck:web": "bun run --cwd apps/web typecheck",
     "typecheck:admin": "bun run --cwd apps/admin typecheck",
