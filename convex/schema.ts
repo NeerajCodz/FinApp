@@ -1107,7 +1107,7 @@ export default defineSchema({
     .index('by_refresh_hash', ['refreshTokenHash'])
     .index('by_previous_refresh_hash', ['previousRefreshTokenHash'])
     .index('by_user_createdAt', ['userId', 'createdAt'])
-    .index('by_app', ['appId']),
+    .index('by_app_revokedAt_user', ['appId', 'revokedAt', 'userId']),
   /** Token buckets for API rate limiting, one per credential. */
   apiRateLimits: defineTable({
     key: v.string(),
