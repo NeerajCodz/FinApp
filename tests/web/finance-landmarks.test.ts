@@ -98,7 +98,7 @@ describe('finance landmark invariants', () => {
       'apps/web/components/finance/AccountNotices.tsx',
       'apps/web/components/feedback/RouteStatus.tsx',
       'apps/web/app/providers.tsx',
-      'apps/web/app/group/invite/page.tsx',
+      'apps/web/app/group/invite/screen.tsx',
     ];
     for (const rel of files) {
       const source = readFileSync(join(repoRoot, rel), 'utf8');
