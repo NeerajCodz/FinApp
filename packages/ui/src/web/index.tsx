@@ -124,9 +124,12 @@ export type { ThemeTokens } from '../tokens';
 export { Tooltip, type TooltipPlacement, type TooltipProps } from './Tooltip';
 export {
   AvatarStack,
+  CardListSkeleton,
+  DashboardSkeleton,
   HeroCard,
   IconTile,
   ListSkeleton,
+  ShellSkeleton,
   Sparkline,
   StatTile,
   StatusPill,

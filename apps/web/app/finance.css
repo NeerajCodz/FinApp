@@ -2252,6 +2252,24 @@
   display: grid;
   gap: 9px;
 }
+.finance-home-banners {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.finance-home-status-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  padding: 8px 14px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 12px;
+  background: var(--finapp-card);
+  color: var(--finapp-foreground-muted);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
 .finance-home-shortcuts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

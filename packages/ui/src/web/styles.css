@@ -1035,6 +1035,13 @@
   animation: finapp-shimmer 1.5s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .finapp-skeleton {
+    animation: none;
+    background: var(--finapp-surface-raised);
+  }
+}
+
 .finapp-empty {
   display: flex;
   min-height: 16rem;

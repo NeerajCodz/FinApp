@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
-import { Button, Card, Typography, useTheme } from '@finapp/ui/web';
+import { Button, Card, CardListSkeleton, ListSkeleton, Typography, useTheme } from '@finapp/ui/web';
 import {
   AnalyticsChartPanel,
   AnalyticsFilters,
@@ -811,7 +811,7 @@ export default function AnalyticsPage() {
       </div>
 
       {loading ? (
-        <Typography variant="heading">Loading analytics…</Typography>
+        <CardListSkeleton cards={3} rows={3} label="Loading analytics" />
       ) : coreError ? null : result ? (
         <>
           <AnalyticsSummary
@@ -1061,7 +1061,7 @@ export default function AnalyticsPage() {
                 </Link>
               </div>
               {categoryState.loading ? (
-                <Typography variant="small">Loading categories…</Typography>
+                <ListSkeleton rows={3} avatar={false} label="Loading categories" />
               ) : limitItems.length ? (
                 limitItems.map((item) => (
                   <Link
@@ -1104,7 +1104,7 @@ export default function AnalyticsPage() {
                 </Link>
               </div>
               {recurringState.loading ? (
-                <Typography variant="small">Loading recurring payments…</Typography>
+                <ListSkeleton rows={3} avatar={false} label="Loading recurring payments" />
               ) : recurringState.error ? (
                 <Typography variant="small" role="alert">
                   Recurring records could not be loaded.
@@ -1163,7 +1163,7 @@ export default function AnalyticsPage() {
                 </Link>
               </div>
               {groupState.loading ? (
-                <Typography variant="small">Loading groups…</Typography>
+                <ListSkeleton rows={3} avatar={false} label="Loading groups" />
               ) : groupState.error ? (
                 <Typography variant="small" role="alert">
                   Groups could not be loaded.

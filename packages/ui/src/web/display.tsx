@@ -54,16 +54,19 @@ export function Skeleton({
   width = '100%',
   height = 18,
   className,
+  decorative = false,
 }: {
   width?: number | `${number}%`;
   height?: number;
   className?: string;
+  decorative?: boolean;
 }) {
   return (
     <span
       className={['finapp-skeleton', className].filter(Boolean).join(' ')}
-      role="status"
-      aria-label="Loading"
+      role={decorative ? undefined : 'status'}
+      aria-label={decorative ? undefined : 'Loading'}
+      aria-hidden={decorative ? 'true' : undefined}
       style={{ width, height }}
     />
   );
