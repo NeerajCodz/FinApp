@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -172,18 +172,20 @@ function NotificationRow({
   onToggleRead: () => void;
   onDelete: () => void;
 }) {
+  const descriptionId = useId();
   const unread = item.readAt === undefined;
   const Icon = icons[notificationIconKind(item)];
   const kind = notificationKindLabel(item.type);
   const action = notificationAction(item);
   const time = notificationTime(item.createdAt, now);
+  const fullTimestamp = notificationTimestamp(item.createdAt);
   return (
     <li className={styles.row} data-unread={unread || undefined}>
       <button
         type="button"
         className={styles.rowMain}
+        aria-describedby={descriptionId}
         onClick={openable ? onOpen : onToggleRead}
-        aria-label={`${unread ? 'Unread. ' : ''}${kind}: ${item.title}. ${item.body}. ${notificationTimestamp(item.createdAt)}`}
       >
         <span className={styles.tile}>
           <IconTile tone={notificationTone(item)} size={44}>
@@ -195,10 +197,7 @@ function NotificationRow({
           <span className={styles.meta}>
             <span className={styles.kind}>{kind}</span>
             <span aria-hidden>·</span>
-            <time
-              dateTime={new Date(item.createdAt).toISOString()}
-              title={notificationTimestamp(item.createdAt)}
-            >
+            <time dateTime={new Date(item.createdAt).toISOString()} title={fullTimestamp}>
               {time}
             </time>
           </span>
@@ -211,6 +210,9 @@ function NotificationRow({
           ) : null}
         </span>
       </button>
+      <span id={descriptionId} className="finapp-sr-only">
+        {unread ? `Unread. ${fullTimestamp}` : fullTimestamp}
+      </span>
       {extra ? <div className={styles.extra}>{extra}</div> : null}
       <div className={styles.rowActions}>
         <button

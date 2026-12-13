@@ -204,10 +204,11 @@ export function CategoriesOverview({
                     key={item.id}
                     type="button"
                     onClick={() => onOpenCategory(item.id)}
-                    aria-label={`Open ${item.name} category`}
                   >
                     <span className={styles.categoryName}>
-                      <CategoryIcon label={item.name} icon={item.icon} />
+                      <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0 }}>
+                        <CategoryIcon label={item.name} icon={item.icon} />
+                      </span>
                       <span>
                         <strong>{item.name}</strong>
                         <small>

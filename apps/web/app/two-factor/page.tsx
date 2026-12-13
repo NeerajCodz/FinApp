@@ -8,7 +8,7 @@ import { useAuthActions } from '@convex-dev/auth/react';
 import { api } from '@convex/_generated/api';
 import { formatAuthError } from '@convex/shared/authErrors';
 import { ArrowLeft, KeyRound, Mail, Smartphone } from 'lucide-react';
-import { Button, Input, InputOTP } from '@finapp/ui/web';
+import { Button, Input, InputOTP, Label } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { pendingGroupInvitationPath } from '@/lib/authRoutes';
@@ -194,12 +194,12 @@ export default function TwoFactorPage() {
             ) : (
               <>
                 <div className="auth-field">
-                  <span className="auth-label">
+                  <Label htmlFor="two-factor-code">
                     {method === 'recovery' ? 'Recovery code' : 'Six-digit code'}
-                  </span>
+                  </Label>
                   {method === 'recovery' ? (
                     <Input
-                      aria-label="Recovery code"
+                      id="two-factor-code"
                       autoComplete="one-time-code"
                       autoCapitalize="none"
                       spellCheck={false}
@@ -209,7 +209,7 @@ export default function TwoFactorPage() {
                       onChangeText={setCode}
                     />
                   ) : (
-                    <InputOTP value={code} onChangeText={setCode} />
+                    <InputOTP id="two-factor-code" value={code} onChangeText={setCode} />
                   )}
                 </div>
                 {notice ? (

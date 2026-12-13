@@ -129,8 +129,8 @@ export default function ForgotPasswordPage() {
             ) : (
               <form method="post" onSubmit={resetPassword} noValidate className="auth-form">
                 <div className="auth-field">
-                  <span className="auth-label">Six-digit code</span>
-                  <InputOTP value={code} onChangeText={setCode} />
+                  <Label htmlFor="reset-code">Six-digit code</Label>
+                  <InputOTP id="reset-code" value={code} onChangeText={setCode} />
                 </div>
                 <div className="auth-field">
                   <Label htmlFor="new-password">New password</Label>

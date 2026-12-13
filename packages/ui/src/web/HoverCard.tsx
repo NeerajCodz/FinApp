@@ -58,6 +58,22 @@ function isInteractiveElement(
   return false;
 }
 
+function hasVisibleText(node: React.ReactNode): boolean {
+  if (typeof node === 'string') return node.trim().length > 0;
+  if (typeof node === 'number') return true;
+  if (Array.isArray(node)) return node.some(hasVisibleText);
+  if (
+    React.isValidElement<{
+      children?: React.ReactNode;
+      'aria-hidden'?: boolean | 'true' | 'false';
+    }>(node)
+  ) {
+    if (node.props['aria-hidden'] === true || node.props['aria-hidden'] === 'true') return false;
+    return hasVisibleText(node.props.children);
+  }
+  return false;
+}
+
 /** Hover/focus details that stay in the local stacking context (no portal). */
 export function HoverCard({
   children,
@@ -66,10 +82,11 @@ export function HoverCard({
   defaultOpen = false,
   onOpenChange,
   label = 'Additional information',
-  triggerLabel = 'Show additional information',
+  triggerLabel,
   className,
 }: HoverCardProps) {
   const dialogId = useId();
+  const triggerHintId = useId();
   const { open, close, toggle, triggerRef, popupRef, containerProps } = useHoverFocusPopup({
     open: controlledOpen,
     defaultOpen,
@@ -105,32 +122,45 @@ export function HoverCard({
       },
     });
   } else {
+    const childrenHaveText = hasVisibleText(children);
+    const resolvedAriaLabel = childrenHaveText
+      ? undefined
+      : (triggerLabel ?? 'Show additional information');
+    const showSrHint = childrenHaveText && Boolean(triggerLabel);
     trigger = (
-      <button
-        ref={(node) => {
-          triggerRef.current = node;
-        }}
-        type="button"
-        aria-label={triggerLabel}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? dialogId : undefined}
-        onClick={() => toggle()}
-        onKeyDown={handleTriggerKeyDown}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          border: 0,
-          padding: 0,
-          background: 'transparent',
-          color: 'inherit',
-          font: 'inherit',
-          lineHeight: 'inherit',
-          cursor: 'pointer',
-        }}
-      >
-        {children}
-      </button>
+      <>
+        <button
+          ref={(node) => {
+            triggerRef.current = node;
+          }}
+          type="button"
+          aria-label={resolvedAriaLabel}
+          aria-describedby={showSrHint ? triggerHintId : undefined}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? dialogId : undefined}
+          onClick={() => toggle()}
+          onKeyDown={handleTriggerKeyDown}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            border: 0,
+            padding: 0,
+            background: 'transparent',
+            color: 'inherit',
+            font: 'inherit',
+            lineHeight: 'inherit',
+            cursor: 'pointer',
+          }}
+        >
+          {children}
+        </button>
+        {showSrHint ? (
+          <span id={triggerHintId} className="finapp-sr-only">
+            {triggerLabel}
+          </span>
+        ) : null}
+      </>
     );
   }
 

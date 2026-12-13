@@ -285,7 +285,6 @@ export function ChatThread(p: ChatThreadProps) {
           <button
             type="button"
             className={styles.pinButton}
-            aria-label={`Pinned message from ${activePin.senderName}: ${activePin.text}. Jump to message`}
             onClick={() => {
               setJumpTarget(activePin.id);
               if (pins.length > 1) setPinIndex((index) => (index + 1) % pins.length);
@@ -296,6 +295,7 @@ export function ChatThread(p: ChatThreadProps) {
               {activePin.senderName}
             </small>
             <span>{pinPreview(activePin.text)}</span>
+            <span className="finapp-sr-only"> Jump to message</span>
           </button>
           {activePin.canUnpin && p.onTogglePin && (
             <button
@@ -304,7 +304,7 @@ export function ChatThread(p: ChatThreadProps) {
               aria-label="Unpin message"
               onClick={() => p.onTogglePin?.(activePin.id, false)}
             >
-              <X size={16} />
+              <X size={16} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -550,7 +550,11 @@ function Row({
                   aria-label={message.pinned ? 'Unpin message' : 'Pin message'}
                   onClick={() => onTogglePin(message.id, !message.pinned)}
                 >
-                  {message.pinned ? <PushPinSlash size={13} /> : <PushPin size={13} />}
+                  {message.pinned ? (
+                    <PushPinSlash size={13} aria-hidden="true" />
+                  ) : (
+                    <PushPin size={13} aria-hidden="true" />
+                  )}
                 </button>
               )}
             </div>
@@ -563,12 +567,12 @@ function Row({
               <button
                 key={emoji}
                 type="button"
-                aria-label={`${emoji} reaction, ${count} ${count === 1 ? 'person' : 'people'}`}
                 aria-pressed={message.myReaction === emoji}
                 disabled={!onReact}
                 onClick={() => onReact?.(message.id, emoji as ChatReactionEmoji)}
               >
                 {emoji} {count}
+                <span className="finapp-sr-only"> {count === 1 ? 'reaction' : 'reactions'}</span>
               </button>
             ))}
           </div>
