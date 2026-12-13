@@ -809,7 +809,8 @@ export default defineSchema({
   })
     .index('by_client_id', ['clientId'])
     .index('by_owner', ['ownerId'])
-    .index('by_owner_disabledAt', ['ownerId', 'disabledAt']),
+    .index('by_owner_disabledAt', ['ownerId', 'disabledAt'])
+    .index('by_registration_createdAt', ['registration', 'createdAt']),
   mcpOAuthCodes: defineTable({
     codeHash: v.string(),
     clientId: v.string(),
@@ -820,7 +821,9 @@ export default defineSchema({
     expiresAt: timestamp,
     consumedAt: optionalTime,
     createdAt: timestamp,
-  }).index('by_code_hash', ['codeHash']),
+  })
+    .index('by_code_hash', ['codeHash'])
+    .index('by_client_expiresAt', ['clientId', 'expiresAt']),
   mcpOAuthGrants: defineTable({
     clientId: v.string(),
     userId: v.id('users'),
