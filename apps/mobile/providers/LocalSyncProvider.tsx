@@ -430,9 +430,43 @@ async function sendMutation(
     case 'recurring.create': {
       const accountId = String(payload.accountId);
       const mapped = await getMappedCloudId(userId, 'account', accountId);
+      const categoryId =
+        typeof payload.categoryId === 'string' && payload.categoryId
+          ? ((await getMappedCloudId(userId, 'category', payload.categoryId)) ?? payload.categoryId)
+          : undefined;
       return convex.mutation(api.recurring.mutations.create, {
         ...payload,
         accountId: mapped ?? accountId,
+        ...(categoryId ? { categoryId } : {}),
+      } as never);
+    }
+    case 'recurring.update': {
+      const ruleId = String(payload.ruleId);
+      const mappedRuleId = await getMappedCloudId(userId, 'recurringRule', ruleId);
+      const mappedAccountId =
+        typeof payload.accountId === 'string' && payload.accountId
+          ? ((await getMappedCloudId(userId, 'account', payload.accountId)) ?? payload.accountId)
+          : undefined;
+      const mappedCategoryId =
+        payload.categoryId === null
+          ? null
+          : typeof payload.categoryId === 'string' && payload.categoryId
+            ? ((await getMappedCloudId(userId, 'category', payload.categoryId)) ??
+              payload.categoryId)
+            : undefined;
+      return convex.mutation(api.recurring.mutations.update, {
+        ...payload,
+        ruleId: mappedRuleId ?? ruleId,
+        ...(mappedAccountId ? { accountId: mappedAccountId } : {}),
+        ...(mappedCategoryId !== undefined ? { categoryId: mappedCategoryId } : {}),
+      } as never);
+    }
+    case 'recurring.recordOccurrence': {
+      const ruleId = String(payload.ruleId);
+      const mappedRuleId = await getMappedCloudId(userId, 'recurringRule', ruleId);
+      return convex.mutation(api.recurring.mutations.recordOccurrence, {
+        ...payload,
+        ruleId: mappedRuleId ?? ruleId,
       } as never);
     }
     case 'recurring.setEnabled': {

@@ -5,7 +5,6 @@ import {
   type RecurringCreateValues,
   type RecurringRuleView,
 } from '@finapp/ui/finance';
-import { nextOccurrence } from '@convex/recurring/domain';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
@@ -21,11 +20,20 @@ type Rule = LocalRecord &
       amountMinor?: bigint | number | string;
       currency?: string;
       accountId?: string;
+      categoryId?: string;
+      note?: string;
     };
   };
 type Account = LocalRecord & {
   name?: string;
   currency?: string;
+  archivedAt?: number;
+  cloudId?: string;
+};
+type Category = LocalRecord & {
+  name?: string;
+  icon?: string;
+  kind?: 'expense' | 'income';
   archivedAt?: number;
   cloudId?: string;
 };
@@ -37,11 +45,13 @@ export default function RecurringScreen() {
   const { userId, isConnected } = useLocalSync();
   const rulesState = useLocalRecords<Rule>(userId, 'recurringRule');
   const accountsState = useLocalRecords<Account>(userId, 'account');
+  const categoriesState = useLocalRecords<Category>(userId, 'category');
   const [pending, setPending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   // Rules in Trash are hidden here (restore them from Trash).
   const rules = (rulesState.data ?? []).filter((rule) => rule.archivedAt === undefined);
   const accounts = accountsState.data ?? [];
+  const categories = (categoriesState.data ?? []).filter((cat) => cat.archivedAt === undefined);
 
   async function create(values: RecurringCreateValues): Promise<boolean> {
     if (!userId || pending) return false;
@@ -52,6 +62,13 @@ export default function RecurringScreen() {
       setActionError('Choose an active account.');
       return false;
     }
+    const category = values.categoryId
+      ? categories.find(
+          (item) =>
+            recordId(item) === values.categoryId ||
+            String(item.cloudId ?? '') === values.categoryId,
+        )
+      : undefined;
     setPending(true);
     setActionError(null);
     try {
@@ -59,8 +76,16 @@ export default function RecurringScreen() {
       const amountMinor = parseMinor(values.amount, currency);
       if (amountMinor <= 0n) throw new Error('Enter an amount greater than zero.');
       const createdAt = Date.now();
-      const dueAt = nextOccurrence(createdAt, values.frequency, 1);
+      if (!Number.isFinite(values.nextOccurrence) || values.nextOccurrence <= createdAt) {
+        throw new Error('Choose a future first due date.');
+      }
+      const dueAt = values.nextOccurrence;
       const accountId = recordId(account);
+      const categoryId = category ? recordId(category) : undefined;
+      const dependencies: string[] = [];
+      if (!account.cloudId && !account._id) dependencies.push(`account:${accountId}`);
+      if (category && !category.cloudId && !category._id)
+        dependencies.push(`category:${categoryId}`);
       await commitLocalWrite(
         userId,
         'recurringRule',
@@ -69,11 +94,13 @@ export default function RecurringScreen() {
           ownerId: userId,
           name: values.name.trim(),
           template: {
-            type: 'expense',
+            type: values.type,
             title: values.name.trim(),
             amountMinor,
             accountId,
             currency,
+            ...(categoryId ? { categoryId } : {}),
+            ...(values.note ? { note: values.note } : {}),
           },
           frequency: values.frequency,
           interval: 1,
@@ -86,13 +113,16 @@ export default function RecurringScreen() {
         },
         {
           name: values.name.trim(),
+          type: values.type,
           amountMinor,
           currency,
           accountId,
+          ...(categoryId ? { categoryId } : {}),
+          ...(values.note ? { note: values.note } : {}),
           frequency: values.frequency,
           nextOccurrence: dueAt,
         },
-        { dependencies: account.cloudId || account._id ? [] : [`account:${accountId}`] },
+        { dependencies },
       );
       return true;
     } catch (cause) {
@@ -131,16 +161,18 @@ export default function RecurringScreen() {
     }
   }
 
-  const loadError = rulesState.error || accountsState.error;
+  const loadError = rulesState.error || accountsState.error || categoriesState.error;
   return (
     <RecurringIndexView
       rules={rules.map((rule) => ({ ...rule, id: recordId(rule) }))}
       accounts={accounts.map((account) => ({ ...account, id: recordId(account) }))}
-      loading={rulesState.loading || accountsState.loading}
+      categories={categories.map((category) => ({ ...category, id: recordId(category) }))}
+      loading={rulesState.loading || accountsState.loading || categoriesState.loading}
       error={loadError ? 'Unable to load schedules.' : undefined}
       onRetry={() => {
         rulesState.retry();
         accountsState.retry();
+        categoriesState.retry();
       }}
       connected={isConnected}
       pending={pending}

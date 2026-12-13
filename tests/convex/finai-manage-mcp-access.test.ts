@@ -238,6 +238,105 @@ describe('FinAI management tools', () => {
       runManageTool('propose_goal', { name: 'Goal', target: '100', targetDate: '2000-01-01' }, ctx),
     ).rejects.toThrow('TARGET_DATE_MUST_BE_FUTURE');
   });
+
+  it('proposes an income recurring reminder with category and note', async () => {
+    const proposed: Record<string, unknown>[] = [];
+    const ctx = context(
+      async (_query, args) => {
+        if (args.resource === 'categories') {
+          return [{ id: 'cat-salary', name: 'Salary', kind: 'income' }];
+        }
+        return [{ id: 'acc-1', name: 'Checking', currency: 'INR' }];
+      },
+      async (_mutation, args) => {
+        proposed.push(args);
+        return 'action-rec-create';
+      },
+    );
+    const futureDate = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    const result = await runManageTool(
+      'propose_recurring',
+      {
+        name: 'Monthly Payroll',
+        type: 'income',
+        amount: '5000',
+        frequency: 'monthly',
+        firstDate: futureDate,
+        accountId: 'acc-1',
+        categoryId: 'cat-salary',
+        note: 'Direct deposit',
+      },
+      ctx,
+    );
+    expect(result.data).toMatchObject({
+      status: 'awaiting_confirmation',
+      actionId: 'action-rec-create',
+    });
+    expect(proposed).toHaveLength(1);
+    const payload = JSON.parse(String(proposed[0].payload));
+    expect(payload).toMatchObject({
+      name: 'Monthly Payroll',
+      type: 'income',
+      accountId: 'acc-1',
+      categoryId: 'cat-salary',
+      note: 'Direct deposit',
+      frequency: 'monthly',
+    });
+  });
+
+  it('proposes a recurring reminder update with type, category, and next date', async () => {
+    const proposed: Record<string, unknown>[] = [];
+    const ctx = context(
+      async (_query, args) => {
+        if (args.resource === 'recurringRules') {
+          return {
+            _id: 'rule-1',
+            ownerId: 'user-id',
+            name: 'Rent',
+            frequency: 'monthly',
+            interval: 1,
+            nextOccurrence: Date.now() + 10 * 86_400_000,
+            template: {
+              type: 'expense',
+              accountId: 'acc-1',
+              amountMinor: 20_000n,
+              currency: 'INR',
+            },
+          };
+        }
+        if (args.resource === 'categories') {
+          return [{ id: 'cat-housing', name: 'Housing', kind: 'expense' }];
+        }
+        return [{ id: 'acc-1', name: 'Checking', currency: 'INR' }];
+      },
+      async (_mutation, args) => {
+        proposed.push(args);
+        return 'action-rec-update';
+      },
+    );
+    const result = await runManageTool(
+      'propose_recurring_update',
+      {
+        ruleId: 'rule-1',
+        name: 'Apartment Rent',
+        categoryId: 'cat-housing',
+        amount: '2500',
+      },
+      ctx,
+    );
+    expect(result.data).toMatchObject({
+      status: 'awaiting_confirmation',
+      actionId: 'action-rec-update',
+    });
+    expect(proposed).toHaveLength(1);
+    expect(proposed[0]).toMatchObject({ kind: 'recurring.update' });
+    const payload = JSON.parse(String(proposed[0].payload));
+    expect(payload).toMatchObject({
+      ruleId: 'rule-1',
+      name: 'Apartment Rent',
+      categoryId: 'cat-housing',
+    });
+  });
 });
 
 describe('FinAI prompt scope', () => {
