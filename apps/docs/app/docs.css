@@ -37,21 +37,6 @@ pre {
   font-family: var(--font-mono);
 }
 
-.skip {
-  position: absolute;
-  left: -9999px;
-  top: 8px;
-  z-index: 100;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--finapp-primary);
-  color: var(--finapp-primary-foreground);
-}
-
-.skip:focus {
-  left: 12px;
-}
-
 :focus-visible {
   outline: 2px solid var(--finapp-ring);
   outline-offset: 2px;
