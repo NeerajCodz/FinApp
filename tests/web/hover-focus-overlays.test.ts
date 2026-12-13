@@ -194,11 +194,10 @@ describe('useHoverFocusPopup controller', () => {
 describe('Tooltip accessibility and deduplication', () => {
   it('places aria-describedby on a focusable trigger child rather than the outer wrapper span', () => {
     const markup = renderWithTheme(
-      React.createElement(
-        Tooltip,
-        { label: 'Synced 2 minutes ago' },
-        React.createElement(Button, { variant: 'outline' }, 'Hover or focus me'),
-      ),
+      React.createElement(Tooltip, {
+        label: 'Synced 2 minutes ago',
+        children: React.createElement(Button, { variant: 'outline' }, 'Hover or focus me'),
+      }),
     );
 
     const tooltipIdMatch = markup.match(/id="([^"]+)"[^>]*role="tooltip"/);
@@ -217,11 +216,11 @@ describe('Tooltip accessibility and deduplication', () => {
 
   it('wraps non-focusable children in a native button trigger with aria-describedby', () => {
     const markup = renderWithTheme(
-      React.createElement(
-        Tooltip,
-        { label: React.createElement('strong', null, 'Rich label'), placement: 'bottom' },
-        React.createElement('span', null, 'Info'),
-      ),
+      React.createElement(Tooltip, {
+        label: React.createElement('strong', null, 'Rich label'),
+        placement: 'bottom',
+        children: React.createElement('span', null, 'Info'),
+      }),
     );
 
     const tooltipIdMatch = markup.match(/id="([^"]+)"[^>]*role="tooltip"/);
@@ -253,15 +252,12 @@ describe('Tooltip accessibility and deduplication', () => {
 describe('HoverCard accessibility', () => {
   it('renders a native button trigger for non-interactive children and paddingTop hover bridge when open', () => {
     const markup = renderWithTheme(
-      React.createElement(
-        HoverCard,
-        {
-          label: 'Priya Nair',
-          defaultOpen: true,
-          content: React.createElement('span', null, '3 shared groups'),
-        },
-        '@priya',
-      ),
+      React.createElement(HoverCard, {
+        label: 'Priya Nair',
+        defaultOpen: true,
+        content: React.createElement('span', null, '3 shared groups'),
+        children: '@priya',
+      }),
     );
 
     expect(markup).not.toContain('role="button"');
@@ -281,15 +277,12 @@ describe('HoverCard accessibility', () => {
 
   it('clones ARIA dialog trigger attributes onto interactive children without nesting interactive controls', () => {
     const markup = renderWithTheme(
-      React.createElement(
-        HoverCard,
-        {
-          label: 'Priya Nair',
-          defaultOpen: true,
-          content: React.createElement('span', null, 'Profile details'),
-        },
-        React.createElement('a', { href: '/profile/priya' }, '@priya'),
-      ),
+      React.createElement(HoverCard, {
+        label: 'Priya Nair',
+        defaultOpen: true,
+        content: React.createElement('span', null, 'Profile details'),
+        children: React.createElement('a', { href: '/profile/priya' }, '@priya'),
+      }),
     );
 
     expect(markup).not.toContain('role="button"');

@@ -62,7 +62,7 @@ describe('FinAI settings', () => {
       tone: 'professional',
       language: 'Tamil',
       allowActions: false,
-      dataScopes: { money: false, planning: true, groups: true, people: true },
+      dataScopes: { money: false, planning: true, groups: true, people: true, lists: true },
       customInstructions: 'Compare with last month.',
     });
     const prompt = finaiPreferencePrompt(settings);

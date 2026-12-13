@@ -53,7 +53,7 @@ describe('gemini-decision-1', () => {
       ],
       { apiKey: 'k', fetchImpl },
     );
-    expect(fetchImpl.mock.calls[0]![0]).toBe(DECISIONS_URL);
+    expect(vi.mocked(fetchImpl).mock.calls[0]![0]).toBe(DECISIONS_URL);
     expect(picked).toEqual({ categoryId: 'c1', confidence: 0.93 });
   });
 

@@ -242,7 +242,7 @@ describe('pre-paint theme bootstrap script', () => {
 describe('ThemeProvider SSR output', () => {
   it('omits inline base palette variables and data-theme when syncDocumentRoot is enabled', () => {
     const html = renderToString(
-      React.createElement(ThemeProvider, { syncDocumentRoot: true }, 'content'),
+      React.createElement(ThemeProvider, { syncDocumentRoot: true, children: 'content' }),
     );
     expect(html).toContain('class="finapp-ui-root"');
     expect(html).not.toContain('--finapp-background');
@@ -252,7 +252,7 @@ describe('ThemeProvider SSR output', () => {
 
   it('emits data-theme without inline base palette styles when forcedMode is provided', () => {
     const lightHtml = renderToString(
-      React.createElement(ThemeProvider, { forcedMode: 'light' }, 'light preview'),
+      React.createElement(ThemeProvider, { forcedMode: 'light', children: 'light preview' }),
     );
     expect(lightHtml).toContain('data-theme="light"');
     expect(lightHtml).toContain('data-appearance="light"');
@@ -260,7 +260,11 @@ describe('ThemeProvider SSR output', () => {
     expect(lightHtml).not.toContain('style=');
 
     const darkHtml = renderToString(
-      React.createElement(ThemeProvider, { forcedMode: 'dark', syncDocumentRoot: true }, 'landing'),
+      React.createElement(ThemeProvider, {
+        forcedMode: 'dark',
+        syncDocumentRoot: true,
+        children: 'landing',
+      }),
     );
     expect(darkHtml).toContain('data-theme="dark"');
     expect(darkHtml).toContain('data-appearance="dark"');

@@ -183,12 +183,11 @@ describe('sync settings and local sync drawer UI', () => {
         conflicts: [
           {
             id: 'conflict-1',
-            userId: 'user-a',
             entityType: 'transaction',
             recordId: 'tx_secret_2',
             localUpdatedAt: Date.UTC(2026, 3, 12, 11, 50, 0),
             cloudUpdatedAt: Date.UTC(2026, 3, 12, 11, 52, 0),
-            resolvedAt: null,
+            createdAt: Date.UTC(2026, 3, 12, 11, 52, 0),
             localRecord: {
               title: 'Airport taxi',
               amountMinor: 4850n,

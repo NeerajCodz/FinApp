@@ -792,7 +792,7 @@ describe('Convex public runtime functions', () => {
       }) =>
         ctx.db.insert('transactions', {
           ownerId: userId,
-          accountId: String(accountId),
+          accountId,
           type: overrides.type,
           amountMinor: overrides.amountMinor,
           currency: overrides.currency ?? 'INR',
@@ -1342,9 +1342,9 @@ describe('Convex public runtime functions', () => {
       authenticated.mutation(api.users.mutations.update, { username: '@rahul_42' }),
     ).rejects.toThrow('USERNAME_TAKEN');
 
-    const changedPhone = await authenticated.mutation(api.users.mutations.update, {
+    const changedPhone = (await authenticated.mutation(api.users.mutations.update, {
       phone: '+91 99999 88888',
-    });
+    })) as { phone?: string; phoneVerificationTime?: number };
     expect(changedPhone.phone).toBe('+919999988888');
     expect(changedPhone.phoneVerificationTime).toBeUndefined();
     const storedUser = await t.run((ctx) => ctx.db.get(userId));

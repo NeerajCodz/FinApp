@@ -20,7 +20,7 @@ type Turn = { text?: string; call?: { name: string; args?: Record<string, unknow
 /** Streams scripted Gemini turns (one per streamGenerateContent call) and a title for others. */
 function mockGemini(turns: Turn[]) {
   const queue = [...turns];
-  const fetchMock = vi.fn(async (url: string | URL | Request) => {
+  const fetchMock = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => {
     const target = String(url);
     if (!target.includes('streamGenerateContent'))
       return new Response(

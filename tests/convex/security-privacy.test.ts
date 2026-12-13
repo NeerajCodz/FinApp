@@ -124,7 +124,11 @@ describe('privacy preferences', () => {
     let cursor: string | null = null;
     let isDone = false;
     while (!isDone) {
-      const result = await viewer.query(api.users.queries.searchGroupProfiles, {
+      const result: {
+        page: Array<{ username?: string }>;
+        continueCursor: string;
+        isDone: boolean;
+      } = await viewer.query(api.users.queries.searchGroupProfiles, {
         query: 'bo',
         paginationOpts: { numItems: 100, cursor },
       });

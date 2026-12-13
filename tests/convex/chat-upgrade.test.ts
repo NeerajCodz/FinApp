@@ -418,7 +418,7 @@ describe('paginated history', () => {
 
   it('pages group chat, carries reactions, and skips expired messages', async () => {
     const { t, ids, owner, member, outsider } = await fixture();
-    const sent = [];
+    const sent: Id<'groupMessages'>[] = [];
     for (let index = 0; index < 3; index += 1) {
       tick();
       sent.push(
