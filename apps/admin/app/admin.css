@@ -639,6 +639,31 @@ textarea {
 .admin-role-list {
   display: grid;
   gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-role-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  padding-right: 4px;
+}
+
+.admin-role-item--selected {
+  background: var(--finapp-surface-raised);
+  border-color: var(--finapp-border-subtle);
+}
+
+.admin-role-item[data-dragging='true'] {
+  opacity: 0.4;
+}
+
+.admin-role-item[data-drop='true'] {
+  border-top: 2px solid var(--finapp-primary);
 }
 
 .admin-role-row {
@@ -647,24 +672,25 @@ textarea {
   gap: 10px;
   padding: 9px 10px;
   border-radius: 10px;
-  border: 1px solid transparent;
+  border: 0;
   background: none;
   color: inherit;
   text-align: left;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
 }
 
-.admin-role-row[aria-current='true'] {
-  background: var(--finapp-surface-raised);
-  border-color: var(--finapp-border-subtle);
+.admin-role-row:focus-visible {
+  outline: var(--finapp-focus-ring-width, 2px) solid
+    var(--finapp-focus-ring-color, var(--finapp-ring));
+  outline-offset: -2px;
 }
 
-.admin-role-row[data-dragging='true'] {
-  opacity: 0.4;
-}
-
-.admin-role-row[data-drop='true'] {
-  border-top: 2px solid var(--finapp-primary);
+.admin-role-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-role-row .admin-dot {
