@@ -110,10 +110,6 @@ describe('CSS contrast and semantic token guard', () => {
     const mcpCss = readFileSync(resolve(REPO_ROOT, 'apps/web/app/mcp.css'), 'utf8');
     expect(findHardcodedColorDeclarations(mcpCss)).toEqual([]);
 
-    const skipLink = parseDeclarations(extractRuleBlock(mcpCss, '.mcp-skip-link:focus'));
-    expect(skipLink.color).toContain('var(--finapp-primary-foreground');
-    expect(skipLink.background).toBe('var(--mcp-accent)');
-
     const primaryButton = parseDeclarations(extractRuleBlock(mcpCss, '.mcp-button.is-primary'));
     expect(primaryButton.color).toContain('var(--finapp-primary-foreground');
     expect(primaryButton.background).toBe('var(--mcp-accent)');
@@ -131,8 +127,10 @@ describe('CSS contrast and semantic token guard', () => {
     expect(findHardcodedColorDeclarations(authCss)).toEqual([]);
     expect(authCss).not.toContain('#d7ff87');
 
-    const skip = parseDeclarations(extractRuleBlock(authCss, '.mcp-access-skip'));
-    expect(skip.color).toContain('var(--finapp-primary-foreground');
+    const accessLink = parseDeclarations(
+      extractRuleBlock(authCss, '.mcp-access-page a:not(.finapp-skip-link)'),
+    );
+    expect(accessLink.color).toBe('inherit');
 
     const storyEm = parseDeclarations(extractRuleBlock(authCss, '.mcp-access-story em'));
     expect(storyEm.color).toBe('var(--access-muted)');
@@ -220,6 +218,22 @@ describe('CSS contrast and semantic token guard', () => {
       const source = readFileSync(resolve(REPO_ROOT, screenPath), 'utf8');
       expect(source, screenPath).not.toContain('forcedMode="dark"');
     }
+  });
+
+  it('uses semantic primary tokens on shared .finapp-skip-link with >= 4.5:1 contrast', () => {
+    const uiStyles = readFileSync(resolve(REPO_ROOT, 'packages/ui/src/web/styles.css'), 'utf8');
+    const skipLink = parseDeclarations(extractRuleBlock(uiStyles, '.finapp-skip-link'));
+    expect(skipLink.color).toBe('var(--finapp-primary-foreground)');
+    expect(skipLink.background).toBe('var(--finapp-primary)');
+
+    expect(
+      contrastRatio(lightTokens.primaryForeground, lightTokens.primary),
+      'light SkipLink',
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(darkTokens.primaryForeground, darkTokens.primary),
+      'dark SkipLink',
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('uses --finapp-foreground-subtle for SearchField placeholders with >= 4.5:1 contrast', () => {
