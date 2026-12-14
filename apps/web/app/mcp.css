@@ -68,8 +68,7 @@
 .mcp-button:active {
   transform: translateY(1px);
 }
-.mcp-sr-only,
-.mcp-skip-link:not(:focus) {
+.mcp-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -78,15 +77,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.mcp-skip-link:focus {
-  position: fixed;
-  top: 12px;
-  left: 12px;
-  z-index: 10;
-  padding: 12px;
-  color: #111;
-  background: var(--mcp-accent);
 }
 .mcp-topbar {
   min-height: 94px;

@@ -27,7 +27,7 @@ import {
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
-import { Avatar, Button, Spinner, useTheme } from '@finapp/ui/web';
+import { Avatar, Button, SkipLink, Spinner, useTheme } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { api } from '@convex/_generated/api';
 import type { AdminPermission } from '@convex/admin/permissions';
@@ -199,12 +199,13 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <AdminProvider me={me}>
       <div className="admin-shell">
+        <SkipLink href="#main" />
         <aside className="admin-sidebar" data-open={open} aria-label="Console navigation">
           <Link href="/" className="admin-brand">
             <FinappLogo size={28} variant="admin" decorative />
             Finapp <span>Admin</span>
           </Link>
-          <nav className="admin-nav">
+          <nav className="admin-nav" aria-label="Admin sections">
             {sections.map((section) => (
               <div key={section.section} style={{ display: 'grid', gap: 2 }}>
                 <div className="admin-nav-section">{section.section}</div>
@@ -255,7 +256,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </Button>
             <strong>Finapp Admin</strong>
           </div>
-          <main className="admin-main">
+          <main id="main" className="admin-main" tabIndex={-1}>
             {!me.mfaEnabled ? (
               <div className="admin-banner" role="status">
                 <ShieldAlert size={20} aria-hidden />
