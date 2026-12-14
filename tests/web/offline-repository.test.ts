@@ -668,6 +668,7 @@ describe('browser offline repository', () => {
     await repository.recordGroupRangeCoverage(userA, 'group-a', 0, 1_000);
 
     await expect(repository.isGroupRangeCovered(userA, 'group-a', 100, 900)).resolves.toBe(true);
+    await expect(repository.isRangeCovered(userA, 'group:group-a', 100, 900)).resolves.toBe(true);
     await expect(repository.isGroupRangeCovered(userA, 'group-a', -1, 1_000)).resolves.toBe(false);
     await expect(repository.isGroupRangeCovered(userA, 'group-b', 100, 900)).resolves.toBe(false);
     await expect(repository.isGroupRangeCovered(userB, 'group-a', 100, 900)).resolves.toBe(false);
@@ -675,6 +676,98 @@ describe('browser offline repository', () => {
     await repository.clearLocalData(userA);
 
     await expect(repository.isGroupRangeCovered(userA, 'group-a', 100, 900)).resolves.toBe(false);
+  });
+
+  it('supports generic range coverage, live-tail clamping after bootstrap, and per-user clearing', async () => {
+    let now = Date.UTC(2026, 2, 15, 10, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const baseTime = now;
+
+      const thirtyDays = 30 * 86_400_000;
+      const startAt = baseTime - thirtyDays;
+      const endAt = baseTime + 1;
+
+      await repository.recordRangeCoverage(userA, 'transactions', startAt, endAt);
+      await repository.recordRangeCoverage(userB, 'transactions', startAt, endAt);
+
+      // Exact match and sub-range match before bootstrap completes.
+      await expect(repository.isRangeCovered(userA, 'transactions', startAt, endAt)).resolves.toBe(
+        true,
+      );
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, endAt - 1_000),
+      ).resolves.toBe(true);
+      // Uncovered earlier start and future end before bootstrapComplete is true.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt - 1, endAt),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, endAt + 60_000),
+      ).resolves.toBe(false);
+
+      // Complete bootstrap and establish lastSyncedAt via applyCloudChanges.
+      await repository.markBootstrapCompleted(userA);
+      now = baseTime + 5_000;
+      await repository.applyCloudChanges(userA, [], 'revision:1');
+
+      // Advancing Date.now() and future monthEndAt clamp against live-tail coverage.
+      const futureMonthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 60_000),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt),
+      ).resolves.toBe(true);
+      // Earlier start still misses coverage even with live-tail active.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt - 1, baseTime + 60_000),
+      ).resolves.toBe(false);
+
+      // Subsequent incremental sync advancing lastSyncedAt preserves live-tail coverage.
+      now = baseTime + 600_000;
+      await repository.applyCloudChanges(userA, [], 'revision:2');
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 605_000),
+      ).resolves.toBe(true);
+
+      // Strictly historical range does NOT falsely match live-tail or extended bounds.
+      const janStart = Date.UTC(2026, 0, 1, 0, 0, 0);
+      const janEnd = Date.UTC(2026, 1, 1, 0, 0, 0);
+      await repository.recordRangeCoverage(userA, 'transactions', janStart, janEnd);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', janStart, janEnd - 1_000),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', janStart, janEnd + 86_400_000),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', janStart, baseTime + 605_000),
+      ).resolves.toBe(false);
+
+      // Group wrapper parity with generic scope.
+      await repository.recordGroupRangeCoverage(userA, 'grp-parity', startAt, now + 1);
+      await expect(
+        repository.isRangeCovered(userA, 'group:grp-parity', startAt + 1_000, futureMonthEndAt),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-parity', startAt + 1_000, futureMonthEndAt),
+      ).resolves.toBe(true);
+
+      // clearRangeCoverage removes only userA's coverage rows.
+      await repository.clearRangeCoverage(userA);
+      await expect(repository.isRangeCovered(userA, 'transactions', startAt, endAt)).resolves.toBe(
+        false,
+      );
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-parity', startAt, endAt),
+      ).resolves.toBe(false);
+      await expect(repository.isRangeCovered(userB, 'transactions', startAt, endAt)).resolves.toBe(
+        true,
+      );
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
   it('upgrades a version-one database without losing user data', async () => {
     const request = indexedDB.open(WEB_DATABASE_NAME, 1);

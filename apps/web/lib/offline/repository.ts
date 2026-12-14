@@ -116,6 +116,11 @@ type RangeCoverageRow = {
   startAt: number;
   endAt: number;
   completedAt: number;
+  liveTail?: boolean;
+};
+
+export type RangeCoverageOptions = {
+  liveTail?: boolean;
 };
 
 type ScopedListener = {
@@ -970,29 +975,102 @@ export async function applyCloudChanges(
   notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
 }
 
-export async function recordGroupRangeCoverage(
+export async function recordRangeCoverage(
   userId: string,
-  groupId: string,
+  scope: string,
   startAt: number,
   endAt: number,
+  options: RangeCoverageOptions = {},
 ): Promise<void> {
   requireUser(userId);
-  if (!groupId) throw new Error('GROUP_ID_REQUIRED');
+  if (!scope) throw new Error('RANGE_SCOPE_REQUIRED');
   assertDateRange(startAt, endAt);
   const db = await openWebDatabase();
-  const transaction = db.transaction('rangeCoverage', 'readwrite');
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readwrite');
   const done = transactionComplete(transaction);
-  const scope = `group:${groupId}`;
+  const completedAt = Date.now();
+  const state = (await requestResultFor(transaction.objectStore('syncState').get(userId))) as
+    SyncState | undefined;
+  const liveTail =
+    options.liveTail !== undefined
+      ? options.liveTail
+      : state?.lastSyncedAt != null
+        ? endAt >= state.lastSyncedAt
+        : endAt >= completedAt;
   transaction.objectStore('rangeCoverage').put({
     key: `${userId}\u0000${scope}\u0000${startAt}\u0000${endAt}`,
     userId,
     scope,
     startAt,
     endAt,
-    completedAt: Date.now(),
+    completedAt,
+    liveTail,
   } satisfies RangeCoverageRow);
   await done;
   notify(userId, ['rangeCoverage']);
+}
+
+export async function isRangeCovered(
+  userId: string,
+  scope: string,
+  startAt: number,
+  endAt: number,
+): Promise<boolean> {
+  requireUser(userId);
+  if (!scope) throw new Error('RANGE_SCOPE_REQUIRED');
+  assertDateRange(startAt, endAt);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readonly');
+  const done = transactionComplete(transaction);
+  const [rows, state] = (await Promise.all([
+    requestResultFor(
+      transaction
+        .objectStore('rangeCoverage')
+        .index('by-user-scope')
+        .getAll(IDBKeyRange.only([userId, scope])),
+    ),
+    requestResultFor(transaction.objectStore('syncState').get(userId)),
+  ])) as [RangeCoverageRow[], SyncState | undefined];
+  await done;
+  const liveSyncActive = Boolean(state?.bootstrapComplete && state.lastSyncedAt !== null);
+  const effectiveEndAt =
+    liveSyncActive && state?.lastSyncedAt != null ? Math.min(endAt, state.lastSyncedAt) : endAt;
+  return rows.some(
+    (row) =>
+      row.startAt <= startAt &&
+      (row.endAt >= effectiveEndAt || (liveSyncActive && row.liveTail === true)),
+  );
+}
+
+export async function clearRangeCoverage(userId: string): Promise<void> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('rangeCoverage', 'readwrite');
+  const done = transactionComplete(transaction);
+  const rangeCoverage = transaction.objectStore('rangeCoverage');
+  const coverageCursor = rangeCoverage
+    .index('by-user-scope')
+    .openCursor(IDBKeyRange.bound([userId, ''], [userId, '\uffff']));
+  coverageCursor.onsuccess = () => {
+    const cursor = coverageCursor.result;
+    if (cursor) {
+      cursor.delete();
+      cursor.continue();
+    }
+  };
+  await done;
+  notify(userId, ['rangeCoverage']);
+}
+
+export async function recordGroupRangeCoverage(
+  userId: string,
+  groupId: string,
+  startAt: number,
+  endAt: number,
+  options?: RangeCoverageOptions,
+): Promise<void> {
+  if (!groupId) throw new Error('GROUP_ID_REQUIRED');
+  return recordRangeCoverage(userId, `group:${groupId}`, startAt, endAt, options);
 }
 
 export async function isGroupRangeCovered(
@@ -1001,21 +1079,8 @@ export async function isGroupRangeCovered(
   startAt: number,
   endAt: number,
 ): Promise<boolean> {
-  requireUser(userId);
   if (!groupId) throw new Error('GROUP_ID_REQUIRED');
-  assertDateRange(startAt, endAt);
-  const db = await openWebDatabase();
-  const transaction = db.transaction('rangeCoverage', 'readonly');
-  const done = transactionComplete(transaction);
-  const scope = `group:${groupId}`;
-  const rows = (await requestResultFor(
-    transaction
-      .objectStore('rangeCoverage')
-      .index('by-user-scope')
-      .getAll(IDBKeyRange.only([userId, scope])),
-  )) as RangeCoverageRow[];
-  await done;
-  return rows.some((row) => row.startAt <= startAt && row.endAt >= endAt);
+  return isRangeCovered(userId, `group:${groupId}`, startAt, endAt);
 }
 export async function clearLocalData(userId: string): Promise<void> {
   requireUser(userId);

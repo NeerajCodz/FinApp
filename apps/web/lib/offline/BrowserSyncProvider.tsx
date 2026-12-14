@@ -17,6 +17,7 @@ import type {
 } from './repository';
 import {
   applyCloudChanges,
+  clearRangeCoverage,
   discardFailedEntry,
   getLocalSyncStatus,
   getMappedCloudId,
@@ -25,6 +26,8 @@ import {
   getSyncState,
   getSyncWindow,
   hasPendingSyncWindowBackfill,
+  isGroupRangeCovered,
+  isRangeCovered,
   markAccountSnapshotRefreshed,
   needsAccountSnapshotRefresh,
   markSyncWindowBackfillCompleted,
@@ -42,6 +45,7 @@ import {
   upsertCloudPage,
   upsertCloudPages,
   recordGroupRangeCoverage,
+  recordRangeCoverage,
 } from './repository';
 import { syncOutbox } from './sync';
 import { pullStart, revisionCursor } from '@finapp/ui/finance/sync-cursor';
@@ -107,6 +111,10 @@ function syncWindowRange(days: LocalSyncWindow, now = Date.now()) {
   };
 }
 
+export type RangeFetchOptions = {
+  force?: boolean;
+};
+
 type BrowserSyncContextValue = {
   userId: string | null;
   identityReady: boolean;
@@ -124,8 +132,17 @@ type BrowserSyncContextValue = {
   resolveConflict: (conflictId: string, winner: 'local' | 'cloud') => Promise<void>;
   stopSyncBeforeSignOut: () => Promise<void>;
   resumeSyncAfterSignOutFailure: () => void;
-  fetchTransactionRange: (startAt: number, endAt: number) => Promise<void>;
-  fetchGroupRange: (groupId: string, startAt: number, endAt: number) => Promise<void>;
+  fetchTransactionRange: (
+    startAt: number,
+    endAt: number,
+    options?: RangeFetchOptions,
+  ) => Promise<void>;
+  fetchGroupRange: (
+    groupId: string,
+    startAt: number,
+    endAt: number,
+    options?: RangeFetchOptions,
+  ) => Promise<void>;
   read: <T extends LocalRecord = LocalRecord>(entityType: LocalEntity) => Promise<T[]>;
   /** Edits a group expense: direct when online, otherwise optimistic and queued. */
   updateGroupExpense: (request: GroupExpenseUpdateRequest) => Promise<GroupWriteResult>;
@@ -629,16 +646,20 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   );
 
   const fetchTransactionRange = React.useCallback(
-    (startAt: number, endAt: number): Promise<void> => {
-      if (signingOut.current || !userId || !validatedOnline)
+    (startAt: number, endAt: number, options?: RangeFetchOptions): Promise<void> => {
+      if (signingOut.current || !userId)
         return Promise.reject(new Error('ONLINE_RANGE_SYNC_REQUIRED'));
       if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt >= endAt)
         return Promise.reject(new Error('INVALID_DATE_RANGE'));
-      const key = `${userId}:${startAt}:${endAt}`;
+      const force = Boolean(options?.force);
+      const key = `${userId}:${startAt}:${endAt}${force ? ':force' : ''}`;
       const existing = rangeFetches.current.get(key);
       if (existing) return existing;
 
       const request = (async () => {
+        const startedAt = Date.now();
+        if (!force && (await isRangeCovered(userId, 'transactions', startAt, endAt))) return;
+        if (!validatedOnline) throw new Error('ONLINE_RANGE_SYNC_REQUIRED');
         let cursor: string | null = null;
         while (true) {
           const page: TransactionRangePage = await convex.query(api.sync.queries.transactionRange, {
@@ -652,6 +673,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
             throw new Error('INVALID_SYNC_CURSOR');
           cursor = page.continueCursor;
         }
+        await recordRangeCoverage(userId, 'transactions', startAt, endAt, {
+          liveTail: endAt >= startedAt ? true : undefined,
+        });
       })();
       rangeFetches.current.set(key, request);
       const removeRequest = () => {
@@ -663,22 +687,38 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     [convex, userId, validatedOnline],
   );
   const fetchGroupRange = React.useCallback(
-    (groupId: string, startAt: number, endAt: number): Promise<void> => {
-      if (signingOut.current || !userId || !validatedOnline)
+    (
+      groupId: string,
+      startAt: number,
+      endAt: number,
+      options?: RangeFetchOptions,
+    ): Promise<void> => {
+      if (signingOut.current || !userId)
         return Promise.reject(new Error('ONLINE_RANGE_SYNC_REQUIRED'));
       if (!groupId || !Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt >= endAt)
         return Promise.reject(new Error('INVALID_DATE_RANGE'));
-      const key = `group:${userId}:${groupId}:${startAt}:${endAt}`;
+      const force = Boolean(options?.force);
+      const key = `group:${userId}:${groupId}:${startAt}:${endAt}${force ? ':force' : ''}`;
       const existing = rangeFetches.current.get(key);
       if (existing) return existing;
 
       const request = (async () => {
+        const startedAt = Date.now();
         const mappedGroupId = await getMappedCloudId(userId, 'group', groupId);
         const localGroup = await getLocalRecord(userId, 'group', groupId);
         const cloudGroupId =
           mappedGroupId ??
           (typeof localGroup?.cloudId === 'string' ? localGroup.cloudId : localGroup?._id) ??
           groupId;
+        if (!force) {
+          if (await isGroupRangeCovered(userId, groupId, startAt, endAt)) return;
+          if (
+            cloudGroupId !== groupId &&
+            (await isGroupRangeCovered(userId, cloudGroupId, startAt, endAt))
+          )
+            return;
+        }
+        if (!validatedOnline) throw new Error('ONLINE_RANGE_SYNC_REQUIRED');
         if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cloudGroupId))
           throw new Error('SYNC_PARENT_PENDING');
         const persistTransactionPage = async (page: GroupTransactionRangeResult) => {
@@ -741,7 +781,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         await Promise.all([fetchTransactions(), fetchSettlements()]);
         await Promise.all(
           [groupId, ...(cloudGroupId === groupId ? [] : [cloudGroupId])].map((coveredGroupId) =>
-            recordGroupRangeCoverage(userId, coveredGroupId, startAt, endAt),
+            recordGroupRangeCoverage(userId, coveredGroupId, startAt, endAt, {
+              liveTail: endAt >= startedAt ? true : undefined,
+            }),
           ),
         );
       })();
@@ -756,19 +798,20 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   );
 
   const fetchGroupHistoryRange = React.useCallback(
-    async (targetUserId: string, startAt: number, endAt: number) => {
+    async (targetUserId: string, startAt: number, endAt: number, options?: RangeFetchOptions) => {
       const groups = await readLocal<LocalRecord>(targetUserId, 'group');
       for (const group of groups) {
         const groupId = String(group.id ?? group._id ?? group.cloudId ?? '');
         const cloudId = String(group.cloudId ?? group._id ?? '');
-        if (groupId && cloudId) await fetchGroupRange(groupId, startAt, endAt);
+        if (groupId && cloudId)
+          await fetchGroupRange(groupId, startAt, Math.max(endAt, Date.now() + 1), options);
       }
     },
     [fetchGroupRange],
   );
   /** Reads the profile, every bootstrap section and the sync window's transactions. */
   const readSnapshot = React.useCallback(
-    async (targetUserId: string, syncWindow: LocalSyncWindow) => {
+    async (targetUserId: string, syncWindow: LocalSyncWindow, options?: RangeFetchOptions) => {
       const { startAt, endAt } = syncWindowRange(syncWindow);
       const identity = await convex.query(api.sync.queries.bootstrapIdentity, {});
       await upsert(targetUserId, 'profile', [identity.profile as LocalRecord]);
@@ -828,7 +871,8 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           throw new Error('INVALID_SYNC_CURSOR');
         cursor = page.continueCursor;
       }
-      await fetchGroupHistoryRange(targetUserId, startAt, endAt);
+      await recordRangeCoverage(targetUserId, 'transactions', startAt, endAt, { liveTail: true });
+      await fetchGroupHistoryRange(targetUserId, startAt, endAt, options);
     },
     [convex, fetchGroupHistoryRange],
   );
@@ -852,8 +896,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       const head: ChangesPage = await convex.query(api.sync.queries.changes, {
         paginationOpts: { numItems: 1, cursor: null },
       });
+      await clearRangeCoverage(targetUserId);
       const syncWindow = await getSyncWindow(targetUserId);
-      await readSnapshot(targetUserId, syncWindow);
+      await readSnapshot(targetUserId, syncWindow, { force: true });
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
       await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
     },

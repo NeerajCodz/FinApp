@@ -54,7 +54,7 @@ export function GroupExpenseEditor({ transaction }: { transaction: LocalRecord }
     let active = true;
     setRange({ loading: true });
     // Refresh this expense's split rows so the editor starts from the latest version.
-    void fetchGroupRange(groupId, occurredAt, occurredAt + 1).then(
+    void fetchGroupRange(groupId, occurredAt, occurredAt + 1, { force: true }).then(
       () => active && setRange({ loading: false }),
       (cause: unknown) =>
         active &&

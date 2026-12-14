@@ -949,7 +949,7 @@ export default function GroupHomePage() {
         onRetry={() => {
           setCoveredScope('');
           setRangeStatus('idle');
-          void fetchGroupRange(localGroupId, 0, rangeEndAt).then(
+          void fetchGroupRange(localGroupId, 0, rangeEndAt, { force: true }).then(
             () => {
               setCoveredScope(ledgerScope);
               setRangeStatus('loaded');
