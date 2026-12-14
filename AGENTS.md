@@ -30,7 +30,7 @@ bunx lefthook run pre-commit
 
 ## Local CI Validation
 
-Every pull request, push to `main`, production Convex deployment (`.github/workflows/convex-deploy.yml`), and GitHub release (`.github/workflows/release.yml`) runs the reusable `.github/workflows/ci.yml` workflow (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). Reproduce all CI checks locally before opening or merging a pull request.
+Every pull request, push to `main`, production Convex deployment (`.github/workflows/convex-deploy.yml`), and GitHub release (`.github/workflows/release.yml`) runs the reusable `.github/workflows/ci.yml` workflow (`checks`, `typecheck`, `lint`, `test`, `build`, and `docker` in parallel, aggregated by the `validate` job). Reproduce all CI checks locally before opening or merging a pull request.
 
 ### 1. Core validation suite
 
@@ -69,12 +69,15 @@ NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:admin
 bun run build:ui
 ```
 
-### 3. Docker Compose validation (`checks` job)
+### 3. Docker validation (`checks` and `docker` jobs)
 
-Validate `docker-compose.yml`:
+Validate `docker-compose.yml` and build all target stages in `infra/docker/Dockerfile`:
 
 ```sh
 docker compose config --quiet
+docker build --target web -f infra/docker/Dockerfile .
+docker build --target mobileexpo -f infra/docker/Dockerfile .
+docker build --target convex -f infra/docker/Dockerfile .
 ```
 
 ### 4. Convex codegen validation (`checks` job)
