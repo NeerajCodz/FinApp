@@ -180,8 +180,8 @@ function Members({ role }: { role: Role }) {
         </form>
       ) : (
         <p className="admin-muted">
-          You can’t assign this role (it’s at or above your highest, or includes permissions you
-          don’t hold).
+          You can’t assign this role (it’s at or above your highest role, or includes permissions
+          you don’t hold).
         </p>
       )}
       {!staff ? (
@@ -197,7 +197,7 @@ function Members({ role }: { role: Role }) {
                   <UserCell user={member.user} />
                 </td>
                 <td style={{ textAlign: 'right' }}>
-                  {member.user && (role.assignable || role.system === 'owner') ? (
+                  {member.user && (role.unassignable || role.system === 'owner') ? (
                     <Button
                       variant="ghost"
                       size="sm"
