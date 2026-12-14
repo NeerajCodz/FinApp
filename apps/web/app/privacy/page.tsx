@@ -43,9 +43,10 @@ export default function PrivacyPage() {
           <h2>Your controls</h2>
           <p>
             Settings lets you export locally available accounts, transactions, categories, groups,
-            and settlements as five CSV files in one ZIP, request browser notifications, manage the
-            optional passcode or passkey screen lock, remove this browser’s offline copy, or sign
-            out. Exports are created only after you request them.
+            settlements, budgets, goals, goal contributions, and recurring rules as nine CSV files
+            in one ZIP archive, request browser notifications, manage the optional passcode or
+            passkey screen lock, remove this browser’s offline copy, or sign out. Exports are
+            created only after you request them.
           </p>
           <Link className="privacy-settings-link" href="/settings">
             Open settings

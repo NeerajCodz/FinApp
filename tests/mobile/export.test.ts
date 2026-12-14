@@ -1,52 +1,128 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { strFromU8, unzipSync } from 'fflate';
 
 const fileSystem = vi.hoisted(() => ({
-  documentDirectory: 'file:///Documents/',
+  cacheDirectory: 'file:///Cache/',
   makeDirectoryAsync: vi.fn(),
+  readDirectoryAsync: vi.fn(),
+  deleteAsync: vi.fn(),
   writeAsStringAsync: vi.fn(),
 }));
 
+const sharing = vi.hoisted(() => ({
+  isAvailableAsync: vi.fn(),
+  shareAsync: vi.fn(),
+}));
+
 vi.mock('expo-file-system/legacy', () => fileSystem);
+vi.mock('expo-sharing', () => sharing);
 
 import { csvValue, exportCsv } from '../../apps/mobile/lib/export/csv';
-import { writeExportBundle } from '../../apps/mobile/lib/export';
+import { shareExportBundle, writeExportBundle } from '../../apps/mobile/lib/export';
+
+const EXPECTED_FILES = [
+  'accounts.csv',
+  'transactions.csv',
+  'categories.csv',
+  'groups.csv',
+  'settlements.csv',
+  'budgets.csv',
+  'goals.csv',
+  'goal_contributions.csv',
+  'recurring_rules.csv',
+];
+
+function decodeArchiveFromWrite(callIndex = 0): Map<string, string> {
+  const base64 = fileSystem.writeAsStringAsync.mock.calls[callIndex]?.[1] as string;
+  const bytes = Uint8Array.from(Buffer.from(base64, 'base64'));
+  const unzipped = unzipSync(bytes);
+  return new Map(Object.entries(unzipped).map(([name, content]) => [name, strFromU8(content)]));
+}
 
 describe('native privacy data export', () => {
   beforeEach(() => {
-    fileSystem.makeDirectoryAsync.mockReset();
-    fileSystem.writeAsStringAsync.mockReset();
+    fileSystem.cacheDirectory = 'file:///Cache/';
+    fileSystem.makeDirectoryAsync.mockReset().mockResolvedValue(undefined);
+    fileSystem.readDirectoryAsync.mockReset().mockResolvedValue([]);
+    fileSystem.deleteAsync.mockReset().mockResolvedValue(undefined);
+    fileSystem.writeAsStringAsync.mockReset().mockResolvedValue(undefined);
+    sharing.isAvailableAsync.mockReset().mockResolvedValue(true);
+    sharing.shareAsync.mockReset().mockResolvedValue(undefined);
   });
 
-  it('writes locally available records to five sanitized CSV files', async () => {
-    const directory = await writeExportBundle({
-      accounts: [{ name: 'Cash', secret: 'private-key' }],
-      transactions: [{ title: 'Lunch', amountMinor: 1250n }],
-      categories: [{ name: 'Food' }],
-      groups: [{ name: 'Weekend', token: 'invite-token' }],
-      settlements: [{ amountMinor: 500n, session: 'auth-session' }],
+  it('writes all nine sanitized tables into a dated ZIP archive in cache storage and cleans stale backups', async () => {
+    fileSystem.readDirectoryAsync.mockResolvedValue([
+      'finapp-backup-2026-01-01.zip',
+      'unrelated.txt',
+    ]);
+
+    const result = await writeExportBundle(
+      {
+        accounts: [{ name: 'Cash', secret: 'private-key' }],
+        transactions: [
+          { title: 'Lunch', amountMinor: 1250n },
+          { title: 'Refund', amountMinor: -500n, note: 'Adjusted' },
+        ],
+        categories: [{ name: 'Food' }],
+        groups: [{ name: 'Weekend', token: 'invite-token' }],
+        settlements: [{ amountMinor: 500n, session: 'auth-session' }],
+        budgets: [{ name: 'Groceries', limitMinor: 50000n, accessToken: 'strip-me' }],
+        goals: [{ name: 'Emergency', targetMinor: 100000n, refreshToken: 'strip-me' }],
+        goal_contributions: [{ goalId: 'goal-1', amountMinor: 2500n }],
+        recurring_rules: [{ title: 'Rent', amountMinor: 150000n, cadence: 'monthly' }],
+      },
+      new Date('2026-12-13T12:00:00.000Z'),
+    );
+
+    expect(result).toEqual({
+      filename: 'finapp-backup-2026-12-13.zip',
+      uri: 'file:///Cache/finapp-exports/finapp-backup-2026-12-13.zip',
+    });
+    expect(fileSystem.makeDirectoryAsync).toHaveBeenCalledWith('file:///Cache/finapp-exports/', {
+      intermediates: true,
+    });
+    expect(fileSystem.deleteAsync).toHaveBeenCalledTimes(1);
+    expect(fileSystem.deleteAsync).toHaveBeenCalledWith(
+      'file:///Cache/finapp-exports/finapp-backup-2026-01-01.zip',
+      { idempotent: true },
+    );
+    expect(fileSystem.writeAsStringAsync).toHaveBeenCalledWith(result.uri, expect.any(String), {
+      encoding: 'base64',
     });
 
-    expect(directory).toBe('file:///Documents/finapp-export/');
-    expect(fileSystem.makeDirectoryAsync).toHaveBeenCalledWith(directory, { intermediates: true });
-    const writtenFiles = new Map(
-      fileSystem.writeAsStringAsync.mock.calls.map(([path, content]) => [path, content]),
+    const archive = decodeArchiveFromWrite();
+    expect([...archive.keys()]).toEqual(EXPECTED_FILES);
+    expect(archive.get('transactions.csv')).toBe(
+      'title,amountMinor,note\nLunch,1250,\nRefund,-500,Adjusted',
     );
-    expect([...writtenFiles.keys()]).toEqual([
-      `${directory}accounts.csv`,
-      `${directory}transactions.csv`,
-      `${directory}categories.csv`,
-      `${directory}groups.csv`,
-      `${directory}settlements.csv`,
-    ]);
-    expect(writtenFiles.get(`${directory}transactions.csv`)).toContain('Lunch');
-    expect(writtenFiles.get(`${directory}transactions.csv`)).toContain('1250n');
-    expect(writtenFiles.get(`${directory}accounts.csv`)).toContain('Cash');
-    expect(writtenFiles.get(`${directory}accounts.csv`)).not.toContain('private-key');
-    expect(writtenFiles.get(`${directory}groups.csv`)).not.toContain('invite-token');
-    expect(writtenFiles.get(`${directory}settlements.csv`)).not.toContain('auth-session');
+    expect(archive.get('accounts.csv')).toContain('Cash');
+    expect(archive.get('accounts.csv')).not.toContain('private-key');
+    expect(archive.get('groups.csv')).not.toContain('invite-token');
+    expect(archive.get('settlements.csv')).not.toContain('auth-session');
+    expect(archive.get('budgets.csv')).toBe('name,limitMinor\nGroceries,50000');
+    expect(archive.get('goals.csv')).toBe('name,targetMinor\nEmergency,100000');
+    expect(archive.get('goal_contributions.csv')).toBe('goalId,amountMinor\ngoal-1,2500');
+    expect(archive.get('recurring_rules.csv')).toBe(
+      'title,amountMinor,cadence\nRent,150000,monthly',
+    );
   });
 
-  it('neutralizes formula-prefixed cells and headers while preserving negative numbers', async () => {
+  it('formats bigints without n suffix, computes union of keys across rows, and neutralizes formulas', () => {
+    expect(csvValue(1250n)).toBe('1250');
+    expect(csvValue(-500n)).toBe('-500');
+    expect(csvValue(-100)).toBe('-100');
+    expect(csvValue('-100.25')).toBe('-100.25');
+    expect(csvValue('-1+1')).toBe("'-1+1");
+
+    const unionCsv = exportCsv([
+      { id: '1', title: 'Coffee' },
+      { id: '2', title: 'Dinner', merchant: 'Bistro' },
+      { id: '3', title: 'Taxi', note: 'Airport', amountMinor: -2500n },
+    ]);
+    expect(unionCsv).toBe(
+      'id,title,merchant,note,amountMinor\n1,Coffee,,,\n2,Dinner,Bistro,,\n3,Taxi,,Airport,-2500',
+    );
+
     const directCsv = exportCsv([
       {
         id: 'g1',
@@ -72,34 +148,39 @@ describe('native privacy data export', () => {
     expect(directCsv).toContain("'\t=1+1");
     expect(directCsv).toContain(`"'\r=1+1"`);
     expect(directCsv).toContain("'  =1+1");
-    expect(directCsv).toContain(',-42.5,-500n,-12.34,');
+    expect(directCsv).toContain(',-42.5,-500,-12.34,');
+  });
 
-    expect(csvValue(-100)).toBe('-100');
-    expect(csvValue(-100n)).toBe('-100n');
-    expect(csvValue('-100.25')).toBe('-100.25');
-    expect(csvValue('-1+1')).toBe("'-1+1");
+  it('checks share availability before writing and hands off the ZIP archive to expo-sharing', async () => {
+    const emptyTables = {
+      accounts: [],
+      transactions: [],
+      categories: [],
+      groups: [],
+      settlements: [],
+      budgets: [],
+      goals: [],
+      goal_contributions: [],
+      recurring_rules: [],
+    };
 
-    const directory = await writeExportBundle({
-      accounts: [{ id: 'acc-1', name: '=1+1' }],
-      transactions: [{ id: 'tx-1', title: '=1+1', merchant: '+1+1', amountMinor: -250n }],
-      categories: [{ id: 'cat-1', name: '\t=1+1' }],
-      groups: [{ id: 'grp-1', name: '=1+1', description: '@SUM(1,1)' }],
-      settlements: [{ id: 'set-1', note: '-1+1', amountMinor: 500n }],
+    const archive = await shareExportBundle(emptyTables, new Date('2026-12-13T00:00:00.000Z'));
+    expect(archive.filename).toBe('finapp-backup-2026-12-13.zip');
+    expect(sharing.isAvailableAsync).toHaveBeenCalledTimes(1);
+    expect(sharing.shareAsync).toHaveBeenCalledWith(archive.uri, {
+      mimeType: 'application/zip',
+      UTI: 'public.zip-archive',
+      dialogTitle: 'Export Finapp backup',
     });
 
-    const writtenFiles = new Map(
-      fileSystem.writeAsStringAsync.mock.calls.map(([path, content]) => [path, content]),
+    fileSystem.writeAsStringAsync.mockClear();
+    sharing.shareAsync.mockClear();
+    sharing.isAvailableAsync.mockResolvedValue(false);
+
+    await expect(shareExportBundle(emptyTables)).rejects.toThrow(
+      'Sharing isn’t available on this device.',
     );
-    expect(writtenFiles.get(`${directory}accounts.csv`)).toBe("id,name\nacc-1,'=1+1");
-    expect(writtenFiles.get(`${directory}transactions.csv`)).toBe(
-      "id,title,merchant,amountMinor\ntx-1,'=1+1,'+1+1,-250n",
-    );
-    expect(writtenFiles.get(`${directory}categories.csv`)).toBe("id,name\ncat-1,'\t=1+1");
-    expect(writtenFiles.get(`${directory}groups.csv`)).toBe(
-      `id,name,description\ngrp-1,'=1+1,"'@SUM(1,1)"`,
-    );
-    expect(writtenFiles.get(`${directory}settlements.csv`)).toBe(
-      "id,note,amountMinor\nset-1,'-1+1,500n",
-    );
+    expect(fileSystem.writeAsStringAsync).not.toHaveBeenCalled();
+    expect(sharing.shareAsync).not.toHaveBeenCalled();
   });
 });
