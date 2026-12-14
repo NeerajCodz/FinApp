@@ -2,6 +2,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { calculateNetBalances, serializeBalances, type BalanceMap } from '../splits/domain';
 import { trackGroupActivity } from '../admin/usage';
+import { readMaterializedGroupState } from './balances';
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -80,6 +81,14 @@ export async function groupBalances(
   groupId: Id<'groups'>,
   currency: string,
 ): Promise<BalanceMap> {
+  const group = await ctx.db.get(groupId);
+  if (group && group.currency === currency) {
+    if (group.balancesStatus === 'incomplete') throw new Error('INCOMPLETE_GROUP_SPLITS');
+    if (group.balancesStatus === 'ready') {
+      const { balances } = await readMaterializedGroupState(ctx, groupId);
+      return balances;
+    }
+  }
   return ledgerBalances(await loadGroupLedger(ctx, groupId, currency));
 }
 

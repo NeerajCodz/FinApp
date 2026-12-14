@@ -752,7 +752,7 @@ describe('local financial repository', () => {
         resolvedAt: null,
       },
     ]);
-    expect((await repo.listOutbox(userId))[0]?.status).toBe('conflict');
+    expect((await repo.listOutbox(userId))[0]?.status).toBe('synced');
     await repo.resolveConflict(userId, conflicts[0]!.id, 'cloud');
     expect(await repo.readTransactionRange(userId, 0, 200)).toMatchObject([
       { id: 'local-conflict-tx', title: 'Cloud edit', amountMinor: 200n },
@@ -2052,5 +2052,317 @@ describe('local financial repository', () => {
     expect(unscoped.readCount).toBe(170);
     expect(scoped.readCount).toBe(20);
     expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
+  });
+
+  it('leaves synced outbox rows untouched on conflict and replays only unsynced rows when keeping local', async () => {
+    const userId = 'user-mobile-synced-exclusion';
+    const createEntry = createOutboxEntry(
+      'transaction.create',
+      { title: 'Initial', amountMinor: 1000n },
+      'mobile-synced-create',
+      { entityType: 'transaction', recordId: 'local-synced-tx' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'local-synced-tx',
+        title: 'Initial',
+        accountId: 'acc-1',
+        occurredAt: 100,
+        amountMinor: 1000n,
+        status: 'posted',
+      },
+      createEntry,
+    );
+    await repo.markSynced(userId, createEntry.localId, 'transaction', 'local-synced-tx', {
+      serverId: 'cloud-synced-tx',
+      revision: '1',
+      updatedAt: 100,
+    });
+
+    const editEntry = createOutboxEntry(
+      'transaction.update',
+      { id: 'cloud-synced-tx', title: 'Local update', amountMinor: 1500n },
+      'mobile-pending-edit',
+      { entityType: 'transaction', recordId: 'local-synced-tx' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'local-synced-tx',
+        _id: 'cloud-synced-tx',
+        cloudId: 'cloud-synced-tx',
+        title: 'Local update',
+        accountId: 'acc-1',
+        occurredAt: 100,
+        amountMinor: 1500n,
+        status: 'posted',
+      },
+      editEntry,
+    );
+
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-synced-tx',
+          revision: 2n,
+          updatedAt: Date.now() + 60_000,
+          document: {
+            _id: 'cloud-synced-tx',
+            title: 'Cloud update',
+            accountId: 'acc-1',
+            occurredAt: 100,
+            amountMinor: 2000n,
+            status: 'posted',
+          },
+        },
+      ],
+      'cursor-synced-exclusion',
+    );
+
+    const outboxAfterConflict = await repo.listOutbox(userId);
+    expect(outboxAfterConflict.find((entry) => entry.localId === createEntry.localId)?.status).toBe(
+      'synced',
+    );
+    expect(outboxAfterConflict.find((entry) => entry.localId === editEntry.localId)?.status).toBe(
+      'conflict',
+    );
+
+    const [conflict] = (await repo.readConflicts(userId)).filter((c) => c.resolvedAt === null);
+    expect(conflict).toBeDefined();
+    await repo.resolveConflict(userId, conflict!.id, 'local');
+
+    const replayed: string[] = [];
+    await syncOutbox(userId, await repo.listOutbox(userId), async (entry) => {
+      replayed.push(entry.clientMutationId);
+      return { serverId: 'cloud-synced-tx', revision: '3', updatedAt: Date.now() + 120_000 };
+    });
+    expect(replayed).toEqual(['mobile-pending-edit']);
+  });
+
+  it('cascades discardFailedEntry across multi-level dependent child outbox rows and cleans up unmapped child records', async () => {
+    const userId = 'user-mobile-cascade-discard';
+    const parentEntry = createOutboxEntry(
+      'account.create',
+      { name: 'Offline Wallet' },
+      'mobile-cascade-parent',
+      { entityType: 'account', recordId: 'local-parent-acc' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'local-parent-acc', name: 'Offline Wallet', balanceMinor: 0n },
+      parentEntry,
+    );
+
+    const childEntry = createOutboxEntry(
+      'transaction.create',
+      { title: 'Child Expense', accountId: 'local-parent-acc', amountMinor: 450n },
+      'mobile-cascade-child',
+      {
+        entityType: 'transaction',
+        recordId: 'local-child-tx',
+        dependencies: ['account:local-parent-acc'],
+      },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'local-child-tx',
+        title: 'Child Expense',
+        accountId: 'local-parent-acc',
+        amountMinor: 450n,
+        occurredAt: 100,
+      },
+      childEntry,
+    );
+
+    const grandchildEntry = createOutboxEntry(
+      'goalContribution.create',
+      { transactionId: 'local-child-tx', amountMinor: 450n },
+      'mobile-cascade-grandchild',
+      {
+        entityType: 'goalContribution',
+        recordId: 'local-grandchild-gc',
+        dependencies: ['local-child-tx'],
+      },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'goalContribution',
+      {
+        id: 'local-grandchild-gc',
+        goalId: 'goal-1',
+        transactionId: 'local-child-tx',
+        amountMinor: 450n,
+        occurredAt: 100,
+      },
+      grandchildEntry,
+    );
+
+    const unrelatedEntry = createOutboxEntry(
+      'category.create',
+      { name: 'Unrelated' },
+      'mobile-cascade-unrelated',
+      { entityType: 'category', recordId: 'local-unrelated-cat' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'category',
+      { id: 'local-unrelated-cat', name: 'Unrelated' },
+      unrelatedEntry,
+    );
+
+    await syncOutbox(userId, [parentEntry], async () => {
+      throw Object.assign(new Error('INVALID_ACCOUNT'), { data: { code: 'INVALID_ACCOUNT' } });
+    });
+    expect((await repo.getLocalSyncStatus(userId)).failed).toBe(1);
+
+    await repo.discardFailedEntry(userId, parentEntry.localId);
+
+    const remainingOutbox = await repo.listOutbox(userId);
+    expect(remainingOutbox.map((entry) => entry.clientMutationId)).toEqual([
+      'mobile-cascade-unrelated',
+    ]);
+    expect(await repo.getLocalRecord(userId, 'account', 'local-parent-acc')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'transaction', 'local-child-tx')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'goalContribution', 'local-grandchild-gc')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'category', 'local-unrelated-cat')).toMatchObject({
+      name: 'Unrelated',
+    });
+  });
+
+  it('syncOutbox syncs ready entries after 30 backed-off or dependency-blocked entries in one pass while preserving per-record FIFO', async () => {
+    const userId = 'user-mobile-ready-first';
+    const now = 5_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const db = await getLocalDatabase();
+
+      // 15 backed-off entries, with a ready second edit on record 0 that must stay behind it
+      for (let index = 0; index < 15; index += 1) {
+        const entry = createOutboxEntry(
+          'transaction.create',
+          { title: `Backed off ${index}`, amountMinor: 100n },
+          `mobile-backed-off-${index}`,
+          { entityType: 'transaction', recordId: `mobile-bo-tx-${index}` },
+        );
+        await repo.applyLocalMutationAndEnqueue(
+          userId,
+          'transaction',
+          {
+            id: `mobile-bo-tx-${index}`,
+            title: `Backed off ${index}`,
+            amountMinor: 100n,
+            occurredAt: 10 + index,
+          },
+          entry,
+        );
+        db.runSync(
+          'UPDATE outbox SET nextRetryAt = ?, retryCount = 1 WHERE userId = ? AND localId = ?',
+          now + 60_000,
+          userId,
+          entry.localId,
+        );
+      }
+
+      const fifoFollower = createOutboxEntry(
+        'transaction.update',
+        { id: 'mobile-bo-tx-0', title: 'FIFO follower' },
+        'mobile-fifo-follower',
+        { entityType: 'transaction', recordId: 'mobile-bo-tx-0' },
+      );
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'transaction',
+        { id: 'mobile-bo-tx-0', title: 'FIFO follower', amountMinor: 150n, occurredAt: 10 },
+        fifoFollower,
+      );
+
+      // 15 dependency-blocked entries
+      for (let index = 0; index < 15; index += 1) {
+        const entry = createOutboxEntry(
+          'transaction.create',
+          { title: `Dep blocked ${index}`, amountMinor: 200n },
+          `mobile-dep-blocked-${index}`,
+          {
+            entityType: 'transaction',
+            recordId: `mobile-dep-tx-${index}`,
+            dependencies: ['account:missing-mobile-parent'],
+          },
+        );
+        await repo.applyLocalMutationAndEnqueue(
+          userId,
+          'transaction',
+          {
+            id: `mobile-dep-tx-${index}`,
+            title: `Dep blocked ${index}`,
+            amountMinor: 200n,
+            occurredAt: 100 + index,
+          },
+          entry,
+        );
+      }
+
+      // Ready parent + dependent child positioned after the 30 blocked entries
+      const readyParent = createOutboxEntry(
+        'account.create',
+        { name: 'Ready Mobile Account' },
+        'mobile-ready-parent',
+        { entityType: 'account', recordId: 'mobile-ready-acc' },
+      );
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'account',
+        { id: 'mobile-ready-acc', name: 'Ready Mobile Account', balanceMinor: 0n },
+        readyParent,
+      );
+
+      const readyChild = createOutboxEntry(
+        'transaction.create',
+        { title: 'Ready Mobile Child', accountId: 'mobile-ready-acc', amountMinor: 750n },
+        'mobile-ready-child',
+        {
+          entityType: 'transaction',
+          recordId: 'mobile-ready-tx',
+          dependencies: ['account:mobile-ready-acc'],
+        },
+      );
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'transaction',
+        {
+          id: 'mobile-ready-tx',
+          title: 'Ready Mobile Child',
+          accountId: 'mobile-ready-acc',
+          amountMinor: 750n,
+          occurredAt: 200,
+        },
+        readyChild,
+      );
+
+      const sentMutations: string[] = [];
+      let rev = 1;
+      const results = await syncOutbox(userId, await repo.listOutbox(userId), async (entry) => {
+        sentMutations.push(entry.clientMutationId);
+        rev += 1;
+        return { serverId: `srv-${entry.clientMutationId}`, revision: String(rev), updatedAt: now };
+      });
+
+      expect(sentMutations).toEqual(['mobile-ready-parent', 'mobile-ready-child']);
+      expect(results).toHaveLength(2);
+      expect(results.every((result) => result.status === 'synced')).toBe(true);
+      expect(
+        (await repo.listOutbox(userId)).find((entry) => entry.localId === fifoFollower.localId)
+          ?.status,
+      ).toBe('pending');
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

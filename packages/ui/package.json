@@ -63,6 +63,7 @@
     "./finance/sync-errors": "./src/finance/syncErrors.ts",
     "./finance/sync-display": "./src/finance/syncDisplay.ts",
     "./finance/sync-cursor": "./src/finance/syncCursor.ts",
+    "./finance/sync-concurrency": "./src/finance/syncConcurrency.ts",
     "./finance/expense-outbox": "./src/finance/groupExpenseOutbox.ts",
     "./finance/group-expense-actions": "./src/finance/groupExpenseActions.ts",
     "./finance/use-late-joiners": "./src/finance/useLateJoiners.ts",

@@ -15,8 +15,7 @@
     "types": ["node"],
     "paths": {
       "@convex/*": ["../../convex/*"]
-    },
-    "ignoreDeprecations": "6.0"
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "../../convex/qrcode-core.d.ts"],
   "exclude": [

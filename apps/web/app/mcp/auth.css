@@ -44,7 +44,7 @@
   z-index: 2;
   padding: 12px 20px;
   background: var(--access-volt);
-  color: #111 !important;
+  color: var(--finapp-primary-foreground, #000000) !important;
   transform: translateY(-160%);
 }
 .mcp-access-skip:focus {
@@ -67,7 +67,7 @@
   letter-spacing: -0.065em;
 }
 .mcp-access-brand > span:last-child {
-  border-left: 1px solid #ffffff26;
+  border-left: 1px solid var(--finapp-border, #ffffff26);
   padding-left: 15px;
   color: var(--access-volt);
   font-size: 11px;
@@ -114,7 +114,7 @@
   text-wrap: balance;
 }
 .mcp-access-story em {
-  color: #a3aa94;
+  color: var(--access-muted);
   font-style: normal;
 }
 .mcp-access-story > p:not(.mcp-access-eyebrow) {
@@ -131,7 +131,7 @@
   gap: 13px;
   margin-top: 34px;
   padding-top: 28px;
-  border-top: 1px solid #c5f65b20;
+  border-top: 1px solid var(--finapp-border-subtle, #c5f65b20);
 }
 .mcp-access-avatar {
   display: grid;
@@ -140,7 +140,7 @@
   height: 44px;
   flex-shrink: 0;
   border-radius: 14px;
-  background: #c5f65b18;
+  background: var(--finapp-primary-soft, #c5f65b18);
   color: var(--access-volt);
   font-size: 20px;
 }
@@ -165,9 +165,9 @@
 .mcp-access-bezel {
   min-width: 0;
   padding: 6px;
-  border: 1px solid #ffffff10;
+  border: 1px solid var(--finapp-border-subtle, #ffffff10);
   border-radius: 30px;
-  background: #ffffff04;
+  background: var(--finapp-surface-subtle, #ffffff04);
 }
 .mcp-access-review,
 .mcp-login-form {
@@ -205,7 +205,7 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  background: #c5f65b14;
+  background: var(--finapp-primary-soft, #c5f65b14);
   color: var(--access-volt);
   border-radius: 14px;
   font-size: 26px;
@@ -213,10 +213,10 @@
 .mcp-access-details {
   padding: 16px;
   border-radius: 12px;
-  background: #0b0c09;
+  background: var(--finapp-surface-subtle, #0b0c09);
 }
 .mcp-access-details summary {
-  color: #d0d3c6;
+  color: var(--finapp-foreground-strong, #d0d3c6);
   font-size: 12px;
   cursor: pointer;
 }
@@ -231,7 +231,7 @@
 .mcp-access-details dd {
   margin: 5px 0 0;
   min-width: 0;
-  color: #d9ddcf;
+  color: var(--finapp-foreground, #d9ddcf);
 }
 .mcp-access-details code {
   display: block;
@@ -279,7 +279,7 @@
 }
 .mcp-access-no-write {
   padding: 14px;
-  background: #ffffff03;
+  background: var(--finapp-surface-subtle, #ffffff03);
   border-radius: 10px;
 }
 .mcp-access-scope {
@@ -287,17 +287,17 @@
   gap: 12px;
   padding: 15px 12px;
   margin-top: 8px;
-  border: 1px solid #ffffff0a;
+  border: 1px solid var(--finapp-border-subtle, #ffffff0a);
   border-radius: 12px;
-  background: #0e0f0c;
+  background: var(--finapp-surface-subtle, #0e0f0c);
   cursor: pointer;
 }
 .mcp-access-scope:hover {
-  background: #1d2016;
+  background: var(--finapp-surface-raised, #1d2016);
 }
 .mcp-access-scope.is-selected {
-  border-color: #c5f65b3b;
-  background: #c5f65b07;
+  border-color: color-mix(in srgb, var(--access-volt) 35%, transparent);
+  background: var(--finapp-primary-soft, #c5f65b07);
 }
 .mcp-access-scope.is-required {
   cursor: default;
@@ -345,7 +345,7 @@
   color: var(--access-muted);
 }
 .mcp-access-decision {
-  border-top: 1px solid #ffffff0d;
+  border-top: 1px solid var(--finapp-border-subtle, #ffffff0d);
   margin-top: 28px;
   padding-top: 22px;
 }
@@ -369,7 +369,7 @@
   min-height: 48px;
   border-radius: 100px;
   background: var(--access-volt);
-  color: #14180b;
+  color: var(--finapp-primary-foreground, #000000);
 }
 .mcp-access-actions button span {
   display: grid;
@@ -377,7 +377,7 @@
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #14180b12;
+  background: color-mix(in srgb, var(--finapp-primary-foreground, #000000) 12%, transparent);
   margin-left: 8px;
 }
 .mcp-access-actions button:disabled {
@@ -393,7 +393,7 @@
   font-size: 13px;
 }
 .mcp-access-decline:hover {
-  background: #ffffff09;
+  background: var(--finapp-surface-subtle, #ffffff09);
 }
 .mcp-access-decision > small {
   display: block;
@@ -404,10 +404,10 @@
 }
 .mcp-access-error {
   padding: 14px 16px;
-  border-left: 2px solid #ffa294;
+  border-left: 2px solid var(--finapp-destructive, #ff5c5c);
   border-radius: 4px 12px 12px 4px;
-  background: #ffa2940b;
-  color: #ffb9af !important;
+  background: var(--finapp-destructive-soft, #ffa2940b);
+  color: var(--finapp-destructive, #ff5c5c) !important;
   font-size: 13px;
   line-height: 1.7;
   overflow-wrap: anywhere;
@@ -465,7 +465,7 @@
   min-height: 48px;
   border-radius: 100px;
   padding: 10px 12px 10px 22px;
-  color: #14180b !important;
+  color: var(--finapp-primary-foreground, #000000) !important;
   background: var(--access-volt);
   font-size: 13px;
   font-weight: 500;
@@ -476,11 +476,11 @@
   width: 28px;
   height: 28px;
   border-radius: 100%;
-  background: #14180b12;
+  background: color-mix(in srgb, var(--finapp-primary-foreground, #000000) 12%, transparent);
 }
 .mcp-access-primary:hover,
 .mcp-access-actions button:not(:disabled):hover {
-  background: #d7ff87;
+  filter: brightness(1.06);
 }
 .mcp-access-skeleton {
   display: grid;
@@ -491,7 +491,7 @@
   display: block;
   height: 48px;
   border-radius: 12px;
-  background: #c5f65b09;
+  background: var(--finapp-primary-soft, #c5f65b09);
   animation: mcp-access-pulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
 }
 .mcp-access-skeleton i:nth-child(2) {
@@ -519,20 +519,20 @@
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  background: #ffffff05;
+  background: var(--finapp-surface-subtle, #ffffff05);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 .mcp-access-steps li[aria-current] > span {
   background: var(--access-volt);
-  color: #14180b;
+  color: var(--finapp-primary-foreground, #000000);
 }
 .mcp-access-steps li div {
   display: grid;
   gap: 5px;
 }
 .mcp-access-steps strong {
-  color: #e0e3d7;
+  color: var(--finapp-foreground, #e0e3d7);
   font-size: 13px;
   font-weight: 500;
 }
@@ -542,6 +542,46 @@
 }
 .mcp-login-form .auth-form {
   margin-top: 30px;
+}
+.mcp-login-form .auth-field .finapp-label,
+.mcp-login-form .auth-label {
+  color: var(--finapp-foreground-strong, #e7e9e2);
+}
+.mcp-login-form .auth-form .finapp-input {
+  border-color: var(--finapp-border-control, #757575);
+  background: var(--finapp-input, #ffffff05);
+  color: var(--finapp-foreground, #ffffff);
+}
+.mcp-login-form .auth-form .finapp-input::placeholder {
+  color: var(--finapp-foreground-subtle, #ffffff7a);
+  opacity: 1;
+}
+.mcp-login-form .auth-form .finapp-input:focus-visible {
+  border-color: var(--access-volt);
+  outline: 2px solid var(--access-volt);
+}
+.mcp-login-form .auth-form .finapp-button--primary {
+  background: var(--access-volt);
+  color: var(--finapp-primary-foreground, #000000);
+}
+.mcp-login-form .auth-form .finapp-button--primary:hover:not(:disabled) {
+  background: var(--access-volt);
+  filter: brightness(1.06);
+}
+.mcp-login-form .auth-button-arrow {
+  background: color-mix(in srgb, var(--finapp-primary-foreground, #000000) 12%, transparent);
+}
+.mcp-login-form .auth-form-note,
+.mcp-login-form .auth-helper {
+  color: var(--access-muted);
+}
+.mcp-login-form .auth-error,
+.mcp-login-form .auth-field-error {
+  color: var(--finapp-destructive, #ff5c5c);
+}
+.mcp-login-form .auth-error {
+  border-left-color: var(--finapp-destructive, #ff5c5c);
+  background: var(--finapp-destructive-soft, #ff98980a);
 }
 .mcp-login-form .auth-form a {
   color: var(--access-volt);

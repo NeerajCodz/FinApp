@@ -16,8 +16,7 @@
       "@/*": ["./apps/mobile/*"],
       "@convex/*": ["./convex/*"],
       "@finapp/mcp/*": ["./packages/mcp/src/*"]
-    },
-    "ignoreDeprecations": "6.0"
+    }
   },
   "include": ["tests/**/*.ts", "tests/**/*.tsx", "convex/qrcode-core.d.ts"],
   "exclude": ["node_modules", "tests/web/**", "tests/widgets/**"]
