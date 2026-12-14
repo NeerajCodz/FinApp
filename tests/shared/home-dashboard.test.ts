@@ -907,7 +907,7 @@ describe('decoupled search and linear scaling regression', () => {
 
   it('decouples search from buildHomeDashboard memos on web and mobile', () => {
     for (const file of [
-      'apps/web/app/(finance)/dashboard/page.tsx',
+      'apps/web/app/(finance)/dashboard/screen.tsx',
       'apps/mobile/app/(tabs)/index.tsx',
     ]) {
       const source = readFromRoot(file);

@@ -9,7 +9,7 @@ const LIGHT = `
   --line: rgba(0, 0, 0, 0.1); --grid: rgba(0, 0, 0, 0.08); --track: rgba(0, 0, 0, 0.07);
   --text: #0b0b0b; --muted: #5f5f5a;
   --accent: #3f6b00; --accent-ink: #ffffff; --accent-soft: rgba(63, 107, 0, 0.1); --volt: #b7ff4a;
-  --income: #187f43; --expense: #c93f43; --warn: #8a6400;
+  --income: #187f43; --expense: #b42318; --warn: #8a6400;
   --other: ${neutralColor(false)}; ${seriesVars(SERIES_LIGHT)}
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06);`;
 

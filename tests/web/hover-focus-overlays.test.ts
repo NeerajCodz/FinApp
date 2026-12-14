@@ -4,7 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TransactionRow } from '@finapp/ui/finance';
-import { Button, HoverCard, ThemeProvider, Tooltip } from '@finapp/ui/web';
+import { Button, HoverCard, IconButton, ThemeProvider, Tooltip } from '@finapp/ui/web';
 import {
   createHoverFocusPopupController,
   DEFAULT_HOVER_CLOSE_DELAY_MS,
@@ -215,6 +215,58 @@ describe('Tooltip accessibility and deduplication', () => {
     expect(markup).toMatch(new RegExp(`<button[^>]*aria-describedby="${tooltipId}"`));
   });
 
+  it('forwards ref through Button and IconButton and recognizes IconButton inside Tooltip', () => {
+    expect(typeof Button).toBe('function');
+    expect(Button.name).toBe('Button');
+    expect(typeof IconButton).toBe('function');
+    expect(IconButton.name).toBe('IconButton');
+
+    const buttonRef = React.createRef<HTMLButtonElement>();
+    const iconButtonRef = React.createRef<HTMLButtonElement>();
+
+    // IconButton forwards its ref prop directly to Button.
+    const iconButtonElement = IconButton({
+      ref: iconButtonRef,
+      label: 'More actions',
+      children: '⋯',
+    });
+    expect(iconButtonElement.type).toBe(Button);
+    expect((iconButtonElement.props as { ref?: React.Ref<HTMLButtonElement> }).ref).toBe(
+      iconButtonRef,
+    );
+
+    // Button forwards its ref prop directly to the underlying <button> element.
+    vi.spyOn(React, 'useState').mockReturnValueOnce([false, vi.fn()]);
+    vi.spyOn(React, 'useRef').mockReturnValueOnce({ current: false });
+    const buttonElement = Button({
+      ref: buttonRef,
+      variant: 'outline',
+      children: 'Save',
+    });
+    expect(buttonElement.type).toBe('button');
+    expect((buttonElement.props as { ref?: React.Ref<HTMLButtonElement> }).ref).toBe(buttonRef);
+
+    // IconButton inside Tooltip is recognized as a focusable trigger without an extra wrapper button.
+    const markup = renderWithTheme(
+      React.createElement(
+        Tooltip,
+        { label: 'More actions' },
+        React.createElement(IconButton, { ref: iconButtonRef, label: 'More actions' }, '⋯'),
+      ),
+    );
+
+    const tooltipIdMatch = markup.match(/id="([^"]+)"[^>]*role="tooltip"/);
+    expect(tooltipIdMatch).not.toBeNull();
+    const tooltipId = tooltipIdMatch![1]!;
+
+    expect(markup).not.toContain('finapp-tooltip__trigger');
+    const buttonMatch = markup.match(/<button\b[^>]*>/);
+    expect(buttonMatch).not.toBeNull();
+    expect(buttonMatch![0]).toContain(`aria-describedby="${tooltipId}"`);
+    expect(buttonMatch![0]).toContain('aria-label="More actions"');
+    expect(buttonMatch![0]).toContain('finapp-icon-button');
+  });
+
   it('wraps non-focusable children in a native button trigger with aria-describedby', () => {
     const markup = renderWithTheme(
       React.createElement(
@@ -229,7 +281,7 @@ describe('Tooltip accessibility and deduplication', () => {
     const tooltipId = tooltipIdMatch![1]!;
 
     expect(markup).toContain('data-placement="bottom"');
-    expect(markup).toContain('class="finapp-tooltip__trigger"');
+    expect(markup).toContain('class="finapp-tooltip__trigger finapp-target"');
     expect(markup).toMatch(
       new RegExp(`<button[^>]*type="button"[^>]*aria-describedby="${tooltipId}"`),
     );

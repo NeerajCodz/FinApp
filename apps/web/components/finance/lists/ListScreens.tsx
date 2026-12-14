@@ -1457,13 +1457,13 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
 
   if (listState === 'offline')
     return (
-      <main className={s.page} style={vars}>
+      <div className={s.page} style={vars}>
         <PageHeading title="List" back={() => router.back()} />
         <OfflineStateNotice
           description="Connect to the internet to open this list."
           onRetry={retryNow}
         />
-      </main>
+      </div>
     );
   if (listState === 'loading')
     return (
