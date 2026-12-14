@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { GroupExpenseFormScreen, useExpenseComposer } from '@finapp/ui/finance';
 import { ownerPaidMinor, requiresPayerAccount } from '@finapp/ui/finance/expense-draft';
 import { planExpenseCreate } from '@finapp/ui/finance/expense-outbox';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { commitLocalWrite } from '@/local/commands';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { displayAccountName, recordId, recordIds } from '@/lib/ledger';
@@ -168,7 +169,7 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
       });
       router.replace(`/group/${selectedGroupId}` as never);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this split.');
+      setError(describeSyncError(cause, 'Could not save this split.'));
     } finally {
       saveLock.current = false;
       setSaving(false);

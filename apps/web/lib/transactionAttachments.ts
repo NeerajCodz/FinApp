@@ -14,7 +14,7 @@ import {
   validatePickedAttachments,
   type AttachmentQueueEntry,
   type BasePickedAttachment,
-} from '@finapp/ui/finance';
+} from '@finapp/ui/finance/transaction-attachments';
 import { getMappedCloudId, subscribeLocalData } from '@/lib/offline/repository';
 
 export { ATTACHMENT_ACCEPT, ATTACHMENT_MAX_BYTES };

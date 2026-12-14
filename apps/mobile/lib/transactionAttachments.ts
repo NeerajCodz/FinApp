@@ -2,7 +2,7 @@
  * Transaction attachments on mobile: Expo pickers and document-directory storage adapter
  * backed by the shared upload queue in `@finapp/ui/finance`.
  */
-import * as FileSystem from 'expo-file-system/legacy';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import type { ConvexReactClient } from 'convex/react';
@@ -16,7 +16,7 @@ import {
   validatePickedAttachments,
   type AttachmentQueueEntry,
   type BasePickedAttachment,
-} from '@finapp/ui/finance';
+} from '@finapp/ui/finance/transaction-attachments';
 import { getMappedCloudId, subscribeLocalData } from '@/local/repository';
 
 export { ATTACHMENT_MAX_BYTES };
@@ -74,17 +74,21 @@ export async function pickAttachments(source: AttachSource): Promise<PickedAttac
   return validatePickedAttachments(picked);
 }
 
-const dir = `${FileSystem.documentDirectory ?? ''}pending-attachments/`;
-const queuePath = `${dir}queue.json`;
+function attachmentsDir(): Directory {
+  return new Directory(Paths.document, 'pending-attachments');
+}
+
+function queueFile(): File {
+  return new File(attachmentsDir(), 'queue.json');
+}
+
 let queue: QueueEntry[] | null = null;
 
 async function loadEntries(): Promise<QueueEntry[]> {
   if (queue) return queue;
   try {
-    const info = await FileSystem.getInfoAsync(queuePath);
-    queue = info.exists
-      ? (JSON.parse(await FileSystem.readAsStringAsync(queuePath)) as QueueEntry[])
-      : [];
+    const file = queueFile();
+    queue = file.exists ? (JSON.parse(await file.text()) as QueueEntry[]) : [];
   } catch {
     queue = [];
   }
@@ -92,17 +96,26 @@ async function loadEntries(): Promise<QueueEntry[]> {
 }
 
 async function persistQueue(): Promise<void> {
-  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
-  await FileSystem.writeAsStringAsync(queuePath, JSON.stringify(queue ?? []));
+  try {
+    attachmentsDir().create({ intermediates: true, idempotent: true });
+  } catch {
+    // Ignore if the directory already exists.
+  }
+  queueFile().write(JSON.stringify(queue ?? []));
 }
 
 const attachmentQueue = createAttachmentQueue<ConvexReactClient, PickedAttachment>({
   loadEntries,
   async prepareEntry(file, userId, target, createdAt) {
-    await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
-    const uri = `${dir}${file.key}`;
-    await FileSystem.copyAsync({ from: file.uri, to: uri });
-    return { ...file, uri, userId, ...target, createdAt };
+    const dir = attachmentsDir();
+    try {
+      dir.create({ intermediates: true, idempotent: true });
+    } catch {
+      // Ignore if the directory already exists.
+    }
+    const destination = new File(dir, file.key);
+    await new File(file.uri).copy(destination);
+    return { ...file, uri: destination.uri, userId, ...target, createdAt };
   },
   async appendEntries(entries) {
     const current = await loadEntries();
@@ -118,7 +131,12 @@ const attachmentQueue = createAttachmentQueue<ConvexReactClient, PickedAttachmen
   },
   async dropEntry(entry) {
     queue = (await loadEntries()).filter((item) => item.key !== entry.key);
-    await FileSystem.deleteAsync(entry.uri, { idempotent: true }).catch(() => undefined);
+    try {
+      const file = new File(entry.uri);
+      if (file.exists) file.delete();
+    } catch {
+      // Ignore missing or already-deleted files.
+    }
     await persistQueue();
   },
   getMappedCloudId: (userId, localId) => getMappedCloudId(userId, 'transaction', localId),
