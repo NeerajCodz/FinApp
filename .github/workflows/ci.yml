@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, prod]
   pull_request:
   workflow_call:
 
@@ -16,6 +16,7 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,10 +24,14 @@ jobs:
       - uses: ./.github/actions/setup-bun-deps
       - name: Versions match version.json
         run: bun run version:check
+      - name: Workflow job timeouts policy
+        run: bun run workflows:check-timeouts
       - name: Format check
         run: bun run format:check
       - name: Validate Compose configuration
         run: docker compose config --quiet
+      - name: Check Dockerfile workspace manifests
+        run: bun run docker:check
       - name: Expo doctor
         run: bun run expo:doctor
         env:
@@ -46,6 +51,7 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +62,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +73,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +88,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +121,7 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,6 +157,7 @@ jobs:
   validate:
     name: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [checks, typecheck, lint, test, build, docker]
     if: always()
     steps:

@@ -44,6 +44,7 @@ bun run validate
 
 ```sh
 bun run version:check
+bun run workflows:check-timeouts
 bun run typecheck
 bun run test
 bun run lint
@@ -71,10 +72,11 @@ bun run build:ui
 
 ### 3. Docker validation (`checks` and `docker` jobs)
 
-Validate `docker-compose.yml` and build all target stages in `infra/docker/Dockerfile`:
+Validate `docker-compose.yml`, Dockerfile workspace manifest parity, and build all target stages in `infra/docker/Dockerfile`:
 
 ```sh
 docker compose config --quiet
+bun run docker:check
 docker build --target web -f infra/docker/Dockerfile .
 docker build --target mobileexpo -f infra/docker/Dockerfile .
 docker build --target convex -f infra/docker/Dockerfile .
@@ -92,6 +94,14 @@ When `CONVEX_DEPLOYMENT` is configured in the environment, run full codegen:
 
 ```sh
 bunx convex codegen
+```
+
+### 5. Workflow job timeouts policy (`checks` job)
+
+Verify that every GitHub Actions runner job (`runs-on`) under `.github/workflows/` defines a positive integer `timeout-minutes` value (while reusable workflow caller jobs using `uses` without `runs-on` omit `timeout-minutes`):
+
+```sh
+bun run workflows:check-timeouts
 ```
 
 ### Backend pre-deploy checks

@@ -49,6 +49,18 @@ import { dayStart, DAY_MS } from './usageMetrics';
 export const CRASH_POLICY = {
   /** Reports accepted per install per hour (on top of the client's own limit). */
   perInstallPerHour: 60,
+  /** Reports accepted per authenticated user per hour across all installs. */
+  perUserPerHour: 60,
+  /** Reports accepted across all callers per hour. */
+  globalPerHour: 500,
+  /** Reports accepted from unauthenticated callers per hour (strictly below globalPerHour). */
+  unauthenticatedPerHour: 30,
+  /** New crash groups unauthenticated callers may create per hour. */
+  unauthenticatedNewGroupsPerHour: 10,
+  /** Crash alerts (and staff notification fan-outs) created per hour. */
+  alertsPerHour: 20,
+  /** Maximum crash groups scanned by the admin overview query. */
+  overviewMaxGroups: 1000,
   /** Occurrences in one hour that make a spike. */
   spikeThreshold: 20,
   spikeCooldownMs: 6 * 60 * 60 * 1000,
@@ -128,12 +140,18 @@ export async function raiseCrashAlert(
     .withIndex('by_key', (q) => q.eq('key', alert.key))
     .first();
   if (existing) return null;
+  const now = Date.now();
+  const recentAlerts = await ctx.db
+    .query('crashAlerts')
+    .withIndex('by_createdAt', (q) => q.gte('createdAt', now - HOUR))
+    .take(CRASH_POLICY.alertsPerHour);
+  if (recentAlerts.length >= CRASH_POLICY.alertsPerHour) return null;
   const id = await ctx.db.insert('crashAlerts', {
     kind: alert.kind,
     key: alert.key,
     ...(alert.groupId ? { groupId: alert.groupId } : {}),
     detail: alert.detail.slice(0, 300),
-    createdAt: Date.now(),
+    createdAt: now,
   });
   for (const userId of await crashWatchers(ctx))
     await createNotification(
@@ -167,6 +185,7 @@ export const report = mutation({
       .first();
     if (existing) return { accepted: true, duplicate: true };
     const now = Date.now();
+    const user = await getIdentityUser(ctx);
     const installHash = await hashIdentifier(`install:${args.installId}`);
     const recentFromInstall = await ctx.db
       .query('crashReports')
@@ -177,6 +196,27 @@ export const report = mutation({
     if (recentFromInstall.length >= CRASH_POLICY.perInstallPerHour)
       return { accepted: false, duplicate: false };
 
+    const recentReports = await ctx.db
+      .query('crashReports')
+      .withIndex('by_receivedAt', (q) => q.gte('receivedAt', now - HOUR))
+      .take(CRASH_POLICY.globalPerHour);
+    if (recentReports.length >= CRASH_POLICY.globalPerHour)
+      return { accepted: false, duplicate: false };
+
+    let recentUnauthenticated: Doc<'crashReports'>[] = [];
+    if (user) {
+      let recentForUser = 0;
+      for (const row of recentReports) {
+        if (row.userId === user._id) recentForUser += 1;
+      }
+      if (recentForUser >= CRASH_POLICY.perUserPerHour)
+        return { accepted: false, duplicate: false };
+    } else {
+      recentUnauthenticated = recentReports.filter((row) => !row.userId);
+      if (recentUnauthenticated.length >= CRASH_POLICY.unauthenticatedPerHour)
+        return { accepted: false, duplicate: false };
+    }
+
     // Scrub again: the server never trusts the client's scrubbing.
     const name = scrubText(args.name, CRASH_LIMITS.name) || 'Error';
     const message = scrubText(args.message);
@@ -185,7 +225,6 @@ export const report = mutation({
       ? scrubStack(args.componentStack, CRASH_LIMITS.componentStack)
       : '';
     const breadcrumbs = cleanBreadcrumbs(args.breadcrumbs);
-    const user = await getIdentityUser(ctx);
     const print = fingerprint({ name, message, stack });
     const skew = detectSkew({
       platform: args.platform,
@@ -202,6 +241,19 @@ export const report = mutation({
     let isNew = false;
     let regressed = false;
     if (!group) {
+      if (!user) {
+        const recentUnauthGroupIds = [...new Set(recentUnauthenticated.map((row) => row.groupId))];
+        if (recentUnauthGroupIds.length >= CRASH_POLICY.unauthenticatedNewGroupsPerHour) {
+          const recentUnauthGroups = await Promise.all(
+            recentUnauthGroupIds.map((groupId) => ctx.db.get(groupId)),
+          );
+          const createdThisHour = recentUnauthGroups.filter(
+            (existingGroup) => existingGroup && existingGroup.firstSeen >= now - HOUR,
+          ).length;
+          if (createdThisHour >= CRASH_POLICY.unauthenticatedNewGroupsPerHour)
+            return { accepted: false, duplicate: false };
+        }
+      }
       isNew = true;
       const top = topFrames(stack, 1)[0];
       const id = await ctx.db.insert('crashGroups', {
@@ -237,6 +289,7 @@ export const report = mutation({
         patch.affectedUserIds = [...group.affectedUserIds, user._id];
     }
     if (
+      user &&
       group.status === 'resolved' &&
       (!group.resolvedInVersion || compareVersions(args.appVersion, group.resolvedInVersion) >= 0)
     ) {
@@ -466,7 +519,11 @@ export const overview = query({
         skewPairs.set(key, entry);
       }
     }
-    const groups = await ctx.db.query('crashGroups').collect();
+    const groups = await ctx.db
+      .query('crashGroups')
+      .withIndex('by_lastSeen')
+      .order('desc')
+      .take(CRASH_POLICY.overviewMaxGroups);
     const byStatus = { new: 0, investigating: 0, resolved: 0, regressed: 0 };
     for (const group of groups) byStatus[group.status] += 1;
     return {
