@@ -320,6 +320,8 @@ export default defineSchema({
     startAt: optionalTime,
     endAt: optionalTime,
     messageRetentionMs: optionalTime,
+    /** Materialized group balance state; absent on unbackfilled groups until migrated. */
+    balancesStatus: v.optional(v.union(v.literal('ready'), v.literal('incomplete'))),
     archivedAt: optionalTime,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -336,6 +338,15 @@ export default defineSchema({
     .index('by_user', ['userId'])
     .index('by_group_user', ['groupId', 'userId'])
     .index('by_user_group', ['userId', 'groupId']),
+  /** Materialized per-member net balance and live settlement count for a group. */
+  groupMemberBalances: defineTable({
+    groupId: v.id('groups'),
+    userId: v.id('users'),
+    balanceMinor: v.int64(),
+    settlementCount: v.number(),
+  })
+    .index('by_group', ['groupId'])
+    .index('by_group_user', ['groupId', 'userId']),
   /** Curated, ordered transaction collections owned by one user. */
   transactionLists: defineTable({
     ownerId: v.id('users'),
@@ -809,7 +820,8 @@ export default defineSchema({
   })
     .index('by_client_id', ['clientId'])
     .index('by_owner', ['ownerId'])
-    .index('by_owner_disabledAt', ['ownerId', 'disabledAt']),
+    .index('by_owner_disabledAt', ['ownerId', 'disabledAt'])
+    .index('by_registration_createdAt', ['registration', 'createdAt']),
   mcpOAuthCodes: defineTable({
     codeHash: v.string(),
     clientId: v.string(),
@@ -820,7 +832,9 @@ export default defineSchema({
     expiresAt: timestamp,
     consumedAt: optionalTime,
     createdAt: timestamp,
-  }).index('by_code_hash', ['codeHash']),
+  })
+    .index('by_code_hash', ['codeHash'])
+    .index('by_client_expiresAt', ['clientId', 'expiresAt']),
   mcpOAuthGrants: defineTable({
     clientId: v.string(),
     userId: v.id('users'),
@@ -1107,7 +1121,7 @@ export default defineSchema({
     .index('by_refresh_hash', ['refreshTokenHash'])
     .index('by_previous_refresh_hash', ['previousRefreshTokenHash'])
     .index('by_user_createdAt', ['userId', 'createdAt'])
-    .index('by_app', ['appId']),
+    .index('by_app_revokedAt_user', ['appId', 'revokedAt', 'userId']),
   /** Token buckets for API rate limiting, one per credential. */
   apiRateLimits: defineTable({
     key: v.string(),

@@ -35,6 +35,7 @@ import {
   canActOnMember,
   canAssignRole,
   canManageRole,
+  canUnassignRole,
   highestPosition,
   isOwner,
   normalizePermissions,
@@ -57,6 +58,7 @@ function roleView(role: Doc<'adminRoles'>, admin: AdminContext | null) {
     system: role.system ?? null,
     manageable: admin ? canManageRole(admin.roles, role) : false,
     assignable: admin ? canAssignRole(admin.roles, role) : false,
+    unassignable: admin ? canUnassignRole(admin.roles, role) : false,
   };
 }
 
@@ -329,6 +331,9 @@ export const assignRole = mutation({
     const admin = await requireAnyAdminPermission(ctx, ['ASSIGN_ROLES', 'MANAGE_ROLES']);
     const role = await ctx.db.get(roleId);
     if (!role) throw adminError('ADMIN_ROLE_NOT_FOUND');
+    if (!canUnassignRole(admin.roles, role)) throw adminError('ADMIN_ROLE_HIERARCHY');
+    if (role.system !== 'owner' && !permissionChangeAllowed(admin.roles, [], role.permissions))
+      throw adminError('ADMIN_PERMISSION_NOT_GRANTABLE');
     if (!canAssignRole(admin.roles, role)) throw adminError('ADMIN_ROLE_HIERARCHY');
     const user = await userByUsername(ctx, username);
     const target = await memberRoles(ctx, user._id);
@@ -375,7 +380,7 @@ export const unassignRole = mutation({
       );
       if (owners.length <= 1) throw adminError('ADMIN_LAST_OWNER');
     } else {
-      if (!canAssignRole(admin.roles, role)) throw adminError('ADMIN_ROLE_HIERARCHY');
+      if (!canUnassignRole(admin.roles, role)) throw adminError('ADMIN_ROLE_HIERARCHY');
       if (!canActOnMember(admin.roles, target.roles, self))
         throw adminError('ADMIN_ROLE_HIERARCHY');
     }
@@ -397,7 +402,7 @@ export const removeStaff = mutation({
     if (isOwner(target.roles)) throw adminError('ADMIN_OWNER_PROTECTED');
     if (!canActOnMember(admin.roles, target.roles, false) || userId === admin.user._id)
       throw adminError('ADMIN_ROLE_HIERARCHY');
-    if (!target.roles.every((role) => canAssignRole(admin.roles, role)))
+    if (!target.roles.every((role) => canUnassignRole(admin.roles, role)))
       throw adminError('ADMIN_ROLE_HIERARCHY');
     await ctx.db.delete(target.member._id);
     await logAdminAction(ctx, admin.user._id, 'staff.remove', 'user', String(userId));
