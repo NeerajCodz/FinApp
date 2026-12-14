@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
-import { bootstrapSection } from '../../convex/sync/queries';
+import {
+  bootstrapSection,
+  bootstrapTransactions,
+  groupTransactionRange,
+  transactionRange,
+} from '../../convex/sync/queries';
 import schema from '../../convex/schema';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
@@ -1291,5 +1296,716 @@ describe('authenticated local-first sync contract', () => {
     expect(readsByTable.get('accounts')).toBe(5);
     const totalReads = [...readsByTable.values()].reduce((sum, n) => sum + n, 0);
     expect(totalReads).toBeLessThan(25);
+  });
+
+  it('skips split table queries for personal transactions while preserving mixed and group payloads', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+    const accountId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Personal Cash',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 0n,
+      isIncludedInTotal: true,
+    });
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 500; i += 1) {
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId,
+          type: 'expense',
+          amountMinor: 100n,
+          currency: 'INR',
+          title: `Personal ${i}`,
+          occurredAt: now - 10_000 - i,
+          status: 'posted',
+          createdAt: now - 10_000 - i,
+          updatedAt: now - 10_000 - i,
+        });
+      }
+    });
+
+    const queriesByTable = new Map<string, number>();
+    const bumpQuery = (table: string) =>
+      queriesByTable.set(table, (queriesByTable.get(table) ?? 0) + 1);
+
+    const bootstrapHandler = (
+      bootstrapTransactions as unknown as {
+        _handler: (
+          c: unknown,
+          args: { windowDays: -1; paginationOpts: { numItems: number; cursor: string | null } },
+        ) => Promise<{
+          page: Array<{ _id: string }>;
+          isDone: boolean;
+          continueCursor: string;
+          related: {
+            accounts: unknown[];
+            payers: unknown[];
+            participants: unknown[];
+            people: unknown[];
+          };
+        }>;
+      }
+    )._handler;
+
+    let cursor: string | null = null;
+    let totalRows = 0;
+    let pages = 0;
+    do {
+      const page = await t.run(async (ctx) => {
+        let authDone = false;
+        const wrapQuery = (table: string, q: unknown): unknown =>
+          new Proxy(q as object, {
+            get(target, prop, receiver) {
+              const value = Reflect.get(target, prop, receiver);
+              if (typeof value !== 'function') return value;
+              if (
+                prop === 'collect' ||
+                prop === 'paginate' ||
+                prop === 'unique' ||
+                prop === 'first' ||
+                prop === 'take'
+              ) {
+                return async (...args: unknown[]) => {
+                  const isAuth =
+                    !authDone && (table === 'users' || table === 'accountRestrictions');
+                  if (!isAuth) bumpQuery(table);
+                  try {
+                    return await value.apply(target, args);
+                  } finally {
+                    if (table === 'accountRestrictions') authDone = true;
+                  }
+                };
+              }
+              return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
+            },
+          });
+        const instrumentedDb = new Proxy(ctx.db, {
+          get(target, prop, receiver) {
+            if (prop === 'query') {
+              return (table: string) => wrapQuery(table, target.query(table as never));
+            }
+            return Reflect.get(target, prop, receiver);
+          },
+        });
+        return bootstrapHandler(
+          {
+            ...ctx,
+            db: instrumentedDb,
+            auth: {
+              getUserIdentity: async () => ({
+                subject: 'sync-contract-user',
+                email: 'sync@example.com',
+                name: 'Sync User',
+              }),
+            },
+          },
+          { windowDays: -1, paginationOpts: { numItems: 100, cursor } },
+        );
+      });
+      totalRows += page.page.length;
+      pages += 1;
+      expect(page.related.payers).toEqual([]);
+      expect(page.related.participants).toEqual([]);
+      expect(page.related.people).toEqual([]);
+      expect(page.related.accounts).toHaveLength(1);
+      cursor = page.isDone ? null : page.continueCursor;
+    } while (cursor !== null);
+
+    expect(totalRows).toBe(500);
+    expect(pages).toBe(5);
+    expect(queriesByTable.get('expensePayers') ?? 0).toBe(0);
+    expect(queriesByTable.get('expenseParticipants') ?? 0).toBe(0);
+    expect(queriesByTable.get('transactionTags')).toBe(500);
+    expect(queriesByTable.get('receipts')).toBe(500);
+    expect(queriesByTable.get('transactions')).toBe(5);
+    const totalPostAuthQueries = [...queriesByTable.values()].reduce((sum, n) => sum + n, 0);
+    expect(totalPostAuthQueries).toBe(1_005);
+
+    // Mixed personal + group transactions via transactionRange still hydrate group splits
+    const groupId = await authenticated.mutation(api.groups.mutations.create, {
+      name: 'Mixed group',
+      currency: 'INR',
+      memberUsernames: [],
+      clientMutationId: 'mixed-sync-group',
+    });
+    const mixedIds = await t.run(async (ctx) => {
+      const friendId = await ctx.db.insert('users', {
+        emailVerificationTime: 1,
+        identityId: 'mixed-sync-friend',
+        email: 'mixed-friend@example.com',
+        displayName: 'Mixed Friend',
+      });
+      const personalTxId = await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId,
+        type: 'expense',
+        amountMinor: 200n,
+        currency: 'INR',
+        title: 'Mixed personal',
+        occurredAt: 50_000,
+        status: 'posted',
+        createdAt: 50_000,
+        updatedAt: 50_000,
+      });
+      const groupTxId = await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId,
+        groupId: String(groupId),
+        type: 'expense',
+        amountMinor: 400n,
+        currency: 'INR',
+        title: 'Mixed group expense',
+        occurredAt: 51_000,
+        status: 'posted',
+        createdAt: 51_000,
+        updatedAt: 51_000,
+      });
+      await ctx.db.insert('expensePayers', {
+        transactionId: groupTxId,
+        userId,
+        amountMinor: 400n,
+      });
+      await ctx.db.insert('expenseParticipants', {
+        transactionId: groupTxId,
+        userId,
+        amountMinor: 200n,
+        method: 'equal',
+      });
+      await ctx.db.insert('expenseParticipants', {
+        transactionId: groupTxId,
+        userId: friendId,
+        amountMinor: 200n,
+        method: 'equal',
+      });
+      return { friendId, personalTxId, groupTxId };
+    });
+
+    const mixedQueries = new Map<string, number>();
+    const rangeHandler = (
+      transactionRange as unknown as {
+        _handler: (
+          c: unknown,
+          args: {
+            startAt: number;
+            endAt: number;
+            paginationOpts: { numItems: number; cursor: null };
+          },
+        ) => Promise<{
+          page: Array<{ _id: string }>;
+          related: {
+            groups: Array<{ _id: string }>;
+            payers: Array<{ transactionId: string }>;
+            participants: Array<{ transactionId: string; userId: string }>;
+            people: Array<{ _id: string; displayName?: string }>;
+          };
+        }>;
+      }
+    )._handler;
+    const mixedPage = await t.run(async (ctx) => {
+      let authDone = false;
+      const wrapQuery = (table: string, q: unknown): unknown =>
+        new Proxy(q as object, {
+          get(target, prop, receiver) {
+            const value = Reflect.get(target, prop, receiver);
+            if (typeof value !== 'function') return value;
+            if (
+              prop === 'collect' ||
+              prop === 'paginate' ||
+              prop === 'unique' ||
+              prop === 'first' ||
+              prop === 'take'
+            ) {
+              return async (...args: unknown[]) => {
+                const isAuth = !authDone && (table === 'users' || table === 'accountRestrictions');
+                if (!isAuth) mixedQueries.set(table, (mixedQueries.get(table) ?? 0) + 1);
+                try {
+                  return await value.apply(target, args);
+                } finally {
+                  if (table === 'accountRestrictions') authDone = true;
+                }
+              };
+            }
+            return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
+          },
+        });
+      const instrumentedDb = new Proxy(ctx.db, {
+        get(target, prop, receiver) {
+          if (prop === 'query') {
+            return (table: string) => wrapQuery(table, target.query(table as never));
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      return rangeHandler(
+        {
+          ...ctx,
+          db: instrumentedDb,
+          auth: {
+            getUserIdentity: async () => ({
+              subject: 'sync-contract-user',
+              email: 'sync@example.com',
+              name: 'Sync User',
+            }),
+          },
+        },
+        { startAt: 49_000, endAt: 52_000, paginationOpts: { numItems: 10, cursor: null } },
+      );
+    });
+
+    expect(mixedPage.page.map((row) => row._id)).toEqual([
+      mixedIds.personalTxId,
+      mixedIds.groupTxId,
+    ]);
+    // Only the 1 group transaction queried expensePayers and expenseParticipants
+    expect(mixedQueries.get('expensePayers')).toBe(1);
+    expect(mixedQueries.get('expenseParticipants')).toBe(1);
+    expect(mixedPage.related.groups.map((g) => g._id)).toEqual([groupId]);
+    expect(mixedPage.related.payers).toHaveLength(1);
+    expect(mixedPage.related.participants).toHaveLength(2);
+    expect(mixedPage.related.people).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ _id: userId, displayName: 'Sync User' }),
+        expect.objectContaining({ _id: mixedIds.friendId, displayName: 'Mixed Friend' }),
+      ]),
+    );
+  });
+
+  it('deduplicates user and avatar lookups, parallelizes invites, and bounds settlements in groupMemberships bootstrap', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+    const accountId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Settlement Account',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 0n,
+      isIncludedInTotal: true,
+    });
+
+    const fixture = await t.run(async (ctx) => {
+      // Give the primary user an avatarStorageId and create 7 more unique users (8 total)
+      const primaryAvatarId = await ctx.storage.store(
+        new Blob([new Uint8Array([1])], { type: 'image/png' }),
+      );
+      await ctx.db.patch(userId, { avatarStorageId: primaryAvatarId });
+
+      const allUserIds = [userId];
+      for (let u = 1; u < 8; u += 1) {
+        const storageId = await ctx.storage.store(
+          new Blob([new Uint8Array([u + 1])], { type: 'image/png' }),
+        );
+        const uid = await ctx.db.insert('users', {
+          emailVerificationTime: 1,
+          identityId: `group-bootstrap-user-${u}`,
+          email: `group-user-${u}@example.com`,
+          displayName: `Group User ${u}`,
+          username: `groupuser${u}`,
+          avatarStorageId: storageId,
+        });
+        allUserIds.push(uid);
+      }
+
+      const groupIds = [];
+      for (let g = 0; g < 20; g += 1) {
+        const gid = await ctx.db.insert('groups', {
+          ownerId: userId,
+          name: `Shared Group ${g}`,
+          currency: 'INR',
+          createdAt: 1_000 + g,
+          updatedAt: 1_000 + g,
+        });
+        groupIds.push(gid);
+        for (const uid of allUserIds) {
+          await ctx.db.insert('groupMembers', {
+            groupId: gid,
+            userId: uid,
+            role: uid === userId ? 'owner' : 'member',
+            joinedAt: 1_000 + g,
+          });
+        }
+        await ctx.db.insert('groupInvites', {
+          groupId: gid,
+          inviterId: userId,
+          inviteeEmail: `invitee-${g}@example.com`,
+          status: 'pending',
+          createdAt: 1_000 + g,
+        });
+      }
+
+      // Insert 120 settlements on the first group to verify MAX_PAGE_SIZE (100) desc cap
+      const firstGroupId = groupIds[0]!;
+      for (let s = 1; s <= 120; s += 1) {
+        await ctx.db.insert('settlements', {
+          groupId: firstGroupId,
+          fromUserId: userId,
+          toUserId: allUserIds[1]!,
+          amountMinor: BigInt(s * 100),
+          currency: 'INR',
+          accountId,
+          occurredAt: s * 1_000,
+          createdAt: s * 1_000,
+        });
+      }
+
+      return { allUserIds, groupIds, firstGroupId };
+    });
+
+    const userIdSet = new Set<string>(fixture.allUserIds);
+    let userGets = 0;
+    let storageGetUrls = 0;
+    let postAuthWaves = 0;
+    let inFlightDbOps = 0;
+
+    const result = await t.run(async (ctx) => {
+      let authDone = false;
+      const trackDb = async <T>(
+        isAuth: boolean,
+        completesAuth: boolean,
+        fn: () => Promise<T>,
+      ): Promise<T> => {
+        if (!isAuth && authDone) {
+          if (inFlightDbOps === 0) postAuthWaves += 1;
+          inFlightDbOps += 1;
+        }
+        try {
+          return await fn();
+        } finally {
+          if (completesAuth) {
+            authDone = true;
+          } else if (!isAuth && authDone) {
+            inFlightDbOps -= 1;
+          }
+        }
+      };
+
+      const wrapQuery = (table: string, q: unknown): unknown =>
+        new Proxy(q as object, {
+          get(target, prop, receiver) {
+            const value = Reflect.get(target, prop, receiver);
+            if (typeof value !== 'function') return value;
+            if (
+              prop === 'collect' ||
+              prop === 'paginate' ||
+              prop === 'unique' ||
+              prop === 'first' ||
+              prop === 'take'
+            ) {
+              return (...args: unknown[]) => {
+                const isAuth = !authDone && (table === 'users' || table === 'accountRestrictions');
+                return trackDb(
+                  isAuth,
+                  isAuth && table === 'accountRestrictions',
+                  () => value.apply(target, args) as Promise<unknown>,
+                );
+              };
+            }
+            return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
+          },
+        });
+
+      const instrumentedDb = new Proxy(ctx.db, {
+        get(target, prop, receiver) {
+          if (prop === 'query') {
+            return (table: string) => wrapQuery(table, target.query(table as never));
+          }
+          if (prop === 'get') {
+            return (id: unknown) => {
+              if (typeof id === 'string' && userIdSet.has(id)) userGets += 1;
+              return trackDb(false, false, () => target.get(id as never));
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      const instrumentedStorage = new Proxy(ctx.storage, {
+        get(target, prop, receiver) {
+          if (prop === 'getUrl') {
+            return (id: unknown) => {
+              storageGetUrls += 1;
+              return target.getUrl(id as never);
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      const handler = (
+        bootstrapSection as unknown as {
+          _handler: (
+            c: unknown,
+            args: {
+              section: 'groupMemberships';
+              paginationOpts: { numItems: number; cursor: null };
+            },
+          ) => Promise<{
+            page: unknown[];
+            related: {
+              groups: unknown[];
+              members: Array<{
+                userId: string;
+                displayName: string;
+                avatarUrl: string | null;
+              }>;
+              invites: unknown[];
+              expenses: unknown[];
+              settlements: Array<{ groupId: string; occurredAt: number }>;
+            };
+          }>;
+        }
+      )._handler;
+
+      return handler(
+        {
+          ...ctx,
+          db: instrumentedDb,
+          storage: instrumentedStorage,
+          auth: {
+            getUserIdentity: async () => ({
+              subject: 'sync-contract-user',
+              email: 'sync@example.com',
+              name: 'Sync User',
+            }),
+          },
+        },
+        { section: 'groupMemberships', paginationOpts: { numItems: 20, cursor: null } },
+      );
+    });
+
+    expect(postAuthWaves).toBe(3);
+    expect(userGets).toBe(8);
+    expect(storageGetUrls).toBe(8);
+    expect(result.related.groups).toHaveLength(20);
+    expect(result.related.members).toHaveLength(160);
+    expect(result.related.invites).toHaveLength(20);
+    for (const member of result.related.members) {
+      expect(member.avatarUrl).toBeTruthy();
+      expect(member.displayName).not.toBe('Finapp user');
+    }
+    const firstGroupSettlements = result.related.settlements.filter(
+      (s) => s.groupId === fixture.firstGroupId,
+    );
+    expect(firstGroupSettlements).toHaveLength(100);
+    expect(firstGroupSettlements[0]?.occurredAt).toBe(120_000);
+    expect(firstGroupSettlements.at(-1)?.occurredAt).toBe(21_000);
+  });
+
+  it('runs groupTransactionRange in 3 post-auth waves without duplicate group or member profile reads', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+    const accountId = await authenticated.mutation(api.accounts.mutations.create, {
+      name: 'Group Range Cash',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 0n,
+      isIncludedInTotal: true,
+    });
+    const groupId = await authenticated.mutation(api.groups.mutations.create, {
+      name: 'Wave Test Group',
+      currency: 'INR',
+      memberUsernames: [],
+      clientMutationId: 'wave-test-group-create',
+    });
+
+    const fixture = await t.run(async (ctx) => {
+      const primaryAvatar = await ctx.storage.store(
+        new Blob([new Uint8Array([10])], { type: 'image/png' }),
+      );
+      await ctx.db.patch(userId, { avatarStorageId: primaryAvatar });
+
+      const memberIds = [userId];
+      for (let i = 1; i <= 3; i += 1) {
+        const avatarStorageId = await ctx.storage.store(
+          new Blob([new Uint8Array([10 + i])], { type: 'image/png' }),
+        );
+        const uid = await ctx.db.insert('users', {
+          emailVerificationTime: 1,
+          identityId: `wave-member-${i}`,
+          email: `wave-member-${i}@example.com`,
+          displayName: `Wave Member ${i}`,
+          username: `wavemember${i}`,
+          avatarStorageId,
+        });
+        memberIds.push(uid);
+        await ctx.db.insert('groupMembers', {
+          groupId,
+          userId: uid,
+          role: 'member',
+          joinedAt: 1_000,
+        });
+      }
+
+      for (let tx = 0; tx < 5; tx += 1) {
+        const txId = await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId,
+          groupId: String(groupId),
+          type: 'expense',
+          amountMinor: 400n,
+          currency: 'INR',
+          title: `Group tx ${tx}`,
+          occurredAt: 10_000 + tx * 100,
+          status: 'posted',
+          createdAt: 10_000 + tx * 100,
+          updatedAt: 10_000 + tx * 100,
+        });
+        await ctx.db.insert('expensePayers', {
+          transactionId: txId,
+          userId,
+          amountMinor: 400n,
+        });
+        for (const uid of memberIds) {
+          await ctx.db.insert('expenseParticipants', {
+            transactionId: txId,
+            userId: uid,
+            amountMinor: 100n,
+            method: 'equal',
+          });
+        }
+      }
+
+      return { memberIds };
+    });
+
+    const memberIdSet = new Set<string>(fixture.memberIds);
+    let groupGets = 0;
+    let userGets = 0;
+    let storageGetUrls = 0;
+    let postAuthWaves = 0;
+    let inFlightDbOps = 0;
+
+    const result = await t.run(async (ctx) => {
+      let authDone = false;
+      const trackDb = async <T>(
+        isAuth: boolean,
+        completesAuth: boolean,
+        fn: () => Promise<T>,
+      ): Promise<T> => {
+        if (!isAuth && authDone) {
+          if (inFlightDbOps === 0) postAuthWaves += 1;
+          inFlightDbOps += 1;
+        }
+        try {
+          return await fn();
+        } finally {
+          if (completesAuth) {
+            authDone = true;
+          } else if (!isAuth && authDone) {
+            inFlightDbOps -= 1;
+          }
+        }
+      };
+
+      const wrapQuery = (table: string, q: unknown): unknown =>
+        new Proxy(q as object, {
+          get(target, prop, receiver) {
+            const value = Reflect.get(target, prop, receiver);
+            if (typeof value !== 'function') return value;
+            if (
+              prop === 'collect' ||
+              prop === 'paginate' ||
+              prop === 'unique' ||
+              prop === 'first' ||
+              prop === 'take'
+            ) {
+              return (...args: unknown[]) => {
+                const isAuth = !authDone && (table === 'users' || table === 'accountRestrictions');
+                return trackDb(
+                  isAuth,
+                  isAuth && table === 'accountRestrictions',
+                  () => value.apply(target, args) as Promise<unknown>,
+                );
+              };
+            }
+            return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
+          },
+        });
+
+      const instrumentedDb = new Proxy(ctx.db, {
+        get(target, prop, receiver) {
+          if (prop === 'query') {
+            return (table: string) => wrapQuery(table, target.query(table as never));
+          }
+          if (prop === 'get') {
+            return (id: unknown) => {
+              if (id === groupId) groupGets += 1;
+              if (typeof id === 'string' && memberIdSet.has(id)) userGets += 1;
+              return trackDb(false, false, () => target.get(id as never));
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      const instrumentedStorage = new Proxy(ctx.storage, {
+        get(target, prop, receiver) {
+          if (prop === 'getUrl') {
+            return (id: unknown) => {
+              storageGetUrls += 1;
+              return target.getUrl(id as never);
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+
+      const handler = (
+        groupTransactionRange as unknown as {
+          _handler: (
+            c: unknown,
+            args: {
+              groupId: typeof groupId;
+              startAt: number;
+              endAt: number;
+              paginationOpts: { numItems: number; cursor: null };
+            },
+          ) => Promise<{
+            group: { _id: string } | null;
+            groupMembers: Array<{ userId: string; displayName: string; avatarUrl: string | null }>;
+            transactions: { page: unknown[] };
+            related: {
+              groups: Array<{ _id: string }>;
+              payers: unknown[];
+              participants: unknown[];
+              people: Array<{ _id: string; displayName?: string; avatarUrl: string | null }>;
+            };
+          }>;
+        }
+      )._handler;
+
+      return handler(
+        {
+          ...ctx,
+          db: instrumentedDb,
+          storage: instrumentedStorage,
+          auth: {
+            getUserIdentity: async () => ({
+              subject: 'sync-contract-user',
+              email: 'sync@example.com',
+              name: 'Sync User',
+            }),
+          },
+        },
+        {
+          groupId,
+          startAt: 0,
+          endAt: 20_000,
+          paginationOpts: { numItems: 20, cursor: null },
+        },
+      );
+    });
+
+    expect(postAuthWaves).toBe(3);
+    expect(groupGets).toBe(1);
+    expect(userGets).toBe(4);
+    expect(storageGetUrls).toBe(4);
+    expect(result.group?._id).toBe(groupId);
+    expect(result.groupMembers).toHaveLength(4);
+    expect(result.transactions.page).toHaveLength(5);
+    expect(result.related.groups.map((g) => g._id)).toEqual([groupId]);
+    expect(result.related.payers).toHaveLength(5);
+    expect(result.related.participants).toHaveLength(20);
+    expect(result.related.people).toHaveLength(4);
+    for (const person of result.related.people) {
+      expect(person.avatarUrl).toBeTruthy();
+    }
   });
 });
