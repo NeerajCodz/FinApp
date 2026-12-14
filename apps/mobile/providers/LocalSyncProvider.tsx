@@ -425,8 +425,24 @@ async function sendMutation(
       return convex.mutation(api.goals.mutations.contribute, {
         ...payload,
         goalId: mapped ?? goalId,
+        ...(typeof payload.accountId === 'string'
+          ? { accountId: await mapId('account', payload.accountId) }
+          : {}),
       } as never);
     }
+    case 'goal.updateContribution':
+      return convex.mutation(api.goals.mutations.updateContribution, {
+        ...payload,
+        contributionId: await mapId('goalContribution', payload.contributionId),
+        ...(typeof payload.accountId === 'string'
+          ? { accountId: await mapId('account', payload.accountId) }
+          : {}),
+      } as never);
+    case 'goal.removeContribution':
+      return convex.mutation(api.goals.mutations.removeContribution, {
+        ...payload,
+        contributionId: await mapId('goalContribution', payload.contributionId),
+      } as never);
     case 'recurring.create': {
       const accountId = String(payload.accountId);
       const mapped = await getMappedCloudId(userId, 'account', accountId);

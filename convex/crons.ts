@@ -33,4 +33,12 @@ crons.daily(
   {},
 );
 
+// Sends weekly or monthly savings reminders for active goals.
+crons.daily(
+  'send goal reminders',
+  { hourUTC: 9, minuteUTC: 0 },
+  internal.goals.mutations.sendReminders,
+  {},
+);
+
 export default crons;
