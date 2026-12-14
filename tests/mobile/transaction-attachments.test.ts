@@ -1,79 +1,83 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConvexReactClient } from 'convex/react';
 
-const world = vi.hoisted(() => ({
+const fsWorld = vi.hoisted(() => ({
   documentUri: 'file:///Documents/',
-  directories: new Set<string>(),
   files: new Map<string, string>(),
-  createCalls: [] as Array<{
-    uri: string;
-    options?: { intermediates?: boolean; idempotent?: boolean };
-  }>,
-  copyCalls: [] as Array<{ from: string; to: string }>,
-  deleteCalls: [] as string[],
-  throwOnCreate: false,
-  throwOnDelete: false,
-  mappedCloudIds: new Map<string, string | null>(),
+  directories: new Set<string>(),
+  createDirectory: vi.fn(),
+  copyFile: vi.fn(),
+  deleteFile: vi.fn(),
+  createThrows: false,
+  readThrows: false,
+  deleteThrows: false,
 }));
 
-function joinUri(...parts: Array<string | { uri: string }>): string {
+const repoMock = vi.hoisted(() => ({
+  getMappedCloudId: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+  subscribeLocalData: vi.fn(() => () => undefined),
+}));
+
+function joinUri(...parts: (string | { uri: string })[]): string {
   return parts
     .map((part) => (typeof part === 'string' ? part : part.uri))
-    .reduce((acc, part) => {
-      if (!acc) return part;
-      const left = acc.replace(/\/+$/, '');
-      const right = part.replace(/^\/+/, '');
-      return `${left}/${right}`;
+    .reduce((acc, segment) => {
+      if (!acc) return segment;
+      return `${acc.replace(/\/+$/, '')}/${segment.replace(/^\/+/, '')}`;
     }, '');
 }
 
 vi.mock('expo-file-system', () => {
   class MockDirectory {
     readonly uri: string;
-    constructor(...uris: Array<string | { uri: string }>) {
+    constructor(...uris: (string | { uri: string })[]) {
       const joined = joinUri(...uris);
       this.uri = joined.endsWith('/') ? joined : `${joined}/`;
     }
     get exists() {
-      return world.directories.has(this.uri);
+      return fsWorld.directories.has(this.uri);
     }
     create(options?: { intermediates?: boolean; idempotent?: boolean }) {
-      world.createCalls.push({ uri: this.uri, options });
-      if (world.throwOnCreate) throw new Error('CREATE_FAILED');
-      if (world.directories.has(this.uri) && !options?.idempotent) {
+      fsWorld.createDirectory(this.uri, options);
+      if (fsWorld.createThrows) throw new Error('CREATE_FAILED');
+      if (fsWorld.directories.has(this.uri) && !options?.idempotent) {
         throw new Error('DIRECTORY_ALREADY_EXISTS');
       }
-      world.directories.add(this.uri);
+      fsWorld.directories.add(this.uri);
     }
   }
 
   class MockFile {
     readonly uri: string;
-    constructor(...uris: Array<string | { uri: string }>) {
+    constructor(...uris: (string | { uri: string })[]) {
       this.uri = joinUri(...uris);
     }
     get exists() {
-      return world.files.has(this.uri);
+      return fsWorld.files.has(this.uri);
     }
     async text() {
-      const content = world.files.get(this.uri);
+      if (fsWorld.readThrows) throw new Error('READ_FAILED');
+      const content = fsWorld.files.get(this.uri);
       if (content === undefined) throw new Error('FILE_NOT_FOUND');
       return content;
     }
-    write(content: string) {
-      world.files.set(this.uri, content);
+    write(content: string | Uint8Array) {
+      fsWorld.files.set(
+        this.uri,
+        typeof content === 'string' ? content : Buffer.from(content).toString('utf8'),
+      );
     }
-    async copy(destination: { uri: string }) {
-      const content = world.files.get(this.uri);
+    async copy(destination: MockFile | MockDirectory) {
+      fsWorld.copyFile(this.uri, destination.uri);
+      const content = fsWorld.files.get(this.uri);
       if (content === undefined) throw new Error('SOURCE_NOT_FOUND');
-      world.copyCalls.push({ from: this.uri, to: destination.uri });
-      world.files.set(destination.uri, content);
+      fsWorld.files.set(destination.uri, content);
     }
     delete() {
-      world.deleteCalls.push(this.uri);
-      if (world.throwOnDelete) throw new Error('DELETE_FAILED');
-      if (!world.files.has(this.uri)) throw new Error('FILE_NOT_FOUND');
-      world.files.delete(this.uri);
+      fsWorld.deleteFile(this.uri);
+      if (fsWorld.deleteThrows) throw new Error('DELETE_FAILED');
+      if (!fsWorld.files.has(this.uri)) throw new Error('FILE_NOT_FOUND');
+      fsWorld.files.delete(this.uri);
     }
   }
 
@@ -82,7 +86,7 @@ vi.mock('expo-file-system', () => {
     File: MockFile,
     Paths: {
       get document() {
-        return new MockDirectory(world.documentUri);
+        return new MockDirectory(fsWorld.documentUri);
       },
     },
   };
@@ -98,128 +102,109 @@ vi.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: vi.fn(),
 }));
 
-vi.mock('@/local/repository', () => ({
-  getMappedCloudId: vi.fn(async (_userId: string, _entity: string, localId: string) => {
-    return world.mappedCloudIds.get(localId) ?? null;
-  }),
-  subscribeLocalData: vi.fn(() => () => undefined),
-}));
+vi.mock('@/local/repository', () => repoMock);
 
 async function loadModule() {
   vi.resetModules();
-  return await import('../../apps/mobile/lib/transactionAttachments');
+  return import('../../apps/mobile/lib/transactionAttachments');
 }
 
-describe('mobile transaction attachments filesystem queue', () => {
-  const originalFetch = globalThis.fetch;
+const pendingDir = 'file:///Documents/pending-attachments/';
+const queueJsonUri = `${pendingDir}queue.json`;
 
+describe('mobile transaction attachment queue', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    world.documentUri = 'file:///Documents/';
-    world.directories.clear();
-    world.files.clear();
-    world.createCalls.length = 0;
-    world.copyCalls.length = 0;
-    world.deleteCalls.length = 0;
-    world.throwOnCreate = false;
-    world.throwOnDelete = false;
-    world.mappedCloudIds.clear();
+    fsWorld.documentUri = 'file:///Documents/';
+    fsWorld.files.clear();
+    fsWorld.directories.clear();
+    fsWorld.createDirectory.mockReset();
+    fsWorld.copyFile.mockReset();
+    fsWorld.deleteFile.mockReset();
+    fsWorld.createThrows = false;
+    fsWorld.readThrows = false;
+    fsWorld.deleteThrows = false;
+    repoMock.getMappedCloudId.mockReset().mockResolvedValue(null);
+    repoMock.subscribeLocalData.mockReset().mockReturnValue(() => undefined);
   });
 
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
-    globalThis.fetch = originalFetch;
+    vi.unstubAllGlobals();
   });
 
   it('returns an empty queue when queue.json does not exist', async () => {
     const mod = await loadModule();
-    const pending = await mod.pendingAttachments('user-1', ['tx-local-1']);
-    expect(pending).toEqual([]);
+    expect(await mod.pendingAttachments('user-1', ['local-tx-1'])).toEqual([]);
   });
 
-  it('falls back to an empty queue when queue.json contains invalid JSON', async () => {
-    world.files.set('file:///Documents/pending-attachments/queue.json', '{not-valid-json');
+  it('queues attachments, copies files into pending-attachments, and persists queue.json', async () => {
     const mod = await loadModule();
-    const pending = await mod.pendingAttachments('user-1', ['tx-local-1']);
-    expect(pending).toEqual([]);
-  });
-
-  it('reads existing queued entries from pending-attachments/queue.json lazily from Paths.document', async () => {
-    const mod = await loadModule();
-    // Change Paths.document after module import to verify lazy resolution.
-    world.documentUri = 'file:///UpgradedDocuments/';
-    const existingUri = 'file:///UpgradedDocuments/pending-attachments/att-existing';
-    world.files.set(
-      'file:///UpgradedDocuments/pending-attachments/queue.json',
-      JSON.stringify([
-        {
-          key: 'att-existing',
-          name: 'receipt.jpg',
-          mimeType: 'image/jpeg',
-          size: 1024,
-          uri: existingUri,
-          userId: 'user-1',
-          localId: 'tx-local-1',
-          createdAt: Date.now(),
-        },
-      ]),
-    );
-
-    const pending = await mod.pendingAttachments('user-1', ['tx-local-1']);
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.uri).toBe(existingUri);
-  });
-
-  it('creates pending-attachments idempotently, copies files, and persists queue.json', async () => {
-    world.files.set('file:///cache/picked-receipt.jpg', 'image-bytes');
     const client = { mutation: vi.fn() } as unknown as ConvexReactClient;
-    const mod = await loadModule();
 
-    await mod.queueAttachments(client, 'user-1', { localId: 'tx-local-1' }, [
+    fsWorld.files.set('file:///cache/receipt-1.jpg', 'jpeg-bytes');
+    fsWorld.files.set('file:///cache/invoice-2.pdf', 'pdf-bytes');
+
+    await mod.queueAttachments(client, 'user-1', { localId: 'local-tx-1' }, [
       {
         key: 'att-1',
-        name: 'receipt.jpg',
+        name: 'receipt-1.jpg',
         mimeType: 'image/jpeg',
-        size: 11,
-        uri: 'file:///cache/picked-receipt.jpg',
+        size: 1024,
+        uri: 'file:///cache/receipt-1.jpg',
+      },
+      {
+        key: 'att-2',
+        name: 'invoice-2.pdf',
+        mimeType: 'application/pdf',
+        size: 2048,
+        uri: 'file:///cache/invoice-2.pdf',
       },
     ]);
 
-    const expectedDest = 'file:///Documents/pending-attachments/att-1';
-    expect(world.createCalls).toContainEqual({
-      uri: 'file:///Documents/pending-attachments/',
-      options: { intermediates: true, idempotent: true },
+    expect(fsWorld.createDirectory).toHaveBeenCalledWith(pendingDir, {
+      intermediates: true,
+      idempotent: true,
     });
-    expect(world.copyCalls).toEqual([
-      { from: 'file:///cache/picked-receipt.jpg', to: expectedDest },
-    ]);
-    expect(world.files.get(expectedDest)).toBe('image-bytes');
+    expect(fsWorld.copyFile).toHaveBeenCalledWith(
+      'file:///cache/receipt-1.jpg',
+      `${pendingDir}att-1`,
+    );
+    expect(fsWorld.copyFile).toHaveBeenCalledWith(
+      'file:///cache/invoice-2.pdf',
+      `${pendingDir}att-2`,
+    );
+    expect(fsWorld.files.get(`${pendingDir}att-1`)).toBe('jpeg-bytes');
+    expect(fsWorld.files.get(`${pendingDir}att-2`)).toBe('pdf-bytes');
 
-    const persisted = JSON.parse(
-      world.files.get('file:///Documents/pending-attachments/queue.json') ?? '[]',
-    ) as Array<{ key: string; uri: string; userId: string; localId?: string }>;
-    expect(persisted).toHaveLength(1);
+    const persisted = JSON.parse(fsWorld.files.get(queueJsonUri) ?? '[]');
+    expect(persisted).toHaveLength(2);
     expect(persisted[0]).toMatchObject({
       key: 'att-1',
-      uri: expectedDest,
+      uri: `${pendingDir}att-1`,
       userId: 'user-1',
-      localId: 'tx-local-1',
+      localId: 'local-tx-1',
+    });
+    expect(persisted[1]).toMatchObject({
+      key: 'att-2',
+      uri: `${pendingDir}att-2`,
+      userId: 'user-1',
+      localId: 'local-tx-1',
     });
 
-    const pending = await mod.pendingAttachments('user-1', ['tx-local-1']);
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.uri).toBe(expectedDest);
+    const pending = await mod.pendingAttachments('user-1', ['local-tx-1']);
+    expect(pending.map((entry) => entry.uri)).toEqual([`${pendingDir}att-1`, `${pendingDir}att-2`]);
   });
 
   it('tolerates synchronous errors from Directory.create during queueAttachments and save', async () => {
-    world.throwOnCreate = true;
-    world.files.set('file:///cache/receipt.pdf', 'pdf-bytes');
+    fsWorld.createThrows = true;
+    fsWorld.files.set('file:///cache/receipt.pdf', 'pdf-bytes');
     const client = { mutation: vi.fn() } as unknown as ConvexReactClient;
     const mod = await loadModule();
 
     await expect(
-      mod.queueAttachments(client, 'user-1', { localId: 'tx-local-2' }, [
+      mod.queueAttachments(client, 'user-1', { localId: 'local-tx-2' }, [
         {
           key: 'att-2',
           name: 'receipt.pdf',
@@ -230,91 +215,127 @@ describe('mobile transaction attachments filesystem queue', () => {
       ]),
     ).resolves.toBeUndefined();
 
-    expect(world.files.get('file:///Documents/pending-attachments/att-2')).toBe('pdf-bytes');
-    expect(world.files.has('file:///Documents/pending-attachments/queue.json')).toBe(true);
+    expect(fsWorld.files.get(`${pendingDir}att-2`)).toBe('pdf-bytes');
+    expect(fsWorld.files.has(queueJsonUri)).toBe(true);
   });
 
-  it('deletes the local file when it exists after upload and stays idempotent when already missing', async () => {
-    const existingUri = 'file:///Documents/pending-attachments/att-exists';
-    const missingUri = 'file:///Documents/pending-attachments/att-missing';
-    world.files.set(existingUri, 'existing-content');
-    world.files.set(
-      'file:///Documents/pending-attachments/queue.json',
+  it('loads persisted queue entries from queue.json lazily from Paths.document on startup', async () => {
+    const mod = await loadModule();
+    // Change Paths.document after module import to verify lazy resolution.
+    fsWorld.documentUri = 'file:///UpgradedDocuments/';
+    const upgradedPendingDir = 'file:///UpgradedDocuments/pending-attachments/';
+    fsWorld.files.set(
+      `${upgradedPendingDir}queue.json`,
       JSON.stringify([
         {
-          key: 'att-exists',
-          name: 'one.jpg',
+          key: 'att-existing',
+          name: 'photo.png',
+          mimeType: 'image/png',
+          size: 512,
+          uri: `${upgradedPendingDir}att-existing`,
+          userId: 'user-1',
+          localId: 'local-tx-9',
+          createdAt: Date.now(),
+        },
+      ]),
+    );
+
+    const pending = await mod.pendingAttachments('user-1', ['local-tx-9']);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      key: 'att-existing',
+      uri: `${upgradedPendingDir}att-existing`,
+      localId: 'local-tx-9',
+    });
+  });
+
+  it('recovers with an empty queue when queue.json is corrupt or unreadable', async () => {
+    fsWorld.files.set(queueJsonUri, '{not-valid-json');
+    const modCorrupt = await loadModule();
+    expect(await modCorrupt.pendingAttachments('user-1', ['local-tx-1'])).toEqual([]);
+
+    fsWorld.files.set(queueJsonUri, '[]');
+    fsWorld.readThrows = true;
+    const modUnreadable = await loadModule();
+    expect(await modUnreadable.pendingAttachments('user-1', ['local-tx-1'])).toEqual([]);
+  });
+
+  it('deletes cached files on drop and handles already-missing files idempotently', async () => {
+    const existingUri = `${pendingDir}att-present`;
+    const missingUri = `${pendingDir}att-missing`;
+    fsWorld.files.set(existingUri, 'cached-image-data');
+    fsWorld.files.set(
+      queueJsonUri,
+      JSON.stringify([
+        {
+          key: 'att-present',
+          name: 'present.jpg',
           mimeType: 'image/jpeg',
-          size: 16,
+          size: 100,
           uri: existingUri,
           userId: 'user-1',
-          cloudId: 'tx-cloud-1',
+          cloudId: 'cloud-tx-1',
+          storageId: 'storage-1',
+          uploadedAt: Date.now(),
           createdAt: Date.now(),
         },
         {
           key: 'att-missing',
-          name: 'two.jpg',
+          name: 'missing.jpg',
           mimeType: 'image/jpeg',
-          size: 16,
+          size: 100,
           uri: missingUri,
           userId: 'user-1',
-          cloudId: 'tx-cloud-2',
-          // Already expired so flushOnce drops it directly without fetching.
-          createdAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
+          cloudId: 'cloud-tx-2',
+          storageId: 'storage-2',
+          uploadedAt: Date.now(),
+          createdAt: Date.now(),
         },
       ]),
     );
 
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === existingUri) {
-        return { blob: async () => new Blob([world.files.get(existingUri) ?? '']) } as Response;
-      }
-      return {
-        ok: true,
-        json: async () => ({ storageId: 'storage-123' }),
-      } as Response;
-    }) as typeof fetch;
-
-    const mutation = vi
-      .fn()
-      .mockResolvedValueOnce({ uploadUrl: 'https://upload.example/put' })
-      .mockResolvedValueOnce(undefined);
-    const client = { mutation } as unknown as ConvexReactClient;
+    const client = {
+      mutation: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ConvexReactClient;
 
     const mod = await loadModule();
     await mod.flushAttachments(client, 'user-1');
 
-    expect(world.deleteCalls).toEqual([existingUri]);
-    expect(world.files.has(existingUri)).toBe(false);
-    expect(await mod.pendingAttachments('user-1', ['tx-cloud-1', 'tx-cloud-2'])).toEqual([]);
+    expect(fsWorld.deleteFile).toHaveBeenCalledWith(existingUri);
+    expect(fsWorld.deleteFile).not.toHaveBeenCalledWith(missingUri);
+    expect(fsWorld.files.has(existingUri)).toBe(false);
+    expect(JSON.parse(fsWorld.files.get(queueJsonUri) ?? 'null')).toEqual([]);
   });
 
-  it('swallows synchronous File.delete errors when dropping an entry', async () => {
-    const uri = 'file:///Documents/pending-attachments/att-locked';
-    world.files.set(uri, 'locked-content');
-    world.throwOnDelete = true;
-    world.files.set(
-      'file:///Documents/pending-attachments/queue.json',
+  it('does not crash if deleting a cached file throws during a permanent upload failure', async () => {
+    const uri = `${pendingDir}att-perm`;
+    fsWorld.files.set(uri, 'cached-data');
+    fsWorld.deleteThrows = true;
+    fsWorld.files.set(
+      queueJsonUri,
       JSON.stringify([
         {
-          key: 'att-locked',
-          name: 'locked.jpg',
+          key: 'att-perm',
+          name: 'bad.jpg',
           mimeType: 'image/jpeg',
-          size: 14,
+          size: 100,
           uri,
           userId: 'user-1',
-          cloudId: 'tx-cloud-3',
-          createdAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
+          cloudId: 'cloud-tx-3',
+          storageId: 'storage-3',
+          uploadedAt: Date.now(),
+          createdAt: Date.now(),
         },
       ]),
     );
 
-    const client = { mutation: vi.fn() } as unknown as ConvexReactClient;
-    const mod = await loadModule();
+    const client = {
+      mutation: vi.fn().mockRejectedValue(new Error('TRANSACTION_UNAVAILABLE')),
+    } as unknown as ConvexReactClient;
 
+    const mod = await loadModule();
     await expect(mod.flushAttachments(client, 'user-1')).resolves.toBeUndefined();
-    expect(world.deleteCalls).toEqual([uri]);
-    expect(await mod.pendingAttachments('user-1', ['tx-cloud-3'])).toEqual([]);
+    expect(fsWorld.deleteFile).toHaveBeenCalledWith(uri);
+    expect(JSON.parse(fsWorld.files.get(queueJsonUri) ?? 'null')).toEqual([]);
   });
 });

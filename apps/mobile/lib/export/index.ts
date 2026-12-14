@@ -10,11 +10,12 @@ export type ExportTables = {
 };
 
 export async function writeExportBundle(tables: ExportTables): Promise<string> {
-  const exportDir = new Directory(Paths.document, 'finapp-export');
-  exportDir.create({ intermediates: true, idempotent: true });
+  const directory = new Directory(Paths.document, 'finapp-export');
+  directory.create({ intermediates: true, idempotent: true });
   const safeTables = exportTables(tables);
   const tableOrder = ['accounts', 'transactions', 'categories', 'groups', 'settlements'] as const;
-  for (const name of tableOrder)
-    new File(exportDir, `${name}.csv`).write(exportCsv(safeTables[name] ?? []));
-  return exportDir.uri.endsWith('/') ? exportDir.uri : `${exportDir.uri}/`;
+  for (const name of tableOrder) {
+    new File(directory, `${name}.csv`).write(exportCsv(safeTables[name] ?? []));
+  }
+  return directory.uri.endsWith('/') ? directory.uri : `${directory.uri}/`;
 }

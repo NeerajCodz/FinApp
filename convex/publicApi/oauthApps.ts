@@ -130,13 +130,13 @@ export const listMyApps = query({
       apps.map(async (app) => {
         const grants = await ctx.db
           .query('developerAppGrants')
-          .withIndex('by_app', (index) => index.eq('appId', app._id))
+          .withIndex('by_app_revokedAt_user', (index) =>
+            index.eq('appId', app._id).eq('revokedAt', undefined),
+          )
           .collect();
         return {
           ...presentApp(app),
-          activeUsers: new Set(
-            grants.filter((grant) => grant.revokedAt === undefined).map((grant) => grant.userId),
-          ).size,
+          activeUsers: new Set(grants.map((grant) => grant.userId)).size,
         };
       }),
     );
@@ -226,10 +226,11 @@ export const updateApp = mutation({
       // Narrowing an app's scopes narrows every existing authorization with it.
       const grants = await ctx.db
         .query('developerAppGrants')
-        .withIndex('by_app', (index) => index.eq('appId', app._id))
+        .withIndex('by_app_revokedAt_user', (index) =>
+          index.eq('appId', app._id).eq('revokedAt', undefined),
+        )
         .collect();
       for (const grant of grants) {
-        if (grant.revokedAt !== undefined) continue;
         const kept = grant.scopes.filter((scope) => scopes.includes(scope as ApiScope));
         if (kept.length !== grant.scopes.length) await ctx.db.patch(grant._id, { scopes: kept });
       }
@@ -270,15 +271,16 @@ export const deleteApp = mutation({
     const now = Date.now();
     const grants = await ctx.db
       .query('developerAppGrants')
-      .withIndex('by_app', (index) => index.eq('appId', app._id))
+      .withIndex('by_app_revokedAt_user', (index) =>
+        index.eq('appId', app._id).eq('revokedAt', undefined),
+      )
       .collect();
     for (const grant of grants)
-      if (grant.revokedAt === undefined)
-        await ctx.db.patch(grant._id, {
-          revokedAt: now,
-          accessTokenHash: undefined,
-          refreshTokenHash: undefined,
-        });
+      await ctx.db.patch(grant._id, {
+        revokedAt: now,
+        accessTokenHash: undefined,
+        refreshTokenHash: undefined,
+      });
     await ctx.db.delete(app._id);
     await recordAudit(ctx, user._id, { kind: 'app.deleted', actorType: 'user', label: app.name });
     return { deleted: true };

@@ -1,59 +1,55 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const world = vi.hoisted(() => ({
+const fileSystem = vi.hoisted(() => ({
+  documentUri: 'file:///Documents/',
   directories: new Set<string>(),
-  createCalls: [] as Array<{
-    uri: string;
-    options?: { intermediates?: boolean; idempotent?: boolean };
-  }>,
-  writes: [] as Array<{ uri: string; content: string }>,
+  createDirectory: vi.fn(),
+  writeFile: vi.fn(),
 }));
 
-function joinUri(...parts: Array<string | { uri: string }>): string {
+function joinUri(...parts: (string | { uri: string })[]): string {
   return parts
     .map((part) => (typeof part === 'string' ? part : part.uri))
-    .reduce((acc, part) => {
-      if (!acc) return part;
-      const left = acc.replace(/\/+$/, '');
-      const right = part.replace(/^\/+/, '');
-      return `${left}/${right}`;
+    .reduce((acc, segment) => {
+      if (!acc) return segment;
+      return `${acc.replace(/\/+$/, '')}/${segment.replace(/^\/+/, '')}`;
     }, '');
 }
 
 vi.mock('expo-file-system', () => {
   class MockDirectory {
     readonly uri: string;
-    constructor(...uris: Array<string | { uri: string }>) {
+    constructor(...uris: (string | { uri: string })[]) {
       const joined = joinUri(...uris);
       this.uri = joined.endsWith('/') ? joined : `${joined}/`;
     }
     get exists() {
-      return world.directories.has(this.uri);
+      return fileSystem.directories.has(this.uri);
     }
     create(options?: { intermediates?: boolean; idempotent?: boolean }) {
-      world.createCalls.push({ uri: this.uri, options });
-      if (world.directories.has(this.uri) && !options?.idempotent) {
+      fileSystem.createDirectory(this.uri, options);
+      if (fileSystem.directories.has(this.uri) && !options?.idempotent) {
         throw new Error('DIRECTORY_ALREADY_EXISTS');
       }
-      world.directories.add(this.uri);
+      fileSystem.directories.add(this.uri);
     }
   }
-
   class MockFile {
     readonly uri: string;
-    constructor(...uris: Array<string | { uri: string }>) {
+    constructor(...uris: (string | { uri: string })[]) {
       this.uri = joinUri(...uris);
     }
-    write(content: string) {
-      world.writes.push({ uri: this.uri, content });
+    write(content: string | Uint8Array) {
+      fileSystem.writeFile(this.uri, content);
     }
   }
-
   return {
     Directory: MockDirectory,
     File: MockFile,
     Paths: {
-      document: new MockDirectory('file:///Documents/'),
+      get document() {
+        return new MockDirectory(fileSystem.documentUri);
+      },
     },
   };
 });
@@ -63,9 +59,9 @@ import { writeExportBundle } from '../../apps/mobile/lib/export';
 
 describe('native privacy data export', () => {
   beforeEach(() => {
-    world.directories.clear();
-    world.createCalls.length = 0;
-    world.writes.length = 0;
+    fileSystem.directories.clear();
+    fileSystem.createDirectory.mockReset();
+    fileSystem.writeFile.mockReset();
   });
 
   it('writes locally available records to five sanitized CSV files', async () => {
@@ -78,10 +74,13 @@ describe('native privacy data export', () => {
     });
 
     expect(directory).toBe('file:///Documents/finapp-export/');
-    expect(world.createCalls).toEqual([
-      { uri: directory, options: { intermediates: true, idempotent: true } },
-    ]);
-    const writtenFiles = new Map(world.writes.map(({ uri, content }) => [uri, content]));
+    expect(fileSystem.createDirectory).toHaveBeenCalledWith(directory, {
+      intermediates: true,
+      idempotent: true,
+    });
+    const writtenFiles = new Map(
+      fileSystem.writeFile.mock.calls.map(([path, content]) => [path, content]),
+    );
     expect([...writtenFiles.keys()]).toEqual([
       `${directory}accounts.csv`,
       `${directory}transactions.csv`,
@@ -111,10 +110,14 @@ describe('native privacy data export', () => {
 
     expect(first).toBe('file:///Documents/finapp-export/');
     expect(second).toBe('file:///Documents/finapp-export/');
-    expect(world.createCalls).toEqual([
-      { uri: first, options: { intermediates: true, idempotent: true } },
-      { uri: second, options: { intermediates: true, idempotent: true } },
-    ]);
+    expect(fileSystem.createDirectory).toHaveBeenNthCalledWith(1, first, {
+      intermediates: true,
+      idempotent: true,
+    });
+    expect(fileSystem.createDirectory).toHaveBeenNthCalledWith(2, second, {
+      intermediates: true,
+      idempotent: true,
+    });
   });
 
   it('neutralizes formula-prefixed cells and headers while preserving negative numbers', async () => {
@@ -158,7 +161,9 @@ describe('native privacy data export', () => {
       settlements: [{ id: 'set-1', note: '-1+1', amountMinor: 500n }],
     });
 
-    const writtenFiles = new Map(world.writes.map(({ uri, content }) => [uri, content]));
+    const writtenFiles = new Map(
+      fileSystem.writeFile.mock.calls.map(([path, content]) => [path, content]),
+    );
     expect(writtenFiles.get(`${directory}accounts.csv`)).toBe("id,name\nacc-1,'=1+1");
     expect(writtenFiles.get(`${directory}transactions.csv`)).toBe(
       "id,title,merchant,amountMinor\ntx-1,'=1+1,'+1+1,-250n",

@@ -45,7 +45,7 @@ export function InputGroup({
         alignItems: 'stretch',
         minWidth: 0,
         overflow: 'hidden',
-        border: '1px solid var(--finapp-border)',
+        border: '1px solid var(--finapp-border-control)',
         borderRadius: 14,
         background: 'var(--finapp-input)',
         opacity: disabled ? 0.6 : undefined,
@@ -60,7 +60,7 @@ export function InputGroup({
             flexShrink: 0,
             paddingInline: 14,
             color: 'var(--finapp-foreground-muted)',
-            borderRight: '1px solid var(--finapp-border-subtle)',
+            borderRight: '1px solid var(--finapp-border-control)',
           }}
         >
           {leading}
@@ -81,7 +81,7 @@ export function InputGroup({
             flexShrink: 0,
             paddingInline: 14,
             color: 'var(--finapp-foreground-muted)',
-            borderLeft: '1px solid var(--finapp-border-subtle)',
+            borderLeft: '1px solid var(--finapp-border-control)',
           }}
         >
           {trailing}

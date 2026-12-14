@@ -113,8 +113,14 @@ type QueueEntry = PickedAttachment & {
   createdAt: number;
 };
 
-const attachmentsDir = () => new Directory(Paths.document, 'pending-attachments');
-const queueFile = () => new File(attachmentsDir(), 'queue.json');
+function attachmentsDir(): Directory {
+  return new Directory(Paths.document, 'pending-attachments');
+}
+
+function queueFile(): File {
+  return new File(attachmentsDir(), 'queue.json');
+}
+
 let queue: QueueEntry[] | null = null;
 let flushing: Promise<void> | null = null;
 const started = new Map<string, () => void>();
@@ -134,7 +140,7 @@ async function save(): Promise<void> {
   try {
     attachmentsDir().create({ intermediates: true, idempotent: true });
   } catch {
-    // Directory may already exist or fail creation before write.
+    // Ignore if the directory already exists.
   }
   queueFile().write(JSON.stringify(queue ?? []));
 }
@@ -145,7 +151,7 @@ async function drop(entry: QueueEntry): Promise<void> {
     const file = new File(entry.uri);
     if (file.exists) file.delete();
   } catch {
-    // Ignore missing or already-removed attachment files.
+    // Ignore missing or already-deleted files.
   }
 }
 
@@ -162,7 +168,7 @@ export async function queueAttachments(
   try {
     dir.create({ intermediates: true, idempotent: true });
   } catch {
-    // Directory may already exist.
+    // Ignore if the directory already exists.
   }
   for (const file of files) {
     const destination = new File(dir, file.key);
