@@ -2008,4 +2008,185 @@ describe('authenticated local-first sync contract', () => {
       expect(person.avatarUrl).toBeTruthy();
     }
   });
+
+  it('scopes groupInvites in bootstrapSection and related categories in groupTransactionRange to the caller', async () => {
+    const { t, userId: ownerId, authenticated: owner } = await makeAuthenticatedUser();
+    const memberIdentity = {
+      subject: 'sync-scoped-member',
+      email: 'scoped-member@example.com',
+      name: 'Scoped Member',
+    };
+    const thirdPartyEmail = 'third-party-secret@example.com';
+    const thirdPartyPhone = '+15550199999';
+    const occurredAt = 10_000;
+
+    const { memberId, groupId, ownerCategoryId, memberCategoryId, memberInviteId } = await t.run(
+      async (ctx) => {
+        const mId = await ctx.db.insert('users', {
+          emailVerificationTime: 1,
+          identityId: memberIdentity.subject,
+          email: memberIdentity.email,
+          displayName: memberIdentity.name,
+        });
+        const gId = await ctx.db.insert('groups', {
+          ownerId,
+          name: 'Scoped sync group',
+          currency: 'INR',
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        await ctx.db.insert('groupMembers', {
+          groupId: gId,
+          userId: ownerId,
+          role: 'owner',
+          joinedAt: 1,
+        });
+        await ctx.db.insert('groupMembers', {
+          groupId: gId,
+          userId: mId,
+          role: 'member',
+          joinedAt: 2,
+        });
+        await ctx.db.insert('groupInvites', {
+          groupId: gId,
+          inviterId: ownerId,
+          inviteeEmail: thirdPartyEmail,
+          inviteePhone: thirdPartyPhone,
+          status: 'pending',
+          createdAt: 3,
+        });
+        const mInviteId = await ctx.db.insert('groupInvites', {
+          groupId: gId,
+          inviterId: ownerId,
+          inviteeEmail: memberIdentity.email,
+          inviteeUserId: mId,
+          status: 'accepted',
+          createdAt: 2,
+        });
+        const ownerAccId = await ctx.db.insert('accounts', {
+          ownerId,
+          name: 'Owner Cash',
+          type: 'cash',
+          currency: 'INR',
+          openingBalanceMinor: 0n,
+          balanceMinor: 0n,
+          isIncludedInTotal: true,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        const memberAccId = await ctx.db.insert('accounts', {
+          ownerId: mId,
+          name: 'Member Cash',
+          type: 'cash',
+          currency: 'INR',
+          openingBalanceMinor: 0n,
+          balanceMinor: 0n,
+          isIncludedInTotal: true,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        const ownerCatId = await ctx.db.insert('categories', {
+          ownerId,
+          name: 'Private Owner Category',
+          notes: 'Secret budget note',
+          monthlyLimitMinor: 50_000n,
+          limitCurrency: 'INR',
+          limitAlertPercent: 75,
+          isSystem: false,
+          sortOrder: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        const memberCatId = await ctx.db.insert('categories', {
+          ownerId: mId,
+          name: 'Member Own Category',
+          notes: 'Member private note',
+          monthlyLimitMinor: 20_000n,
+          limitCurrency: 'INR',
+          limitAlertPercent: 80,
+          isSystem: false,
+          sortOrder: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        await ctx.db.insert('transactions', {
+          ownerId,
+          accountId: ownerAccId,
+          categoryId: String(ownerCatId),
+          type: 'expense',
+          amountMinor: 1_000n,
+          currency: 'INR',
+          groupId: String(gId),
+          title: 'Owner group expense',
+          occurredAt,
+          status: 'posted',
+          createdAt: occurredAt,
+          updatedAt: occurredAt,
+        });
+        await ctx.db.insert('transactions', {
+          ownerId: mId,
+          accountId: memberAccId,
+          categoryId: String(memberCatId),
+          type: 'expense',
+          amountMinor: 500n,
+          currency: 'INR',
+          groupId: String(gId),
+          title: 'Member group expense',
+          occurredAt: occurredAt + 1_000,
+          status: 'posted',
+          createdAt: occurredAt + 1_000,
+          updatedAt: occurredAt + 1_000,
+        });
+        return {
+          memberId: mId,
+          groupId: gId,
+          ownerCategoryId: ownerCatId,
+          memberCategoryId: memberCatId,
+          memberInviteId: mInviteId,
+        };
+      },
+    );
+
+    const member = t.withIdentity(memberIdentity);
+
+    const memberBootstrap = await member.query(api.sync.queries.bootstrapSection, {
+      section: 'groupMemberships',
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(
+      memberBootstrap.related.invites.filter(
+        (inv) => inv.inviteeEmail === thirdPartyEmail || inv.inviteePhone === thirdPartyPhone,
+      ),
+    ).toEqual([]);
+    expect(memberBootstrap.related.invites).toEqual([
+      expect.objectContaining({
+        _id: memberInviteId,
+        inviteeUserId: memberId,
+      }),
+    ]);
+
+    const ownerBootstrap = await owner.query(api.sync.queries.bootstrapSection, {
+      section: 'groupMemberships',
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(ownerBootstrap.related.invites).toHaveLength(2);
+
+    const range = await member.query(api.sync.queries.groupTransactionRange, {
+      groupId,
+      startAt: occurredAt - 60_000,
+      endAt: occurredAt + 60_000,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(range.transactions.page).toHaveLength(2);
+    expect(range.transactions.page.map((tx) => tx.categoryId)).toEqual(
+      expect.arrayContaining([String(ownerCategoryId), String(memberCategoryId)]),
+    );
+    expect(range.related.categories.filter((cat) => cat.ownerId === ownerId)).toEqual([]);
+    expect(range.related.categories).toEqual([
+      expect.objectContaining({
+        _id: memberCategoryId,
+        ownerId: memberId,
+      }),
+    ]);
+  });
 });

@@ -146,7 +146,11 @@ export const bootstrapSection = query({
             .withIndex('by_group', (index) => index.eq('groupId', groupId))
             .collect(),
         ),
-      ).then((items) => items.flat()),
+      ).then((items) =>
+        items
+          .flat()
+          .filter((invite) => invite.inviterId === user._id || invite.inviteeUserId === user._id),
+      ),
       Promise.all(
         groupIds.map((groupId) =>
           ctx.db
@@ -217,6 +221,7 @@ async function resolveUsersById(
 
 async function fetchRelatedTransactionBase(
   ctx: QueryCtx,
+  userId: Id<'users'>,
   transactions: readonly {
     accountId?: Id<'accounts'>;
     categoryId?: string;
@@ -254,7 +259,7 @@ async function fetchRelatedTransactionBase(
       items.flatMap((item) => (item ? [item] : [])),
     ),
     Promise.all(categoryIds.map((id) => ctx.db.get(id))).then((items) =>
-      items.flatMap((item) => (item ? [item] : [])),
+      items.flatMap((item) => (item && item.ownerId === userId ? [item] : [])),
     ),
     Promise.all(
       groupIds.map((id) =>
@@ -349,6 +354,7 @@ async function resolveRelatedPeople(
 
 async function relatedTransactionData(
   ctx: QueryCtx,
+  userId: Id<'users'>,
   transactions: readonly {
     accountId?: Id<'accounts'>;
     categoryId?: string;
@@ -356,7 +362,7 @@ async function relatedTransactionData(
     _id: Id<'transactions'>;
   }[],
 ) {
-  const base = await fetchRelatedTransactionBase(ctx, transactions);
+  const base = await fetchRelatedTransactionBase(ctx, userId, transactions);
   const people = await resolveRelatedPeople(ctx, base.payers, base.participants);
   return {
     ...base,
@@ -387,7 +393,7 @@ export const bootstrapTransactions = query({
         index.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    return { ...page, related: await relatedTransactionData(ctx, page.page) };
+    return { ...page, related: await relatedTransactionData(ctx, user._id, page.page) };
   },
 });
 
@@ -403,7 +409,7 @@ export const transactionRange = query({
         index.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    return { ...page, related: await relatedTransactionData(ctx, page.page) };
+    return { ...page, related: await relatedTransactionData(ctx, user._id, page.page) };
   },
 });
 
@@ -465,7 +471,7 @@ export const groupTransactionRange = query({
         ctx,
         memberships.map((member) => member.userId),
       ),
-      fetchRelatedTransactionBase(ctx, transactions.page, knownGroups),
+      fetchRelatedTransactionBase(ctx, user._id, transactions.page, knownGroups),
     ]);
     const groupMembers = hydrateGroupRangeMembers(memberships, resolvedUsers);
     const people = await resolveRelatedPeople(
@@ -557,72 +563,5 @@ export const mutationReceipt = query({
       updatedAt: receipt.serverUpdatedAt ?? null,
       result: receipt.resultPayload,
     };
-  },
-});
-
-export const settlementRange = query({
-  args: {
-    direction: v.union(v.literal('from'), v.literal('to')),
-    startAt: v.number(),
-    endAt: v.number(),
-    paginationOpts: paginationOptsValidator,
-  },
-  handler: async (ctx, { direction, startAt, endAt, paginationOpts }) => {
-    const user = await authenticatedUser(ctx);
-    assertRange(startAt, endAt);
-    assertPageSize(paginationOpts.numItems);
-    const page =
-      direction === 'from'
-        ? await ctx.db
-            .query('settlements')
-            .withIndex('by_from_user_occurredAt', (index) =>
-              index.eq('fromUserId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
-            )
-            .paginate(paginationOpts)
-        : await ctx.db
-            .query('settlements')
-            .withIndex('by_to_user_occurredAt', (index) =>
-              index.eq('toUserId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
-            )
-            .paginate(paginationOpts);
-    const groupIds = [...new Set(page.page.map((settlement) => settlement.groupId))];
-    const groups = await Promise.all(groupIds.map((id) => ctx.db.get(id))).then((items) =>
-      items.filter(Boolean),
-    );
-    return { ...page, groups };
-  },
-});
-
-export const contributionRange = query({
-  args: { startAt: v.number(), endAt: v.number(), paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { startAt, endAt, paginationOpts }) => {
-    const user = await authenticatedUser(ctx);
-    assertRange(startAt, endAt);
-    assertPageSize(paginationOpts.numItems);
-    const page = await ctx.db
-      .query('goalContributions')
-      .withIndex('by_owner_occurredAt', (index) =>
-        index.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
-      )
-      .paginate(paginationOpts);
-    const goals = await Promise.all(
-      [...new Set(page.page.map((item) => item.goalId))].map((id) => ctx.db.get(id)),
-    ).then((items) => items.filter(Boolean));
-    return { ...page, goals };
-  },
-});
-
-export const notificationRange = query({
-  args: { startAt: v.number(), endAt: v.number(), paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { startAt, endAt, paginationOpts }) => {
-    const user = await authenticatedUser(ctx);
-    assertRange(startAt, endAt);
-    assertPageSize(paginationOpts.numItems);
-    return ctx.db
-      .query('notifications')
-      .withIndex('by_recipient_createdAt', (index) =>
-        index.eq('recipientId', user._id).gte('createdAt', startAt).lt('createdAt', endAt),
-      )
-      .paginate(paginationOpts);
   },
 });
