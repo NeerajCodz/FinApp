@@ -94,7 +94,6 @@ export default function EditAccountScreen() {
     if (form.type === 'other' && !customType) return setFormError('Name your custom account type.');
     if (!(currencies as readonly string[]).includes(form.currency))
       return setFormError('Choose a supported currency.');
-    if (!form.color) return setFormError('Choose an account color.');
     const recordId = String(account.id ?? account._id ?? account.cloudId ?? '');
     const accountId = String(account._id ?? account.cloudId ?? account.id ?? '');
     if (!recordId || !accountId) return setFormError('This account has no saved identifier.');
@@ -137,7 +136,7 @@ export default function EditAccountScreen() {
           currency: form.currency,
           openingBalanceMinor,
           icon: form.icon ?? null,
-          color: form.color,
+          color: form.color ?? null,
           isIncludedInTotal: form.isIncludedInTotal,
           notes: form.notes?.trim() || null,
           provider: form.provider?.trim() || null,

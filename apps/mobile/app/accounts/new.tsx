@@ -37,7 +37,6 @@ export default function NewAccountScreen() {
     if (form.type === 'other' && !customType) return setError('Name your custom account type.');
     if (!(currencies as readonly string[]).includes(form.currency))
       return setError('Choose a supported currency.');
-    if (!form.color) return setError('Choose an account color.');
     setSaving(true);
     setError('');
     try {
@@ -54,7 +53,7 @@ export default function NewAccountScreen() {
           name,
           type: form.type,
           ...(form.icon ? { icon: form.icon } : {}),
-          color: form.color,
+          ...(form.color ? { color: form.color } : {}),
           ...(form.type === 'other' ? { customType } : {}),
           currency: form.currency,
           openingBalanceMinor,
@@ -69,7 +68,7 @@ export default function NewAccountScreen() {
           name,
           type: form.type,
           ...(form.icon ? { icon: form.icon } : {}),
-          color: form.color,
+          ...(form.color ? { color: form.color } : {}),
           ...(form.type === 'other' ? { customType } : {}),
           currency: form.currency,
           openingBalanceMinor,
