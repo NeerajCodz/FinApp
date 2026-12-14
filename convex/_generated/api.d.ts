@@ -56,6 +56,7 @@ import type * as ai_providers from "../ai/providers.js";
 import type * as ai_receiptDomain from "../ai/receiptDomain.js";
 import type * as ai_receipts from "../ai/receipts.js";
 import type * as ai_records from "../ai/records.js";
+import type * as ai_safeFetch from "../ai/safeFetch.js";
 import type * as ai_settings from "../ai/settings.js";
 import type * as ai_spreadsheet from "../ai/spreadsheet.js";
 import type * as ai_streamWriter from "../ai/streamWriter.js";
@@ -225,6 +226,7 @@ declare const fullApi: ApiFromModules<{
   "ai/receiptDomain": typeof ai_receiptDomain;
   "ai/receipts": typeof ai_receipts;
   "ai/records": typeof ai_records;
+  "ai/safeFetch": typeof ai_safeFetch;
   "ai/settings": typeof ai_settings;
   "ai/spreadsheet": typeof ai_spreadsheet;
   "ai/streamWriter": typeof ai_streamWriter;
