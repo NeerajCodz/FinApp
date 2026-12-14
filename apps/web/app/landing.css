@@ -41,20 +41,6 @@
 .landing-volt {
   color: var(--landing-volt);
 }
-.landing-skip {
-  position: absolute;
-  top: 12px;
-  left: 24px;
-  z-index: 10;
-  padding: 14px 20px;
-  border-radius: 24px;
-  background: var(--landing-volt);
-  color: #000;
-  transform: translateY(-150%);
-}
-.landing-skip:focus {
-  transform: translateY(0);
-}
 .landing-header {
   display: flex;
   height: 80px;

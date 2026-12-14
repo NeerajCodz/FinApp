@@ -355,7 +355,6 @@ button.donutLegendRow {
   min-width: 2px;
   padding-left: 6px;
   overflow: hidden;
-  color: #0b0b0b; /* theme-exempt: label inside a coloured fill */
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;

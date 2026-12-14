@@ -585,4 +585,323 @@ describe('BrowserSyncProvider incremental pulls', () => {
       for (const unsubscribe of unsubscribes) unsubscribe();
     }
   });
+
+  it('parallelizes bootstrap sections, transactions, and 10 groups within cap 6 in <= 10 waves', async () => {
+    const parallelUserId = 'user-parallel-bootstrap';
+    const groupCount = 10;
+    const transactionPages = 5;
+    const groups = Array.from({ length: groupCount }, (_, index) => ({
+      _id: `group-${index + 1}`,
+      name: `Group ${index + 1}`,
+      updatedAt: 1,
+    }));
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let bootstrapPeak = 0;
+    let groupPeak = 0;
+    let waves = 0;
+    const waveDelayMs = 15;
+    const pendingResolvers: (() => void)[] = [];
+    let waveTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleWaveFlush = () => {
+      if (waveTimer !== null) return;
+      waveTimer = setTimeout(() => {
+        waveTimer = null;
+        waves += 1;
+        const batch = pendingResolvers.splice(0, pendingResolvers.length);
+        for (const release of batch) release();
+      }, waveDelayMs);
+    };
+
+    const queryFn = vi.fn(async (reference: never, args: Record<string, unknown>) => {
+      const name = getFunctionName(reference);
+      if (name === 'sync/queries:changes') {
+        return { page: [], isDone: true, continueCursor: '', latestRevision: 0n };
+      }
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      if (
+        name === 'sync/queries:bootstrapIdentity' ||
+        name === 'sync/queries:bootstrapSection' ||
+        name === 'sync/queries:bootstrapTransactions'
+      ) {
+        bootstrapPeak = Math.max(bootstrapPeak, inFlight);
+      } else if (
+        name === 'sync/queries:groupTransactionRange' ||
+        name === 'sync/queries:groupSettlementRange'
+      ) {
+        groupPeak = Math.max(groupPeak, inFlight);
+      }
+
+      await new Promise<void>((resolve) => {
+        pendingResolvers.push(resolve);
+        scheduleWaveFlush();
+      });
+      inFlight -= 1;
+
+      switch (name) {
+        case 'sync/queries:bootstrapIdentity':
+          return { profile: { _id: parallelUserId }, settings: null };
+        case 'sync/queries:bootstrapSection':
+          return {
+            section: args.section,
+            page: [],
+            related:
+              args.section === 'groupMemberships'
+                ? { groups, members: [], invites: [], expenses: [], settlements: [] }
+                : [],
+            isDone: true,
+            continueCursor: '',
+          };
+        case 'sync/queries:bootstrapTransactions': {
+          const cursor = (args.paginationOpts as { cursor: string | null }).cursor;
+          const pageIndex = cursor ? Number(cursor.replace('tx-p', '')) : 1;
+          const isDone = pageIndex >= transactionPages;
+          return {
+            page: [{ _id: `txn-${pageIndex}`, updatedAt: pageIndex }],
+            related: emptyRelated,
+            isDone,
+            continueCursor: isDone ? '' : `tx-p${pageIndex + 1}`,
+          };
+        }
+        case 'sync/queries:groupTransactionRange':
+          return {
+            group: null,
+            groupMembers: [],
+            transactions: { page: [], isDone: true, continueCursor: '' },
+            related: emptyRelated,
+          };
+        case 'sync/queries:groupSettlementRange':
+          return { settlements: { page: [], isDone: true, continueCursor: '' } };
+        default:
+          throw new Error(`UNEXPECTED_QUERY:${name}`);
+      }
+    });
+
+    useConvex.mockReturnValue({ query: queryFn });
+    useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+    useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
+    useQuery.mockReset();
+    useQuery.mockReturnValueOnce({ _id: parallelUserId }).mockReturnValueOnce(undefined);
+    let sync: { retryNow: () => Promise<void> } | undefined;
+    function CaptureSync() {
+      sync = useBrowserSync();
+      return null;
+    }
+    const originalUseState = React.useState;
+    let stateCalls = 0;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+      stateCalls += 1;
+      return originalUseState(stateCalls === 3 ? true : (initial as never));
+    }) as typeof React.useState);
+    try {
+      renderToStaticMarkup(
+        React.createElement(BrowserSyncProvider, null, React.createElement(CaptureSync)),
+      );
+    } finally {
+      useStateSpy.mockRestore();
+    }
+
+    await sync!.retryNow();
+    expect(await repository.hasCompletedBootstrap(parallelUserId)).toBe(true);
+    expect(peakInFlight).toBeLessThanOrEqual(6);
+    expect(bootstrapPeak).toBeGreaterThan(2);
+    expect(groupPeak).toBeGreaterThan(2);
+    expect(waves).toBeLessThanOrEqual(10);
+  });
+
+  it('runs personal and group range fetches concurrently during sync-window backfill within cap 6', async () => {
+    const backfillUserId = 'user-parallel-backfill';
+    await repository.markBootstrapCompleted(backfillUserId);
+    await repository.markAccountSnapshotRefreshed(backfillUserId);
+    await repository.applyCloudChanges(backfillUserId, [], revisionCursor(2n));
+    await repository.upsertCloudPage(
+      backfillUserId,
+      'group',
+      Array.from({ length: 4 }, (_, index) => ({
+        _id: `bf-group-${index + 1}`,
+        name: `Group ${index + 1}`,
+        updatedAt: 1,
+      })),
+    );
+    await repository.setSyncWindow(backfillUserId, 90);
+    expect(await repository.hasPendingSyncWindowBackfill(backfillUserId)).toBe(true);
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let sawPersonalOverlapWithGroup = false;
+    let personalInFlight = false;
+    let groupInFlight = 0;
+
+    useConvex.mockReturnValue({
+      query: vi.fn(async (reference: never) => {
+        const name = getFunctionName(reference);
+        if (name === 'sync/queries:changes') {
+          return { page: [], isDone: true, continueCursor: '', latestRevision: 2n };
+        }
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        if (name === 'sync/queries:transactionRange') {
+          personalInFlight = true;
+          if (groupInFlight > 0) sawPersonalOverlapWithGroup = true;
+        } else if (
+          name === 'sync/queries:groupTransactionRange' ||
+          name === 'sync/queries:groupSettlementRange'
+        ) {
+          groupInFlight += 1;
+          if (personalInFlight) sawPersonalOverlapWithGroup = true;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        inFlight -= 1;
+        if (name === 'sync/queries:transactionRange') personalInFlight = false;
+        else if (
+          name === 'sync/queries:groupTransactionRange' ||
+          name === 'sync/queries:groupSettlementRange'
+        ) {
+          groupInFlight -= 1;
+        }
+
+        if (name === 'sync/queries:transactionRange') {
+          return { page: [], related: emptyRelated, isDone: true, continueCursor: '' };
+        }
+        if (name === 'sync/queries:groupTransactionRange') {
+          return {
+            group: null,
+            groupMembers: [],
+            transactions: { page: [], isDone: true, continueCursor: '' },
+            related: emptyRelated,
+          };
+        }
+        if (name === 'sync/queries:groupSettlementRange') {
+          return { settlements: { page: [], isDone: true, continueCursor: '' } };
+        }
+        throw new Error(`UNEXPECTED_QUERY:${name}`);
+      }),
+    });
+    useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+    useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
+    useQuery.mockReset();
+    useQuery.mockReturnValueOnce({ _id: backfillUserId }).mockReturnValueOnce(undefined);
+    let sync: { retryNow: () => Promise<void> } | undefined;
+    function CaptureSync() {
+      sync = useBrowserSync();
+      return null;
+    }
+    const originalUseState = React.useState;
+    let stateCalls = 0;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+      stateCalls += 1;
+      return originalUseState(stateCalls === 3 ? true : (initial as never));
+    }) as typeof React.useState);
+    try {
+      renderToStaticMarkup(
+        React.createElement(BrowserSyncProvider, null, React.createElement(CaptureSync)),
+      );
+    } finally {
+      useStateSpy.mockRestore();
+    }
+
+    await sync!.retryNow();
+    expect(sawPersonalOverlapWithGroup).toBe(true);
+    expect(peakInFlight).toBeLessThanOrEqual(6);
+    expect(peakInFlight).toBeGreaterThan(2);
+    expect(await repository.hasPendingSyncWindowBackfill(backfillUserId)).toBe(false);
+  });
+
+  it('stops launching unstarted bootstrap tasks when stopSyncBeforeSignOut is called', async () => {
+    const signOutUserId = 'user-signout-bootstrap';
+    const startedQueries: string[] = [];
+    const gates: (() => void)[] = [];
+
+    useConvex.mockReturnValue({
+      query: vi.fn((reference: never, args: Record<string, unknown>) => {
+        const name = getFunctionName(reference);
+        const label =
+          name === 'sync/queries:bootstrapSection' ? `section:${String(args.section)}` : name;
+        startedQueries.push(label);
+        return new Promise((resolve) => {
+          gates.push(() => {
+            if (name === 'sync/queries:bootstrapIdentity') {
+              resolve({ profile: { _id: signOutUserId }, settings: null });
+              return;
+            }
+            if (name === 'sync/queries:bootstrapSection') {
+              resolve({
+                section: args.section,
+                page: [],
+                related:
+                  args.section === 'groupMemberships'
+                    ? { groups: [], members: [], invites: [], expenses: [], settlements: [] }
+                    : [],
+                isDone: true,
+                continueCursor: '',
+              });
+              return;
+            }
+            resolve({ page: [], related: emptyRelated, isDone: true, continueCursor: '' });
+          });
+        });
+      }),
+    });
+    useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+    useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
+    useQuery.mockReset();
+    useQuery.mockReturnValueOnce({ _id: signOutUserId }).mockReturnValueOnce(undefined);
+
+    let sync:
+      | {
+          retryNow: () => Promise<void>;
+          stopSyncBeforeSignOut: () => Promise<void>;
+        }
+      | undefined;
+    function CaptureSync() {
+      sync = useBrowserSync();
+      return null;
+    }
+    const originalUseState = React.useState;
+    let stateCalls = 0;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+      stateCalls += 1;
+      return originalUseState(stateCalls === 3 ? true : (initial as never));
+    }) as typeof React.useState);
+    try {
+      renderToStaticMarkup(
+        React.createElement(BrowserSyncProvider, null, React.createElement(CaptureSync)),
+      );
+    } finally {
+      useStateSpy.mockRestore();
+    }
+
+    const bootstrapRun = sync!.retryNow();
+    // Wait for first wave of 6 bootstrap tasks to launch.
+    for (let i = 0; i < 10 && startedQueries.length < 6; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(startedQueries).toHaveLength(6);
+
+    const events: string[] = [];
+    const signOutOp = signOutAndClearLocalData(
+      signOutUserId,
+      async () => {
+        events.push('stop');
+        await sync!.stopSyncBeforeSignOut();
+      },
+      async () => {
+        events.push('clear');
+      },
+      async () => {
+        events.push('signOut');
+      },
+    );
+
+    expect(events).toEqual(['stop']);
+    // Release the 6 in-flight tasks; the remaining 3 bootstrap tasks must NOT be launched.
+    for (const release of gates.splice(0, gates.length)) release();
+    await Promise.all([bootstrapRun, signOutOp]);
+
+    expect(startedQueries).toHaveLength(6);
+    expect(events).toEqual(['stop', 'clear', 'signOut']);
+    expect(await repository.hasCompletedBootstrap(signOutUserId)).toBe(false);
+  });
 });
