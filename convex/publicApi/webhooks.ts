@@ -267,16 +267,14 @@ async function appMayReceive(
 ) {
   if (!endpoint.appId) return true;
   const scope = eventScope(type);
-  const grants = await ctx.db
+  const activeGrants = ctx.db
     .query('developerAppGrants')
-    .withIndex('by_app', (index) => index.eq('appId', endpoint.appId!))
-    .collect();
-  return grants.some(
-    (grant) =>
-      grant.userId === endpoint.userId &&
-      grant.revokedAt === undefined &&
-      (type === 'ping' || !scope || hasScope(grant.scopes, scope)),
-  );
+    .withIndex('by_app_revokedAt_user', (index) =>
+      index.eq('appId', endpoint.appId!).eq('revokedAt', undefined).eq('userId', endpoint.userId),
+    );
+  if (type === 'ping' || !scope) return (await activeGrants.first()) !== null;
+  const grants = await activeGrants.collect();
+  return grants.some((grant) => hasScope(grant.scopes, scope));
 }
 
 /**
@@ -295,10 +293,18 @@ export async function emitWebhookEvent(
     .withIndex('by_user', (index) => index.eq('userId', userId))
     .collect();
   const targets = [];
+  const appAllowed = new Map<Id<'developerApps'>, boolean>();
   for (const endpoint of endpoints) {
     if (onlyEndpointId ? endpoint._id !== onlyEndpointId : !endpoint.enabled) continue;
     if (type !== 'ping' && !endpoint.events.includes(type)) continue;
-    if (!(await appMayReceive(ctx, endpoint, type))) continue;
+    if (endpoint.appId) {
+      let allowed = appAllowed.get(endpoint.appId);
+      if (allowed === undefined) {
+        allowed = await appMayReceive(ctx, endpoint, type);
+        appAllowed.set(endpoint.appId, allowed);
+      }
+      if (!allowed) continue;
+    }
     targets.push(endpoint);
   }
   if (!targets.length) return null;

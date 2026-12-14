@@ -118,7 +118,7 @@ export function ToggleGroup(props: ToggleGroupProps) {
             style={{
               minHeight: 40,
               padding: '0.55rem 0.9rem',
-              border: `1px solid ${isSelected ? 'var(--finapp-primary)' : 'var(--finapp-border)'}`,
+              border: `1px solid ${isSelected ? 'var(--finapp-primary)' : 'var(--finapp-border-control)'}`,
               borderRadius: 999,
               background: isSelected ? 'var(--finapp-primary)' : 'var(--finapp-surface-subtle)',
               color: isSelected ? 'var(--finapp-primary-foreground)' : 'var(--finapp-foreground)',
