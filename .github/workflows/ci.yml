@@ -16,6 +16,7 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,6 +24,8 @@ jobs:
       - uses: ./.github/actions/setup-bun-deps
       - name: Versions match version.json
         run: bun run version:check
+      - name: Workflow job timeouts policy
+        run: bun run workflows:check-timeouts
       - name: Format check
         run: bun run format:check
       - name: Validate Compose configuration
@@ -46,6 +49,7 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +60,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +71,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +86,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -113,6 +120,7 @@ jobs:
   validate:
     name: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [checks, typecheck, lint, test, build]
     if: always()
     steps:
