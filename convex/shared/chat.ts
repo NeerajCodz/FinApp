@@ -45,6 +45,24 @@ export async function loadReadPointers(
   );
   return pointers;
 }
+export function readPointerKey(scope: ChatScope): string {
+  return `${scope.type}:${scope.id}`;
+}
+
+/** All read pointers for a user in one indexed scan, keyed by `${scopeType}:${scopeId}`. */
+export async function loadUserReadPointers(
+  ctx: QueryCtx,
+  userId: Id<'users'>,
+): Promise<Map<string, number>> {
+  const rows = await ctx.db
+    .query('chatReadPointers')
+    .withIndex('by_user', (q) => q.eq('userId', userId))
+    .collect();
+  const pointers = new Map<string, number>();
+  for (const row of rows) pointers.set(`${row.scopeType}:${row.scopeId}`, row.lastReadAt);
+  return pointers;
+}
+
 /** A single reader pointer without loading every participant pointer for the thread. */
 export async function loadReadPointer(
   ctx: QueryCtx,
@@ -61,7 +79,7 @@ export async function loadReadPointer(
   return (await legacyReadAt(ctx, scope, userId)) ?? 0;
 }
 
-async function legacyReadAt(
+export async function legacyReadAt(
   ctx: QueryCtx,
   scope: ChatScope,
   userId: Id<'users'>,

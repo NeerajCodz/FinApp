@@ -320,6 +320,7 @@ export default defineSchema({
     startAt: optionalTime,
     endAt: optionalTime,
     messageRetentionMs: optionalTime,
+    lastChatMessageAt: optionalTime,
     archivedAt: optionalTime,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -622,7 +623,8 @@ export default defineSchema({
     updatedAt: timestamp,
   })
     .index('by_scope_user', ['scopeType', 'scopeId', 'userId'])
-    .index('by_scope', ['scopeType', 'scopeId']),
+    .index('by_scope', ['scopeType', 'scopeId'])
+    .index('by_user', ['userId']),
   expensePayers: defineTable({
     transactionId: v.id('transactions'),
     userId: v.id('users'),

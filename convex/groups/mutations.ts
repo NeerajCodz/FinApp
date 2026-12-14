@@ -1045,6 +1045,7 @@ async function afterChatSend(
   createdAt: number,
 ) {
   const scope = { type: 'group' as const, id: groupId };
+  await ctx.db.patch(groupId, { lastChatMessageAt: createdAt });
   await clearTyping(ctx, scope, userId);
   await advanceReadPointer(ctx, scope, userId, createdAt);
   await trackUsage(ctx, userId, 'chat.group_message');
