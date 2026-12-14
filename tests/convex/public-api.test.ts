@@ -272,6 +272,92 @@ describe('personal access tokens and the gateway', () => {
     expect(write.status).toBe(404);
   });
 
+  it('enforces resource type between personal transactions and group expenses', async () => {
+    const { t, userId, pat, call } = await setup('scope-isolation-user');
+    const { token: setupToken } = await pat([
+      'accounts:write',
+      'transactions:write',
+      'groups:write',
+      'splits:write',
+    ]);
+    const account = await call(setupToken, 'POST', '/accounts', {
+      name: 'Primary',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: '100000',
+    });
+    expect(account.status).toBe(201);
+    const accountId = account.json.data.id as string;
+
+    const personalTx = await call(setupToken, 'POST', '/transactions', {
+      accountId,
+      type: 'expense',
+      amountMinor: '1500',
+      currency: 'INR',
+      title: 'Personal coffee',
+      occurredAt: Date.now(),
+    });
+    expect(personalTx.status).toBe(201);
+    const personalTxId = personalTx.json.data.id as string;
+
+    const group = await call(setupToken, 'POST', '/groups', {
+      name: 'Weekend trip',
+      currency: 'INR',
+      memberUsernames: [],
+    });
+    expect(group.status).toBe(201);
+    const groupId = group.json.data.id as string;
+
+    const groupExpense = await call(setupToken, 'POST', `/groups/${groupId}/expenses`, {
+      accountId,
+      title: 'Shared dinner',
+      amountMinor: '4000',
+      currency: 'INR',
+      occurredAt: Date.now(),
+      participants: [{ userId, amountMinor: '4000', method: 'equal' }],
+    });
+    expect(groupExpense.status).toBe(201);
+    const groupExpenseId = groupExpense.json.data.id as string;
+
+    const txOnlyPat = await pat(['transactions:read']);
+    const splitsOnlyPat = await pat(['splits:read']);
+
+    // splits:read-only PAT must not read a personal transaction via /expenses/{id}
+    const bypassA = await call(splitsOnlyPat.token, 'GET', `/expenses/${personalTxId}`);
+    expect(bypassA.status).toBe(404);
+    expect(bypassA.json.error.code).toBe('not_found');
+
+    // splits:read-only PAT can read a group expense via /expenses/{id}
+    const validExpense = await call(splitsOnlyPat.token, 'GET', `/expenses/${groupExpenseId}`);
+    expect(validExpense.status).toBe(200);
+    expect(validExpense.json.data.id).toBe(groupExpenseId);
+    expect(validExpense.json.data.group.id).toBe(groupId);
+
+    // transactions:read-only PAT must not read a group expense via /transactions/{id}
+    const bypassB = await call(txOnlyPat.token, 'GET', `/transactions/${groupExpenseId}`);
+    expect(bypassB.status).toBe(404);
+    expect(bypassB.json.error.code).toBe('not_found');
+
+    // transactions:read-only PAT can read a personal transaction via /transactions/{id}
+    const validTx = await call(txOnlyPat.token, 'GET', `/transactions/${personalTxId}`);
+    expect(validTx.status).toBe(200);
+    expect(validTx.json.data.id).toBe(personalTxId);
+    expect(validTx.json.data.group).toBeNull();
+
+    // Orphaned group expense (group document deleted while transaction still carries groupId)
+    // must never be misclassified as a personal transaction and must return 404 on both endpoints.
+    await t.run(async (ctx) => {
+      await ctx.db.delete(groupId as never);
+    });
+    const orphanedAsTx = await call(txOnlyPat.token, 'GET', `/transactions/${groupExpenseId}`);
+    expect(orphanedAsTx.status).toBe(404);
+    expect(orphanedAsTx.json.error.code).toBe('not_found');
+
+    const orphanedAsExpense = await call(splitsOnlyPat.token, 'GET', `/expenses/${groupExpenseId}`);
+    expect(orphanedAsExpense.status).toBe(404);
+    expect(orphanedAsExpense.json.error.code).toBe('not_found');
+  });
+
   it('serves the OpenAPI document without authentication', async () => {
     const { call } = await setup();
     const doc = await call(null, 'GET', '/openapi.json');
