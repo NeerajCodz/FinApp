@@ -66,7 +66,7 @@ export function Sidebar({
           minWidth: isCollapsed ? 68 : 256,
           height: '100%',
           overflow: 'hidden',
-          borderRight: `1px solid ${tokens.border}`,
+          borderRight: `1px solid ${tokens.border}`, // border-decorative-exempt: non-interactive layout divider
           background: tokens.surfaceSubtle,
           color: tokens.foreground,
           transition: 'width 160ms ease, min-width 160ms ease',
@@ -86,7 +86,7 @@ export function Sidebar({
             aria-expanded={!isCollapsed}
             onClick={toggleCollapsed}
             style={{
-              border: `1px solid ${tokens.border}`,
+              border: `1px solid ${tokens.borderControl}`,
               borderRadius: 8,
               background: 'transparent',
               color: tokens.foregroundMuted,
@@ -145,7 +145,7 @@ export function SidebarFooter({ children, className, style }: SidebarSlotProps) 
       style={{
         marginTop: 'auto',
         padding: 12,
-        borderTop: `1px solid ${tokens.borderSubtle}`,
+        borderTop: `1px solid ${tokens.borderSubtle}`, // border-decorative-exempt: non-interactive layout divider
         ...style,
       }}
     >
