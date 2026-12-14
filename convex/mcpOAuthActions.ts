@@ -14,89 +14,69 @@ import {
 
 type ResolvedClient = { clientId: string; clientName: string; redirectUris: string[] };
 
-/** Reads a response body as UTF-8 text while enforcing a strict byte limit. */
-async function readBoundedText(
-  response: Response,
-  maxBytes: number,
-  tooLargeError: string,
-): Promise<string> {
-  const contentLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new Error(tooLargeError);
-  }
-  const reader = response.body?.getReader();
-  if (!reader) {
-    const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > maxBytes) throw new Error(tooLargeError);
-    return text;
-  }
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        throw new Error(tooLargeError);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const combined = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(combined);
-}
-
-/** Fetches a Client ID Metadata Document: HTTPS only, no redirects, small, quick. */
-async function fetchMetadataDocument(url: string): Promise<unknown> {
+/** Fetches a Client ID Metadata Document: HTTPS only, DNS-validated, IP-pinned, no redirects. */
+async function fetchMetadataDocument(ctx: ActionCtx, url: string): Promise<unknown> {
   if (!isCimdClientId(url)) throw new Error('INVALID_CLIENT_METADATA');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5_000);
+  let result:
+    | { ok: true; text: string }
+    | {
+        ok: false;
+        error: 'INVALID_CLIENT_METADATA' | 'CLIENT_METADATA_UNAVAILABLE' | 'INVALID_CLIENT';
+      };
   try {
-    const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      redirect: 'error',
-      signal: controller.signal,
+    result = await ctx.runAction(internal.mcpOAuthFetch.fetchHttpsText, {
+      url,
+      kind: 'cimd',
+      maxBytes: CIMD_MAX_BYTES,
+      timeoutMs: 5_000,
+      accept: 'application/json',
     });
-    if (!response.ok) throw new Error('CLIENT_METADATA_UNAVAILABLE');
-    const text = await readBoundedText(response, CIMD_MAX_BYTES, 'INVALID_CLIENT_METADATA');
-    return JSON.parse(text) as unknown;
-  } catch (cause) {
-    if (cause instanceof Error && /^[A-Z_]+$/.test(cause.message)) throw cause;
-    throw new Error('CLIENT_METADATA_UNAVAILABLE', { cause });
-  } finally {
-    clearTimeout(timer);
+  } catch {
+    throw new Error('CLIENT_METADATA_UNAVAILABLE');
+  }
+  if (!result.ok) {
+    throw new Error(
+      result.error === 'INVALID_CLIENT_METADATA'
+        ? 'INVALID_CLIENT_METADATA'
+        : 'CLIENT_METADATA_UNAVAILABLE',
+    );
+  }
+  try {
+    return JSON.parse(result.text) as unknown;
+  } catch {
+    throw new Error('INVALID_CLIENT_METADATA');
   }
 }
 
-/** Fetches a remote JWKS document with strict URL validation, no redirects, and a byte cap. */
-const fetchJwks: FetchImplementation = async (url, options) => {
-  if (!validJwksUri(url)) throw new Error('INVALID_CLIENT');
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: options.headers,
-    redirect: 'error',
-    signal: options.signal,
-  });
-  if (response.status !== 200) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new Error('INVALID_CLIENT');
-  }
-  const text = await readBoundedText(response, JWKS_MAX_BYTES, 'INVALID_CLIENT');
-  return new Response(text, {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  });
-};
+/** Fetches a remote JWKS document through the DNS-validated, IP-pinned Node action. */
+function createFetchJwks(ctx: ActionCtx): FetchImplementation {
+  return async (url, options) => {
+    if (!validJwksUri(url)) throw new Error('INVALID_CLIENT');
+    const accept = options.headers.get('accept') ?? undefined;
+    let result:
+      | { ok: true; text: string }
+      | {
+          ok: false;
+          error: 'INVALID_CLIENT_METADATA' | 'CLIENT_METADATA_UNAVAILABLE' | 'INVALID_CLIENT';
+        };
+    try {
+      result = await ctx.runAction(internal.mcpOAuthFetch.fetchHttpsText, {
+        url,
+        kind: 'jwks',
+        maxBytes: JWKS_MAX_BYTES,
+        timeoutMs: 5_000,
+        ...(accept ? { accept } : {}),
+      });
+    } catch {
+      throw new Error('INVALID_CLIENT');
+    }
+    if (!result.ok) throw new Error('INVALID_CLIENT');
+    return new Response(result.text, {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+}
 
 /**
  * Resolves a client for /oauth/authorize. Issued ids are looked up; HTTPS ids are Client ID
@@ -114,7 +94,7 @@ export const resolveClient = action({
       (stored.metadataFetchedAt ?? 0) > Date.now() - CIMD_CACHE_MS
     )
       return stored;
-    const parsed = parseCimdDocument(clientId, await fetchMetadataDocument(clientId));
+    const parsed = parseCimdDocument(clientId, await fetchMetadataDocument(ctx, clientId));
     await ctx.runMutation(internal.mcpOAuth.upsertMetadataClient, { clientId, ...parsed });
     return { clientId, clientName: parsed.clientName, redirectUris: parsed.redirectUris };
   },
@@ -138,7 +118,7 @@ async function verifyAssertion(ctx: ActionCtx, clientId: string, assertion: stri
   const origin = issuer();
   const jwks = createRemoteJWKSet(new URL(client.jwksUri), {
     timeoutDuration: 5_000,
-    [customFetch]: fetchJwks,
+    [customFetch]: createFetchJwks(ctx),
   });
   const { payload } = await jwtVerify(assertion, jwks, {
     issuer: clientId,

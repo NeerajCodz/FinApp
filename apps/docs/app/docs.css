@@ -38,21 +38,6 @@ pre {
   font-family: var(--font-mono);
 }
 
-.skip {
-  position: absolute;
-  left: -9999px;
-  top: 8px;
-  z-index: 100;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--finapp-primary);
-  color: var(--finapp-primary-foreground);
-}
-
-.skip:focus {
-  left: 12px;
-}
-
 :focus-visible {
   outline: 2px solid var(--finapp-ring);
   outline-offset: 2px;
@@ -429,6 +414,11 @@ pre {
 }
 
 .copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   padding: 3px 10px;
   border: 1px solid var(--docs-border-control);
   border-radius: 8px;
@@ -520,7 +510,10 @@ html[data-theme='dark'] .shiki span {
 }
 
 .toc a {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   padding: 3px 0 3px 10px;
   border-left: 2px solid var(--finapp-border-subtle);
   color: var(--finapp-foreground-muted);

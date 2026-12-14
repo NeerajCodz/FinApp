@@ -118,22 +118,26 @@ describe('design tokens', () => {
     }
   });
 
-  it('meets WCAG 2.2 SC 1.4.11 non-text contrast (3:1) for borderControl on UI surfaces', () => {
+  it('meets WCAG 2.2 SC 1.4.11 non-text contrast (3:1) for borderControl across surfaces', () => {
+    const namedAccents = Object.keys(accentPalette) as AccentName[];
     for (const mode of ['light', 'dark'] as const) {
-      const tokens = createTokens(mode);
-      const surfaces = [
-        ['background', tokens.background],
-        ['card', tokens.card],
-        ['popover', tokens.popover],
-        ['input', tokens.input],
-        ['surfaceSubtle', tokens.surfaceSubtle],
-      ] as const;
+      for (const accent of namedAccents) {
+        const tokens = createTokens(mode, accent);
+        const context = `${mode}/${accent}`;
 
-      for (const [surfaceName, surfaceColor] of surfaces) {
-        expect(
-          contrastRatio(tokens.borderControl, surfaceColor, tokens.background),
-          `${mode} borderControl on ${surfaceName}`,
-        ).toBeGreaterThanOrEqual(3);
+        for (const [surfaceName, surfaceValue] of [
+          ['background', tokens.background],
+          ['card', tokens.card],
+          ['surfaceRaised', tokens.surfaceRaised],
+          ['popover', tokens.popover],
+          ['input', tokens.input],
+          ['surfaceSubtle', tokens.surfaceSubtle],
+        ] as const) {
+          expect(
+            contrastRatio(tokens.borderControl, surfaceValue, tokens.background),
+            `${context} borderControl on ${surfaceName}`,
+          ).toBeGreaterThanOrEqual(3);
+        }
       }
     }
   });

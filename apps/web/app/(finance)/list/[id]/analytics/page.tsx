@@ -1,4 +1,9 @@
+import type { Metadata } from 'next';
 import { ListAnalyticsScreen } from '@/components/finance/lists/ListAnalyticsScreen';
+
+export const metadata: Metadata = {
+  title: 'List analytics',
+};
 
 export default async function ListAnalyticsPage({
   params,
