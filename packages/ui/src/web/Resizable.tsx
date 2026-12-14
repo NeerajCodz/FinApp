@@ -122,7 +122,7 @@ export function Resizable({
             minHeight: horizontal ? 24 : undefined,
             minWidth: horizontal ? undefined : 24,
             borderRadius: 2,
-            background: 'var(--finapp-border)',
+            background: 'var(--finapp-border-control)',
           }}
         />
       </div>

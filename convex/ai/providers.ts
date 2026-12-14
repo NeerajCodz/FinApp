@@ -320,7 +320,7 @@ async function openAiChat(
   const stream = await openStream(
     `${baseUrlOf(config)}/chat/completions`,
     { method: 'POST', headers, body: JSON.stringify(body) },
-    options,
+    { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl },
     options.timeoutMs ?? defaults.timeoutMs,
     config.baseUrl,
   );
@@ -473,7 +473,7 @@ async function anthropicChat(
       },
       body: JSON.stringify(body),
     },
-    options,
+    { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl },
     options.timeoutMs ?? defaults.timeoutMs,
     config.baseUrl,
   );

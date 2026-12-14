@@ -23,59 +23,8 @@ import {
   validCustomBaseUrl,
   type AiProviderId,
 } from '../shared/aiProviders';
-import { aiGeneration } from './config';
 import { decryptSecret, encryptSecret, isVaultConfigured } from './keyVault';
 import { checkProviderKey, providerChat, type ChatFn } from './providers';
-
-type SafeFetchTimeouts = {
-  connectTimeoutMs?: number;
-  firstChunkTimeoutMs?: number;
-  idleTimeoutMs?: number;
-};
-
-/** Bridges a V8 action's `fetch` call through the Node-runtime DNS-validated, IP-pinned action. */
-function createSafeFetch(ctx: ActionCtx, timeouts?: SafeFetchTimeouts): typeof fetch {
-  const safeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url =
-      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    const headers: Record<string, string> = {};
-    if (init?.headers) {
-      new Headers(init.headers).forEach((value, key) => {
-        headers[key] = value;
-      });
-    }
-    const body = typeof init?.body === 'string' ? init.body : undefined;
-    const result = await ctx.runAction(internal.ai.safeFetch.request, {
-      url,
-      method: init?.method ?? 'GET',
-      headers,
-      ...(body !== undefined ? { body } : {}),
-      ...(timeouts?.connectTimeoutMs !== undefined
-        ? { connectTimeoutMs: timeouts.connectTimeoutMs }
-        : {}),
-      ...(timeouts?.firstChunkTimeoutMs !== undefined
-        ? { firstChunkTimeoutMs: timeouts.firstChunkTimeoutMs }
-        : {}),
-      ...(timeouts?.idleTimeoutMs !== undefined ? { idleTimeoutMs: timeouts.idleTimeoutMs } : {}),
-    });
-    if (!result.ok) {
-      if (result.reason === 'invalid_base_url') throw new Error('INVALID_BASE_URL');
-      if (result.reason === 'timeout') {
-        const error = new Error('SAFE_FETCH_TIMEOUT');
-        error.name = 'TimeoutError';
-        throw error;
-      }
-      throw new Error(`SAFE_FETCH_${result.reason.toUpperCase()}`);
-    }
-    const emptyBodyStatus = result.status === 204 || result.status === 205 || result.status === 304;
-    return new Response(emptyBodyStatus ? null : result.body, {
-      status: result.status,
-      headers: result.headers,
-    });
-  }) as typeof fetch & { managesTimeouts?: boolean };
-  safeFetch.managesTimeouts = true;
-  return safeFetch;
-}
 
 const statusOf = (result: Awaited<ReturnType<typeof checkProviderKey>>) =>
   result === null
@@ -88,6 +37,49 @@ function hasValidBaseUrl(provider: AiProviderId, baseUrl: string | undefined): b
   return provider === 'custom'
     ? Boolean(baseUrl && validCustomBaseUrl(baseUrl))
     : !baseUrl || validCustomBaseUrl(baseUrl);
+}
+
+/**
+ * Builds a `fetch`-compatible adapter that routes custom BYOK `baseUrl` requests through the
+ * Node.js SSRF-safe egress action (`internal.ai.egress.validatedRequest`).
+ */
+function createValidatedFetch(ctx: ActionCtx, timeoutMs?: number): typeof fetch {
+  const safeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method?.toUpperCase() ?? 'GET') === 'POST' ? 'POST' : 'GET';
+    const headers: Record<string, string> = {};
+    if (init?.headers) {
+      const normalized = new Headers(init.headers);
+      normalized.forEach((value, key) => {
+        headers[key] = value;
+      });
+    }
+    const body = typeof init?.body === 'string' ? init.body : undefined;
+    const result = await ctx.runAction(internal.ai.egress.validatedRequest, {
+      url,
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    });
+    if (!result.ok) {
+      if (result.reason === 'INVALID_BASE_URL') throw new Error('INVALID_BASE_URL');
+      if (result.reason === 'TIMEOUT') {
+        const error = new Error(result.detail ?? 'TIMEOUT');
+        error.name = 'TimeoutError';
+        throw error;
+      }
+      throw new Error(result.detail ?? result.reason);
+    }
+    const emptyBodyStatus = result.status === 204 || result.status === 205 || result.status === 304;
+    return new Response(emptyBodyStatus ? null : result.body, {
+      status: result.status,
+      headers: result.headers,
+    });
+  }) as typeof fetch & { managesTimeouts?: boolean };
+  safeFetch.managesTimeouts = true;
+  return safeFetch;
 }
 
 /** Your keys, newest first, without the secret. */
@@ -194,13 +186,7 @@ export const add = action({
     if (!hasValidBaseUrl(args.provider, baseUrl)) throw new Error('INVALID_BASE_URL');
     const check = await checkProviderKey(
       { provider: args.provider, apiKey, baseUrl },
-      baseUrl
-        ? createSafeFetch(ctx, {
-            connectTimeoutMs: 10_000,
-            firstChunkTimeoutMs: 10_000,
-            idleTimeoutMs: 10_000,
-          })
-        : undefined,
+      baseUrl ? createValidatedFetch(ctx, 10_000) : fetch,
     );
     if (check === 'INVALID_BASE_URL') throw new Error('INVALID_BASE_URL');
     if (check === 'AI_KEY_INVALID') throw new Error('AI_KEY_INVALID');
@@ -324,13 +310,7 @@ export const test = action({
           apiKey,
           ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
         },
-        row.baseUrl
-          ? createSafeFetch(ctx, {
-              connectTimeoutMs: 10_000,
-              firstChunkTimeoutMs: 10_000,
-              idleTimeoutMs: 10_000,
-            })
-          : undefined,
+        row.baseUrl ? createValidatedFetch(ctx, 10_000) : fetch,
       ),
     );
     await ctx.runMutation(internal.ai.keys.setStatus, { keyId, status });
@@ -362,16 +342,7 @@ export async function chatForUser(
       provider: row.provider,
       apiKey,
       model: row.model,
-      ...(row.baseUrl
-        ? {
-            baseUrl: row.baseUrl,
-            fetchImpl: createSafeFetch(ctx, {
-              connectTimeoutMs: aiGeneration.chat.connectTimeoutMs,
-              firstChunkTimeoutMs: aiGeneration.chat.firstChunkTimeoutMs,
-              idleTimeoutMs: aiGeneration.chat.timeoutMs,
-            }),
-          }
-        : {}),
+      ...(row.baseUrl ? { baseUrl: row.baseUrl, fetchImpl: createValidatedFetch(ctx) } : {}),
     }),
     markInvalid: async () => {
       await ctx.runMutation(internal.ai.keys.setStatus, { keyId: row._id, status: 'invalid' });

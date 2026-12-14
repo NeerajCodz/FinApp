@@ -1,8 +1,7 @@
+import dns from 'node:dns';
 import { EventEmitter } from 'node:events';
-import dns from 'node:dns/promises';
 import { createServer } from 'node:http';
 import https from 'node:https';
-import type { ClientRequest, IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
@@ -15,6 +14,7 @@ import {
   resolveFinaiSettings,
 } from '../../convex/shared/finaiSettings';
 import { keyHint, validCustomBaseUrl } from '../../convex/shared/aiProviders';
+import { executeValidatedRequest, isPublicIp, resolvePublicAddress } from '../../convex/ai/egress';
 import {
   anthropicMessages,
   checkProviderKey,
@@ -23,7 +23,6 @@ import {
   toJsonSchema,
 } from '../../convex/ai/providers';
 import { streamChat } from '../../convex/ai/geminiChat';
-import { isPublicIp, resolveAndValidateHost, safeHttpsRequest } from '../../convex/ai/safeFetch';
 import { chatForUser } from '../../convex/ai/keys';
 import { decryptSecret, encryptSecret } from '../../convex/ai/keyVault';
 
@@ -322,34 +321,42 @@ describe('BYOK key vault and storage', () => {
   });
 });
 
-function fakeHttpsRequest(
-  response: { statusCode: number; headers?: Record<string, string>; chunks?: string[] },
-  onRequest?: (options: https.RequestOptions) => void,
-): typeof https.request {
-  return ((options: https.RequestOptions, callback?: (res: IncomingMessage) => void) => {
-    onRequest?.(options);
-    const req = new EventEmitter() as ClientRequest;
-    req.write = vi.fn(() => true) as never;
-    req.destroy = vi.fn(() => req) as never;
+function mockHttpsResponse(statusCode: number, body: string, headers: Record<string, string> = {}) {
+  return (
+    _options: https.RequestOptions,
+    callback?: (res: import('node:http').IncomingMessage) => void,
+  ) => {
+    const req = new EventEmitter() as EventEmitter & {
+      write: ReturnType<typeof vi.fn>;
+      end: ReturnType<typeof vi.fn>;
+      destroy: ReturnType<typeof vi.fn>;
+    };
+    req.write = vi.fn();
+    req.destroy = vi.fn();
     req.end = vi.fn(() => {
-      const res = new EventEmitter() as IncomingMessage;
-      res.statusCode = response.statusCode;
-      res.headers = response.headers ?? {};
-      res.destroy = vi.fn(() => res) as never;
-      queueMicrotask(() => {
-        callback?.(res);
-        for (const chunk of response.chunks ?? []) {
-          res.emit('data', Buffer.from(chunk));
-        }
-        res.emit('end');
-      });
-      return req;
-    }) as never;
-    return req;
-  }) as unknown as typeof https.request;
+      const res = new EventEmitter() as EventEmitter & {
+        statusCode: number;
+        headers: Record<string, string>;
+        resume: ReturnType<typeof vi.fn>;
+        destroy: ReturnType<typeof vi.fn>;
+      };
+      res.statusCode = statusCode;
+      res.headers = headers;
+      res.resume = vi.fn();
+      res.destroy = vi.fn();
+      callback?.(res as unknown as import('node:http').IncomingMessage);
+      if (statusCode < 300 || statusCode >= 400) {
+        queueMicrotask(() => {
+          if (body) res.emit('data', Buffer.from(body));
+          res.emit('end');
+        });
+      }
+    });
+    return req as unknown as import('node:http').ClientRequest;
+  };
 }
 
-describe('BYOK custom base URL DNS resolution and IP pinning', () => {
+describe('BYOK egress IP validation and pinning', () => {
   beforeEach(() => vi.stubEnv('AI_KEYS_SECRET', SECRET));
   afterEach(() => {
     vi.restoreAllMocks();
@@ -357,248 +364,311 @@ describe('BYOK custom base URL DNS resolution and IP pinning', () => {
     vi.unstubAllGlobals();
   });
 
-  it('classifies public vs non-public IPs accurately', () => {
-    for (const blocked of [
+  it('classifies public vs non-public IPv4 and IPv6 addresses', () => {
+    for (const ip of [
       '127.0.0.1',
+      '127.255.255.254',
       '10.0.0.1',
       '172.16.0.1',
+      '172.31.255.255',
       '192.168.1.1',
       '169.254.169.254',
       '100.64.0.1',
+      '100.127.255.254',
       '0.0.0.0',
+      '0.1.2.3',
       '224.0.0.1',
+      '240.0.0.1',
+      '255.255.255.255',
+      '::',
       '::1',
       '0:0:0:0:0:0:0:1',
-      '::',
-      'fe80::1',
       'fc00::1',
       'fd12:3456::1',
-      'ff02::1',
+      'fe80::1',
+      'fe80::1%eth0',
       '::ffff:127.0.0.1',
-      '::ffff:10.0.0.1',
       '::ffff:7f00:1',
-      '::ffff:93.184.216.34',
+      '::ffff:169.254.169.254',
+      '::ffff:10.0.0.1',
+      '::ffff:8.8.8.8',
+      '64:ff9b::10.0.0.1',
+      '2001:db8::1',
+      'ff02::1',
+      'not-an-ip',
     ]) {
-      expect(isPublicIp(blocked), blocked).toBe(false);
+      expect(isPublicIp(ip), ip).toBe(false);
     }
-    expect(isPublicIp('93.184.216.34')).toBe(true);
-    expect(isPublicIp('1.1.1.1')).toBe(true);
-    expect(isPublicIp('2606:2800:220:1:248:1893:25c8:1946')).toBe(true);
+
+    for (const ip of [
+      '1.1.1.1',
+      '8.8.8.8',
+      '93.184.216.34',
+      '172.32.0.1',
+      '100.128.0.1',
+      '2606:4700:4700::1111',
+      '2001:4860:4860::8888',
+    ]) {
+      expect(isPublicIp(ip), ip).toBe(true);
+    }
   });
 
-  it('rejects non-public, mixed, and failed DNS lookups before any outbound socket connection', async () => {
-    const blockedCases: Array<{
-      label: string;
-      records: Array<{ address: string; family: number }> | Error;
-    }> = [
-      { label: 'loopback v4', records: [{ address: '127.0.0.1', family: 4 }] },
-      { label: 'loopback v6', records: [{ address: '::1', family: 6 }] },
-      { label: 'RFC1918 10/8', records: [{ address: '10.0.0.1', family: 4 }] },
-      { label: 'RFC1918 192.168/16', records: [{ address: '192.168.1.1', family: 4 }] },
-      { label: 'link-local metadata', records: [{ address: '169.254.169.254', family: 4 }] },
-      { label: 'IPv4-mapped IPv6 loopback', records: [{ address: '::ffff:127.0.0.1', family: 6 }] },
-      {
-        label: 'mixed public and private DNS',
-        records: [
-          { address: '93.184.216.34', family: 4 },
-          { address: '10.0.0.1', family: 4 },
-        ],
-      },
-      { label: 'empty DNS response', records: [] },
-      {
-        label: 'DNS lookup failure',
-        records: Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }),
-      },
-    ];
+  it('rejects multi-record DNS responses with any non-public IP and DNS lookup failures', async () => {
+    const lookupSpy = vi.spyOn(dns.promises, 'lookup');
 
-    for (const testCase of blockedCases) {
-      const requestSpy = vi.fn();
-      const lookup = async () => {
-        if (testCase.records instanceof Error) throw testCase.records;
-        return testCase.records;
-      };
-      await expect(
-        resolveAndValidateHost('private-target.example.test', lookup),
-        testCase.label,
-      ).rejects.toThrow('INVALID_BASE_URL');
-      const result = await safeHttpsRequest(
-        { url: 'https://private-target.example.test/v1/models', method: 'GET' },
-        { lookup, request: requestSpy as unknown as typeof https.request },
+    lookupSpy.mockResolvedValueOnce([
+      { address: '93.184.216.34', family: 4 },
+      { address: '10.0.0.5', family: 4 },
+    ] as never);
+    expect(await resolvePublicAddress('mixed.example.test')).toBeNull();
+
+    lookupSpy.mockRejectedValueOnce(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }));
+    expect(await resolvePublicAddress('nxdomain.example.test')).toBeNull();
+
+    lookupSpy.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never);
+    expect(await resolvePublicAddress('public.example.test')).toEqual({
+      address: '93.184.216.34',
+      family: 4,
+    });
+  });
+
+  it('pins the validated public IP, preserves SNI and Host header, and blocks 3xx redirects', async () => {
+    const lookupSpy = vi
+      .spyOn(dns.promises, 'lookup')
+      .mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+
+    let capturedOptions: https.RequestOptions | undefined;
+    const requestSpy = vi.spyOn(https, 'request').mockImplementation(((
+      options: https.RequestOptions,
+      callback?: (res: import('node:http').IncomingMessage) => void,
+    ) => {
+      capturedOptions = options;
+      return mockHttpsResponse(200, '{"ok":true}', { 'content-type': 'application/json' })(
+        options,
+        callback,
       );
-      expect(result, testCase.label).toEqual({ ok: false, reason: 'invalid_base_url' });
-      expect(requestSpy, testCase.label).not.toHaveBeenCalled();
-    }
-  });
+    }) as typeof https.request);
 
-  it('pins the validated public IP with TLS SNI and Host header and rejects redirects', async () => {
-    let seenOptions: https.RequestOptions | undefined;
-    const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
-    const okResult = await safeHttpsRequest(
-      {
-        url: 'https://public-api.example.test/v1/models',
-        method: 'GET',
-        headers: { Host: 'spoofed.example.test', authorization: 'Bearer sk-test' },
-      },
-      {
-        lookup,
-        request: fakeHttpsRequest(
-          {
-            statusCode: 200,
-            headers: { 'content-type': 'application/json' },
-            chunks: ['{"data":[]}'],
-          },
-          (options) => {
-            seenOptions = options;
-          },
-        ),
-      },
-    );
+    const okResult = await executeValidatedRequest({
+      url: 'https://api.public.example/v1/models',
+      method: 'GET',
+      headers: { authorization: 'Bearer sk-test', host: 'spoofed.example' },
+    });
     expect(okResult).toEqual({
       ok: true,
       status: 200,
       headers: { 'content-type': 'application/json' },
-      body: '{"data":[]}',
+      body: '{"ok":true}',
     });
-    expect(seenOptions).toMatchObject({
-      hostname: '93.184.216.34',
-      family: 4,
-      port: 443,
-      servername: 'public-api.example.test',
-      path: '/v1/models',
+    expect(lookupSpy).toHaveBeenCalledTimes(1);
+    expect(capturedOptions?.servername).toBe('api.public.example');
+    expect((capturedOptions?.headers as Record<string, string>)?.host).toBe('api.public.example');
+    expect(capturedOptions?.agent).toBe(false);
+
+    // Verify custom lookup pins the pre-validated IP without triggering another DNS lookup.
+    const singlePinned = await new Promise<{ address: string; family: number }>((resolve, reject) =>
+      capturedOptions?.lookup?.('api.public.example', {}, (err, address, family) => {
+        if (err) reject(err);
+        else resolve({ address: String(address), family: Number(family) });
+      }),
+    );
+    expect(singlePinned).toEqual({ address: '93.184.216.34', family: 4 });
+    const allPinned = await new Promise<dns.LookupAddress[]>((resolve, reject) =>
+      capturedOptions?.lookup?.('api.public.example', { all: true }, (err, addresses) => {
+        if (err) reject(err);
+        else resolve(addresses as dns.LookupAddress[]);
+      }),
+    );
+    expect(allPinned).toEqual([{ address: '93.184.216.34', family: 4 }]);
+    expect(lookupSpy).toHaveBeenCalledTimes(1);
+
+    // Verify 3xx redirects are rejected without following.
+    requestSpy.mockImplementationOnce(
+      mockHttpsResponse(307, '', {
+        location: 'https://169.254.169.254/latest/meta-data/',
+      }) as typeof https.request,
+    );
+    const redirectResult = await executeValidatedRequest({
+      url: 'https://api.public.example/v1/models',
       method: 'GET',
     });
-    expect((seenOptions?.headers as Record<string, string>)?.host).toBe('public-api.example.test');
-    expect((seenOptions?.headers as Record<string, string>)?.Host).toBeUndefined();
-
-    const redirectResult = await safeHttpsRequest(
-      { url: 'https://public-api.example.test/v1/models', method: 'GET' },
-      {
-        lookup,
-        request: fakeHttpsRequest({
-          statusCode: 307,
-          headers: { location: 'https://169.254.169.254/latest/meta-data/' },
-        }),
-      },
-    );
-    expect(redirectResult).toEqual({ ok: false, reason: 'redirect' });
+    expect(redirectResult).toMatchObject({ ok: false, reason: 'REDIRECT_BLOCKED' });
   });
 
-  it('rejects api.ai.keys.add before any outbound request when DNS fails or resolves to non-public IPs', async () => {
-    const fetchMock = vi.fn(async () => new Response('{"data":[]}', { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    const httpsSpy = vi.spyOn(https, 'request');
-    const { me } = await signedIn();
-
-    const nonPublicRecords: Array<Array<{ address: string; family: number }> | Error> = [
-      [{ address: '127.0.0.1', family: 4 }],
-      [{ address: '::1', family: 6 }],
-      [{ address: '10.0.0.1', family: 4 }],
-      [{ address: '192.168.1.1', family: 4 }],
-      [{ address: '169.254.169.254', family: 4 }],
-      [{ address: '::ffff:127.0.0.1', family: 6 }],
-      Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }),
+  it('rejects non-public resolved IPs and DNS failures before any outbound request across add, test, and chat streaming', async () => {
+    const TARGET_BASE_URL = 'https://private-target.example.test/v1';
+    const cases: Array<{
+      name: string;
+      setup: (spy: ReturnType<typeof vi.spyOn>) => void;
+    }> = [
+      {
+        name: 'loopback',
+        setup: (spy) => spy.mockResolvedValue([{ address: '127.0.0.1', family: 4 }] as never),
+      },
+      {
+        name: 'RFC 1918 private',
+        setup: (spy) => spy.mockResolvedValue([{ address: '10.0.0.1', family: 4 }] as never),
+      },
+      {
+        name: 'cloud metadata',
+        setup: (spy) => spy.mockResolvedValue([{ address: '169.254.169.254', family: 4 }] as never),
+      },
+      {
+        name: 'IPv4-mapped IPv6',
+        setup: (spy) =>
+          spy.mockResolvedValue([{ address: '::ffff:127.0.0.1', family: 6 }] as never),
+      },
+      {
+        name: 'mixed public and private multi-record',
+        setup: (spy) =>
+          spy.mockResolvedValue([
+            { address: '93.184.216.34', family: 4 },
+            { address: '192.168.1.1', family: 4 },
+          ] as never),
+      },
+      {
+        name: 'DNS resolution failure',
+        setup: (spy) =>
+          spy.mockRejectedValue(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' })),
+      },
     ];
 
-    for (const records of nonPublicRecords) {
-      vi.spyOn(dns, 'lookup').mockImplementation(async () => {
-        if (records instanceof Error) throw records;
-        return records as never;
-      });
+    const lookupSpy = vi.spyOn(dns.promises, 'lookup');
+    const httpsRequestSpy = vi.spyOn(https, 'request');
+    const fetchMock = vi.fn(async () => new Response('{"data":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (const testCase of cases) {
+      lookupSpy.mockReset();
+      httpsRequestSpy.mockReset();
+      fetchMock.mockClear();
+      testCase.setup(lookupSpy);
+
+      const { me, t, userId } = await signedIn();
+
+      // 1. api.ai.keys.add must reject before contacting TARGET_BASE_URL and must not store key.
       await expect(
         me.action(api.ai.keys.add, {
           provider: 'custom',
-          apiKey: 'sk-inert-marker',
-          model: 'gpt-test',
-          baseUrl: 'https://private-target.example.test/v1',
+          apiKey: 'sk-test-marker-0001',
+          model: 'test-model',
+          baseUrl: TARGET_BASE_URL,
         }),
+        `keys.add (${testCase.name})`,
       ).rejects.toThrow('INVALID_BASE_URL');
+      expect((await me.query(api.ai.keys.list, {})).keys).toHaveLength(0);
+      expect(httpsRequestSpy).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // 2. api.ai.keys.test must mark stored custom key unreachable without contacting target.
+      const encryptedKey = await encryptSecret('sk-test-marker-0002', String(userId));
+      const keyId = await t.run((ctx) =>
+        ctx.db.insert('aiProviderKeys', {
+          userId,
+          provider: 'custom',
+          label: `Private ${testCase.name}`,
+          model: 'test-model',
+          baseUrl: TARGET_BASE_URL,
+          encryptedKey,
+          keyHint: 'sk-…0002',
+          active: true,
+          status: 'ok',
+          lastCheckedAt: Date.now(),
+          createdAt: Date.now(),
+        }),
+      );
+      const testStatus = await me.action(api.ai.keys.test, { keyId });
+      expect(testStatus, `keys.test (${testCase.name})`).toBe('unreachable');
+      expect(httpsRequestSpy).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // 3. BYOK chat streaming via chatForUser must fail closed across OpenAI, Anthropic, and Gemini.
+      for (const provider of ['custom', 'anthropic', 'gemini'] as const) {
+        await t.run((ctx) => ctx.db.patch(keyId, { provider }));
+        const actionCtx = {
+          runQuery: async () => t.run((ctx) => ctx.db.get(keyId)),
+          runMutation: async () => null,
+          runAction: async (_fn: unknown, args: Parameters<typeof executeValidatedRequest>[0]) =>
+            t.action(internal.ai.egress.validatedRequest, args),
+        } as never;
+        const byok = await chatForUser(actionCtx, userId);
+        expect(byok.chat).toBeDefined();
+        await expect(
+          byok.chat!({
+            role: 'chat',
+            contents: [{ role: 'user', parts: [{ text: 'hello' }] }],
+            sleep: async () => undefined,
+          }),
+          `chatForUser/${provider} (${testCase.name})`,
+        ).rejects.toThrow('AI_UNAVAILABLE');
+      }
+      expect(httpsRequestSpy).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
     }
-
-    // Built-in provider with a private-resolving baseUrl override is also blocked.
-    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '10.0.0.1', family: 4 }] as never);
-    await expect(
-      me.action(api.ai.keys.add, {
-        provider: 'openrouter',
-        apiKey: 'sk-or-inert',
-        model: 'openai/gpt-5.1',
-        baseUrl: 'https://private-target.example.test/v1',
-      }),
-    ).rejects.toThrow('INVALID_BASE_URL');
-
-    expect(httpsSpy).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect((await me.query(api.ai.keys.list, {})).keys).toHaveLength(0);
   });
 
-  it('allows api.ai.keys.add, api.ai.keys.test, and chatForUser for public-IP endpoints and blocks rebinding', async () => {
-    const fetchMock = vi.fn(async () => new Response('{"data":[]}', { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    const seenHosts: Array<{
-      hostname?: string | null;
-      servername?: string;
-      path?: string | null;
-    }> = [];
-
-    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    const httpsSpy = vi.spyOn(https, 'request').mockImplementation(
-      fakeHttpsRequest(
-        {
-          statusCode: 200,
-          headers: { 'content-type': 'text/event-stream' },
-          chunks: [
-            `data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello from pinned IP' }, finish_reason: 'stop' }] })}\n\n`,
-            'data: [DONE]\n\n',
-          ],
-        },
-        (options) => {
-          seenHosts.push({
-            hostname: options.hostname,
-            servername: options.servername,
-            path: options.path,
-          });
-        },
-      ),
+  it('routes valid public custom BYOK endpoints through pinned egress for add, test, and chat streaming', async () => {
+    vi.spyOn(dns.promises, 'lookup').mockResolvedValue([
+      { address: '93.184.216.34', family: 4 },
+    ] as never);
+    const fetchMock = vi.fn(
+      async () => new Response('should-not-use-direct-fetch', { status: 500 }),
     );
+    vi.stubGlobal('fetch', fetchMock);
+    const httpsRequestSpy = vi.spyOn(https, 'request').mockImplementation(((
+      options: https.RequestOptions,
+      callback?: (res: import('node:http').IncomingMessage) => void,
+    ) => {
+      if (options.path?.endsWith('/models')) {
+        return mockHttpsResponse(200, '{"data":[]}', { 'content-type': 'application/json' })(
+          options,
+          callback,
+        );
+      }
+      const sse = [
+        `data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello from pinned BYOK!' } }] })}`,
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}`,
+        'data: [DONE]',
+      ].join('\n\n');
+      return mockHttpsResponse(200, `${sse}\n\n`, { 'content-type': 'text/event-stream' })(
+        options,
+        callback,
+      );
+    }) as typeof https.request);
 
     const { me, t, userId } = await signedIn();
     const added = await me.action(api.ai.keys.add, {
       provider: 'custom',
       apiKey: 'sk-public-1234',
-      model: 'gpt-test',
-      baseUrl: 'https://public-target.example.test/v1',
+      model: 'gpt-custom',
+      baseUrl: 'https://api.public.example/v1',
     });
     expect(added.status).toBe('ok');
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(seenHosts[0]).toEqual({
-      hostname: '93.184.216.34',
-      servername: 'public-target.example.test',
-      path: '/v1/models',
-    });
 
-    // Chat via chatForUser routes through the IP-pinned safeFetch action and streams SSE.
+    const tested = await me.action(api.ai.keys.test, { keyId: added.id });
+    expect(tested).toBe('ok');
+
     const actionCtx = {
       runQuery: async () => t.run((ctx) => ctx.db.get(added.id)),
       runMutation: async () => null,
-      runAction: async (_ref: unknown, args: Record<string, unknown>) =>
-        t.action(internal.ai.safeFetch.request, args as never),
+      runAction: async (_fn: unknown, args: Parameters<typeof executeValidatedRequest>[0]) =>
+        t.action(internal.ai.egress.validatedRequest, args),
     } as never;
     const byok = await chatForUser(actionCtx, userId);
-    expect(byok.chat).toBeDefined();
-    const reply = await byok.chat!({
+    const result = await byok.chat!({
       role: 'chat',
       contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
       sleep: async () => undefined,
     });
-    expect(reply.text).toBe('Hello from pinned IP');
-    expect(seenHosts[1]).toEqual({
-      hostname: '93.184.216.34',
-      servername: 'public-target.example.test',
-      path: '/v1/chat/completions',
-    });
+    expect(result.text).toBe('Hello from pinned BYOK!');
+    expect(httpsRequestSpy).toHaveBeenCalledTimes(3);
+    expect(fetchMock).not.toHaveBeenCalled();
 
     // Simulate DNS rebinding to link-local metadata IP after the key was saved.
-    httpsSpy.mockClear();
-    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '169.254.169.254', family: 4 }] as never);
+    httpsRequestSpy.mockClear();
+    vi.spyOn(dns.promises, 'lookup').mockResolvedValue([
+      { address: '169.254.169.254', family: 4 },
+    ] as never);
 
     expect(await me.action(api.ai.keys.test, { keyId: added.id })).toBe('unreachable');
     await expect(
@@ -608,7 +678,7 @@ describe('BYOK custom base URL DNS resolution and IP pinning', () => {
         sleep: async () => undefined,
       }),
     ).rejects.toThrow('AI_UNAVAILABLE');
-    expect(httpsSpy).not.toHaveBeenCalled();
+    expect(httpsRequestSpy).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

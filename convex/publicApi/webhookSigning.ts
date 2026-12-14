@@ -6,6 +6,7 @@
  * one `v1=` per valid secret.
  */
 import { base64url } from './tokens';
+import { ipv4Blocked, ipv6Blocked } from '../shared/networkPolicy';
 
 const encoder = new TextEncoder();
 
@@ -108,120 +109,6 @@ export function randomSalt(): string {
 }
 
 // ---------- SSRF screening ----------
-
-export function ipv4Blocked(host: string): boolean {
-  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
-  const octets = host.split('.').map(Number);
-  if (
-    octets.length !== 4 ||
-    octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
-  )
-    return false;
-  const [a, b] = octets as [number, number, number, number];
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    a >= 224
-  );
-}
-
-function parseIpv6Groups(raw: string): number[] | null {
-  let value = raw;
-  const lastColon = value.lastIndexOf(':');
-  if (lastColon !== -1 && value.slice(lastColon + 1).includes('.')) {
-    const v4 = value.slice(lastColon + 1);
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(v4)) return null;
-    const octets = v4.split('.').map(Number);
-    if (octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return null;
-    const [a, b, c, d] = octets as [number, number, number, number];
-    value = `${value.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const halves = value.split('::');
-  if (halves.length > 2) return null;
-  const parsePart = (part: string): number[] | null => {
-    if (!part) return [];
-    const tokens = part.split(':');
-    const out: number[] = [];
-    for (const token of tokens) {
-      if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
-      out.push(Number.parseInt(token, 16));
-    }
-    return out;
-  };
-  const left = parsePart(halves[0] ?? '');
-  const right = halves.length === 2 ? parsePart(halves[1] ?? '') : [];
-  if (!left || !right) return null;
-  if (halves.length === 1) return left.length === 8 ? left : null;
-  const missing = 8 - (left.length + right.length);
-  if (missing < 1) return null;
-  return [...left, ...new Array<number>(missing).fill(0), ...right];
-}
-
-export function isIpv4MappedIpv6(host: string): boolean {
-  const value = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!value.includes(':') || value.includes('%')) return false;
-  const groups = parseIpv6Groups(value);
-  if (!groups) return false;
-  return (
-    groups[0] === 0 &&
-    groups[1] === 0 &&
-    groups[2] === 0 &&
-    groups[3] === 0 &&
-    groups[4] === 0 &&
-    groups[5] === 0xffff
-  );
-}
-
-export function ipv6Blocked(host: string): boolean {
-  const value = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!value.includes(':')) return false;
-  if (value.includes('%')) return true;
-  const groups = parseIpv6Groups(value);
-  if (!groups) return true;
-  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ];
-  const allZeroPrefix6 = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0;
-  // :: (unspecified), ::1 (loopback), and deprecated IPv4-compatible ::/96
-  if (allZeroPrefix6) return true;
-  // ::ffff:0:0/96 (IPv4-mapped IPv6)
-  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
-    const mappedV4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
-    return ipv4Blocked(mappedV4);
-  }
-  // fc00::/7 (unique local), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
-  if (
-    (g0 & 0xfe00) === 0xfc00 ||
-    (g0 & 0xffc0) === 0xfe80 ||
-    (g0 & 0xffc0) === 0xfec0 ||
-    (g0 & 0xff00) === 0xff00
-  )
-    return true;
-  // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64), 100::/64 (discard), 2001:db8::/32 (documentation)
-  if (
-    g0 === 0x0064 &&
-    g1 === 0xff9b &&
-    ((g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) || g2 === 1)
-  )
-    return true;
-  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
-  if (g0 === 0x2001 && g1 === 0x0db8) return true;
-  return false;
-}
 
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.corp'];
 

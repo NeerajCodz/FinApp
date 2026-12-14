@@ -17,6 +17,7 @@ import {
 } from './usageMetrics';
 
 const MAX_DAYS = 365;
+const MAX_MCP_CLIENT_COUNT = 1_000;
 
 function clampDays(days: number | undefined, fallback = 30) {
   return Math.min(MAX_DAYS, Math.max(1, Math.round(days ?? fallback)));
@@ -317,7 +318,7 @@ export const aiUsage = query({
       return row;
     });
     const grants = await ctx.db.query('mcpOAuthGrants').collect();
-    const clients = await ctx.db.query('mcpOAuthClients').collect();
+    const clients = await ctx.db.query('mcpOAuthClients').take(MAX_MCP_CLIENT_COUNT);
     const byokKeys = await ctx.db.query('aiProviderKeys').collect();
     return {
       series: points,
