@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import ClientPage from './client';
+import NetworkScreen from './screen';
 
 export const metadata: Metadata = {
   title: 'Network',
 };
 
-export default function Page() {
-  return <ClientPage />;
+export default function NetworkPage() {
+  return <NetworkScreen />;
 }

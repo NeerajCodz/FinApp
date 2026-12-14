@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import ClientPage from './client';
+import GoalDetailScreen from './screen';
 
 export const metadata: Metadata = {
   title: 'Goal details',
 };
 
-export default function Page() {
-  return <ClientPage />;
+export default function GoalDetailPage() {
+  return <GoalDetailScreen />;
 }

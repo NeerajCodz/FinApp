@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import ClientPage from './client';
+import AnalyticsScreen from './screen';
 
 export const metadata: Metadata = {
   title: 'Analytics',
 };
 
-export default function Page() {
-  return <ClientPage />;
+export default function AnalyticsPage() {
+  return <AnalyticsScreen />;
 }

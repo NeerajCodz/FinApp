@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import GroupClientPage from '../client';
+import GroupHomeScreen from '../screen';
 
 export const metadata: Metadata = {
   title: 'Group chat',
 };
 
 export default function GroupChatPage() {
-  return <GroupClientPage />;
+  return <GroupHomeScreen />;
 }

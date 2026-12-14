@@ -21,19 +21,18 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { token } = await params;
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
-  if (convexUrl) {
-    try {
-      const client = new ConvexHttpClient(convexUrl);
-      const result = await client.query(api.lists.queries.getPublic, { token });
-      const listTitle = result?.name?.trim();
-      if (listTitle) {
-        return { title: listTitle };
-      }
-    } catch {
-      // Fall back to generic shared list title when Convex is unavailable.
-    }
+  if (!token?.trim() || !convexUrl) {
+    return { title: 'Shared list' };
   }
-  return { title: 'Shared list' };
+
+  try {
+    const client = new ConvexHttpClient(convexUrl);
+    const list = await client.query(api.lists.queries.getPublic, { token });
+    const name = list?.name?.trim();
+    return { title: name || 'Shared list' };
+  } catch {
+    return { title: 'Shared list' };
+  }
 }
 
 async function SharedList({ token }: { token: string }) {

@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://fin.neeraj.fyi'),
   title: {
     default: 'Finapp — Money, in sync',
-    template: '%s · Finapp',
+    template: '%s — Finapp',
   },
   description: 'A calmer way to keep spending, saving, and shared expenses in sync.',
   applicationName: 'Finapp',

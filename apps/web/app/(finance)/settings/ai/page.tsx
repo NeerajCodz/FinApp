@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import ClientPage from './client';
+import AiSettingsScreen from './screen';
 
 export const metadata: Metadata = {
   title: 'AI settings',
 };
 
-export default function Page() {
-  return <ClientPage />;
+export default function AiSettingsPage() {
+  return <AiSettingsScreen />;
 }

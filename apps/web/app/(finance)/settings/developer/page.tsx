@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { DeveloperSettingsClient } from './DeveloperSettingsClient';
 
 export const metadata: Metadata = {
-  title: 'API & developer',
+  title: 'API & developer settings',
 };
 
 /** Settings → API & developer. The docs link uses NEXT_PUBLIC_DOCS_URL (the docs site) when set. */

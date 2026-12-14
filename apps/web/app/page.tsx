@@ -18,12 +18,11 @@ import {
 } from 'lucide-react';
 import { ProductPreview } from '@/components/landing/ProductPreview';
 import { FinappLogo } from '@finapp/ui/finance';
+import { MainLandmark, SkipLink } from '@finapp/ui/web';
 import { LandingSessionRedirect } from '@/components/auth/LandingSessionRedirect';
 
 export const metadata: Metadata = {
-  title: {
-    absolute: 'Finapp | Your money. Your people. One clear place.',
-  },
+  title: { absolute: 'Finapp | Your money. Your people. One clear place.' },
   description:
     'Track everyday spending, plan your savings, and split expenses with your people. Bring your money into focus with Finapp.',
   openGraph: {
@@ -73,9 +72,7 @@ export default function HomePage() {
   return (
     <div className="marketing">
       <LandingSessionRedirect />
-      <a className="landing-skip" href="#main">
-        Skip to content
-      </a>
+      <SkipLink href="#main" />
       <header className="landing-header landing-container">
         <Brand />
         <nav className="landing-nav" aria-label="Main navigation">
@@ -93,7 +90,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main id="main">
+      <MainLandmark>
         <section className="landing-hero landing-container" aria-labelledby="hero-title">
           <div className="landing-hero-copy">
             <p className="landing-eyebrow">A little clarity. A lot more living.</p>
@@ -325,7 +322,7 @@ export default function HomePage() {
           </div>
           <FinappLogo className="landing-closing-logo" decorative />
         </section>
-      </main>
+      </MainLandmark>
 
       <footer className="landing-footer landing-container">
         <Brand />
