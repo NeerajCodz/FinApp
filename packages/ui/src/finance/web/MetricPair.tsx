@@ -4,9 +4,7 @@ import { Typography } from '@finapp/ui/web';
 export function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: 'grid', gap: 4 }}>
-      <Typography variant="heading" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        {value}
-      </Typography>
+      <Typography variant="metric">{value}</Typography>
       <Typography variant="caption">{label}</Typography>
     </div>
   );

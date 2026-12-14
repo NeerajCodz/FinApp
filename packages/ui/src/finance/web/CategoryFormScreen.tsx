@@ -1,7 +1,7 @@
 'use client';
 import React from 'react';
 import { ArrowDown, ArrowLeft, ArrowUpRight, BarChart3 } from 'lucide-react';
-import { Button, Input, Label, Select, Typography } from '@finapp/ui/web';
+import { Button, Input, Label, PageHeader, Select } from '@finapp/ui/web';
 import { CategoryEmojiPicker } from './CategoryEmojiPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { CategoryIcon } from './CategoryIcon';
@@ -102,17 +102,16 @@ export function CategoryFormScreen({
       <button className={styles.back} type="button" onClick={onBack}>
         <ArrowLeft size={18} /> {edit ? 'Back to categories' : 'Categories › New category'}
       </button>
-      <header className={styles.header}>
-        {edit && <CategoryIcon label={name} icon={icon} />}
-        <div>
-          <Typography variant="title">{edit ? 'Edit Category' : 'New category'}</Typography>
-          <p>
-            {edit
-              ? 'Update details and preferences for this category.'
-              : 'Create a category to organize your transactions.'}
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        className={styles.header}
+        leading={edit ? <CategoryIcon label={name} icon={icon} /> : undefined}
+        title={edit ? 'Edit Category' : 'New category'}
+        subtitle={
+          edit
+            ? 'Update details and preferences for this category.'
+            : 'Create a category to organize your transactions.'
+        }
+      />
       <form
         className={edit ? styles.editLayout : styles.createLayout}
         onSubmit={(event) => {

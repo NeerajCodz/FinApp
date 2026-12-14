@@ -3,11 +3,16 @@
 export { ThemeProvider, useTheme } from './ThemeProvider';
 export {
   getTouchTargetStyle,
+  Heading,
   Text,
   Typography,
   type Appearance,
+  type HeadingLevel,
+  type HeadingProps,
+  type HeadingVariant,
   type TypographyVariant,
 } from './typography';
+export { PageHeader, type PageHeaderProps } from './PageHeader';
 export {
   Button,
   IconButton,
@@ -30,6 +35,7 @@ export {
   type FormMessageProps,
   type FormMessageVariant,
   type InputProps,
+  type SectionHeaderProps,
 } from './fields';
 export { PasswordField } from './PasswordField';
 export { SearchField, type SearchFieldProps } from './SearchField';
