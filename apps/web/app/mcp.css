@@ -109,6 +109,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: var(--finapp-target-min, 24px);
   min-height: 44px;
   font-size: 0.8rem;
   color: var(--mcp-muted);
@@ -493,7 +494,7 @@
   height: 15px;
 }
 .mcp-button.is-primary {
-  color: #11150a;
+  color: var(--finapp-primary-foreground, #000000);
   border-color: transparent;
   background: var(--mcp-accent);
   font-weight: 500;
@@ -1041,6 +1042,8 @@
   height: 15px;
 }
 .mcp-workspace-footer a {
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   color: var(--mcp-muted);
   text-decoration: none;
 }
@@ -1174,6 +1177,8 @@
     margin: 0 2px;
   }
   .mcp-back-link {
+    justify-content: center;
+    min-width: var(--finapp-target-min, 24px);
     font-size: 0;
     gap: 0;
   }

@@ -117,4 +117,26 @@ describe('design tokens', () => {
       }
     }
   });
+
+  it('meets WCAG 2.2 SC 1.4.11 non-text contrast (3:1) for borderControl across surfaces', () => {
+    const namedAccents = Object.keys(accentPalette) as AccentName[];
+    for (const mode of ['light', 'dark'] as const) {
+      for (const accent of namedAccents) {
+        const tokens = createTokens(mode, accent);
+        const context = `${mode}/${accent}`;
+
+        for (const [surfaceName, surfaceValue] of [
+          ['background', tokens.background],
+          ['card', tokens.card],
+          ['surfaceRaised', tokens.surfaceRaised],
+          ['popover', tokens.popover],
+        ] as const) {
+          expect(
+            contrastRatio(tokens.borderControl, surfaceValue, tokens.background),
+            `${context} borderControl on ${surfaceName}`,
+          ).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
 });

@@ -32,7 +32,7 @@ export function AccessFrame({
   children,
 }: AccessFrameProps) {
   return (
-    <ThemeProvider forcedMode="dark">
+    <ThemeProvider syncDocumentRoot>
       <div className="mcp-access-page">
         <SkipLink href="#main">{skipLabel}</SkipLink>
         <header className="mcp-access-header">

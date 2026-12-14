@@ -106,7 +106,7 @@ export function Carousel({
 const controlStyle: React.CSSProperties = {
   minHeight: 40,
   padding: '0.4rem 0.75rem',
-  border: '1px solid var(--finapp-border)',
+  border: '1px solid var(--finapp-border-control)',
   borderRadius: '0.65rem',
   color: 'var(--finapp-foreground)',
   background: 'var(--finapp-surface-raised)',

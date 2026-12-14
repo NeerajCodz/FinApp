@@ -14,7 +14,7 @@ describe('standardized shell SkipLink and top-level landmarks', () => {
 
     expect(source).toContain('<SkipLink href="#main" />');
     expect(source).toContain('<nav className="admin-nav" aria-label="Admin sections">');
-    expect(source).toContain('<main id="main" className="admin-main" tabIndex={-1}>');
+    expect(source).toContain('<MainLandmark className="admin-main">');
   });
 
   it('keeps header, aside, and footer outside main in AuthFrame', () => {
@@ -36,7 +36,7 @@ describe('standardized shell SkipLink and top-level landmarks', () => {
   });
 
   it('keeps header and footer outside main in WelcomePage and preserves .auth-welcome > .auth-legal', () => {
-    const source = read('apps/web/app/welcome/page.tsx');
+    const source = read('apps/web/app/welcome/screen.tsx');
     const css = read('apps/web/app/auth.css');
 
     expect(source).toContain('<div className="auth-welcome">');
