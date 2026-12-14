@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import schema from '../../convex/schema';
+import { CRASH_POLICY } from '../../convex/admin/crashes';
 import {
   cleanBreadcrumbs,
   detectSkew,
@@ -319,5 +320,275 @@ describe('crash ingest', () => {
     expect(await t.mutation(api.admin.crashes.report, payload())).toMatchObject({
       accepted: false,
     });
+  });
+
+  it('caps unauthenticated callers rotating installId and clientId and bounds staff alerts', async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('users', { username: 'owner', displayName: 'Owner' });
+    });
+    await t.mutation(internal.admin.roles.bootstrapOwner, { username: 'owner' });
+
+    let accepted = 0;
+    for (let i = 0; i < CRASH_POLICY.perInstallPerHour + 2; i += 1) {
+      const hex = i.toString(16).padStart(16, '0');
+      const res = await t.mutation(api.admin.crashes.report, {
+        clientId: `cccc0000${hex}`,
+        installId: `11110000${hex}`,
+        kind: 'render',
+        name: `VerifyError${i}`,
+        message: `Synthetic verification marker ${i}`,
+        platform: 'web',
+        appVersion: '1.10.1',
+        online: true,
+        occurredAt: Date.now(),
+        breadcrumbs: ['nav:/verify'],
+      });
+      if (res.accepted) accepted += 1;
+    }
+
+    const [reports, groups, alerts, notifications] = await t.run(async (ctx) => [
+      await ctx.db.query('crashReports').collect(),
+      await ctx.db.query('crashGroups').collect(),
+      await ctx.db.query('crashAlerts').collect(),
+      await ctx.db.query('notifications').collect(),
+    ]);
+
+    expect(accepted).toBe(CRASH_POLICY.unauthenticatedNewGroupsPerHour);
+    expect(accepted).toBeLessThanOrEqual(CRASH_POLICY.unauthenticatedPerHour);
+    expect(reports).toHaveLength(CRASH_POLICY.unauthenticatedNewGroupsPerHour);
+    expect(groups).toHaveLength(CRASH_POLICY.unauthenticatedNewGroupsPerHour);
+    expect(alerts.length).toBeLessThanOrEqual(CRASH_POLICY.alertsPerHour);
+    expect(notifications.length).toBeLessThanOrEqual(CRASH_POLICY.alertsPerHour);
+  });
+
+  it('enforces unauthenticatedPerHour without starving authenticated users and prevents unauthenticated regression reopening', async () => {
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => {
+      const ownerId = await ctx.db.insert('users', { username: 'owner', displayName: 'Owner' });
+      const userId = await ctx.db.insert('users', { username: 'member', displayName: 'Member' });
+      const exp = Date.now() + 86_400_000;
+      return {
+        ownerId,
+        userId,
+        ownerSession: await ctx.db.insert('authSessions', { userId: ownerId, expirationTime: exp }),
+        userSession: await ctx.db.insert('authSessions', { userId, expirationTime: exp }),
+      };
+    });
+    await t.mutation(internal.admin.roles.bootstrapOwner, { username: 'owner' });
+    const owner = t.withIdentity({ subject: `${ids.ownerId}|${ids.ownerSession}` });
+    const member = t.withIdentity({ subject: `${ids.userId}|${ids.userSession}` });
+
+    // Seed one existing resolved crash group via an authenticated report.
+    await member.mutation(api.admin.crashes.report, payload({ appVersion: '1.10.1' }));
+    const group = (await t.run((ctx) => ctx.db.query('crashGroups').first()))!;
+    await owner.mutation(api.admin.crashes.updateGroup, {
+      groupId: group._id,
+      status: 'resolved',
+      resolvedInVersion: '1.12.0',
+    });
+
+    // Unauthenticated callers rotating installId against the existing group hit unauthenticatedPerHour
+    // and cannot reopen the resolved group as regressed.
+    let unauthAccepted = 0;
+    for (let i = 0; i < CRASH_POLICY.unauthenticatedPerHour + 5; i += 1) {
+      const hex = i.toString(16).padStart(16, '0');
+      const res = await t.mutation(
+        api.admin.crashes.report,
+        payload({
+          clientId: `aaaa0000${hex}`,
+          installId: `22220000${hex}`,
+          appVersion: '1.12.0',
+        }),
+      );
+      if (res.accepted) unauthAccepted += 1;
+    }
+
+    expect(unauthAccepted).toBe(CRASH_POLICY.unauthenticatedPerHour);
+    expect((await t.run((ctx) => ctx.db.get(group._id)))!.status).toBe('resolved');
+
+    // Authenticated user is NOT starved by the unauthenticated burst and CAN reopen the resolved group.
+    const authRes = await member.mutation(
+      api.admin.crashes.report,
+      payload({
+        clientId: `bbbb0000${'1'.padStart(16, '0')}`,
+        installId: `33330000${'1'.padStart(16, '0')}`,
+        appVersion: '1.12.0',
+      }),
+    );
+    expect(authRes).toMatchObject({ accepted: true, duplicate: false });
+    expect((await t.run((ctx) => ctx.db.get(group._id)))!.status).toBe('regressed');
+  });
+
+  it('caps authenticated users across rotated installIds and enforces global cap while keeping clientId dedupe', async () => {
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => {
+      const userId = await ctx.db.insert('users', { username: 'member', displayName: 'Member' });
+      const otherId = await ctx.db.insert('users', { username: 'other', displayName: 'Other' });
+      const exp = Date.now() + 86_400_000;
+      return {
+        userId,
+        otherId,
+        userSession: await ctx.db.insert('authSessions', { userId, expirationTime: exp }),
+        otherSession: await ctx.db.insert('authSessions', { userId: otherId, expirationTime: exp }),
+      };
+    });
+    const member = t.withIdentity({ subject: `${ids.userId}|${ids.userSession}` });
+    const other = t.withIdentity({ subject: `${ids.otherId}|${ids.otherSession}` });
+
+    // Seed perUserPerHour reports for `member` across distinct installHashes.
+    const existingClientId = `dddd0000${'0'.padStart(16, '0')}`;
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const groupId = await ctx.db.insert('crashGroups', {
+        fingerprint: 'user-cap-fp',
+        name: 'Error',
+        title: 'user cap',
+        status: 'new',
+        count: CRASH_POLICY.perUserPerHour,
+        userCount: 1,
+        affectedUserIds: [ids.userId],
+        versions: [],
+        platforms: [],
+        lastVersion: '1.10.1',
+        skewCount: 0,
+        firstSeen: now,
+        lastSeen: now,
+      });
+      for (let i = 0; i < CRASH_POLICY.perUserPerHour; i += 1) {
+        const hex = i.toString(16).padStart(16, '0');
+        await ctx.db.insert('crashReports', {
+          groupId,
+          clientId: `dddd0000${hex}`,
+          userId: ids.userId,
+          installHash: `install-hash-${i}`,
+          kind: 'manual',
+          platform: 'web',
+          appVersion: '1.10.1',
+          backendVersion: '1.10.1',
+          online: true,
+          details: 'a1:x:y',
+          occurredAt: now,
+          receivedAt: now,
+        });
+      }
+    });
+
+    // Rotating installId does not bypass perUserPerHour for `member`.
+    expect(
+      await member.mutation(
+        api.admin.crashes.report,
+        payload({
+          clientId: `eeee0000${'1'.padStart(16, '0')}`,
+          installId: `99990000${'1'.padStart(16, '0')}`,
+        }),
+      ),
+    ).toEqual({ accepted: false, duplicate: false });
+
+    // Fill up to globalPerHour with other reports.
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const group = (await ctx.db.query('crashGroups').first())!;
+      const remaining = CRASH_POLICY.globalPerHour - CRASH_POLICY.perUserPerHour;
+      for (let i = 0; i < remaining; i += 1) {
+        await ctx.db.insert('crashReports', {
+          groupId: group._id,
+          clientId: `ffff0000${i.toString(16).padStart(16, '0')}`,
+          installHash: `global-hash-${i}`,
+          kind: 'manual',
+          platform: 'web',
+          appVersion: '1.10.1',
+          backendVersion: '1.10.1',
+          online: true,
+          details: 'a1:x:y',
+          occurredAt: now,
+          receivedAt: now,
+        });
+      }
+    });
+
+    // Global cap blocks even a different authenticated user with a fresh installId.
+    expect(
+      await other.mutation(
+        api.admin.crashes.report,
+        payload({
+          clientId: `eeee0000${'2'.padStart(16, '0')}`,
+          installId: `88880000${'2'.padStart(16, '0')}`,
+        }),
+      ),
+    ).toEqual({ accepted: false, duplicate: false });
+
+    // Idempotent deduplication by clientId still works even when caps are full.
+    expect(
+      await member.mutation(api.admin.crashes.report, payload({ clientId: existingClientId })),
+    ).toEqual({ accepted: true, duplicate: true });
+  });
+
+  it('caps hourly crashAlerts and staff notifications at alertsPerHour and bounds overview group reads', async () => {
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => {
+      const ownerId = await ctx.db.insert('users', { username: 'owner', displayName: 'Owner' });
+      const userId = await ctx.db.insert('users', { username: 'member', displayName: 'Member' });
+      const exp = Date.now() + 86_400_000;
+      return {
+        ownerId,
+        userId,
+        ownerSession: await ctx.db.insert('authSessions', { userId: ownerId, expirationTime: exp }),
+        userSession: await ctx.db.insert('authSessions', { userId, expirationTime: exp }),
+      };
+    });
+    await t.mutation(internal.admin.roles.bootstrapOwner, { username: 'owner' });
+    const owner = t.withIdentity({ subject: `${ids.ownerId}|${ids.ownerSession}` });
+    const member = t.withIdentity({ subject: `${ids.userId}|${ids.userSession}` });
+
+    // Authenticated user creates more new crash groups than alertsPerHour.
+    const totalNewGroups = CRASH_POLICY.alertsPerHour + 5;
+    for (let i = 0; i < totalNewGroups; i += 1) {
+      const hex = i.toString(16).padStart(16, '0');
+      const res = await member.mutation(
+        api.admin.crashes.report,
+        payload({
+          clientId: `abcd0000${hex}`,
+          installId: `dcba0000${hex}`,
+          name: `UniqueAuthError${i}`,
+          message: `Unique auth error message ${i}`,
+          stack: undefined,
+        }),
+      );
+      expect(res.accepted).toBe(true);
+    }
+
+    const [alerts, notifications] = await t.run(async (ctx) => [
+      await ctx.db.query('crashAlerts').collect(),
+      await ctx.db.query('notifications').collect(),
+    ]);
+    expect(alerts).toHaveLength(CRASH_POLICY.alertsPerHour);
+    expect(notifications).toHaveLength(CRASH_POLICY.alertsPerHour);
+
+    // Seed beyond overviewMaxGroups and confirm overview stays bounded.
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const extra = CRASH_POLICY.overviewMaxGroups - totalNewGroups + 5;
+      for (let i = 0; i < extra; i += 1) {
+        await ctx.db.insert('crashGroups', {
+          fingerprint: `bulk-fp-${i}`,
+          name: 'BulkError',
+          title: `bulk ${i}`,
+          status: 'resolved',
+          count: 1,
+          userCount: 0,
+          affectedUserIds: [],
+          versions: [],
+          platforms: [],
+          lastVersion: '1.10.1',
+          skewCount: 0,
+          firstSeen: now - 10_000,
+          lastSeen: now - 10_000 - i,
+        });
+      }
+    });
+
+    const overview = await owner.query(api.admin.crashes.overview, { days: 14 });
+    expect(overview.totals.groups).toBe(CRASH_POLICY.overviewMaxGroups);
   });
 });

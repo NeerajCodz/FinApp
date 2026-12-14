@@ -126,14 +126,14 @@ describe('home dashboard web/native parity', () => {
       'Trash',
     ]);
     expect(readFromRoot('apps/web/components/finance/FinanceShell.tsx')).not.toContain('ListMusic');
-    expect(readFromRoot('apps/web/app/(finance)/profile/page.tsx')).toContain(
+    expect(readFromRoot('apps/web/app/(finance)/profile/screen.tsx')).toContain(
       'profileWorkspaceItems',
     );
     expect(readFromRoot('apps/mobile/app/(tabs)/profile.tsx')).toContain('profileWorkspaceItems');
   });
 
   it('does not subscribe to api.lists.queries.mine on web or mobile Home entry screens', () => {
-    expect(readFromRoot('apps/web/app/(finance)/dashboard/page.tsx')).not.toContain(
+    expect(readFromRoot('apps/web/app/(finance)/dashboard/screen.tsx')).not.toContain(
       'api.lists.queries.mine',
     );
     expect(readFromRoot('apps/mobile/app/(tabs)/index.tsx')).not.toContain(

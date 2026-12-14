@@ -10,6 +10,7 @@ import { formatMinor } from '../shared/money';
 import { requireSettlementParticipant } from '../shared/permissions';
 import { createSettlement, type Settlement } from './domain';
 import { groupBalances, isGroupAdmin, recordLedgerEvent } from '../groups/ledger';
+import { applyGroupBalanceDeltas } from '../groups/balances';
 
 import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
 export function createSettlementRecord(
@@ -135,6 +136,14 @@ export const create = mutation({
       createdBy: actor._id,
       createdAt: now,
     });
+    if (group.balancesStatus === 'ready') {
+      await applyGroupBalanceDeltas(
+        ctx,
+        args.groupId,
+        { [args.fromUserId]: args.amountMinor, [args.toUserId]: -args.amountMinor },
+        { [args.fromUserId]: 1, [args.toUserId]: 1 },
+      );
+    }
     await recordLedgerEvent(ctx, {
       groupId: args.groupId,
       actorId: actor._id,
@@ -214,6 +223,17 @@ export const remove = mutation({
 
     const now = Date.now();
     await ctx.db.patch(args.settlementId, { deletedAt: now, deletedBy: actor._id });
+    if (group.balancesStatus === 'ready' && settlement.currency === group.currency) {
+      await applyGroupBalanceDeltas(
+        ctx,
+        settlement.groupId,
+        {
+          [settlement.fromUserId]: -settlement.amountMinor,
+          [settlement.toUserId]: settlement.amountMinor,
+        },
+        { [settlement.fromUserId]: -1, [settlement.toUserId]: -1 },
+      );
+    }
     await recordLedgerEvent(ctx, {
       groupId: settlement.groupId,
       actorId: actor._id,

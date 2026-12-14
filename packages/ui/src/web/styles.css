@@ -518,7 +518,7 @@
   min-width: 0;
   min-height: 44px;
   padding: 0 0.75rem;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 0.75rem;
   background: var(--finapp-surface-subtle);
   color: var(--finapp-foreground-muted);
@@ -562,8 +562,10 @@
 
 .finapp-search-field__input {
   flex: 1;
+  align-self: stretch;
   width: 100%;
   min-width: 0;
+  min-height: var(--finapp-target-min, 24px);
   border: 0;
   padding: 0;
   background: transparent;
@@ -581,7 +583,7 @@
 }
 
 .finapp-search-field__input::placeholder {
-  color: var(--finapp-foreground-disabled);
+  color: var(--finapp-foreground-subtle);
   opacity: 1;
 }
 
@@ -599,9 +601,11 @@
 .finapp-search-field__clear {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: var(--finapp-target-min, 24px);
+  height: var(--finapp-target-min, 24px);
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
+  flex: 0 0 var(--finapp-target-min, 24px);
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -1245,9 +1249,13 @@
   align-items: center;
 }
 
-.finapp-tooltip__trigger {
+.finapp-tooltip__trigger,
+.finapp-hover-card__trigger {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   border: 0;
   padding: 0;
   background: transparent;
@@ -1673,4 +1681,9 @@
   white-space: normal;
   outline: 2px solid var(--finapp-ring);
   outline-offset: 2px;
+}
+
+.finapp-main-landmark:focus,
+.finapp-main-landmark:focus-visible {
+  outline: none;
 }
