@@ -5,8 +5,15 @@ export { HomeRecent } from './HomeRecent';
 export { HomeRecurring } from './HomeRecurring';
 export { HomeCategoryLimits } from './HomeCategoryLimits';
 export type { HomeDashboardProps, HomeAccountOption } from '../types';
-export type { HomeDashboardData, HomeBucket, HomeTransactionItem, HomeRecord } from '../model';
-export { buildHomeDashboard } from '../model';
+export type {
+  HomeDashboardData,
+  HomeDashboardInput,
+  HomeRecentTransactionsInput,
+  HomeBucket,
+  HomeTransactionItem,
+  HomeRecord,
+} from '../model';
+export { buildHomeDashboard, filterHomeRecentTransactions } from '../model';
 export {
   formatHomeDateLabel,
   homeCopy,
