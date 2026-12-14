@@ -6,6 +6,7 @@ import {
   CHAT_PIN_LIMIT,
   countUnread,
   emptyPage,
+  loadReadPointer,
   loadReadPointers,
   profileLoader,
   summariseReactions,
@@ -136,8 +137,15 @@ export const list = query({
         .collect(),
     ]);
     const groups = new Map(ownedGroups.map((group) => [group._id, group]));
-    for (const membership of memberships) {
-      const group = await ctx.db.get(membership.groupId);
+    const missingGroupIds = [
+      ...new Set(
+        memberships
+          .map((membership) => membership.groupId)
+          .filter((groupId) => !groups.has(groupId)),
+      ),
+    ];
+    const memberGroups = await Promise.all(missingGroupIds.map((groupId) => ctx.db.get(groupId)));
+    for (const group of memberGroups) {
       if (group) groups.set(group._id, group);
     }
     return [...groups.values()]
@@ -158,31 +166,36 @@ export const personTimeline = query({
       .withIndex('by_username', (query) => query.eq('username', username))
       .unique();
     if (!person) return [];
-    const memberships = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_user', (query) => query.eq('userId', user._id))
-      .collect();
-    const groupIds = new Set<string>();
-    for (const membership of memberships) {
-      const otherMembership = await ctx.db
+    const [viewerMemberships, personMemberships] = await Promise.all([
+      ctx.db
         .query('groupMembers')
-        .withIndex('by_group_user', (query) =>
-          query.eq('groupId', membership.groupId).eq('userId', person._id),
-        )
-        .unique();
-      if (otherMembership) groupIds.add(membership.groupId);
-    }
+        .withIndex('by_user', (query) => query.eq('userId', user._id))
+        .collect(),
+      ctx.db
+        .query('groupMembers')
+        .withIndex('by_user', (query) => query.eq('userId', person._id))
+        .collect(),
+    ]);
+    const personGroupIds = new Set(personMemberships.map((membership) => membership.groupId));
+    const sharedGroupIds = [
+      ...new Set(
+        viewerMemberships
+          .map((membership) => membership.groupId)
+          .filter((groupId) => personGroupIds.has(groupId)),
+      ),
+    ];
     const limit =
       args.limit === undefined ? undefined : Math.max(1, Math.min(500, Math.floor(args.limit)));
-    const transactions = [];
-    for (const groupId of groupIds) {
-      const newestFirst = ctx.db
-        .query('transactions')
-        .withIndex('by_group_occurredAt', (query) => query.eq('groupId', groupId))
-        .order('desc');
-      transactions.push(...(limit ? await newestFirst.take(limit) : await newestFirst.collect()));
-    }
-    const newest = transactions.sort((left, right) => right.occurredAt - left.occurredAt);
+    const transactionSets = await Promise.all(
+      sharedGroupIds.map((groupId) => {
+        const newestFirst = ctx.db
+          .query('transactions')
+          .withIndex('by_group_occurredAt', (query) => query.eq('groupId', groupId))
+          .order('desc');
+        return limit ? newestFirst.take(limit) : newestFirst.collect();
+      }),
+    );
+    const newest = transactionSets.flat().sort((left, right) => right.occurredAt - left.occurredAt);
     return (limit === undefined ? newest : newest.slice(0, limit)).map((transaction) => ({
       id: transaction._id,
       title: transaction.title,
@@ -313,9 +326,15 @@ export const rosters = query({
         .collect(),
     ]);
     const groups = new Map(ownedGroups.map((group) => [group._id, group]));
-    for (const membership of memberships) {
-      if (groups.has(membership.groupId)) continue;
-      const group = await ctx.db.get(membership.groupId);
+    const missingGroupIds = [
+      ...new Set(
+        memberships
+          .map((membership) => membership.groupId)
+          .filter((groupId) => !groups.has(groupId)),
+      ),
+    ];
+    const memberGroups = await Promise.all(missingGroupIds.map((groupId) => ctx.db.get(groupId)));
+    for (const group of memberGroups) {
       if (group) groups.set(group._id, group);
     }
     const activeGroups = [...groups.values()].filter((group) => group.archivedAt === undefined);
@@ -543,10 +562,10 @@ export const chatUnreadCounts = query({
     const entries = await Promise.all(
       memberships.map(async (membership) => {
         const scope = { type: 'group' as const, id: membership.groupId };
-        const pointers = await loadReadPointers(ctx, scope, [user._id]);
+        const lastReadAt = await loadReadPointer(ctx, scope, user._id);
         return [
           String(membership.groupId),
-          await countUnread(ctx, scope, user._id, pointers.get(user._id) ?? 0, now),
+          await countUnread(ctx, scope, user._id, lastReadAt, now),
         ] as const;
       }),
     );
@@ -643,11 +662,14 @@ export const expenseHistory = query({
         )
         .collect()
     ).filter((event) => event.groupId === groupId);
-    const names = new Map<string, string>();
-    for (const actorId of new Set(events.map((event) => event.actorId))) {
-      const actor = await ctx.db.get(actorId);
-      names.set(actorId, actor?.displayName ?? actor?.name ?? 'Former member');
-    }
+    const actorIds = [...new Set(events.map((event) => event.actorId))];
+    const actors = await Promise.all(actorIds.map((actorId) => ctx.db.get(actorId)));
+    const names = new Map(
+      actorIds.map((actorId, index) => {
+        const actor = actors[index];
+        return [actorId, actor?.displayName ?? actor?.name ?? 'Former member'] as const;
+      }),
+    );
     return events
       .sort((left, right) => left.createdAt - right.createdAt)
       .map((event) => ({
