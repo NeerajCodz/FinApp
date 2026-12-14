@@ -36,7 +36,7 @@ export function Menubar({
   const value = controlledValue ?? uncontrolledValue;
   const selectedIndex = items.findIndex((item) => item.value === value && !item.disabled);
   const activeValue = selectedIndex >= 0 ? value : enabledItems[0]?.value;
-  const refs = React.useRef(new Map<string, React.ElementRef<typeof Pressable>>());
+  const refs = React.useRef(new Map<string, React.ComponentRef<typeof Pressable>>());
   const horizontal = orientation === 'horizontal';
 
   const select = (nextValue: string) => {

@@ -1,9 +1,10 @@
-'use client';
+import type { Metadata } from 'next';
+import GoalAnalyticsScreen from './screen';
 
-import { useParams } from 'next/navigation';
-import { GoalAnalyticsView } from '@/components/finance/GoalAnalyticsView';
+export const metadata: Metadata = {
+  title: 'Goal analytics',
+};
 
 export default function GoalAnalyticsPage() {
-  const { id } = useParams<{ id: string }>();
-  return <GoalAnalyticsView goalId={id} />;
+  return <GoalAnalyticsScreen />;
 }
