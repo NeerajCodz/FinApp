@@ -121,36 +121,39 @@ export const incomingInvitations = query({
   },
 });
 
+async function loadActiveGroups(ctx: QueryCtx, userId: Id<'users'>) {
+  const [ownedGroups, memberships] = await Promise.all([
+    ctx.db
+      .query('groups')
+      .withIndex('by_owner', (query) => query.eq('ownerId', userId))
+      .collect(),
+    ctx.db
+      .query('groupMembers')
+      .withIndex('by_user', (query) => query.eq('userId', userId))
+      .collect(),
+  ]);
+  const groups = new Map(ownedGroups.map((group) => [group._id, group]));
+  const missingGroupIds = [
+    ...new Set(
+      memberships.map((membership) => membership.groupId).filter((groupId) => !groups.has(groupId)),
+    ),
+  ];
+  if (missingGroupIds.length > 0) {
+    const memberGroups = await Promise.all(missingGroupIds.map((groupId) => ctx.db.get(groupId)));
+    for (const group of memberGroups) {
+      if (group) groups.set(group._id, group);
+    }
+  }
+  return [...groups.values()].filter((group) => group.archivedAt === undefined);
+}
+
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
     if (!user) return [];
-    const [ownedGroups, memberships] = await Promise.all([
-      ctx.db
-        .query('groups')
-        .withIndex('by_owner', (query) => query.eq('ownerId', user._id))
-        .collect(),
-      ctx.db
-        .query('groupMembers')
-        .withIndex('by_user', (query) => query.eq('userId', user._id))
-        .collect(),
-    ]);
-    const groups = new Map(ownedGroups.map((group) => [group._id, group]));
-    const missingGroupIds = [
-      ...new Set(
-        memberships
-          .map((membership) => membership.groupId)
-          .filter((groupId) => !groups.has(groupId)),
-      ),
-    ];
-    const memberGroups = await Promise.all(missingGroupIds.map((groupId) => ctx.db.get(groupId)));
-    for (const group of memberGroups) {
-      if (group) groups.set(group._id, group);
-    }
-    return [...groups.values()]
-      .filter((group) => group.archivedAt === undefined)
-      .sort((left, right) => right.updatedAt - left.updatedAt);
+    const activeGroups = await loadActiveGroups(ctx, user._id);
+    return activeGroups.sort((left, right) => right.updatedAt - left.updatedAt);
   },
 });
 
@@ -166,36 +169,48 @@ export const personTimeline = query({
       .withIndex('by_username', (query) => query.eq('username', username))
       .unique();
     if (!person) return [];
-    const [viewerMemberships, personMemberships] = await Promise.all([
-      ctx.db
+    let sharedGroupIds: Id<'groups'>[];
+    if (person._id === user._id) {
+      const memberships = await ctx.db
         .query('groupMembers')
         .withIndex('by_user', (query) => query.eq('userId', user._id))
-        .collect(),
-      ctx.db
-        .query('groupMembers')
-        .withIndex('by_user', (query) => query.eq('userId', person._id))
-        .collect(),
-    ]);
-    const personGroupIds = new Set(personMemberships.map((membership) => membership.groupId));
-    const sharedGroupIds = [
-      ...new Set(
-        viewerMemberships
-          .map((membership) => membership.groupId)
-          .filter((groupId) => personGroupIds.has(groupId)),
-      ),
-    ];
+        .collect();
+      sharedGroupIds = [...new Set(memberships.map((membership) => membership.groupId))];
+    } else {
+      const [viewerMemberships, personMemberships] = await Promise.all([
+        ctx.db
+          .query('groupMembers')
+          .withIndex('by_user', (query) => query.eq('userId', user._id))
+          .collect(),
+        ctx.db
+          .query('groupMembers')
+          .withIndex('by_user', (query) => query.eq('userId', person._id))
+          .collect(),
+      ]);
+      const personGroupIds = new Set(personMemberships.map((membership) => membership.groupId));
+      sharedGroupIds = [
+        ...new Set(
+          viewerMemberships
+            .map((membership) => membership.groupId)
+            .filter((groupId) => personGroupIds.has(groupId)),
+        ),
+      ];
+    }
+    if (sharedGroupIds.length === 0) return [];
     const limit =
       args.limit === undefined ? undefined : Math.max(1, Math.min(500, Math.floor(args.limit)));
-    const transactionSets = await Promise.all(
+    const perGroupTransactions = await Promise.all(
       sharedGroupIds.map((groupId) => {
         const newestFirst = ctx.db
           .query('transactions')
           .withIndex('by_group_occurredAt', (query) => query.eq('groupId', groupId))
           .order('desc');
-        return limit ? newestFirst.take(limit) : newestFirst.collect();
+        return limit === undefined ? newestFirst.collect() : newestFirst.take(limit);
       }),
     );
-    const newest = transactionSets.flat().sort((left, right) => right.occurredAt - left.occurredAt);
+    const newest = perGroupTransactions
+      .flat()
+      .sort((left, right) => right.occurredAt - left.occurredAt);
     return (limit === undefined ? newest : newest.slice(0, limit)).map((transaction) => ({
       id: transaction._id,
       title: transaction.title,
@@ -315,29 +330,7 @@ export const rosters = query({
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
     if (!user) return {};
-    const [ownedGroups, memberships] = await Promise.all([
-      ctx.db
-        .query('groups')
-        .withIndex('by_owner', (query) => query.eq('ownerId', user._id))
-        .collect(),
-      ctx.db
-        .query('groupMembers')
-        .withIndex('by_user', (query) => query.eq('userId', user._id))
-        .collect(),
-    ]);
-    const groups = new Map(ownedGroups.map((group) => [group._id, group]));
-    const missingGroupIds = [
-      ...new Set(
-        memberships
-          .map((membership) => membership.groupId)
-          .filter((groupId) => !groups.has(groupId)),
-      ),
-    ];
-    const memberGroups = await Promise.all(missingGroupIds.map((groupId) => ctx.db.get(groupId)));
-    for (const group of memberGroups) {
-      if (group) groups.set(group._id, group);
-    }
-    const activeGroups = [...groups.values()].filter((group) => group.archivedAt === undefined);
+    const activeGroups = await loadActiveGroups(ctx, user._id);
     const loadProfile = createMemberProfileLoader(ctx);
     const entries = await Promise.all(
       activeGroups.map(
@@ -663,8 +656,9 @@ export const expenseHistory = query({
         .collect()
     ).filter((event) => event.groupId === groupId);
     const actorIds = [...new Set(events.map((event) => event.actorId))];
-    const actors = await Promise.all(actorIds.map((actorId) => ctx.db.get(actorId)));
-    const names = new Map(
+    const actors =
+      actorIds.length > 0 ? await Promise.all(actorIds.map((actorId) => ctx.db.get(actorId))) : [];
+    const names = new Map<string, string>(
       actorIds.map((actorId, index) => {
         const actor = actors[index];
         return [actorId, actor?.displayName ?? actor?.name ?? 'Former member'] as const;

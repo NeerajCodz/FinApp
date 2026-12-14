@@ -1,22 +1,10 @@
-'use client';
+import type { Metadata } from 'next';
+import NewGroupExpenseScreen from './screen';
 
-import React from 'react';
-import { useParams } from 'next/navigation';
-import { NewSplitForm } from '../../../split/NewSplitForm';
+export const metadata: Metadata = {
+  title: 'New group expense',
+};
 
 export default function NewGroupExpensePage() {
-  const { id } = useParams<{ id: string }>();
-  return (
-    <React.Suspense
-      fallback={
-        <div className="finance-page finance-page--narrow">
-          <p className="finance-muted" role="status">
-            Opening group expense form…
-          </p>
-        </div>
-      }
-    >
-      <NewSplitForm fixedGroupId={id} />
-    </React.Suspense>
-  );
+  return <NewGroupExpenseScreen />;
 }

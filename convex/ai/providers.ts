@@ -25,6 +25,8 @@ export type ProviderConfig = {
   model: string;
   /** Overrides the provider default (required for `custom`). */
   baseUrl?: string;
+  /** Optional custom fetch implementation (used to route custom baseUrls through validated egress). */
+  fetchImpl?: typeof fetch;
 };
 
 export type ChatFn = (options: ChatStreamOptions) => Promise<ChatStreamResult>;
@@ -112,6 +114,9 @@ async function openStream(
       response = await fetchImpl(url, { ...init, redirect: 'error', signal: controller.signal });
     } catch (cause) {
       stop();
+      if (cause instanceof Error && cause.message === 'INVALID_BASE_URL') {
+        throw aiError('AI_UNAVAILABLE');
+      }
       lastFailure = controller.signal.aborted ? 'timeout' : 'unavailable';
       console.warn('[ai] BYOK request failed', lastFailure, String(cause).slice(0, 200));
       if (attempt < aiRetry.retries) await sleep(backoff(attempt, null));
@@ -300,7 +305,7 @@ async function openAiChat(
   const stream = await openStream(
     `${baseUrlOf(config)}/chat/completions`,
     { method: 'POST', headers, body: JSON.stringify(body) },
-    options,
+    { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl },
     options.timeoutMs ?? defaults.timeoutMs,
   );
   let text = '';
@@ -452,7 +457,7 @@ async function anthropicChat(
       },
       body: JSON.stringify(body),
     },
-    options,
+    { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl },
     options.timeoutMs ?? defaults.timeoutMs,
   );
   let text = '';
@@ -533,6 +538,7 @@ export function providerChat(config: ProviderConfig): ChatFn {
         apiKey: config.apiKey,
         model: config.model,
         baseUrl: config.baseUrl,
+        fetchImpl: options.fetchImpl ?? config.fetchImpl,
       });
   return (options) => openAiChat(config, options);
 }
@@ -544,7 +550,7 @@ export function providerChat(config: ProviderConfig): ChatFn {
 export async function checkProviderKey(
   config: Omit<ProviderConfig, 'model'>,
   fetchImpl: typeof fetch = fetch,
-): Promise<null | 'AI_KEY_INVALID' | 'AI_UNAVAILABLE'> {
+): Promise<null | 'AI_KEY_INVALID' | 'AI_UNAVAILABLE' | 'INVALID_BASE_URL'> {
   const api = AI_PROVIDERS[config.provider].api;
   const base = baseUrlOf({ ...config, model: '' });
   const request: { url: string; headers: Record<string, string> } =
@@ -566,7 +572,8 @@ export async function checkProviderKey(
     });
     if (response.status === 401 || response.status === 403) return 'AI_KEY_INVALID';
     return response.ok ? null : 'AI_UNAVAILABLE';
-  } catch {
+  } catch (cause) {
+    if (cause instanceof Error && cause.message === 'INVALID_BASE_URL') return 'INVALID_BASE_URL';
     return 'AI_UNAVAILABLE';
   } finally {
     clearTimeout(timer);
