@@ -48,7 +48,7 @@ export function ButtonGroup({
           style: {
             ...child.props.style,
             borderRadius: radius,
-            borderColor: 'var(--finapp-border)',
+            borderColor: 'var(--finapp-border-control)',
             ...(index > 0 ? (horizontal ? { marginLeft: -1 } : { marginTop: -1 }) : {}),
             position: 'relative',
           },

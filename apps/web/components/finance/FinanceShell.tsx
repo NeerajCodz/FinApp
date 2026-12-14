@@ -22,7 +22,8 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Avatar, Sheet, SkipLink } from '@finapp/ui/web';
+import { Avatar, MainLandmark, Sheet, SkipLink } from '@finapp/ui/web';
+import { resolveActiveFinanceNavHref } from './financeNavigation';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
 import {
@@ -113,8 +114,6 @@ const sharedMobileNavigation: NavItem[] = [
   groupsNavigation,
   mobileNavigation[3],
 ];
-/** People covers the hub and everything under it: people, groups, chats and profiles. */
-const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];
 const SHARED_QUICK_ADD_LABELS = new Set<QuickAddLabel>(['Split expense', 'Settlement']);
 type QuickAddLabel = (typeof quickAddActions)[number]['label'];
 const quickAddIcons: Record<QuickAddLabel, LucideIcon> = {
@@ -227,145 +226,129 @@ export function FinanceShell({ children }: { children: ReactNode }) {
       .toLocaleUpperCase() || 'U';
 
   const profileHref = '/profile';
-  const isActive = (href: string) =>
-    href === '/groups'
-      ? pathname === '/groups' || pathname.startsWith('/groups/') || pathname.startsWith('/group/')
-      : href === '/network'
-        ? PEOPLE_SECTION.some((prefix) =>
-            prefix.endsWith('/')
-              ? pathname.startsWith(prefix)
-              : pathname === prefix || pathname.startsWith(`${prefix}/`),
-          )
-        : pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
-  const isProfileActive =
-    pathname === '/profile' ||
-    pathname.startsWith('/profile/') ||
-    pathname === '/settings' ||
-    pathname.startsWith('/settings/');
+  const activeNavHref = resolveActiveFinanceNavHref(pathname, usageMode);
 
   return (
     <QuickAddContext.Provider value={openQuickAdd}>
-      <SkipLink href="#main" />
-      <FinanceWorkspace
-        onAdd={openQuickAdd}
-        brandLink={
-          <Link href="/dashboard" aria-label="Finapp overview">
-            <FinanceBrand />
-          </Link>
-        }
-        navigation={
-          <>
-            {navigation.map(({ href, label, icon: Icon }) => {
-              const badgeCount =
-                href === '/notifications'
-                  ? unreadNotifications
-                  : href === '/network'
-                    ? unreadChats.count
-                    : 0;
-              const badgeLabel =
-                href === '/network' && unreadChats.capped
-                  ? `${Math.min(99, badgeCount)}+`
-                  : badgeCount > 99
-                    ? '99+'
-                    : String(badgeCount);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-current={isActive(href) ? 'page' : undefined}
-                  aria-label={badgeCount > 0 ? `${label}, ${badgeLabel} unread` : undefined}
-                >
-                  <Icon size={22} aria-hidden="true" />
-                  <span>{label}</span>
-                  {badgeCount > 0 ? (
-                    <span className="finance-nav-badge" aria-hidden="true">
-                      {badgeLabel}
-                    </span>
-                  ) : null}
-                </Link>
-              );
-            })}
-            <Link
-              href={profileHref}
-              className="finance-sidebar-profile"
-              aria-current={isProfileActive ? 'page' : undefined}
-            >
-              <Avatar
-                initials={profileInitials}
-                label={profileName}
-                size={40}
-                imageUrl={profile?.avatarUrl}
-                avatarId={profile?.avatarId}
-              />
-              <span className="finance-sidebar-profile-copy">
-                <span className="finance-sidebar-profile-name">{profileName}</span>
-                {profile?.username?.trim() && (
-                  <span className="finance-sidebar-profile-label">
-                    @{profile.username.trim().replace(/^@+/, '')}
-                  </span>
-                )}
-              </span>
+      <ActiveCurrencyProvider userId={userId}>
+        <SkipLink href="#main" />
+        <FinanceWorkspace
+          onAdd={openQuickAdd}
+          brandLink={
+            <Link href="/dashboard" aria-label="Finapp overview">
+              <FinanceBrand />
             </Link>
-          </>
-        }
-        mobileHeaderAction={<HeaderStatusActions unread={unreadNotifications} />}
-        mobileNavigation={
-          <MobileFinanceNav
-            onAdd={openQuickAdd}
-            beforeAdd={
-              <>
-                {mobileNavigation.slice(0, 2).map(({ href, label, icon: Icon }) => {
-                  const active = isActive(href);
-                  return (
-                    <Link
-                      key={href}
-                      href={href}
-                      aria-label={label}
-                      aria-current={active ? 'page' : undefined}
-                      className={active ? 'active' : ''}
-                    >
-                      <Icon size={22} aria-hidden="true" />
-                      <span>{label}</span>
-                    </Link>
-                  );
-                })}
-              </>
-            }
-            afterAdd={
-              <>
-                {mobileNavigation.slice(2).map(({ href, label, icon: Icon }) => {
-                  const active =
-                    href === '/profile'
-                      ? isProfileActive || pathname === profileHref
-                      : isActive(href);
-                  return (
-                    <Link
-                      key={href}
-                      href={href === '/profile' ? profileHref : href}
-                      aria-label={label}
-                      aria-current={active ? 'page' : undefined}
-                      className={active ? 'active' : ''}
-                    >
-                      <Icon size={22} aria-hidden="true" />
-                      <span>{label}</span>
-                    </Link>
-                  );
-                })}
-              </>
-            }
-          />
-        }
-      >
-        <main id="main" tabIndex={-1}>
-          <ActiveCurrencyProvider userId={userId}>{children}</ActiveCurrencyProvider>
-        </main>
-      </FinanceWorkspace>
-      <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">
-        <QuickAddActions onClose={closeQuickAdd} usageMode={usageMode} />
-      </Sheet>
-      <FinaiLauncher />
-      <UpdateBanner />
-      <NotificationToasts />
+          }
+          navigation={
+            <>
+              {navigation.map(({ href, label, icon: Icon }) => {
+                const badgeCount =
+                  href === '/notifications'
+                    ? unreadNotifications
+                    : href === '/network'
+                      ? unreadChats.count
+                      : 0;
+                const badgeLabel =
+                  href === '/network' && unreadChats.capped
+                    ? `${Math.min(99, badgeCount)}+`
+                    : badgeCount > 99
+                      ? '99+'
+                      : String(badgeCount);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-current={activeNavHref === href ? 'page' : undefined}
+                    aria-label={badgeCount > 0 ? `${label}, ${badgeLabel} unread` : undefined}
+                  >
+                    <Icon size={22} aria-hidden="true" />
+                    <span>{label}</span>
+                    {badgeCount > 0 ? (
+                      <span className="finance-nav-badge" aria-hidden="true">
+                        {badgeLabel}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+              <Link
+                href={profileHref}
+                className="finance-sidebar-profile"
+                aria-current={activeNavHref === profileHref ? 'page' : undefined}
+              >
+                <Avatar
+                  initials={profileInitials}
+                  label={profileName}
+                  size={40}
+                  imageUrl={profile?.avatarUrl}
+                  avatarId={profile?.avatarId}
+                />
+                <span className="finance-sidebar-profile-copy">
+                  <span className="finance-sidebar-profile-name">{profileName}</span>
+                  {profile?.username?.trim() && (
+                    <span className="finance-sidebar-profile-label">
+                      @{profile.username.trim().replace(/^@+/, '')}
+                    </span>
+                  )}
+                </span>
+              </Link>
+            </>
+          }
+          mobileHeaderAction={<HeaderStatusActions unread={unreadNotifications} />}
+          mobileNavigation={
+            <MobileFinanceNav
+              onAdd={openQuickAdd}
+              beforeAdd={
+                <>
+                  {mobileNavigation.slice(0, 2).map(({ href, label, icon: Icon }) => {
+                    const active = activeNavHref === href;
+                    return (
+                      <Link
+                        key={href}
+                        href={href}
+                        aria-label={label}
+                        aria-current={active ? 'page' : undefined}
+                        className={active ? 'active' : ''}
+                      >
+                        <Icon size={22} aria-hidden="true" />
+                        <span>{label}</span>
+                      </Link>
+                    );
+                  })}
+                </>
+              }
+              afterAdd={
+                <>
+                  {mobileNavigation.slice(2).map(({ href, label, icon: Icon }) => {
+                    const targetHref = href === '/profile' ? profileHref : href;
+                    const active = activeNavHref === targetHref;
+                    return (
+                      <Link
+                        key={href}
+                        href={targetHref}
+                        aria-label={label}
+                        aria-current={active ? 'page' : undefined}
+                        className={active ? 'active' : ''}
+                      >
+                        <Icon size={22} aria-hidden="true" />
+                        <span>{label}</span>
+                      </Link>
+                    );
+                  })}
+                </>
+              }
+            />
+          }
+        >
+          <MainLandmark>{children}</MainLandmark>
+        </FinanceWorkspace>
+        <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">
+          <QuickAddActions onClose={closeQuickAdd} usageMode={usageMode} />
+        </Sheet>
+        <FinaiLauncher />
+        <UpdateBanner />
+        <NotificationToasts />
+      </ActiveCurrencyProvider>
     </QuickAddContext.Provider>
   );
 }
