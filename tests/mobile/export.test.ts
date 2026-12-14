@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 
 const fileSystem = vi.hoisted(() => ({
-  cacheDirectory: 'file:///Cache/',
-  makeDirectoryAsync: vi.fn(),
-  readDirectoryAsync: vi.fn(),
-  deleteAsync: vi.fn(),
-  writeAsStringAsync: vi.fn(),
+  cacheUri: 'file:///Cache/',
+  existingEntries: [] as string[],
+  createDirectory: vi.fn(),
+  deleteFile: vi.fn(),
+  writeFile: vi.fn(),
 }));
 
 const sharing = vi.hoisted(() => ({
@@ -14,7 +14,56 @@ const sharing = vi.hoisted(() => ({
   shareAsync: vi.fn(),
 }));
 
-vi.mock('expo-file-system/legacy', () => fileSystem);
+function joinUri(...parts: (string | { uri: string })[]): string {
+  return parts
+    .map((part) => (typeof part === 'string' ? part : part.uri))
+    .reduce((acc, segment) => {
+      if (!acc) return segment;
+      return `${acc.replace(/\/+$/, '')}/${segment.replace(/^\/+/, '')}`;
+    }, '');
+}
+
+vi.mock('expo-file-system', () => {
+  class MockFile {
+    readonly uri: string;
+    constructor(...uris: (string | { uri: string })[]) {
+      this.uri = joinUri(...uris);
+    }
+    get name(): string {
+      const normalized = this.uri.replace(/\/+$/, '');
+      return normalized.slice(normalized.lastIndexOf('/') + 1);
+    }
+    write(content: string | Uint8Array) {
+      fileSystem.writeFile(this.uri, content);
+    }
+    delete() {
+      fileSystem.deleteFile(this.uri);
+    }
+  }
+  class MockDirectory {
+    readonly uri: string;
+    constructor(...uris: (string | { uri: string })[]) {
+      const joined = joinUri(...uris);
+      this.uri = joined.endsWith('/') ? joined : `${joined}/`;
+    }
+    create(options?: { intermediates?: boolean; idempotent?: boolean }) {
+      fileSystem.createDirectory(this.uri, options);
+    }
+    list() {
+      return fileSystem.existingEntries.map((entry) => new MockFile(this.uri, entry));
+    }
+  }
+  return {
+    Directory: MockDirectory,
+    File: MockFile,
+    Paths: {
+      get cache() {
+        return new MockDirectory(fileSystem.cacheUri);
+      },
+    },
+  };
+});
+
 vi.mock('expo-sharing', () => sharing);
 
 import { csvValue, exportCsv } from '../../apps/mobile/lib/export/csv';
@@ -33,28 +82,24 @@ const EXPECTED_FILES = [
 ];
 
 function decodeArchiveFromWrite(callIndex = 0): Map<string, string> {
-  const base64 = fileSystem.writeAsStringAsync.mock.calls[callIndex]?.[1] as string;
-  const bytes = Uint8Array.from(Buffer.from(base64, 'base64'));
+  const bytes = fileSystem.writeFile.mock.calls[callIndex]?.[1] as Uint8Array;
   const unzipped = unzipSync(bytes);
   return new Map(Object.entries(unzipped).map(([name, content]) => [name, strFromU8(content)]));
 }
 
 describe('native privacy data export', () => {
   beforeEach(() => {
-    fileSystem.cacheDirectory = 'file:///Cache/';
-    fileSystem.makeDirectoryAsync.mockReset().mockResolvedValue(undefined);
-    fileSystem.readDirectoryAsync.mockReset().mockResolvedValue([]);
-    fileSystem.deleteAsync.mockReset().mockResolvedValue(undefined);
-    fileSystem.writeAsStringAsync.mockReset().mockResolvedValue(undefined);
+    fileSystem.cacheUri = 'file:///Cache/';
+    fileSystem.existingEntries = [];
+    fileSystem.createDirectory.mockReset();
+    fileSystem.deleteFile.mockReset();
+    fileSystem.writeFile.mockReset();
     sharing.isAvailableAsync.mockReset().mockResolvedValue(true);
     sharing.shareAsync.mockReset().mockResolvedValue(undefined);
   });
 
   it('writes all nine sanitized tables into a dated ZIP archive in cache storage and cleans stale backups', async () => {
-    fileSystem.readDirectoryAsync.mockResolvedValue([
-      'finapp-backup-2026-01-01.zip',
-      'unrelated.txt',
-    ]);
+    fileSystem.existingEntries = ['finapp-backup-2026-01-01.zip', 'unrelated.txt'];
 
     const result = await writeExportBundle(
       {
@@ -78,17 +123,15 @@ describe('native privacy data export', () => {
       filename: 'finapp-backup-2026-12-13.zip',
       uri: 'file:///Cache/finapp-exports/finapp-backup-2026-12-13.zip',
     });
-    expect(fileSystem.makeDirectoryAsync).toHaveBeenCalledWith('file:///Cache/finapp-exports/', {
+    expect(fileSystem.createDirectory).toHaveBeenCalledWith('file:///Cache/finapp-exports/', {
       intermediates: true,
+      idempotent: true,
     });
-    expect(fileSystem.deleteAsync).toHaveBeenCalledTimes(1);
-    expect(fileSystem.deleteAsync).toHaveBeenCalledWith(
+    expect(fileSystem.deleteFile).toHaveBeenCalledTimes(1);
+    expect(fileSystem.deleteFile).toHaveBeenCalledWith(
       'file:///Cache/finapp-exports/finapp-backup-2026-01-01.zip',
-      { idempotent: true },
     );
-    expect(fileSystem.writeAsStringAsync).toHaveBeenCalledWith(result.uri, expect.any(String), {
-      encoding: 'base64',
-    });
+    expect(fileSystem.writeFile).toHaveBeenCalledWith(result.uri, expect.any(Uint8Array));
 
     const archive = decodeArchiveFromWrite();
     expect([...archive.keys()]).toEqual(EXPECTED_FILES);
@@ -173,14 +216,14 @@ describe('native privacy data export', () => {
       dialogTitle: 'Export Finapp backup',
     });
 
-    fileSystem.writeAsStringAsync.mockClear();
+    fileSystem.writeFile.mockClear();
     sharing.shareAsync.mockClear();
     sharing.isAvailableAsync.mockResolvedValue(false);
 
     await expect(shareExportBundle(emptyTables)).rejects.toThrow(
       'Sharing isn’t available on this device.',
     );
-    expect(fileSystem.writeAsStringAsync).not.toHaveBeenCalled();
+    expect(fileSystem.writeFile).not.toHaveBeenCalled();
     expect(sharing.shareAsync).not.toHaveBeenCalled();
   });
 });

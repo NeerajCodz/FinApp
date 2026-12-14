@@ -1,8 +1,7 @@
-import * as FileSystem from 'expo-file-system/legacy';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import {
   backupArchiveFilename,
-  bytesToBase64,
   createFinanceBackupZip,
   type FinanceBackupTables,
 } from '@convex/export/archive';
@@ -14,7 +13,7 @@ export type ExportArchiveResult = {
   filename: string;
 };
 
-const EXPORT_DIR_NAME = 'finapp-exports/';
+const EXPORT_DIR_NAME = 'finapp-exports';
 const BACKUP_FILE_PREFIX = 'finapp-backup-';
 const BACKUP_FILE_SUFFIX = '.zip';
 
@@ -22,29 +21,38 @@ export async function writeExportBundle(
   tables: FinanceBackupTables,
   date = new Date(),
 ): Promise<ExportArchiveResult> {
-  const cacheDirectory = FileSystem.cacheDirectory;
-  if (!cacheDirectory) {
+  const cacheDirectory = Paths.cache;
+  if (!cacheDirectory?.uri) {
     throw new Error('Cache storage is unavailable on this device.');
   }
-  const directory = `${cacheDirectory}${EXPORT_DIR_NAME}`;
-  await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+  const directory = new Directory(cacheDirectory, EXPORT_DIR_NAME);
+  directory.create({ intermediates: true, idempotent: true });
 
-  const existing = (await FileSystem.readDirectoryAsync(directory).catch(() => [])) ?? [];
-  await Promise.all(
-    existing
-      .filter((entry) => entry.startsWith(BACKUP_FILE_PREFIX) && entry.endsWith(BACKUP_FILE_SUFFIX))
-      .map((entry) =>
-        FileSystem.deleteAsync(`${directory}${entry}`, { idempotent: true }).catch(() => undefined),
-      ),
-  );
+  let existing: (Directory | File)[];
+  try {
+    existing = directory.list();
+  } catch {
+    existing = [];
+  }
+  for (const entry of existing) {
+    if (
+      entry instanceof File &&
+      entry.name.startsWith(BACKUP_FILE_PREFIX) &&
+      entry.name.endsWith(BACKUP_FILE_SUFFIX)
+    ) {
+      try {
+        entry.delete();
+      } catch {
+        // Best-effort cleanup of stale backup archives.
+      }
+    }
+  }
 
   const filename = backupArchiveFilename(date);
-  const uri = `${directory}${filename}`;
+  const file = new File(directory, filename);
   const archiveBytes = createFinanceBackupZip(tables);
-  await FileSystem.writeAsStringAsync(uri, bytesToBase64(archiveBytes), {
-    encoding: 'base64',
-  });
-  return { uri, filename };
+  file.write(archiveBytes);
+  return { uri: file.uri, filename };
 }
 
 export async function shareExportBundle(
