@@ -98,7 +98,7 @@ describe('staff RBAC', () => {
     await expect(
       mod.mutation(api.admin.roles.assignRole, { username: 'member', roleId: roles.Support!.id }),
     ).rejects.toThrow(/ADMIN_FORBIDDEN/);
-    // Give moderators MANAGE_ROLES: they can manage Support but not Admin or their own role.
+    // Give moderators MANAGE_ROLES (without MANAGE_TICKETS): they still can't assign Support.
     await owner.mutation(api.admin.roles.updateRole, {
       roleId: roles.Moderator!.id,
       name: 'Moderator',
@@ -107,6 +107,22 @@ describe('staff RBAC', () => {
       hoist: true,
       mentionable: true,
     });
+    const modRolesBefore = await mod.query(api.admin.roles.listRoles, {});
+    expect(modRolesBefore.find((role) => role.id === roles.Support!.id)?.assignable).toBe(false);
+    await expect(
+      mod.mutation(api.admin.roles.assignRole, { username: 'member', roleId: roles.Support!.id }),
+    ).rejects.toThrow(/ADMIN_PERMISSION_NOT_GRANTABLE/);
+    // Once moderators also hold MANAGE_TICKETS, they can assign Support but not Admin or their own role.
+    await owner.mutation(api.admin.roles.updateRole, {
+      roleId: roles.Moderator!.id,
+      name: 'Moderator',
+      color: '#3e63dd',
+      permissions: [...roles.Moderator!.permissions, 'MANAGE_ROLES', 'MANAGE_TICKETS'],
+      hoist: true,
+      mentionable: true,
+    });
+    const modRolesAfter = await mod.query(api.admin.roles.listRoles, {});
+    expect(modRolesAfter.find((role) => role.id === roles.Support!.id)?.assignable).toBe(true);
     await mod.mutation(api.admin.roles.assignRole, {
       username: 'member',
       roleId: roles.Support!.id,
@@ -148,6 +164,88 @@ describe('staff RBAC', () => {
     // Every action is audited.
     const log = await t.run((ctx) => ctx.db.query('adminAuditLog').collect());
     expect(log.map((entry) => entry.action)).toContain('role.assign');
+  });
+
+  it('blocks assigning lower-ranked roles with unheld permissions while allowing revocation', async () => {
+    const { owner, ids, t } = await bootstrapped();
+    const { staffUserId, staffSessionId, highPrivRoleId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const staffUserId = await ctx.db.insert('users', {
+        email: 'staff_assigner@example.com',
+        username: 'staff_assigner',
+        displayName: 'staff_assigner',
+        emailVerificationTime: now,
+      });
+      const staffSessionId = await ctx.db.insert('authSessions', {
+        userId: staffUserId,
+        expirationTime: now + 86_400_000,
+      });
+      const assignerRoleId = await ctx.db.insert('adminRoles', {
+        name: 'Role Assigner',
+        color: '#0090ff',
+        position: 25,
+        permissions: ['ASSIGN_ROLES'],
+        hoist: false,
+        mentionable: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const highPrivRoleId = await ctx.db.insert('adminRoles', {
+        name: 'Privileged Ops',
+        color: '#e5484d',
+        position: 20,
+        permissions: ['BAN_USERS', 'MANAGE_SETTINGS', 'ADMINISTRATOR'],
+        hoist: false,
+        mentionable: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert('adminMembers', {
+        userId: staffUserId,
+        roleIds: [assignerRoleId],
+        addedBy: ids.ownerId,
+        addedAt: now,
+      });
+      return { staffUserId, staffSessionId, highPrivRoleId };
+    });
+    const staff = t.withIdentity({ subject: `${staffUserId}|${staffSessionId}` });
+
+    const visibleRoles = await staff.query(api.admin.roles.listRoles, {});
+    expect(visibleRoles.find((role) => role.id === highPrivRoleId)?.assignable).toBe(false);
+
+    await expect(
+      staff.mutation(api.admin.roles.assignRole, {
+        username: 'staff_assigner',
+        roleId: highPrivRoleId,
+      }),
+    ).rejects.toThrow(/ADMIN_PERMISSION_NOT_GRANTABLE/);
+    await expect(
+      staff.mutation(api.admin.roles.assignRole, {
+        username: 'member',
+        roleId: highPrivRoleId,
+      }),
+    ).rejects.toThrow(/ADMIN_PERMISSION_NOT_GRANTABLE/);
+
+    const after = await staff.query(api.admin.roles.me, {});
+    expect(after.staff).toBe(true);
+    if (after.staff) expect(after.permissions).toEqual(['ASSIGN_ROLES']);
+
+    // Higher-ranked staff can still revoke the lower-ranked role from a lower-ranked member.
+    await owner.mutation(api.admin.roles.assignRole, {
+      username: 'member',
+      roleId: highPrivRoleId,
+    });
+    await staff.mutation(api.admin.roles.unassignRole, {
+      userId: ids.memberId,
+      roleId: highPrivRoleId,
+    });
+    const memberEntry = await t.run((ctx) =>
+      ctx.db
+        .query('adminMembers')
+        .withIndex('by_user', (q) => q.eq('userId', ids.memberId))
+        .unique(),
+    );
+    expect(memberEntry).toBeNull();
   });
 
   it('shows the hoisted staff badge publicly', async () => {

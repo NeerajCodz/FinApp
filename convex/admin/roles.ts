@@ -34,6 +34,7 @@ import {
   badgeRole,
   canActOnMember,
   canAssignRole,
+  canGrantRole,
   canManageRole,
   highestPosition,
   isOwner,
@@ -56,7 +57,7 @@ function roleView(role: Doc<'adminRoles'>, admin: AdminContext | null) {
     mentionable: role.mentionable,
     system: role.system ?? null,
     manageable: admin ? canManageRole(admin.roles, role) : false,
-    assignable: admin ? canAssignRole(admin.roles, role) : false,
+    assignable: admin ? canGrantRole(admin.roles, role) : false,
   };
 }
 
@@ -330,6 +331,8 @@ export const assignRole = mutation({
     const role = await ctx.db.get(roleId);
     if (!role) throw adminError('ADMIN_ROLE_NOT_FOUND');
     if (!canAssignRole(admin.roles, role)) throw adminError('ADMIN_ROLE_HIERARCHY');
+    if (!permissionChangeAllowed(admin.roles, [], role.permissions))
+      throw adminError('ADMIN_PERMISSION_NOT_GRANTABLE');
     const user = await userByUsername(ctx, username);
     const target = await memberRoles(ctx, user._id);
     if (target.member && !canActOnMember(admin.roles, target.roles, user._id === admin.user._id))

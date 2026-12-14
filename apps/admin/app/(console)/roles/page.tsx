@@ -179,7 +179,10 @@ function Members({ role }: { role: Role }) {
           </Button>
         </form>
       ) : (
-        <p className="admin-muted">You can’t assign this role (it’s at or above your highest).</p>
+        <p className="admin-muted">
+          You can’t assign this role (it’s at or above your highest, or includes permissions you
+          don’t hold).
+        </p>
       )}
       {!staff ? (
         <Loading />

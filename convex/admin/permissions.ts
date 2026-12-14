@@ -139,6 +139,13 @@ export function canAssignRole(actorRoles: readonly RoleLike[], role: RoleLike): 
   return role.position < highestPosition(actorRoles);
 }
 
+/** Whether the actor may assign `role` (below their highest role and only permissions they hold). */
+export function canGrantRole(actorRoles: readonly RoleLike[], role: RoleLike): boolean {
+  return (
+    canAssignRole(actorRoles, role) && permissionChangeAllowed(actorRoles, [], role.permissions)
+  );
+}
+
 /**
  * Whether the actor may change another staff member's roles at all: the target's highest role
  * must be below the actor's, and owners can't be acted on by anyone else.

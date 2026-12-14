@@ -4,6 +4,7 @@ import {
   badgeRole,
   canActOnMember,
   canAssignRole,
+  canGrantRole,
   canManageRole,
   effectivePermissions,
   hasPermission,
@@ -78,6 +79,22 @@ describe('role hierarchy', () => {
     expect(canAssignRole([admin], owner)).toBe(false);
     expect(canAssignRole([owner], owner)).toBe(true);
     expect(canAssignRole([support], helper)).toBe(false);
+  });
+
+  it('grants only lower roles whose permissions the actor already holds', () => {
+    const assigner = role('assigner', 25, ['ASSIGN_ROLES']);
+    const highPriv = role('highPriv', 20, ['BAN_USERS', 'MANAGE_SETTINGS', 'ADMINISTRATOR']);
+    const subBan = role('subBan', 15, ['BAN_USERS']);
+    const emptyRole = role('empty', 1, []);
+
+    expect(canGrantRole([assigner], highPriv)).toBe(false);
+    expect(canGrantRole([assigner], emptyRole)).toBe(true);
+    expect(canGrantRole([moderator], support)).toBe(false);
+    expect(canGrantRole([moderator], subBan)).toBe(true);
+    expect(canGrantRole([moderator], moderator)).toBe(false);
+    expect(canGrantRole([admin], highPriv)).toBe(true);
+    expect(canGrantRole([admin], owner)).toBe(false);
+    expect(canGrantRole([owner], owner)).toBe(true);
   });
 
   it('acts on members ranked below only; owners are protected from others', () => {
