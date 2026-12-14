@@ -21,7 +21,9 @@ import { FinappLogo } from '@finapp/ui/finance';
 import { LandingSessionRedirect } from '@/components/auth/LandingSessionRedirect';
 
 export const metadata: Metadata = {
-  title: 'Finapp | Your money. Your people. One clear place.',
+  title: {
+    absolute: 'Finapp | Your money. Your people. One clear place.',
+  },
   description:
     'Track everyday spending, plan your savings, and split expenses with your people. Bring your money into focus with Finapp.',
   openGraph: {

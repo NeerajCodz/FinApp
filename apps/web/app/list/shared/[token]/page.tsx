@@ -1,4 +1,6 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
+import { ConvexHttpClient } from 'convex/browser';
 import { preloadQuery } from 'convex/nextjs';
 import { api } from '@convex/_generated/api';
 import { Illustration } from '@finapp/ui/illustrations';
@@ -11,6 +13,28 @@ import {
 // Bearer-link contents must never be stored in the Next.js data or route cache.
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}): Promise<Metadata> {
+  const { token } = await params;
+  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
+  if (convexUrl) {
+    try {
+      const client = new ConvexHttpClient(convexUrl);
+      const result = await client.query(api.lists.queries.getPublic, { token });
+      const listTitle = result?.name?.trim();
+      if (listTitle) {
+        return { title: listTitle };
+      }
+    } catch {
+      // Fall back to generic shared list title when Convex is unavailable.
+    }
+  }
+  return { title: 'Shared list' };
+}
 
 async function SharedList({ token }: { token: string }) {
   try {

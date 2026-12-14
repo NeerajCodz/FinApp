@@ -23,7 +23,10 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://fin.neeraj.fyi'),
-  title: 'Finapp — Money, in sync',
+  title: {
+    default: 'Finapp — Money, in sync',
+    template: '%s · Finapp',
+  },
   description: 'A calmer way to keep spending, saving, and shared expenses in sync.',
   applicationName: 'Finapp',
   authors: [{ name: 'Finapp' }],

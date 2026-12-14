@@ -1,4 +1,9 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+
+export const metadata: Metadata = {
+  title: 'Record settlement',
+};
 
 type PageProps = {
   params: Promise<{ userId: string }>;

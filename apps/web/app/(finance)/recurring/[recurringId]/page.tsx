@@ -6,7 +6,7 @@ import { RecurringDetailView, type RecurringRuleView } from '@finapp/ui/finance'
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
-import { Button } from '@finapp/ui/web';
+import { Button, useDocumentTitle } from '@finapp/ui/web';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Rule = LocalRecord &
@@ -30,6 +30,7 @@ export default function RecurringDetailPage() {
   const rule = rulesState.records.find((item) =>
     [idOf(item), String(item.cloudId ?? ''), String(item._id ?? '')].includes(requestedId),
   );
+  useDocumentTitle(typeof rule?.title === 'string' ? rule.title : undefined, 'Finapp');
   const accountId = String(rule?.template?.accountId ?? '');
   const account = accountsState.records.find((item) =>
     [idOf(item), String(item.cloudId ?? ''), String(item._id ?? '')].includes(accountId),
