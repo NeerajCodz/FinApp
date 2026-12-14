@@ -24,6 +24,8 @@ jobs:
       - uses: ./.github/actions/setup-bun-deps
       - name: Versions match version.json
         run: bun run version:check
+      - name: Workflow job timeouts policy
+        run: bun run workflows:check-timeouts
       - name: Format check
         run: bun run format:check
       - name: Validate Compose configuration

@@ -44,6 +44,7 @@ bun run validate
 
 ```sh
 bun run version:check
+bun run workflows:check-timeouts
 bun run typecheck
 bun run test
 bun run lint
@@ -90,6 +91,14 @@ When `CONVEX_DEPLOYMENT` is configured in the environment, run full codegen:
 
 ```sh
 bunx convex codegen
+```
+
+### 5. Workflow job timeouts policy (`checks` job)
+
+Verify that every GitHub Actions runner job (`runs-on`) under `.github/workflows/` defines a positive integer `timeout-minutes` value (while reusable workflow caller jobs using `uses` without `runs-on` omit `timeout-minutes`):
+
+```sh
+bun run workflows:check-timeouts
 ```
 
 ### Backend pre-deploy checks
