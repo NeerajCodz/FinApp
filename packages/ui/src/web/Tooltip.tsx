@@ -118,7 +118,7 @@ export function Tooltip({
           triggerRef.current = node;
         }}
         type="button"
-        className="finapp-tooltip__trigger"
+        className="finapp-tooltip__trigger finapp-target"
         aria-label={triggerLabel}
         aria-describedby={describedById}
         onClick={toggleOnClick ? () => toggle() : undefined}

@@ -1,53 +1,24 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { ArrowRight, BarChart3, Plus, Tag } from 'lucide-react';
 import { Button, SearchField, Typography } from '@finapp/ui/web';
 import { formatMinor } from '../money';
-import { formatTransactionDate } from '../datetime';
 import { CategoryIcon } from './CategoryIcon';
 import styles from './CategoriesOverview.module.css';
 import { Meter } from '../../charts/web';
 import { FinanceEmptyState } from './FinanceEmptyState';
+import {
+  categoryActivityDateLabel,
+  categoryOverviewFilters,
+  useCategoriesOverviewViewModel,
+  type CategoriesOverviewProps,
+} from '../useCategoriesOverviewViewModel';
 
-export type CategoryOverviewItem = {
-  id: string;
-  name: string;
-  icon?: string;
-  kind: 'expense' | 'income';
-  currency: string;
-  monthSpentMinor: bigint;
-  monthReceivedMinor: bigint;
-  recentSpendMinor: bigint;
-  monthlyLimitMinor?: bigint;
-  /** Alert level for the limit, in percent (default 80). */
-  limitAlertPercent?: number;
-  transactionCount: number;
-  lastActivityAt?: number;
-};
-
-export type CategoriesOverviewProps = {
-  items: readonly CategoryOverviewItem[];
-  defaultCurrency: string;
-  loading?: boolean;
-  error?: string;
-  onOpenCategory: (id: string) => void;
-  onAddCategory: () => void;
-  onOpenAnalytics: () => void;
-};
-
-type Filter = 'all' | 'expense' | 'income' | 'with-limit';
-const filters: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'expense', label: 'Expense' },
-  { value: 'income', label: 'Income' },
-  { value: 'with-limit', label: 'With limit' },
-];
-
-function dateLabel(timestamp?: number) {
-  if (timestamp === undefined) return 'No activity in last 30 days';
-  return formatTransactionDate(timestamp, false, 'UTC');
-}
+export type {
+  CategoriesOverviewProps,
+  CategoryOverviewItem,
+} from '../useCategoriesOverviewViewModel';
 
 function percent(spent: bigint, limit?: bigint) {
   if (!limit || limit <= 0n) return 0;
@@ -63,26 +34,8 @@ export function CategoriesOverview({
   onAddCategory,
   onOpenAnalytics,
 }: CategoriesOverviewProps) {
-  const [filter, setFilter] = useState<Filter>('all');
-  const [query, setQuery] = useState('');
-  const summary = useMemo(
-    () => ({
-      total: items.length,
-      limited: items.filter((item) => item.monthlyLimitMinor !== undefined).length,
-      recentSpendMinor: items
-        .filter((item) => item.currency === defaultCurrency)
-        .reduce((total, item) => total + item.recentSpendMinor, 0n),
-      inactive: items.filter((item) => item.lastActivityAt === undefined).length,
-    }),
-    [defaultCurrency, items],
-  );
-  const visible = items.filter((item) => {
-    if (filter === 'expense' && item.kind !== 'expense') return false;
-    if (filter === 'income' && item.kind !== 'income') return false;
-    if (filter === 'with-limit' && item.monthlyLimitMinor === undefined) return false;
-    return item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-  });
-  const recentSpendLabel = formatMinor(summary.recentSpendMinor, defaultCurrency);
+  const { filter, setFilter, query, setQuery, summary, visible, recentSpendLabel } =
+    useCategoriesOverviewViewModel(items, defaultCurrency);
 
   return (
     <div className={styles.page}>
@@ -148,7 +101,7 @@ export function CategoriesOverview({
             <p>Track this month’s activity, set limits, and open a category for more detail.</p>
           </div>
           <div className={styles.filters} role="group" aria-label="Filter categories">
-            {filters.map((item) => (
+            {categoryOverviewFilters.map((item) => (
               <button
                 key={item.value}
                 type="button"
@@ -243,7 +196,9 @@ export function CategoriesOverview({
                         />
                       )}
                     </span>
-                    <span className={styles.activity}>{dateLabel(item.lastActivityAt)}</span>
+                    <span className={styles.activity}>
+                      {categoryActivityDateLabel(item.lastActivityAt)}
+                    </span>
                     <ArrowRight size={17} className={styles.arrow} aria-hidden="true" />
                   </button>
                 );

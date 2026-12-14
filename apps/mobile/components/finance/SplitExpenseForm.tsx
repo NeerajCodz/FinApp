@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { GroupExpenseFormScreen, useSplitExpenseCreateController } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { commitLocalWrite } from '@/local/commands';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { displayAccountName, recordId, recordIds } from '@/lib/ledger';
@@ -46,7 +47,7 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
     commitAttachments: (transactionId) => files.commit({ localId: transactionId }),
     trimTitle: true,
     filterCategoriesByOwner: false,
-    formatError: (cause) => (cause instanceof Error ? cause.message : 'Could not save this split.'),
+    formatError: (cause) => describeSyncError(cause, 'Could not save this split.'),
     onSaved: ({ groupId: savedGroupId, title }) => {
       toast.success('Expense added', {
         description: isConnected ? `${title} was split.` : 'Saved on this device. It syncs later.',

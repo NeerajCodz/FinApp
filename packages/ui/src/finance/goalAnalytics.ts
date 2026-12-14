@@ -1,3 +1,5 @@
+import { formatMinor } from './money';
+
 export type GoalTrendMonth = { label: string; amount: bigint };
 export type GoalAnalyticsContribution = {
   id: string;
@@ -211,6 +213,136 @@ export type GoalAnalyticsPanelProps = {
   onBack?: () => void;
   onRetry?: () => void;
 };
+
+export type GoalAnalyticsSourceRow = {
+  name: string;
+  amount: bigint;
+  color: string | undefined;
+};
+
+export type GoalAnalyticsStackedSegment = {
+  amount: bigint;
+  color: string;
+  name: string;
+};
+
+export type GoalAnalyticsStackedMonth = GoalTrendMonth & {
+  segments: GoalAnalyticsStackedSegment[];
+};
+
+export type GoalAnalyticsMetricItem = {
+  label: string;
+  value: string;
+  detail?: string;
+};
+
+export type GoalAnalyticsPanelViewModel = {
+  history: readonly GoalAnalyticsContribution[];
+  sources: readonly GoalAnalyticsSource[];
+  sourceRows: GoalAnalyticsSourceRow[];
+  cumulative: GoalTrendMonth[];
+  forecast: GoalTrendMonth | null;
+  stacked: GoalAnalyticsStackedMonth[];
+  metrics: GoalAnalyticsMetricItem[];
+};
+
+export function deriveGoalAnalyticsPanelViewModel(
+  p: Pick<
+    GoalAnalyticsPanelProps,
+    'currency' | 'saved' | 'target' | 'remaining' | 'percent' | 'months' | 'insights' | 'history'
+  >,
+  chartColors: readonly string[],
+  now: Date = new Date(),
+): GoalAnalyticsPanelViewModel {
+  const m = p.insights;
+  const history = p.history ?? [];
+  const sources = m?.sources ?? [];
+  const sourceTotal = sources.reduce((n, r) => n + r.amount, 0n);
+  const other = p.saved > sourceTotal ? p.saved - sourceTotal : 0n;
+  const sourceRows: GoalAnalyticsSourceRow[] = [
+    ...sources.map((r) => ({ name: r.name, amount: r.amount, color: r.color })),
+    ...(other > 0n
+      ? [{ name: 'Manual / unavailable account', amount: other, color: undefined }]
+      : []),
+  ];
+  let running = p.saved - p.months.reduce((n, r) => n + r.amount, 0n);
+  const cumulative = p.months.map((r) => ({ label: r.label, amount: (running += r.amount) }));
+  const forecast =
+    m?.forecastDate && m.averageMonthly
+      ? {
+          label: new Date(m.forecastDate).toLocaleDateString(undefined, {
+            month: 'short',
+            year: 'numeric',
+          }),
+          amount: p.target,
+        }
+      : null;
+  const fallbackOtherColor = chartColors[3 % chartColors.length] ?? chartColors[0] ?? '';
+  const stacked: GoalAnalyticsStackedMonth[] = p.months.map((month, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - (p.months.length - 1 - i), 1);
+    const end = new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime();
+    const entries = history.filter((r) => r.occurredAt >= date.getTime() && r.occurredAt < end);
+    const segments: GoalAnalyticsStackedSegment[] = sources.map((r, j) => ({
+      amount: entries.filter((e) => e.accountId === r.id).reduce((n, e) => n + e.amount, 0n),
+      color: r.color ?? chartColors[j % chartColors.length]!,
+      name: r.name,
+    }));
+    const mapped = segments.reduce((n, r) => n + r.amount, 0n);
+    segments.push({
+      amount: month.amount > mapped ? month.amount - mapped : 0n,
+      color: fallbackOtherColor,
+      name: 'Manual / unavailable account',
+    });
+    return { ...month, segments };
+  });
+  const metrics: GoalAnalyticsMetricItem[] = [
+    {
+      label: 'On-track score',
+      value:
+        m?.onTrackScore === null || m?.onTrackScore === undefined
+          ? 'Not available'
+          : `${m.onTrackScore}%`,
+      detail: 'Of required monthly pace',
+    },
+    {
+      label: 'Average monthly contribution',
+      value:
+        m?.averageMonthly === null || m?.averageMonthly === undefined
+          ? 'No history'
+          : formatMinor(m.averageMonthly, p.currency),
+      detail: 'Last six calendar months',
+    },
+    {
+      label: 'Best month',
+      value: m?.bestMonth ? formatMinor(m.bestMonth.amount, p.currency) : 'No contributions',
+      detail: m?.bestMonth?.label,
+    },
+    {
+      label: 'Completion forecast',
+      value: m?.forecastDate
+        ? new Date(m.forecastDate).toLocaleDateString(undefined, {
+            month: 'short',
+            year: 'numeric',
+          })
+        : 'Not enough history',
+      detail: 'At your recorded pace',
+    },
+    {
+      label: 'Remaining amount',
+      value: formatMinor(p.remaining, p.currency),
+      detail: `${Math.max(0, 100 - p.percent)}% left to reach goal`,
+    },
+  ];
+  return {
+    history,
+    sources,
+    sourceRows,
+    cumulative,
+    forecast,
+    stacked,
+    metrics,
+  };
+}
 
 /** Loosely-typed synced records, as stored by the mobile and web offline repositories. */
 type SyncedRecord = { id?: unknown; _id?: unknown; cloudId?: unknown; [key: string]: unknown };

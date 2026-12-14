@@ -1,7 +1,7 @@
 'use client';
 import { Button } from '@finapp/ui/web';
 import { formatMinor } from '../money';
-import type { GoalAnalyticsPanelProps } from '../goalAnalytics';
+import { deriveGoalAnalyticsPanelViewModel, type GoalAnalyticsPanelProps } from '../goalAnalytics';
 import {
   Panel,
   Metrics,
@@ -17,46 +17,8 @@ import s from './Goals.module.css';
 export type { GoalAnalyticsPanelProps, GoalTrendMonth } from '../goalAnalytics';
 export function GoalAnalyticsPanel(p: GoalAnalyticsPanelProps) {
   const m = p.insights;
-  const history = p.history ?? [];
-  const sources = m?.sources ?? [];
-  const sourceTotal = sources.reduce((n, r) => n + r.amount, 0n);
-  const other = p.saved > sourceTotal ? p.saved - sourceTotal : 0n;
-  const sourceRows = [
-    ...sources.map((r) => ({ name: r.name, amount: r.amount, color: r.color })),
-    ...(other > 0n
-      ? [{ name: 'Manual / unavailable account', amount: other, color: undefined }]
-      : []),
-  ];
-  let running = p.saved - p.months.reduce((n, r) => n + r.amount, 0n);
-  const cumulative = p.months.map((r) => ({ label: r.label, amount: (running += r.amount) }));
-  const forecast =
-    m?.forecastDate && m.averageMonthly
-      ? {
-          label: new Date(m.forecastDate).toLocaleDateString(undefined, {
-            month: 'short',
-            year: 'numeric',
-          }),
-          amount: p.target,
-        }
-      : null;
-  const now = new Date();
-  const stacked = p.months.map((month, i) => {
-    const date = new Date(now.getFullYear(), now.getMonth() - (p.months.length - 1 - i), 1);
-    const end = new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime();
-    const entries = history.filter((r) => r.occurredAt >= date.getTime() && r.occurredAt < end);
-    const segments = sources.map((r, j) => ({
-      amount: entries.filter((e) => e.accountId === r.id).reduce((n, e) => n + e.amount, 0n),
-      color: r.color ?? chartColors[j % chartColors.length],
-      name: r.name,
-    }));
-    const mapped = segments.reduce((n, r) => n + r.amount, 0n);
-    segments.push({
-      amount: month.amount > mapped ? month.amount - mapped : 0n,
-      color: chartColors[3]!,
-      name: 'Manual / unavailable account',
-    });
-    return { ...month, segments };
-  });
+  const { history, sources, sourceRows, cumulative, forecast, stacked, metrics } =
+    deriveGoalAnalyticsPanelViewModel(p, chartColors);
   return (
     <div className={s.page}>
       {p.onBack && (
@@ -88,48 +50,7 @@ export function GoalAnalyticsPanel(p: GoalAnalyticsPanelProps) {
         </Panel>
       ) : (
         <>
-          <Metrics
-            items={[
-              {
-                label: 'On-track score',
-                value:
-                  m?.onTrackScore === null || m?.onTrackScore === undefined
-                    ? 'Not available'
-                    : `${m.onTrackScore}%`,
-                detail: 'Of required monthly pace',
-              },
-              {
-                label: 'Average monthly contribution',
-                value:
-                  m?.averageMonthly === null || m?.averageMonthly === undefined
-                    ? 'No history'
-                    : formatMinor(m.averageMonthly, p.currency),
-                detail: 'Last six calendar months',
-              },
-              {
-                label: 'Best month',
-                value: m?.bestMonth
-                  ? formatMinor(m.bestMonth.amount, p.currency)
-                  : 'No contributions',
-                detail: m?.bestMonth?.label,
-              },
-              {
-                label: 'Completion forecast',
-                value: m?.forecastDate
-                  ? new Date(m.forecastDate).toLocaleDateString(undefined, {
-                      month: 'short',
-                      year: 'numeric',
-                    })
-                  : 'Not enough history',
-                detail: 'At your recorded pace',
-              },
-              {
-                label: 'Remaining amount',
-                value: formatMinor(p.remaining, p.currency),
-                detail: `${Math.max(0, 100 - p.percent)}% left to reach goal`,
-              },
-            ]}
-          />
+          <Metrics items={metrics} />
           <div className={s.three}>
             <Panel title="Saved vs Target" description="Your progress towards the goal">
               <div className={s.ringLayout}>
