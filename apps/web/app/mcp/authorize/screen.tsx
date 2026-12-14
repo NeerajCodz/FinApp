@@ -362,7 +362,7 @@ export function McpAuthorizeScreen() {
 
 function ConsentFrame({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider forcedMode="dark">
+    <ThemeProvider syncDocumentRoot>
       <main className="mcp-access-page">
         <a className="mcp-access-skip" href="#mcp-access-content">
           Skip to connection review
