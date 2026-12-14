@@ -193,6 +193,7 @@ async function relatedTransactionData(
     groupId?: string;
     _id: Id<'transactions'>;
   }[],
+  viewerUserId: Id<'users'>,
 ) {
   const accountIds = [
     ...new Set(
@@ -222,7 +223,7 @@ async function relatedTransactionData(
       items.flatMap((item) => (item ? [item] : [])),
     ),
     Promise.all(categoryIds.map((id) => ctx.db.get(id))).then((items) =>
-      items.flatMap((item) => (item ? [item] : [])),
+      items.flatMap((item) => (item && item.ownerId === viewerUserId ? [item] : [])),
     ),
     Promise.all(groupIds.map((id) => ctx.db.get(id))).then((items) =>
       items.flatMap((item) => (item ? [item] : [])),
@@ -325,7 +326,7 @@ export const bootstrapTransactions = query({
         index.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    return { ...page, related: await relatedTransactionData(ctx, page.page) };
+    return { ...page, related: await relatedTransactionData(ctx, page.page, user._id) };
   },
 });
 
@@ -341,7 +342,7 @@ export const transactionRange = query({
         index.eq('ownerId', user._id).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    return { ...page, related: await relatedTransactionData(ctx, page.page) };
+    return { ...page, related: await relatedTransactionData(ctx, page.page, user._id) };
   },
 });
 
@@ -396,7 +397,7 @@ export const groupTransactionRange = query({
         index.eq('groupId', groupId).gte('occurredAt', startAt).lt('occurredAt', endAt),
       )
       .paginate(paginationOpts);
-    const related = await relatedTransactionData(ctx, transactions.page);
+    const related = await relatedTransactionData(ctx, transactions.page, user._id);
     return { ...context, transactions, related };
   },
 });

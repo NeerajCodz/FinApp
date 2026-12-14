@@ -1292,4 +1292,147 @@ describe('authenticated local-first sync contract', () => {
     const totalReads = [...readsByTable.values()].reduce((sum, n) => sum + n, 0);
     expect(totalReads).toBeLessThan(25);
   });
+
+  it('excludes other users private categories from groupTransactionRange related.categories', async () => {
+    const { t, userId: victimId, authenticated: victim } = await makeAuthenticatedUser();
+    const memberIdentity = {
+      subject: 'sync-group-member',
+      email: 'group-member@example.com',
+      name: 'Group Member',
+    };
+    const memberId = await t.run((ctx) =>
+      ctx.db.insert('users', {
+        emailVerificationTime: 1,
+        identityId: memberIdentity.subject,
+        email: memberIdentity.email,
+        displayName: memberIdentity.name,
+      }),
+    );
+    const member = t.withIdentity(memberIdentity);
+
+    const canaryNote = 'Private monthly budget note for victim only';
+    const victimCategoryId = await victim.mutation(api.categories.mutations.create, {
+      name: 'Private Dining',
+      notes: canaryNote,
+      monthlyLimitMinor: 50_000n,
+      limitCurrency: 'INR',
+      limitAlertPercent: 75,
+      clientMutationId: 'cat-privacy-create',
+    });
+
+    const groupId = await victim.mutation(api.groups.mutations.create, {
+      name: 'Shared Dinner Group',
+      currency: 'INR',
+      memberUsernames: [],
+      clientMutationId: 'cat-privacy-group',
+    });
+    await t.run((ctx) =>
+      ctx.db.insert('groupMembers', {
+        groupId,
+        userId: memberId,
+        role: 'member',
+        joinedAt: 1_000,
+      }),
+    );
+
+    const accountId = await victim.mutation(api.accounts.mutations.create, {
+      name: 'Victim Cash',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 100_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'cat-privacy-account',
+    });
+
+    await victim.mutation(api.groups.mutations.addExpense, {
+      groupId,
+      accountId,
+      categoryId: victimCategoryId,
+      title: 'Team dinner',
+      amountMinor: 4_000n,
+      currency: 'INR',
+      occurredAt: 10_000,
+      participants: [
+        { userId: victimId, amountMinor: 2_000n, method: 'equal' },
+        { userId: memberId, amountMinor: 2_000n, method: 'equal' },
+      ],
+      clientMutationId: 'cat-privacy-expense',
+    });
+
+    // Other group member sees the group transaction but must NOT receive victim's private category
+    const memberResult = await member.query(api.sync.queries.groupTransactionRange, {
+      groupId,
+      startAt: 0,
+      endAt: 20_000,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(memberResult.transactions.page).toHaveLength(1);
+    const leaked = memberResult.related.categories.find(
+      (cat) => cat._id === victimCategoryId || cat.ownerId === victimId || cat.notes === canaryNote,
+    );
+    expect(leaked).toBeUndefined();
+    expect(memberResult.related.categories).toEqual([]);
+
+    // Expense creator still receives their own category
+    const victimResult = await victim.query(api.sync.queries.groupTransactionRange, {
+      groupId,
+      startAt: 0,
+      endAt: 20_000,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(victimResult.transactions.page).toHaveLength(1);
+    expect(victimResult.related.categories).toEqual([
+      expect.objectContaining({
+        _id: victimCategoryId,
+        ownerId: victimId,
+        notes: canaryNote,
+        monthlyLimitMinor: 50_000n,
+        limitCurrency: 'INR',
+        limitAlertPercent: 75,
+      }),
+    ]);
+
+    // Transactions with no categoryId or a deleted category omit them cleanly
+    const deletedCategoryId = await victim.mutation(api.categories.mutations.create, {
+      name: 'Temp Category',
+      clientMutationId: 'cat-privacy-temp',
+    });
+    await victim.mutation(api.groups.mutations.addExpense, {
+      groupId,
+      accountId,
+      categoryId: deletedCategoryId,
+      title: 'Deleted category dinner',
+      amountMinor: 1_000n,
+      currency: 'INR',
+      occurredAt: 12_000,
+      participants: [
+        { userId: victimId, amountMinor: 500n, method: 'equal' },
+        { userId: memberId, amountMinor: 500n, method: 'equal' },
+      ],
+      clientMutationId: 'cat-privacy-expense-deleted-cat',
+    });
+    await victim.mutation(api.groups.mutations.addExpense, {
+      groupId,
+      accountId,
+      title: 'Uncategorized dinner',
+      amountMinor: 1_000n,
+      currency: 'INR',
+      occurredAt: 14_000,
+      participants: [
+        { userId: victimId, amountMinor: 500n, method: 'equal' },
+        { userId: memberId, amountMinor: 500n, method: 'equal' },
+      ],
+      clientMutationId: 'cat-privacy-expense-no-cat',
+    });
+    await t.run((ctx) => ctx.db.delete(deletedCategoryId));
+
+    const victimAfterDelete = await victim.query(api.sync.queries.groupTransactionRange, {
+      groupId,
+      startAt: 0,
+      endAt: 20_000,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(victimAfterDelete.transactions.page).toHaveLength(3);
+    expect(victimAfterDelete.related.categories.map((cat) => cat._id)).toEqual([victimCategoryId]);
+  });
 });
