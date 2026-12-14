@@ -56,6 +56,115 @@ const PRIVATE_HOST_SUFFIXES = [
   '.localdomain',
 ] as const;
 
+function isBlockedIpv4Octets(a: number, b: number): boolean {
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+}
+
+function parseIpv4Octets(value: string): [number, number, number, number] | null {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return null;
+  const parts = value.split('.');
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (part.length > 1 && part.startsWith('0')) return null;
+    const num = Number(part);
+    if (!Number.isInteger(num) || num < 0 || num > 255) return null;
+    octets.push(num);
+  }
+  return octets as [number, number, number, number];
+}
+
+function parseIpv6Hextets(raw: string): number[] | null {
+  const value = raw.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!value || value.includes('%') || !value.includes(':')) return null;
+
+  const doubleColonParts = value.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSegment = (segment: string): number[] | null => {
+    if (!segment) return [];
+    const tokens = segment.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i]!;
+      if (token.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const ipv4 = parseIpv4Octets(token);
+        if (!ipv4) return null;
+        out.push((ipv4[0] << 8) | ipv4[1], (ipv4[2] << 8) | ipv4[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        out.push(Number.parseInt(token, 16));
+      }
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const groups = parseSegment(doubleColonParts[0]!);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const head = parseSegment(doubleColonParts[0]!);
+  const tail = parseSegment(doubleColonParts[1]!);
+  if (!head || !tail) return null;
+  const missing = 8 - (head.length + tail.length);
+  if (missing < 1) return null;
+  return [...head, ...Array<number>(missing).fill(0), ...tail];
+}
+
+function isBlockedIpv6Hextets(h: readonly number[]): boolean {
+  const [h0 = 0, h1 = 0, h2 = 0, h3 = 0, h4 = 0, h5 = 0] = h;
+  // Unspecified (::), loopback (::1), and deprecated IPv4-compatible (::/96)
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+  // IPv4-mapped IPv6 (::ffff:0:0/96) in both dotted and hex forms
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) return true;
+  // IPv4-translated IPv6 (::ffff:0:0:0/96)
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
+  // NAT64 well-known prefix (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+  if (
+    h0 === 0x0064 &&
+    h1 === 0xff9b &&
+    ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 0x0001)
+  )
+    return true;
+  // Discard-only (100::/64)
+  if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
+  // Unique Local Addresses (fc00::/7)
+  if ((h0 & 0xfe00) === 0xfc00) return true;
+  // Link-local (fe80::/10) and deprecated site-local (fec0::/10)
+  if ((h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0) return true;
+  // Multicast (ff00::/8)
+  if ((h0 & 0xff00) === 0xff00) return true;
+  return false;
+}
+
+/**
+ * Returns true only for globally routable public IPv4 or IPv6 literals.
+ * Fails closed on private, loopback, link-local, CGNAT, ULA, IPv4-mapped IPv6,
+ * multicast, unspecified, reserved, or unparseable addresses.
+ */
+export function isPublicIpAddress(ip: string): boolean {
+  const trimmed = ip.trim();
+  if (!trimmed) return false;
+  const ipv4 = parseIpv4Octets(trimmed);
+  if (ipv4) return !isBlockedIpv4Octets(ipv4[0], ipv4[1]);
+  const ipv6 = parseIpv6Hextets(trimmed);
+  if (ipv6) return !isBlockedIpv6Hextets(ipv6);
+  return false;
+}
+
 function isPrivateHost(hostname: string): boolean {
   const host = hostname
     .toLowerCase()

@@ -1,17 +1,64 @@
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import type { RequestOptions } from 'node:https';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import schema from '../../convex/schema';
 import {
+  CIMD_MAX_BYTES,
   isCimdClientId,
+  isPublicIpAddress,
   JWKS_MAX_BYTES,
   parseCimdDocument,
   readClientCredentials,
   selectCimdAuthMethod,
   validJwksUri,
 } from '../../convex/shared/mcpClients';
+
+const { dnsLookupMock, httpsRequestMock } = vi.hoisted(() => ({
+  dnsLookupMock: vi.fn(),
+  httpsRequestMock: vi.fn(),
+}));
+
+vi.mock('node:dns/promises', () => ({
+  lookup: dnsLookupMock,
+}));
+
+vi.mock('node:https', () => ({
+  default: { request: httpsRequestMock },
+  request: httpsRequestMock,
+}));
+
+function mockHttpsResponse(response: {
+  statusCode: number;
+  body: string;
+  headers?: Record<string, string>;
+}) {
+  httpsRequestMock.mockImplementationOnce(
+    (_options: RequestOptions, callback: (res: IncomingMessage) => void) => {
+      const req = new EventEmitter() as ClientRequest;
+      req.end = (() => {
+        queueMicrotask(() => {
+          const res = new EventEmitter() as IncomingMessage;
+          res.statusCode = response.statusCode;
+          res.headers = response.headers ?? {};
+          res.destroy = (() => res) as IncomingMessage['destroy'];
+          callback(res);
+          if (response.body.length > 0) {
+            res.emit('data', Buffer.from(response.body, 'utf8'));
+          }
+          res.emit('end');
+        });
+        return req;
+      }) as ClientRequest['end'];
+      req.destroy = (() => req) as ClientRequest['destroy'];
+      return req;
+    },
+  );
+}
 
 const modules = import.meta.glob('../../convex/**/*.ts');
 const redirectUri = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -23,6 +70,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  dnsLookupMock.mockReset();
+  httpsRequestMock.mockReset();
 });
 
 async function setup() {
@@ -298,7 +347,7 @@ describe('client ID metadata documents', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('enforces redirect: error and response size cap when fetching remote JWKS', async () => {
+  it('enforces no redirects, IP pinning, and response size cap when fetching remote JWKS', async () => {
     const { t, authorize } = await setup();
     const { publicKey, privateKey } = await generateKeyPair('ES256');
     const jwk = await exportJWK(publicKey);
@@ -322,15 +371,32 @@ describe('client ID metadata documents', () => {
         .setJti(jti)
         .sign(privateKey);
 
-    // Oversized JWKS payload fails closed with INVALID_CLIENT.
-    const oversizedFetch = vi.fn().mockResolvedValue(
-      new Response('x'.repeat(JWKS_MAX_BYTES + 1), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    vi.stubGlobal('fetch', oversizedFetch);
+    dnsLookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+
+    // 3xx redirect fails closed with INVALID_CLIENT without following Location.
+    mockHttpsResponse({
+      statusCode: 302,
+      body: '',
+      headers: { location: 'https://127.0.0.1/jwks.json' },
+    });
     const code1 = await authorize(registration.client_id);
+    await expect(
+      t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+        code: code1,
+        clientId: registration.client_id,
+        redirectUri,
+        codeVerifier: verifier,
+        clientAssertion: await signAssertion('jti-redirect'),
+      }),
+    ).rejects.toThrow('INVALID_CLIENT');
+    expect(httpsRequestMock).toHaveBeenCalledTimes(1);
+
+    // Oversized JWKS payload fails closed with INVALID_CLIENT.
+    mockHttpsResponse({
+      statusCode: 200,
+      body: 'x'.repeat(JWKS_MAX_BYTES + 1),
+      headers: { 'content-type': 'application/json' },
+    });
     await expect(
       t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
         code: code1,
@@ -340,19 +406,13 @@ describe('client ID metadata documents', () => {
         clientAssertion: await signAssertion('jti-oversized'),
       }),
     ).rejects.toThrow('INVALID_CLIENT');
-    expect(oversizedFetch).toHaveBeenCalledWith(
-      'https://example.com/oauth/jwks.json',
-      expect.objectContaining({ method: 'GET', redirect: 'error' }),
-    );
 
-    // Valid JWKS response succeeds and passes redirect: 'error'.
-    const validFetch = vi.fn().mockResolvedValue(
-      new Response(jwksBody, {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    vi.stubGlobal('fetch', validFetch);
+    // Valid JWKS response succeeds and pins the validated IP, SNI, Host, and port 443.
+    mockHttpsResponse({
+      statusCode: 200,
+      body: jwksBody,
+      headers: { 'content-type': 'application/json' },
+    });
     const grant = await t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
       code: code1,
       clientId: registration.client_id,
@@ -361,10 +421,239 @@ describe('client ID metadata documents', () => {
       clientAssertion: await signAssertion('jti-valid'),
     });
     expect(grant.refreshToken).toEqual(expect.any(String));
-    expect(validFetch).toHaveBeenCalledWith(
-      'https://example.com/oauth/jwks.json',
-      expect.objectContaining({ method: 'GET', redirect: 'error' }),
-    );
+
+    const lastRequestOptions = httpsRequestMock.mock.calls.at(-1)?.[0] as RequestOptions & {
+      servername?: string;
+    };
+    expect(lastRequestOptions).toMatchObject({
+      protocol: 'https:',
+      hostname: 'example.com',
+      port: 443,
+      path: '/oauth/jwks.json',
+      method: 'GET',
+      servername: 'example.com',
+      agent: false,
+      headers: expect.objectContaining({ Host: 'example.com' }),
+    });
+    expect(typeof lastRequestOptions.lookup).toBe('function');
+
+    // Verify custom lookup returns only the pinned IP for both single and { all: true } calls.
+    const singleResult = await new Promise<{ address: string; family: number }>((resolve) => {
+      (lastRequestOptions.lookup as any)(
+        'example.com',
+        {},
+        (_err: null, address: string, family: number) => resolve({ address, family }),
+      );
+    });
+    expect(singleResult).toEqual({ address: '93.184.216.34', family: 4 });
+
+    const allResult = await new Promise<Array<{ address: string; family: number }>>((resolve) => {
+      (lastRequestOptions.lookup as any)(
+        'example.com',
+        { all: true },
+        (_err: null, addresses: Array<{ address: string; family: number }>) => resolve(addresses),
+      );
+    });
+    expect(allResult).toEqual([{ address: '93.184.216.34', family: 4 }]);
+  });
+
+  it('classifies public vs non-public IPv4 and IPv6 addresses accurately', () => {
+    expect(isPublicIpAddress('93.184.216.34')).toBe(true);
+    expect(isPublicIpAddress('1.1.1.1')).toBe(true);
+    expect(isPublicIpAddress('2606:2800:220:1:248:1893:25c8:1946')).toBe(true);
+
+    const blockedIps = [
+      '0.0.0.0',
+      '10.0.0.1',
+      '100.64.0.1',
+      '127.0.0.1',
+      '169.254.169.254',
+      '172.16.0.1',
+      '192.0.2.1',
+      '192.168.1.1',
+      '198.18.0.1',
+      '224.0.0.1',
+      '255.255.255.255',
+      '::',
+      '::1',
+      '0:0:0:0:0:0:0:1',
+      'fc00::1',
+      'fd12:3456:789a::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      'ff02::1',
+      '64:ff9b::127.0.0.1',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '0:0:0:0:0:ffff:a9fe:a9fe',
+      'not-an-ip',
+      '',
+    ];
+    for (const ip of blockedIps) {
+      expect(isPublicIpAddress(ip), `expected ${ip} to be blocked`).toBe(false);
+    }
+  });
+
+  it('rejects private/loopback/link-local DNS resolutions without opening outbound connections', async () => {
+    const { t, authorize } = await setup();
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    const jwk = await exportJWK(publicKey);
+    const jwksBody = JSON.stringify({
+      keys: [{ ...jwk, kid: 'k-priv', use: 'sig', alg: 'ES256' }],
+    });
+    vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.example');
+
+    const cimdUrl = 'https://private-target.example.test/client.json';
+    const jwksUrl = 'https://private-target.example.test/jwks.json';
+    const reg = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'SSRF Verify Client',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'private_key_jwt',
+      jwksUri: jwksUrl,
+    });
+
+    const signAssertion = (jti: string) =>
+      new SignJWT({})
+        .setProtectedHeader({ alg: 'ES256', kid: 'k-priv' })
+        .setIssuer(reg.client_id)
+        .setSubject(reg.client_id)
+        .setAudience('https://finapp.example/oauth/token')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .setJti(jti)
+        .sign(privateKey);
+
+    // Mint a valid grant first with a public IP so we can also test refreshWithClientAssertion.
+    dnsLookupMock.mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }]);
+    mockHttpsResponse({
+      statusCode: 200,
+      body: jwksBody,
+      headers: { 'content-type': 'application/json' },
+    });
+    const initialCode = await authorize(reg.client_id);
+    const grant = await t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+      code: initialCode,
+      clientId: reg.client_id,
+      redirectUri,
+      codeVerifier: verifier,
+      clientAssertion: await signAssertion('jti-seed-grant'),
+    });
+    expect(grant.refreshToken).toEqual(expect.any(String));
+    httpsRequestMock.mockClear();
+
+    const unsafeResolutions: Array<Array<{ address: string; family: number }>> = [
+      [{ address: '127.0.0.1', family: 4 }],
+      [{ address: '169.254.169.254', family: 4 }],
+      [{ address: '10.0.0.1', family: 4 }],
+      [{ address: '::1', family: 6 }],
+      [{ address: '::ffff:127.0.0.1', family: 6 }],
+      [{ address: '::ffff:7f00:1', family: 6 }],
+      // Dual-stack host where one record is public and another is private must be rejected.
+      [
+        { address: '93.184.216.34', family: 4 },
+        { address: '10.0.0.1', family: 4 },
+      ],
+      [
+        { address: '93.184.216.34', family: 4 },
+        { address: '::1', family: 6 },
+      ],
+      // Empty DNS result must fail closed.
+      [],
+    ];
+
+    let jtiCounter = 0;
+    for (const records of unsafeResolutions) {
+      dnsLookupMock.mockResolvedValue(records);
+
+      await expect(
+        t.action(api.mcpOAuthActions.resolveClient, { clientId: cimdUrl }),
+      ).rejects.toThrow('CLIENT_METADATA_UNAVAILABLE');
+
+      await expect(
+        t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+          code: 'a'.repeat(64),
+          clientId: reg.client_id,
+          redirectUri,
+          codeVerifier: verifier,
+          clientAssertion: await signAssertion(`jti-ex-${(jtiCounter += 1)}`),
+        }),
+      ).rejects.toThrow('INVALID_CLIENT');
+
+      await expect(
+        t.action(api.mcpOAuthActions.refreshWithClientAssertion, {
+          refreshToken: grant.refreshToken,
+          clientId: reg.client_id,
+          clientAssertion: await signAssertion(`jti-ref-${(jtiCounter += 1)}`),
+        }),
+      ).rejects.toThrow('INVALID_CLIENT');
+    }
+
+    // DNS lookup failure must also fail closed without opening an outbound connection.
+    dnsLookupMock.mockRejectedValue(new Error('ENOTFOUND'));
+    await expect(
+      t.action(api.mcpOAuthActions.resolveClient, { clientId: cimdUrl }),
+    ).rejects.toThrow('CLIENT_METADATA_UNAVAILABLE');
+    await expect(
+      t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+        code: 'a'.repeat(64),
+        clientId: reg.client_id,
+        redirectUri,
+        codeVerifier: verifier,
+        clientAssertion: await signAssertion('jti-dns-fail-ex'),
+      }),
+    ).rejects.toThrow('INVALID_CLIENT');
+    await expect(
+      t.action(api.mcpOAuthActions.refreshWithClientAssertion, {
+        refreshToken: grant.refreshToken,
+        clientId: reg.client_id,
+        clientAssertion: await signAssertion('jti-dns-fail-ref'),
+      }),
+    ).rejects.toThrow('INVALID_CLIENT');
+
+    expect(httpsRequestMock).not.toHaveBeenCalled();
+
+    // Public IP resolution still succeeds for refreshWithClientAssertion and resolveClient.
+    dnsLookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+    mockHttpsResponse({
+      statusCode: 200,
+      body: jwksBody,
+      headers: { 'content-type': 'application/json' },
+    });
+    const refreshed = await t.action(api.mcpOAuthActions.refreshWithClientAssertion, {
+      refreshToken: grant.refreshToken,
+      clientId: reg.client_id,
+      clientAssertion: await signAssertion('jti-public-refresh'),
+    });
+    expect(refreshed.refreshToken).not.toBe(grant.refreshToken);
+
+    const cimdDoc = JSON.stringify({
+      client_id: clientId,
+      client_name: 'ChatGPT',
+      redirect_uris: [redirectUri],
+      token_endpoint_auth_methods_supported: ['none'],
+    });
+    mockHttpsResponse({
+      statusCode: 200,
+      body: cimdDoc,
+      headers: { 'content-type': 'application/json' },
+    });
+    const resolved = await t.action(api.mcpOAuthActions.resolveClient, { clientId });
+    expect(resolved).toEqual({
+      clientId,
+      clientName: 'ChatGPT',
+      redirectUris: [redirectUri],
+    });
+
+    // Oversized CIMD response fails closed with INVALID_CLIENT_METADATA.
+    const oversizedCimdId = 'https://oversized.example.test/client.json';
+    mockHttpsResponse({
+      statusCode: 200,
+      body: 'x'.repeat(CIMD_MAX_BYTES + 1),
+      headers: { 'content-type': 'application/json' },
+    });
+    await expect(
+      t.action(api.mcpOAuthActions.resolveClient, { clientId: oversizedCimdId }),
+    ).rejects.toThrow('INVALID_CLIENT_METADATA');
   });
 
   it('picks the auth method from the intersection, preferring the singular choice', () => {
