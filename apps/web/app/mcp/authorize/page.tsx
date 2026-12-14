@@ -3,7 +3,7 @@ import { McpAuthorizeScreen } from './screen';
 import '../auth.css';
 
 export const metadata: Metadata = {
-  title: 'Review AI client access — Finapp',
+  title: 'Review AI client access',
   robots: { index: false, follow: false },
 };
 
