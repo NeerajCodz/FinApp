@@ -1,10 +1,10 @@
 name: Release
 
-# When version.json changes on main, tag the release and publish a GitHub release for it.
+# When version.json changes on prod, tag the release and publish a GitHub release for it.
 # Tags: finapp-v<product>, web-v<x>, mobile-v<x>, ui-v<x>, backend-v<x> (existing tags are kept).
 on:
   push:
-    branches: [main]
+    branches: [prod]
     paths: [version.json]
   # Rebuild an existing release's notes and version.json (e.g. after editing a changelog).
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
 
   tag:
     needs: validate
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
