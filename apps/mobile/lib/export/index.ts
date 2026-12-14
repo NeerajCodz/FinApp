@@ -1,4 +1,4 @@
-import * as FileSystem from 'expo-file-system/legacy';
+import { Directory, File, Paths } from 'expo-file-system';
 import { exportTables } from '../../../../convex/export/domain';
 import { exportCsv } from './csv';
 export type ExportTables = {
@@ -10,14 +10,12 @@ export type ExportTables = {
 };
 
 export async function writeExportBundle(tables: ExportTables): Promise<string> {
-  const directory = `${FileSystem.documentDirectory ?? ''}finapp-export/`;
-  await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+  const directory = new Directory(Paths.document, 'finapp-export');
+  directory.create({ intermediates: true, idempotent: true });
   const safeTables = exportTables(tables);
   const tableOrder = ['accounts', 'transactions', 'categories', 'groups', 'settlements'] as const;
-  for (const name of tableOrder)
-    await FileSystem.writeAsStringAsync(
-      `${directory}${name}.csv`,
-      exportCsv(safeTables[name] ?? []),
-    );
-  return directory;
+  for (const name of tableOrder) {
+    new File(directory, `${name}.csv`).write(exportCsv(safeTables[name] ?? []));
+  }
+  return directory.uri.endsWith('/') ? directory.uri : `${directory.uri}/`;
 }

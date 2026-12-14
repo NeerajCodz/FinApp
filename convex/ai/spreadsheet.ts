@@ -4,15 +4,17 @@
  * model prompt and the bulk-import tool. Dates in .xlsx cells formatted as dates come out as
  * `YYYY-MM-DD`; everything else is the cell's text.
  *
- * Limits keep hostile files cheap: at most `MAX_UNZIPPED_BYTES` of XML is inflated (zip bombs
- * are refused before inflating), and grids are cut at `MAX_ROWS` × `MAX_COLUMNS`.
+ * Limits keep hostile files cheap: at most `MAX_UNZIPPED_BYTES` of XML is extracted (zip bombs
+ * and forged headers are aborted mid-stream), and grids are cut at `MAX_ROWS` × `MAX_COLUMNS`.
  */
-import { unzipSync } from 'fflate';
+import { Unzip, UnzipInflate, UnzipPassThrough } from 'fflate';
 
 export const MAX_ROWS = 5_000;
 export const MAX_COLUMNS = 60;
 const MAX_UNZIPPED_BYTES = 60 * 1024 * 1024;
 const MAX_SHEETS = 12;
+const MAX_WORKSHEET_ENTRIES = MAX_SHEETS + 4;
+const UNZIP_CHUNK_BYTES = 8 * 1024;
 
 export type Sheet = { name: string; rows: string[][]; truncated: boolean; omittedSheets?: number };
 
@@ -269,24 +271,170 @@ function sheetRows(xml: string, shared: string[], dates: Set<number>, date1904: 
   return { rows, truncated };
 }
 
+const WORKSHEET_ENTRY_RE = /^xl\/worksheets\/sheet\d+\.xml$/;
+const ZIP_EOCD_SIG = 0x06054b50;
+const ZIP_CD_SIG = 0x02014b50;
+
+function isWantedXlsxEntry(name: string): boolean {
+  return (
+    name === 'xl/workbook.xml' ||
+    name === 'xl/_rels/workbook.xml.rels' ||
+    name === 'xl/sharedStrings.xml' ||
+    name === 'xl/styles.xml' ||
+    WORKSHEET_ENTRY_RE.test(name)
+  );
+}
+
+function concatChunks(chunks: Uint8Array[], totalLength: number): Uint8Array {
+  if (chunks.length === 0) return new Uint8Array(0);
+  if (chunks.length === 1) return chunks[0]!;
+  const out = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+/**
+ * Guards against overlapping or oversized ZIP central directory entries before streaming local
+ * file headers (which `fflate.Unzip` scans sequentially without consulting the central directory).
+ */
+function checkZipCentralDirectory(bytes: Uint8Array, decoder: TextDecoder): void {
+  if (bytes.length < 22) throw new Error('INVALID_SPREADSHEET');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const minEocdOffset = Math.max(0, bytes.length - 22 - 0xffff);
+  let eocdOffset = -1;
+  for (let pos = bytes.length - 22; pos >= minEocdOffset; pos--) {
+    if (view.getUint32(pos, true) === ZIP_EOCD_SIG) {
+      const commentLen = view.getUint16(pos + 20, true);
+      if (pos + 22 + commentLen === bytes.length) {
+        eocdOffset = pos;
+        break;
+      }
+    }
+  }
+  if (eocdOffset < 0) throw new Error('INVALID_SPREADSHEET');
+
+  const cdSize = view.getUint32(eocdOffset + 12, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  if (cdSize === 0xffffffff || cdOffset === 0xffffffff) return;
+  const cdEnd = cdOffset + cdSize;
+  if (cdEnd > eocdOffset) throw new Error('INVALID_SPREADSHEET');
+
+  const seenLocalOffsets = new Set<number>();
+  let declaredBytes = 0;
+  let offset = cdOffset;
+  while (offset + 46 <= cdEnd && view.getUint32(offset, true) === ZIP_CD_SIG) {
+    const compressedSize = view.getUint32(offset + 20, true);
+    const uncompressedSize = view.getUint32(offset + 24, true);
+    const nameLen = view.getUint16(offset + 28, true);
+    const extraLen = view.getUint16(offset + 30, true);
+    const commentLen = view.getUint16(offset + 32, true);
+    const localHeaderOffset = view.getUint32(offset + 42, true);
+    const nameStart = offset + 46;
+    const next = nameStart + nameLen + extraLen + commentLen;
+    if (next > cdEnd) break;
+
+    const name = decoder.decode(bytes.subarray(nameStart, nameStart + nameLen));
+    if (isWantedXlsxEntry(name)) {
+      if (seenLocalOffsets.has(localHeaderOffset)) throw new Error('SPREADSHEET_TOO_LARGE');
+      seenLocalOffsets.add(localHeaderOffset);
+      declaredBytes += Math.max(compressedSize, uncompressedSize);
+      if (declaredBytes > MAX_UNZIPPED_BYTES) throw new Error('SPREADSHEET_TOO_LARGE');
+    }
+    offset = next;
+  }
+}
+
 /** Reads every worksheet of an .xlsx workbook (first `MAX_SHEETS`). Throws on a broken file. */
 export function readXlsx(bytes: Uint8Array): Sheet[] {
+  if (bytes.length === 0) throw new Error('INVALID_SPREADSHEET');
+  const decoder = new TextDecoder();
+  checkZipCentralDirectory(bytes, decoder);
+
+  const files = new Map<string, Uint8Array>();
+  const seenEntries = new Set<string>();
+  let acceptedWorksheets = 0;
+  let pendingEntries = 0;
   let inflated = 0;
-  const files = unzipSync(bytes, {
-    filter: (file) => {
-      const wanted =
-        file.name === 'xl/workbook.xml' ||
-        file.name === 'xl/_rels/workbook.xml.rels' ||
-        file.name === 'xl/sharedStrings.xml' ||
-        file.name === 'xl/styles.xml' ||
-        /^xl\/worksheets\/sheet\d+\.xml$/.test(file.name);
-      if (!wanted) return false;
-      inflated += file.originalSize;
-      if (inflated > MAX_UNZIPPED_BYTES) throw new Error('SPREADSHEET_TOO_LARGE');
-      return true;
-    },
+  let fatalError: Error | null = null;
+
+  const unzip = new Unzip((file) => {
+    if (fatalError) return;
+    if (!isWantedXlsxEntry(file.name)) return;
+
+    const remaining = MAX_UNZIPPED_BYTES - inflated;
+    if (
+      (file.size !== undefined && file.size > remaining) ||
+      (file.originalSize !== undefined && file.originalSize > remaining)
+    ) {
+      fatalError = new Error('SPREADSHEET_TOO_LARGE');
+      throw fatalError;
+    }
+
+    if (seenEntries.has(file.name)) {
+      fatalError = new Error('INVALID_SPREADSHEET');
+      throw fatalError;
+    }
+
+    if (WORKSHEET_ENTRY_RE.test(file.name)) {
+      if (acceptedWorksheets >= MAX_WORKSHEET_ENTRIES) return;
+      acceptedWorksheets += 1;
+    }
+    seenEntries.add(file.name);
+
+    const chunks: Uint8Array[] = [];
+    let entryBytes = 0;
+    let finished = false;
+    pendingEntries += 1;
+
+    file.ondata = (err, chunk, final) => {
+      if (err) {
+        fatalError ??= err instanceof Error ? err : new Error(String(err));
+        file.terminate();
+        throw fatalError;
+      }
+      if (fatalError) {
+        file.terminate();
+        throw fatalError;
+      }
+      if (chunk.length > 0) {
+        inflated += chunk.length;
+        if (inflated > MAX_UNZIPPED_BYTES) {
+          fatalError = new Error('SPREADSHEET_TOO_LARGE');
+          file.terminate();
+          throw fatalError;
+        }
+        chunks.push(chunk);
+        entryBytes += chunk.length;
+      }
+      if (final && !finished) {
+        finished = true;
+        pendingEntries -= 1;
+        files.set(file.name, concatChunks(chunks, entryBytes));
+      }
+    };
+
+    file.start();
   });
-  const text = (name: string) => (files[name] ? new TextDecoder().decode(files[name]) : undefined);
+  unzip.register(UnzipPassThrough);
+  unzip.register(UnzipInflate);
+
+  for (let offset = 0; offset < bytes.length; offset += UNZIP_CHUNK_BYTES) {
+    const end = Math.min(offset + UNZIP_CHUNK_BYTES, bytes.length);
+    unzip.push(bytes.subarray(offset, end), end === bytes.length);
+    if (fatalError) throw fatalError;
+  }
+
+  if (fatalError) throw fatalError;
+  if (pendingEntries > 0) throw new Error('INVALID_SPREADSHEET');
+
+  const text = (name: string) => {
+    const content = files.get(name);
+    return content ? decoder.decode(content) : undefined;
+  };
   const workbook = text('xl/workbook.xml');
   if (!workbook) throw new Error('INVALID_SPREADSHEET');
   const shared = [...(text('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map(
