@@ -117,4 +117,24 @@ describe('design tokens', () => {
       }
     }
   });
+
+  it('meets WCAG 2.2 SC 1.4.11 non-text contrast (3:1) for borderControl on UI surfaces', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const tokens = createTokens(mode);
+      const surfaces = [
+        ['background', tokens.background],
+        ['card', tokens.card],
+        ['popover', tokens.popover],
+        ['input', tokens.input],
+        ['surfaceSubtle', tokens.surfaceSubtle],
+      ] as const;
+
+      for (const [surfaceName, surfaceColor] of surfaces) {
+        expect(
+          contrastRatio(tokens.borderControl, surfaceColor, tokens.background),
+          `${mode} borderControl on ${surfaceName}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
 });

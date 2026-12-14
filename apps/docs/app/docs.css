@@ -15,6 +15,7 @@ html {
   --sidebar-width: 264px;
   --toc-width: 220px;
   --radius: 14px;
+  --docs-border-control: var(--finapp-border-control);
 }
 
 body {
@@ -132,7 +133,7 @@ pre {
   height: 36px;
   min-width: 36px;
   padding: 0 10px;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--docs-border-control);
   border-radius: 10px;
   background: var(--finapp-surface-subtle);
   color: inherit;
@@ -429,7 +430,7 @@ pre {
 
 .copy {
   padding: 3px 10px;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--docs-border-control);
   border-radius: 8px;
   background: transparent;
   color: inherit;
@@ -596,7 +597,7 @@ html[data-theme='dark'] .shiki span {
   align-items: center;
   height: 42px;
   padding: 0 18px;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--docs-border-control);
   border-radius: 12px;
   font-family: var(--font-brand);
   font-weight: 700;

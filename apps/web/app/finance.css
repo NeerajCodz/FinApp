@@ -2,6 +2,7 @@
   --finance-panel: var(--finapp-surface-raised);
   --finance-panel-raise: var(--finapp-surface-subtle);
   --finance-line: var(--finapp-border);
+  --finance-line-control: var(--finapp-border-control);
   --finance-muted: var(--finapp-foreground-muted);
   --finance-dim: var(--finapp-foreground-subtle);
   --finance-lime: var(--finapp-primary);
@@ -292,7 +293,7 @@
 .finance-secondary-action {
   min-height: 42px;
   margin-top: 17px;
-  border-color: var(--finance-line);
+  border-color: var(--finance-line-control);
   background: transparent;
   color: var(--finance-text);
 }

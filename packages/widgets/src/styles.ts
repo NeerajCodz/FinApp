@@ -1,4 +1,5 @@
 import { SERIES_DARK, SERIES_LIGHT, neutralColor } from '@finapp/ui/charts/core';
+import { darkTokens, lightTokens } from '@finapp/ui/tokens';
 
 const seriesVars = (palette: readonly string[]) =>
   palette.map((value, index) => `--s${index + 1}: ${value};`).join(' ');
@@ -6,7 +7,7 @@ const seriesVars = (palette: readonly string[]) =>
 const LIGHT = `
   color-scheme: light;
   --bg: #ffffff; --panel: #f5f5f1; --panel2: #ecece6; --surface: var(--bg);
-  --line: rgba(0, 0, 0, 0.1); --grid: rgba(0, 0, 0, 0.08); --track: rgba(0, 0, 0, 0.07);
+  --line: rgba(0, 0, 0, 0.1); --line-control: ${lightTokens.borderControl}; --grid: rgba(0, 0, 0, 0.08); --track: rgba(0, 0, 0, 0.07);
   --text: #0b0b0b; --muted: #5f5f5a;
   --accent: #3f6b00; --accent-ink: #ffffff; --accent-soft: rgba(63, 107, 0, 0.1); --volt: #b7ff4a;
   --income: #187f43; --expense: #c93f43; --warn: #8a6400;
@@ -16,7 +17,7 @@ const LIGHT = `
 const DARK = `
   color-scheme: dark;
   --bg: #0b0b0b; --panel: #151515; --panel2: #1e1e1e; --surface: var(--bg);
-  --line: rgba(255, 255, 255, 0.1); --grid: rgba(255, 255, 255, 0.08); --track: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.1); --line-control: ${darkTokens.borderControl}; --grid: rgba(255, 255, 255, 0.08); --track: rgba(255, 255, 255, 0.08);
   --text: #f4f4f0; --muted: #a3a39d;
   --accent: #b7ff4a; --accent-ink: #0b0b0b; --accent-soft: rgba(183, 255, 74, 0.12); --volt: #b7ff4a;
   --income: #4ed37a; --expense: #ff6868; --warn: #f5c84b;
@@ -166,17 +167,17 @@ h2 { font-size: 17px; } h3 { font-size: 13px; color: var(--muted); font-weight: 
 .rcpt-t { padding-top: 10px; border-top: 1px dashed var(--line); }
 .rcpt-t .strong { font-weight: 700; font-size: 15px; }
 .rcpt-f { text-align: center; }
-.sw { width: 34px; height: 20px; border-radius: 999px; background: var(--track); position: relative; flex: none; border: 1px solid var(--line); }
+.sw { width: 34px; height: 20px; border-radius: 999px; background: var(--track); position: relative; flex: none; border: 1px solid var(--line-control); }
 .sw i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
 .sw.on { background: var(--accent); } .sw.on i { left: 16px; background: var(--accent-ink); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.btn { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-weight: 550; font-size: 13px; }
+.btn { border: 1px solid var(--line-control); background: transparent; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-weight: 550; font-size: 13px; }
 .btn:hover { border-color: var(--accent); }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .btn:disabled { opacity: 0.55; cursor: progress; }
 .btn:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
-.field input, .field select { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 14px; color: var(--text); }
+.field input, .field select { background: var(--bg); border: 1px solid var(--line-control); border-radius: 10px; padding: 8px 10px; font-size: 14px; color: var(--text); }
 .choice { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .choice:last-child { border-bottom: 0; }
 .choice input { accent-color: var(--accent); }
