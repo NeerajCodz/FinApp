@@ -8,7 +8,7 @@
  * uploaded to Convex storage and linked with `transactions.attachments.attach`, which is
  * idempotent by storage id, so retries after a crash are safe.
  */
-import * as FileSystem from 'expo-file-system/legacy';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import type { ConvexReactClient } from 'convex/react';
@@ -113,8 +113,8 @@ type QueueEntry = PickedAttachment & {
   createdAt: number;
 };
 
-const dir = `${FileSystem.documentDirectory ?? ''}pending-attachments/`;
-const queuePath = `${dir}queue.json`;
+const attachmentsDir = () => new Directory(Paths.document, 'pending-attachments');
+const queueFile = () => new File(attachmentsDir(), 'queue.json');
 let queue: QueueEntry[] | null = null;
 let flushing: Promise<void> | null = null;
 const started = new Map<string, () => void>();
@@ -122,10 +122,8 @@ const started = new Map<string, () => void>();
 async function load(): Promise<QueueEntry[]> {
   if (queue) return queue;
   try {
-    const info = await FileSystem.getInfoAsync(queuePath);
-    queue = info.exists
-      ? (JSON.parse(await FileSystem.readAsStringAsync(queuePath)) as QueueEntry[])
-      : [];
+    const file = queueFile();
+    queue = file.exists ? (JSON.parse(await file.text()) as QueueEntry[]) : [];
   } catch {
     queue = [];
   }
@@ -133,13 +131,22 @@ async function load(): Promise<QueueEntry[]> {
 }
 
 async function save(): Promise<void> {
-  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
-  await FileSystem.writeAsStringAsync(queuePath, JSON.stringify(queue ?? []));
+  try {
+    attachmentsDir().create({ intermediates: true, idempotent: true });
+  } catch {
+    // Directory may already exist or fail creation before write.
+  }
+  queueFile().write(JSON.stringify(queue ?? []));
 }
 
 async function drop(entry: QueueEntry): Promise<void> {
   queue = (queue ?? []).filter((item) => item.key !== entry.key);
-  await FileSystem.deleteAsync(entry.uri, { idempotent: true }).catch(() => undefined);
+  try {
+    const file = new File(entry.uri);
+    if (file.exists) file.delete();
+  } catch {
+    // Ignore missing or already-removed attachment files.
+  }
 }
 
 /** Queues picked files for a transaction and starts uploading them. */
@@ -151,11 +158,16 @@ export async function queueAttachments(
 ): Promise<void> {
   if (!files.length) return;
   const entries = await load();
-  await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => undefined);
+  const dir = attachmentsDir();
+  try {
+    dir.create({ intermediates: true, idempotent: true });
+  } catch {
+    // Directory may already exist.
+  }
   for (const file of files) {
-    const uri = `${dir}${file.key}`;
-    await FileSystem.copyAsync({ from: file.uri, to: uri });
-    entries.push({ ...file, uri, userId, ...target, createdAt: Date.now() });
+    const destination = new File(dir, file.key);
+    await new File(file.uri).copy(destination);
+    entries.push({ ...file, uri: destination.uri, userId, ...target, createdAt: Date.now() });
   }
   await save();
   startAttachmentSync(client, userId);
