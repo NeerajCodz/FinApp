@@ -658,8 +658,6 @@ export default defineSchema({
     .index('by_from_user', ['fromUserId'])
     .index('by_to_user', ['toUserId'])
     .index('by_group_occurredAt', ['groupId', 'occurredAt'])
-    .index('by_from_user_occurredAt', ['fromUserId', 'occurredAt'])
-    .index('by_to_user_occurredAt', ['toUserId', 'occurredAt'])
     .index('by_clientId', ['clientId']),
   budgets: defineTable({
     ownerId: v.id('users'),
