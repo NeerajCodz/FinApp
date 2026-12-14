@@ -1,4 +1,9 @@
+import type { Metadata } from 'next';
 import { ListDetailScreen } from '@/components/finance/lists/ListScreens';
+
+export const metadata: Metadata = {
+  title: 'List details',
+};
 
 export default async function ListPage({
   params,
