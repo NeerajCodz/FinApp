@@ -91,6 +91,8 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
     heading,
     blocked,
     blockedMessage,
+    blockedAction,
+    blockedIsAlert,
     groupReady,
     selectedGroup,
     category,
@@ -108,9 +110,13 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
     attachments,
     submitDisabled,
     submitLabel,
+    showValidationError,
+    showTypeSwitch,
+    showNoGroupsNotice,
+    autoFocusAmount,
+    amountTotalLabel,
     sheet,
     setSheet,
-    tried,
     toggleExtra,
     submit,
   } = vm;
@@ -119,17 +125,9 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
     return (
       <QuickFormLayout
         header={<QuickFormHeader title={heading} onClose={p.onBack} />}
-        footer={
-          !p.signedIn && p.onSignIn ? (
-            <PrimaryAction label="Sign in" onPress={p.onSignIn} />
-          ) : p.dataError && p.onRetry ? (
-            <PrimaryAction label="Retry" onPress={p.onRetry} />
-          ) : (
-            <PrimaryAction label="Close" onPress={p.onBack} />
-          )
-        }
+        footer={<PrimaryAction label={blockedAction.label} onPress={blockedAction.onPress} />}
       >
-        <Text accessibilityRole={p.loading ? undefined : 'alert'}>{blockedMessage}</Text>
+        <Text accessibilityRole={blockedIsAlert ? 'alert' : undefined}>{blockedMessage}</Text>
       </QuickFormLayout>
     );
   }
@@ -147,7 +145,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         </Text>
       ) : null}
       {p.error ? <InlineError text={p.error} /> : null}
-      {tried && groupReady && c.validation && !p.error ? <InlineError text={c.validation} /> : null}
+      {showValidationError ? <InlineError text={c.validation} /> : null}
       <PrimaryAction label={submitLabel} disabled={submitDisabled} onPress={submit} />
     </View>
   );
@@ -158,7 +156,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         header={<QuickFormHeader title={heading} onClose={p.onBack} />}
         footer={footer}
       >
-        {p.onSwitchType && p.mode !== 'edit' ? (
+        {showTypeSwitch ? (
           <TypeSegment
             value="split"
             types={['expense', 'income', 'transfer', 'split']}
@@ -170,7 +168,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         ) : null}
         {p.receiptScan ? <View style={{ flexDirection: 'row' }}>{p.receiptScan}</View> : null}
         {p.review ? <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} /> : null}
-        {!p.fixedGroupId && !p.groups.length ? (
+        {showNoGroupsNotice ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Text style={{ flex: 1, color: tokens.foregroundMuted }}>No groups yet.</Text>
             {p.onCreateGroup ? (
@@ -184,13 +182,11 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           currency={p.currency}
           value={c.amount}
           onChangeText={(value) => c.set('amount', value)}
-          autoFocus={p.mode !== 'edit' && !c.amount}
+          autoFocus={autoFocusAmount}
           disabled={p.saving}
           flagged={flagged('amount') || flagged('currency')}
           error={err('amount')}
-          total={
-            c.itemize ? formatMinorSafe(c.draft.totalMinor ?? 0n, p.currency || 'INR') : undefined
-          }
+          total={amountTotalLabel}
         />
         <View style={{ gap: 4 }}>
           <Input
@@ -287,7 +283,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
               icon={icon(Wallet)}
               value={account?.name}
               placeholder="Account"
-              invalid={groupReady && (!p.accounts.length || (tried && !account))}
+              invalid={groupReady && (!p.accounts.length || (vm.tried && !account))}
               disabled={!groupReady}
               onPress={() => setSheet('account')}
             />
