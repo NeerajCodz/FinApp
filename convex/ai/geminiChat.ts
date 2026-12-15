@@ -186,6 +186,9 @@ export async function streamChat(options: ChatStreamOptions): Promise<ChatStream
       });
     } catch (cause) {
       clearTimeout(timer);
+      if (cause instanceof Error && cause.message === 'INVALID_BASE_URL') {
+        throw aiError('AI_UNAVAILABLE');
+      }
       lastFailure = controller.signal.aborted ? 'timeout' : 'unavailable';
       console.warn('[ai] Gemini stream failed', model, lastFailure, String(cause));
       if (wait) await sleep(backoff(attempt, null));

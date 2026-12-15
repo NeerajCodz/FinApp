@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
-const webOnboarding = readFileSync(resolve(repoRoot, 'apps/web/app/onboarding/page.tsx'), 'utf8');
+const webOnboarding = readFileSync(resolve(repoRoot, 'apps/web/app/onboarding/screen.tsx'), 'utf8');
 const mobileOnboarding = readFileSync(
   resolve(repoRoot, 'apps/mobile/app/(auth)/onboarding.tsx'),
   'utf8',
