@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api } from '../../convex/_generated/api';
+import type { QueryCtx } from '../../convex/_generated/server';
 import schema from '../../convex/schema';
+import { search as searchUsersQuery } from '../../convex/users/queries';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
 
@@ -63,6 +65,244 @@ describe('privacy preferences', () => {
     await bob.mutation(api.security.updatePrivacy, { discoverable: false });
     expect(await alice().query(api.users.queries.search, { query: 'bob' })).toEqual([]);
     expect((await alice().query(api.users.queries.search, { query: 'bobby' })).length).toBe(1);
+  });
+
+  it('continues people search past more than 20 hidden and deleted accounts and returns empty for suspended callers', async () => {
+    const { t, ids, alice, bob } = await fixture();
+    await bob.mutation(api.security.updatePrivacy, { discoverable: false });
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < 25; index++) {
+        const username = `bo_hidden_${String(index).padStart(2, '0')}`;
+        const userId = await ctx.db.insert('users', {
+          email: `${username}@example.com`,
+          username,
+          displayName: username,
+          emailVerificationTime: now,
+        });
+        await ctx.db.insert('userSettings', {
+          userId,
+          currency: 'USD',
+          timezone: 'UTC',
+          firstDayOfWeek: 1,
+          financialMonthStart: 1,
+          language: 'en',
+          appearance: 'system',
+          notificationPreferences: {},
+          appLockPreferences: {},
+          updatedAt: now,
+          discoverable: false,
+        });
+      }
+      await ctx.db.insert('users', {
+        email: 'bo_deleted@example.com',
+        username: 'bo_deleted',
+        displayName: 'Deleted User',
+        emailVerificationTime: now,
+        deletedAt: now,
+      });
+      await ctx.db.insert('users', {
+        email: 'bo_visible@example.com',
+        username: 'bo_visible',
+        displayName: 'Visible User',
+        emailVerificationTime: now,
+      });
+    });
+
+    const results = await alice().query(api.users.queries.search, { query: 'bo' });
+    expect(results.map((person) => person.username)).toEqual(['bo_visible']);
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert('accountRestrictions', {
+        userId: ids.aliceId,
+        kind: 'suspension',
+        reason: 'test-suspension',
+        createdBy: ids.bobId,
+        createdAt: Date.now(),
+      });
+    });
+    expect(await alice().query(api.users.queries.search, { query: 'bo' })).toEqual([]);
+  });
+
+  it('uses the by_username index without full-table scans and batches privacyFor lookups in parallel', async () => {
+    const { t, ids } = await fixture();
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < 25; index++) {
+        const username = `indexed_${String(index).padStart(2, '0')}`;
+        const userId = await ctx.db.insert('users', {
+          email: `${username}@example.com`,
+          username,
+          displayName: username,
+          emailVerificationTime: now,
+        });
+        await ctx.db.insert('userSettings', {
+          userId,
+          currency: 'USD',
+          timezone: 'UTC',
+          firstDayOfWeek: 1,
+          financialMonthStart: 1,
+          language: 'en',
+          appearance: 'system',
+          notificationPreferences: {},
+          appLockPreferences: {},
+          updatedAt: now,
+          discoverable: true,
+        });
+      }
+      const hiddenExactId = await ctx.db.insert('users', {
+        email: 'hidden_exact@example.com',
+        username: 'hidden_exact',
+        displayName: 'Hidden Exact',
+        emailVerificationTime: now,
+      });
+      await ctx.db.insert('userSettings', {
+        userId: hiddenExactId,
+        currency: 'USD',
+        timezone: 'UTC',
+        firstDayOfWeek: 1,
+        financialMonthStart: 1,
+        language: 'en',
+        appearance: 'system',
+        notificationPreferences: {},
+        appLockPreferences: {},
+        updatedAt: now,
+        discoverable: false,
+      });
+      for (let index = 0; index < 200; index++) {
+        const username = `zzz_other_${String(index).padStart(3, '0')}`;
+        await ctx.db.insert('users', {
+          email: `${username}@example.com`,
+          username,
+          displayName: username,
+          emailVerificationTime: now,
+        });
+      }
+    });
+
+    const runInstrumented = async (queryText: string) => {
+      const metrics = {
+        fullTableScans: 0,
+        usersDocsRead: 0,
+        userSettingsDocsRead: 0,
+        privacyWaves: 0,
+        inFlightPrivacy: 0,
+        maxConcurrentPrivacy: 0,
+      };
+      const wrapQuery = (builder: object, table: string, indexed: boolean): object =>
+        new Proxy(builder, {
+          get(target, prop, receiver) {
+            const value = Reflect.get(target, prop, receiver) as unknown;
+            if (prop === 'withIndex') {
+              return (...args: unknown[]) =>
+                wrapQuery((value as (...a: unknown[]) => object).apply(target, args), table, true);
+            }
+            if (prop === 'filter' || prop === 'order') {
+              return (...args: unknown[]) =>
+                wrapQuery(
+                  (value as (...a: unknown[]) => object).apply(target, args),
+                  table,
+                  indexed,
+                );
+            }
+            if (prop === 'collect') {
+              return async (...args: unknown[]) => {
+                if (!indexed && table === 'users') metrics.fullTableScans += 1;
+                const rows = await (value as (...a: unknown[]) => Promise<unknown[]>).apply(
+                  target,
+                  args,
+                );
+                if (table === 'users') metrics.usersDocsRead += rows.length;
+                if (table === 'userSettings') metrics.userSettingsDocsRead += rows.length;
+                return rows;
+              };
+            }
+            if (prop === 'unique' || prop === 'first') {
+              return async (...args: unknown[]) => {
+                const isPrivacy = table === 'userSettings';
+                if (isPrivacy) {
+                  if (metrics.inFlightPrivacy === 0) metrics.privacyWaves += 1;
+                  metrics.inFlightPrivacy += 1;
+                  metrics.maxConcurrentPrivacy = Math.max(
+                    metrics.maxConcurrentPrivacy,
+                    metrics.inFlightPrivacy,
+                  );
+                }
+                try {
+                  const row = await (value as (...a: unknown[]) => Promise<unknown>).apply(
+                    target,
+                    args,
+                  );
+                  if (row) {
+                    if (table === 'users') metrics.usersDocsRead += 1;
+                    if (table === 'userSettings') metrics.userSettingsDocsRead += 1;
+                  }
+                  return row;
+                } finally {
+                  if (isPrivacy) metrics.inFlightPrivacy -= 1;
+                }
+              };
+            }
+            if (prop === Symbol.asyncIterator) {
+              return () => {
+                if (!indexed && table === 'users') metrics.fullTableScans += 1;
+                const iter = (value as () => AsyncIterator<unknown>).apply(target);
+                return {
+                  async next() {
+                    const step = await iter.next();
+                    if (!step.done && table === 'users') metrics.usersDocsRead += 1;
+                    return step;
+                  },
+                  return: iter.return ? () => iter.return!() : undefined,
+                };
+              };
+            }
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+
+      const handler = (
+        searchUsersQuery as unknown as {
+          _handler: (
+            ctx: QueryCtx,
+            args: { query: string },
+          ) => Promise<Array<{ username?: string }>>;
+        }
+      )._handler;
+
+      const results = await t
+        .withIdentity({ subject: `${ids.aliceId}|${ids.laptop}` })
+        .run(async (ctx) => {
+          const wrappedDb = new Proxy(ctx.db, {
+            get(target, prop, receiver) {
+              const value = Reflect.get(target, prop, receiver) as unknown;
+              if (prop === 'query') {
+                return (table: string) =>
+                  wrapQuery((value as (t: string) => object).call(target, table), table, false);
+              }
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          });
+          return handler({ ...ctx, db: wrappedDb } as unknown as QueryCtx, { query: queryText });
+        });
+
+      return { results, metrics };
+    };
+
+    const prefixRun = await runInstrumented('indexed_');
+    expect(prefixRun.results).toHaveLength(20);
+    expect(prefixRun.metrics.fullTableScans).toBe(0);
+    expect(prefixRun.metrics.usersDocsRead).toBe(20);
+    expect(prefixRun.metrics.userSettingsDocsRead).toBe(20);
+    expect(prefixRun.metrics.privacyWaves).toBe(1);
+    expect(prefixRun.metrics.maxConcurrentPrivacy).toBe(20);
+
+    const exactRun = await runInstrumented('hidden_exact');
+    expect(exactRun.results.map((person) => person.username)).toEqual(['hidden_exact']);
+    expect(exactRun.metrics.fullTableScans).toBe(0);
+    expect(exactRun.metrics.usersDocsRead).toBe(1);
+    expect(exactRun.metrics.userSettingsDocsRead).toBe(0);
+    expect(exactRun.metrics.privacyWaves).toBe(0);
   });
   it('applies discoverability to group profile suggestions but allows an exact username', async () => {
     const { alice, bob } = await fixture();

@@ -253,4 +253,54 @@ describe('social discovery and relationship summaries', () => {
       ).page,
     ).toEqual([]);
   });
+
+  it('bounds people search to 20 sorted matches, normalizes @ prefixes, excludes caller and deleted users, and returns exact profile fields', async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await t.run(async (ctx) => {
+      const viewer = await createUser(ctx, 'match_viewer');
+      await createUser(ctx, 'match_00', { deleted: true });
+      await createUser(ctx, 'unrelated');
+      const featured = await ctx.db.insert('users', {
+        username: 'match_01',
+        displayName: 'Featured Match',
+        email: 'match_01@example.com',
+        emailVerificationTime: 1,
+        gender: 'female',
+        avatarId: 'avatar_01',
+        image: 'https://images.example.test/match_01.png',
+      });
+      for (let i = 2; i <= 25; i++) {
+        await createUser(ctx, `match_${String(i).padStart(2, '0')}`);
+      }
+      return { viewer, featured };
+    });
+    const viewer = t.withIdentity({ subject: `${fixture.viewer}|session` });
+
+    const results = await viewer.query(api.users.queries.search, { query: '  @MATCH_  ' });
+
+    expect(results).toHaveLength(20);
+    expect(results.map((person) => person.username)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `match_${String(i + 1).padStart(2, '0')}`),
+    );
+    expect(results[0]).toEqual({
+      id: fixture.featured,
+      displayName: 'Featured Match',
+      username: 'match_01',
+      gender: 'female',
+      avatarId: 'avatar_01',
+      avatarUrl: 'https://images.example.test/match_01.png',
+    });
+    expect(Object.keys(results[0]!).sort()).toEqual([
+      'avatarId',
+      'avatarUrl',
+      'displayName',
+      'gender',
+      'id',
+      'username',
+    ]);
+    expect(results.some((person) => person.username === 'match_viewer')).toBe(false);
+    expect(results.some((person) => person.username === 'match_00')).toBe(false);
+    expect(await viewer.query(api.users.queries.search, { query: '   @@@  ' })).toEqual([]);
+    expect(await t.query(api.users.queries.search, { query: 'match_' })).toEqual([]);
+  });
 });
