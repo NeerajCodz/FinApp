@@ -14,6 +14,10 @@ const { useConvex, useConvexAuth, useConvexConnectionState, useQuery, repoMocks 
     const coverageCalls: { userId: string; scope: string; startAt: number; endAt: number }[] = [];
     const applyChangesCalls: { userId: string; cursor: string }[] = [];
     const markBootstrapCalls: string[] = [];
+    const upsertBatches: {
+      userId: string;
+      pages: readonly { entityType: string; records: readonly Record<string, unknown>[] }[];
+    }[] = [];
 
     return {
       useConvex: vi.fn(),
@@ -28,6 +32,7 @@ const { useConvex, useConvexAuth, useConvexConnectionState, useQuery, repoMocks 
         coverageCalls,
         applyChangesCalls,
         markBootstrapCalls,
+        upsertBatches,
         reset() {
           groupsByUser.clear();
           bootstrapDone.clear();
@@ -36,6 +41,7 @@ const { useConvex, useConvexAuth, useConvexConnectionState, useQuery, repoMocks 
           coverageCalls.length = 0;
           applyChangesCalls.length = 0;
           markBootstrapCalls.length = 0;
+          upsertBatches.length = 0;
         },
       },
     };
@@ -150,6 +156,25 @@ vi.mock('@/local/repository', () => ({
     repoMocks.syncWindow.set(userId, days);
   }),
   subscribeLocalData: vi.fn(() => () => {}),
+  upsertCloudPages: vi.fn(
+    async (
+      userId: string,
+      pages: readonly { entityType: string; records: readonly Record<string, unknown>[] }[],
+    ) => {
+      repoMocks.upsertBatches.push({ userId, pages });
+      for (const { entityType, records } of pages) {
+        if (entityType === 'group' && records.length > 0) {
+          const existing = repoMocks.groupsByUser.get(userId) ?? [];
+          const byId = new Map(existing.map((item) => [String(item._id ?? item.id), item]));
+          for (const record of records) {
+            byId.set(String(record._id ?? record.id), record);
+          }
+          repoMocks.groupsByUser.set(userId, [...byId.values()]);
+        }
+      }
+      return true;
+    },
+  ),
   upsertCloudPage: vi.fn(
     async (userId: string, entity: string, records: Record<string, unknown>[]) => {
       if (entity === 'group') {
@@ -525,5 +550,146 @@ describe('LocalSyncProvider bounded parallel sync', () => {
     expect(peakInFlight).toBeLessThanOrEqual(6);
     expect(repoMocks.coverageCalls.map((call) => call.scope)).toContain('transactions');
     expect(repoMocks.coverageCalls.map((call) => call.scope)).toContain('group:win-group-4');
+  });
+
+  it('batches multi-entity bootstrap, transaction, and group range pages into one upsertCloudPages call per page', async () => {
+    const userId = 'mobile-user-batch-verify';
+    const { upsertCloudPage } = await import('@/local/repository');
+    vi.mocked(upsertCloudPage).mockClear();
+
+    const groupRecord = { _id: 'batch-group-1', name: 'Batch Group', updatedAt: 10 };
+    const fullRelated = {
+      accounts: [{ _id: 'proj-acc', ownerId: userId, name: 'Projected' }],
+      categories: [{ _id: 'cat-1', ownerId: userId, name: 'Food', updatedAt: 10 }],
+      groups: [groupRecord],
+      payers: [{ transactionId: 'tx-1', memberId: userId, amountMinor: 500n }],
+      participants: [{ transactionId: 'tx-1', memberId: userId, shareMinor: 500n }],
+      tags: [{ transactionId: 'tx-1', tag: 'lunch' }],
+      receipts: [{ _id: 'rec-1', transactionId: 'tx-1', updatedAt: 10 }],
+    };
+
+    const sync = renderMobileSync(userId, async (name, args) => {
+      if (name === 'sync/queries:bootstrapIdentity') {
+        return {
+          profile: { _id: userId, displayName: 'Batch User' },
+          settings: { _id: 'settings-1', userId, theme: 'light' },
+        };
+      }
+      if (name === 'sync/queries:bootstrapSection') {
+        if (args.section === 'accounts') {
+          return {
+            section: 'accounts',
+            page: [{ _id: 'acc-1', ownerId: userId, name: 'Checking', updatedAt: 10 }],
+            related: [{ accountId: 'acc-1', memberId: userId, role: 'owner' }],
+            isDone: true,
+            continueCursor: '',
+          };
+        }
+        if (args.section === 'groupMemberships') {
+          return {
+            section: 'groupMemberships',
+            page: [],
+            related: {
+              groups: [groupRecord],
+              members: [{ groupId: 'batch-group-1', memberId: userId, role: 'owner' }],
+              invites: [{ _id: 'inv-1', groupId: 'batch-group-1', updatedAt: 10 }],
+              expenses: [{ _id: 'g-tx-1', groupId: 'batch-group-1', updatedAt: 10 }],
+              settlements: [{ _id: 'set-1', groupId: 'batch-group-1', updatedAt: 10 }],
+            },
+            isDone: true,
+            continueCursor: '',
+          };
+        }
+        return {
+          section: args.section,
+          page: [],
+          related: [],
+          isDone: true,
+          continueCursor: '',
+        };
+      }
+      if (name === 'sync/queries:bootstrapTransactions') {
+        return {
+          page: [{ _id: 'tx-1', title: 'Lunch', amountMinor: 500n, occurredAt: 10, updatedAt: 10 }],
+          related: fullRelated,
+          isDone: true,
+          continueCursor: '',
+        };
+      }
+      if (name === 'sync/queries:groupTransactionRange') {
+        return {
+          group: groupRecord,
+          groupMembers: [{ groupId: 'batch-group-1', memberId: userId, role: 'owner' }],
+          transactions: {
+            page: [
+              {
+                _id: 'g-tx-2',
+                groupId: 'batch-group-1',
+                title: 'Dinner',
+                amountMinor: 1000n,
+                occurredAt: 20,
+                updatedAt: 20,
+              },
+            ],
+            isDone: true,
+            continueCursor: '',
+          },
+          related: fullRelated,
+        };
+      }
+      if (name === 'sync/queries:groupSettlementRange') {
+        return {
+          group: groupRecord,
+          groupMembers: [{ groupId: 'batch-group-1', memberId: userId, role: 'owner' }],
+          settlements: {
+            page: [{ _id: 'set-2', groupId: 'batch-group-1', amountMinor: 500n, updatedAt: 20 }],
+            isDone: true,
+            continueCursor: '',
+          },
+        };
+      }
+      if (name === 'sync/queries:changes') {
+        return { page: [], isDone: true, continueCursor: '', latestRevision: 1n };
+      }
+      throw new Error(`UNEXPECTED_QUERY:${name}`);
+    });
+
+    await sync.retryNow();
+
+    expect(upsertCloudPage).not.toHaveBeenCalled();
+
+    const batchSlices = repoMocks.upsertBatches.map((call) =>
+      call.pages.filter((page) => page.records.length > 0).map((page) => page.entityType),
+    );
+    expect(batchSlices).toContainEqual(['profile', 'settings']);
+    expect(batchSlices).toContainEqual(['account', 'accountMember']);
+    expect(batchSlices).toContainEqual([
+      'group',
+      'groupMember',
+      'groupInvite',
+      'transaction',
+      'settlement',
+    ]);
+    expect(batchSlices).toContainEqual([
+      'transaction',
+      'category',
+      'group',
+      'expensePayer',
+      'expenseParticipant',
+      'transactionTag',
+      'receiptMetadata',
+    ]);
+    expect(batchSlices).toContainEqual([
+      'group',
+      'groupMember',
+      'transaction',
+      'category',
+      'group',
+      'expensePayer',
+      'expenseParticipant',
+      'transactionTag',
+      'receiptMetadata',
+    ]);
+    expect(batchSlices).toContainEqual(['group', 'groupMember', 'settlement']);
   });
 });

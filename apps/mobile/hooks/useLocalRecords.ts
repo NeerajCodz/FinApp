@@ -5,10 +5,18 @@ import {
   readTransactionRange,
   recordCoverage,
   subscribeLocalData,
-  upsertCloudPage,
+  upsertCloudPages,
   readGroupRange,
 } from '@/local/repository';
-import type { LocalEntity, LocalRecord } from '@/local/repository';
+import type { CloudPageBatchItem, LocalEntity, LocalRecord } from '@/local/repository';
+
+function toCloudPageBatch(
+  records: Partial<Record<LocalEntity, readonly LocalRecord[]>>,
+): CloudPageBatchItem[] {
+  return (Object.entries(records) as [LocalEntity, readonly LocalRecord[] | undefined][]).flatMap(
+    ([entityType, items]) => (items?.length ? [{ entityType, records: items }] : []),
+  );
+}
 
 export function useLocalRecords<T extends LocalRecord>(userId: string | null, type: LocalEntity) {
   const [state, setState] = useState<{ userId: string; data?: T[]; error?: Error } | null>(null);
@@ -129,12 +137,7 @@ export function useLocalTransactionRange<T extends LocalRecord>(
           let cursor: string | null = null;
           while (true) {
             const page = await fetchPage({ startAt, endAt, cursor });
-            for (const [entity, records] of Object.entries(page.records) as [
-              LocalEntity,
-              readonly LocalRecord[],
-            ][]) {
-              if (records.length) await upsertCloudPage(userId, entity, records);
-            }
+            await upsertCloudPages(userId, toCloudPageBatch(page.records));
             if (page.isDone) break;
             if (page.cursor === null || page.cursor === cursor)
               throw new Error('INVALID_SYNC_CURSOR');
@@ -292,11 +295,7 @@ export function useLocalGroupRange<T extends LocalRecord>(
               transactionCursor,
               settlementCursor,
             });
-            for (const [entity, records] of Object.entries(page.records) as [
-              LocalEntity,
-              readonly LocalRecord[],
-            ][])
-              if (records.length) await upsertCloudPage(userId, entity, records);
+            await upsertCloudPages(userId, toCloudPageBatch(page.records));
             transactionsDone = page.transactionsDone;
             settlementsDone = page.settlementsDone;
             if (!transactionsDone) {

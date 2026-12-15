@@ -10,6 +10,7 @@ import type { GroupSettlementRangeResult, GroupTransactionRangeResult } from '@c
 import { useConvex, useConvexAuth, useConvexConnectionState, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import type {
+  CloudPageBatchItem,
   LocalConflict,
   LocalEntity,
   LocalRecord,
@@ -34,7 +35,7 @@ import {
   readConflicts,
   setSyncWindow as persistSyncWindow,
   subscribeLocalData,
-  upsertCloudPage,
+  upsertCloudPages,
   readLocal,
   getMappedCloudId,
   retryFailedEntry,
@@ -154,12 +155,30 @@ function decodePayload(value: string): Record<string, unknown> {
   return deserializeLocalValue<Record<string, unknown>>(value);
 }
 
-async function upsert(
+function transactionPageBatch(
   userId: string,
-  entity: LocalEntity,
-  records: readonly LocalRecord[] | undefined,
-): Promise<void> {
-  if (records?.length) await upsertCloudPage(userId, entity, records);
+  page: {
+    page: readonly LocalRecord[];
+    related: {
+      accounts: readonly LocalRecord[];
+      categories: readonly LocalRecord[];
+      groups: readonly LocalRecord[];
+      payers: readonly LocalRecord[];
+      participants: readonly LocalRecord[];
+      tags: readonly LocalRecord[];
+      receipts: readonly LocalRecord[];
+    };
+  },
+): CloudPageBatchItem[] {
+  return [
+    { entityType: 'transaction', records: page.page },
+    ...(
+      Object.entries(transactionRelatedRecords(userId, page.related)) as [
+        LocalEntity,
+        readonly LocalRecord[],
+      ][]
+    ).map(([entityType, records]) => ({ entityType, records })),
+  ];
 }
 
 async function persistTransactionPage(
@@ -177,12 +196,7 @@ async function persistTransactionPage(
     };
   },
 ): Promise<void> {
-  await upsert(userId, 'transaction', page.page);
-  for (const [entity, records] of Object.entries(
-    transactionRelatedRecords(userId, page.related),
-  ) as [LocalEntity, readonly LocalRecord[]][]) {
-    await upsert(userId, entity, records);
-  }
+  await upsertCloudPages(userId, transactionPageBatch(userId, page));
 }
 
 async function sendMutation(
@@ -718,12 +732,14 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
               paginationOpts: { numItems: 100, cursor: transactionCursor },
             },
           );
-          await upsert(targetUserId, 'group', page.group ? [page.group] : []);
-          await upsert(targetUserId, 'groupMember', page.groupMembers);
-          await persistTransactionPage(targetUserId, {
-            page: page.transactions.page as LocalRecord[],
-            related: page.related,
-          });
+          await upsertCloudPages(targetUserId, [
+            ...(page.group ? [{ entityType: 'group' as const, records: [page.group] }] : []),
+            { entityType: 'groupMember', records: page.groupMembers },
+            ...transactionPageBatch(targetUserId, {
+              page: page.transactions.page as LocalRecord[],
+              related: page.related,
+            }),
+          ]);
           if (page.transactions.isDone) break;
           if (
             !page.transactions.continueCursor ||
@@ -746,9 +762,11 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
               paginationOpts: { numItems: 100, cursor: settlementCursor },
             },
           );
-          await upsert(targetUserId, 'group', page.group ? [page.group] : []);
-          await upsert(targetUserId, 'groupMember', page.groupMembers);
-          await upsert(targetUserId, 'settlement', page.settlements.page);
+          await upsertCloudPages(targetUserId, [
+            ...(page.group ? [{ entityType: 'group' as const, records: [page.group] }] : []),
+            { entityType: 'groupMember', records: page.groupMembers },
+            { entityType: 'settlement', records: page.settlements.page },
+          ]);
           if (page.settlements.isDone) break;
           if (
             !page.settlements.continueCursor ||
@@ -816,9 +834,12 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       const tasks: (() => Promise<void>)[] = [
         async () => {
           const identity = await convex.query(api.sync.queries.bootstrapIdentity, {});
-          await upsertCloudPage(targetUserId, 'profile', [identity.profile as LocalRecord]);
-          if (identity.settings)
-            await upsertCloudPage(targetUserId, 'settings', [identity.settings as LocalRecord]);
+          await upsertCloudPages(targetUserId, [
+            { entityType: 'profile', records: [identity.profile as LocalRecord] },
+            ...(identity.settings
+              ? [{ entityType: 'settings' as const, records: [identity.settings as LocalRecord] }]
+              : []),
+          ]);
         },
         ...extraTasks,
         ...bootstrapSections.map((section) => async () => {
@@ -831,11 +852,13 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
                 paginationOpts: { numItems: 100, cursor },
               },
             );
+            const batch: CloudPageBatchItem[] = [];
             const primaryType = sectionEntity[section];
-            if (primaryType)
-              await upsertCloudPage(targetUserId, primaryType, page.page as LocalRecord[]);
+            if (primaryType) {
+              batch.push({ entityType: primaryType, records: page.page as LocalRecord[] });
+            }
             if (page.section === 'accounts') {
-              await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
+              batch.push({ entityType: 'accountMember', records: page.related as LocalRecord[] });
             } else if (page.section === 'groupMemberships') {
               const related = page.related as {
                 groups: LocalRecord[];
@@ -844,12 +867,15 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
                 expenses: LocalRecord[];
                 settlements: LocalRecord[];
               };
-              await upsert(targetUserId, 'group', related.groups);
-              await upsert(targetUserId, 'groupMember', related.members);
-              await upsert(targetUserId, 'groupInvite', related.invites);
-              await upsert(targetUserId, 'transaction', related.expenses);
-              await upsert(targetUserId, 'settlement', related.settlements);
+              batch.push(
+                { entityType: 'group', records: related.groups },
+                { entityType: 'groupMember', records: related.members },
+                { entityType: 'groupInvite', records: related.invites },
+                { entityType: 'transaction', records: related.expenses },
+                { entityType: 'settlement', records: related.settlements },
+              );
             }
+            await upsertCloudPages(targetUserId, batch);
             if (page.isDone) break;
             if (!page.continueCursor || page.continueCursor === cursor)
               throw new Error('INVALID_SYNC_CURSOR');

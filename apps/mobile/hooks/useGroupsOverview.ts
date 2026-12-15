@@ -13,7 +13,7 @@ import { recordId, recordIds } from '@/lib/ledger';
 import {
   isRangeCovered,
   recordCoverage,
-  upsertCloudPage,
+  upsertCloudPages,
   type LocalEntity,
   type LocalRecord,
 } from '@/local/repository';
@@ -117,11 +117,17 @@ export function useGroupsOverview() {
                 transactionCursor,
                 settlementCursor,
               });
-              for (const [entity, records] of Object.entries(page.records) as [
-                LocalEntity,
-                readonly LocalRecord[],
-              ][])
-                if (records.length) await upsertCloudPage(userId, entity, records);
+              await upsertCloudPages(
+                userId,
+                (
+                  Object.entries(page.records) as [
+                    LocalEntity,
+                    readonly LocalRecord[] | undefined,
+                  ][]
+                ).flatMap(([entityType, records]) =>
+                  records?.length ? [{ entityType, records }] : [],
+                ),
+              );
               transactionsDone = page.transactionsDone;
               settlementsDone = page.settlementsDone;
               if (!transactionsDone) {

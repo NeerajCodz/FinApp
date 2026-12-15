@@ -25,6 +25,10 @@ export type LocalEntity =
   | 'receiptMetadata';
 export type LocalChangeScope = LocalEntity | 'syncStatus' | 'rangeCoverage' | '*';
 export type LocalRecord = Record<string, unknown> & { id?: string; _id?: string };
+export type CloudPageBatchItem = {
+  entityType: LocalEntity;
+  records: readonly LocalRecord[];
+};
 export type CloudChange = {
   entityType: LocalEntity;
   documentId: string;
@@ -648,12 +652,13 @@ export async function applyLocalMutationAndEnqueue(
   ]);
 }
 
-async function upsertCloudPageInternal(
+export async function upsertCloudPages(
   userId: string,
-  type: LocalEntity,
-  records: readonly LocalRecord[],
+  pages: readonly CloudPageBatchItem[],
 ): Promise<boolean> {
   requireUser(userId);
+  const nonEmpty = pages.filter((page) => page.records.length > 0);
+  if (nonEmpty.length === 0) return true;
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
   const mappedEntityTables: Partial<Record<LocalEntity, string>> = {
@@ -672,82 +677,86 @@ async function upsertCloudPageInternal(
     transaction: 'transactions',
   };
   let skipped = false;
+  let hasAccounts = false;
   db.withTransactionSync(() => {
-    for (const record of records) {
-      const cloudId = String(record.cloudId ?? record._id ?? '');
-      const table = cloudIdTables[type];
-      const mappedRecord =
-        cloudId && table
-          ? db.getFirstSync<{ id: string }>(
-              `SELECT id FROM ${table} WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1`,
-              userId,
-              cloudId,
-              cloudId,
-            )
-          : null;
-      const mapping = mappedRecord
-        ? { localId: mappedRecord.id }
-        : cloudId
-          ? db.getFirstSync<{ localId: string }>(
-              `SELECT localId FROM idMappings
-               WHERE userId = ? AND entityType = ? AND cloudId = ?
-               ORDER BY CASE WHEN localId = cloudId THEN 1 ELSE 0 END`,
-              userId,
-              type,
-              cloudId,
-            )
-          : null;
-      const localId = mapping?.localId ?? String(record.clientId ?? record._id ?? cloudId);
-      if (
-        (type === 'account' || type === 'transaction') &&
-        (db.getFirstSync(
-          `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
-           AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
-          userId,
-          type,
-          localId,
-        ) ||
-          db.getFirstSync(
-            `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
-             AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+    for (const { entityType: type, records } of nonEmpty) {
+      if (type === 'account') hasAccounts = true;
+      for (const record of records) {
+        const cloudId = String(record.cloudId ?? record._id ?? '');
+        const table = cloudIdTables[type];
+        const mappedRecord =
+          cloudId && table
+            ? db.getFirstSync<{ id: string }>(
+                `SELECT id FROM ${table} WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1`,
+                userId,
+                cloudId,
+                cloudId,
+              )
+            : null;
+        const mapping = mappedRecord
+          ? { localId: mappedRecord.id }
+          : cloudId
+            ? db.getFirstSync<{ localId: string }>(
+                `SELECT localId FROM idMappings
+                 WHERE userId = ? AND entityType = ? AND cloudId = ?
+                 ORDER BY CASE WHEN localId = cloudId THEN 1 ELSE 0 END`,
+                userId,
+                type,
+                cloudId,
+              )
+            : null;
+        const localId = mapping?.localId ?? String(record.clientId ?? record._id ?? cloudId);
+        if (
+          (type === 'account' || type === 'transaction') &&
+          (db.getFirstSync(
+            `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
+             AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
             userId,
             type,
             localId,
-          ))
-      ) {
-        skipped = true;
-        continue;
-      }
-      if (mapping) {
-        const recordId = entityId(record, type);
-        const entityTable = mappedEntityTables[type];
-        if (recordId !== mapping.localId && entityTable) {
-          db.runSync(`DELETE FROM ${entityTable} WHERE userId = ? AND id = ?`, userId, recordId);
+          ) ||
+            db.getFirstSync(
+              `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
+               AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+              userId,
+              type,
+              localId,
+            ))
+        ) {
+          skipped = true;
+          continue;
         }
-        db.runSync(
-          'DELETE FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ? AND localId = ?',
-          userId,
-          type,
-          cloudId,
-          cloudId,
-        );
-        putRecord(db, userId, type, {
-          ...record,
-          id: mapping.localId,
-          _id: cloudId,
-          cloudId,
-        });
-      } else {
-        putRecord(db, userId, type, {
-          ...record,
-          id: String(record.clientId ?? record._id ?? cloudId),
-          ...(cloudId ? { _id: cloudId, cloudId } : {}),
-        });
+        if (mapping) {
+          const recordId = entityId(record, type);
+          const entityTable = mappedEntityTables[type];
+          if (recordId !== mapping.localId && entityTable) {
+            db.runSync(`DELETE FROM ${entityTable} WHERE userId = ? AND id = ?`, userId, recordId);
+          }
+          db.runSync(
+            'DELETE FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ? AND localId = ?',
+            userId,
+            type,
+            cloudId,
+            cloudId,
+          );
+          putRecord(db, userId, type, {
+            ...record,
+            id: mapping.localId,
+            _id: cloudId,
+            cloudId,
+          });
+        } else {
+          putRecord(db, userId, type, {
+            ...record,
+            id: String(record.clientId ?? record._id ?? cloudId),
+            ...(cloudId ? { _id: cloudId, cloudId } : {}),
+          });
+        }
       }
     }
   });
   await persistLocalDatabase();
-  if (type === 'account' && records.length) notify(userId, [type]);
+  if (hasAccounts) notify(userId, ['account']);
   return !skipped;
 }
 
@@ -756,14 +765,14 @@ export async function upsertCloudPage(
   type: LocalEntity,
   records: readonly LocalRecord[],
 ): Promise<void> {
-  await upsertCloudPageInternal(userId, type, records);
+  await upsertCloudPages(userId, [{ entityType: type, records }]);
 }
 
 export async function upsertAccountSnapshotPage(
   userId: string,
   records: readonly LocalRecord[],
 ): Promise<boolean> {
-  return upsertCloudPageInternal(userId, 'account', records);
+  return upsertCloudPages(userId, [{ entityType: 'account', records }]);
 }
 
 export async function applyCloudChanges(
