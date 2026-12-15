@@ -31,7 +31,7 @@ export function Pagination({
     minWidth: 40,
     minHeight: 40,
     padding: '0 10px',
-    border: '1px solid var(--finapp-border)',
+    border: '1px solid var(--finapp-border-control)',
     borderRadius: 10,
     background: 'var(--finapp-surface-subtle)',
     color: 'var(--finapp-foreground)',

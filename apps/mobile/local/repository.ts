@@ -941,7 +941,7 @@ export async function applyCloudChanges(
             );
             db.runSync(
               `UPDATE outbox SET status = 'conflict', lastError = ?, nextRetryAt = NULL
-               WHERE userId = ? AND entityType = ? AND recordId = ? AND status IN ('pending', 'failed', 'syncing', 'synced')`,
+               WHERE userId = ? AND entityType = ? AND recordId = ? AND status IN ('pending', 'failed', 'syncing')`,
               'A cloud edit conflicts with this local version.',
               userId,
               change.entityType,
@@ -1036,6 +1036,17 @@ export async function applyCloudChanges(
   });
   await persistLocalDatabase();
   notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
+}
+
+export async function getMappedLocalIds(userId: string): Promise<Set<string>> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const rows = db.getAllSync<{ entityType: string; localId: string }>(
+    'SELECT entityType, localId FROM idMappings WHERE userId = ?',
+    userId,
+  );
+  return new Set(rows.flatMap((row) => [row.localId, `${row.entityType}:${row.localId}`]));
 }
 
 export async function areDependenciesMapped(
@@ -1466,6 +1477,17 @@ export async function recordOutboxConflict(
   notify(userId, ['syncStatus']);
 }
 
+function parseOutboxDependencies(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function discardFailedEntry(
   userId: string,
   localId: string,
@@ -1474,102 +1496,152 @@ export async function discardFailedEntry(
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  let mutatedEntity: LocalEntity | undefined;
+  const mutatedScopes = new Set<LocalChangeScope>(['syncStatus']);
   db.withTransactionSync(() => {
-    const entry = db.getFirstSync<{
+    const allEntries = db.getAllSync<{
+      localId: string;
       entityType: string | null;
       recordId: string | null;
       operation: string;
       status: string;
+      dependencies: string;
     }>(
-      'SELECT entityType, recordId, operation, status FROM outbox WHERE userId = ? AND localId = ?',
+      'SELECT localId, entityType, recordId, operation, status, dependencies FROM outbox WHERE userId = ?',
       userId,
-      localId,
     );
-    if (!entry || entry.status !== 'failed') return;
-    db.runSync('DELETE FROM outbox WHERE userId = ? AND localId = ?', userId, localId);
-    if (!entry.entityType || !entry.recordId) return;
-    const entityType = entry.entityType as LocalEntity;
-    const recordId = entry.recordId;
-    const stillQueued = db.getFirstSync<{ localId: string }>(
-      `SELECT localId FROM outbox
-       WHERE userId = ? AND entityType = ? AND recordId = ?
-         AND status IN ('pending', 'failed', 'syncing', 'conflict')
-       LIMIT 1`,
-      userId,
-      entityType,
-      recordId,
+    const root = allEntries.find((entry) => entry.localId === localId);
+    if (!root || root.status !== 'failed') return;
+
+    const discardedIds = new Set<string>([root.localId]);
+    const discardedKeys = new Set<string>();
+    if (root.entityType && root.recordId) {
+      discardedKeys.add(root.recordId);
+      discardedKeys.add(`${root.entityType}:${root.recordId}`);
+    }
+
+    const parsedDeps = new Map<string, string[]>(
+      allEntries.map((entry) => [entry.localId, parseOutboxDependencies(entry.dependencies)]),
     );
-    if (stillQueued) return;
 
-    const savedCloudPayload = db.getFirstSync<{ value: string }>(
-      'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
-      userId,
-      lastCloudKey(entityType, recordId),
-    )?.value;
-    const restored =
-      cloudRecord ?? (savedCloudPayload ? decode<LocalRecord>(savedCloudPayload) : null);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const entry of allEntries) {
+        if (discardedIds.has(entry.localId) || entry.status === 'synced') continue;
+        const deps = parsedDeps.get(entry.localId) ?? [];
+        if (deps.some((dependency) => discardedKeys.has(dependency))) {
+          discardedIds.add(entry.localId);
+          changed = true;
+          if (entry.entityType && entry.recordId) {
+            discardedKeys.add(entry.recordId);
+            discardedKeys.add(`${entry.entityType}:${entry.recordId}`);
+          }
+        }
+      }
+    }
 
-    if (restored) {
-      const cleanRecord: LocalRecord = { ...restored, id: recordId };
-      delete cleanRecord.clientUpdatedAt;
-      mutatedEntity = entityType;
-      putRecord(db, userId, entityType, cleanRecord);
-      db.runSync(
-        'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
+    for (const id of discardedIds) {
+      db.runSync('DELETE FROM outbox WHERE userId = ? AND localId = ?', userId, id);
+    }
+
+    const affectedRecords = new Map<
+      string,
+      { entityType: LocalEntity; recordId: string; isRoot: boolean }
+    >();
+    for (const entry of allEntries) {
+      if (!discardedIds.has(entry.localId) || !entry.entityType || !entry.recordId) continue;
+      const entityType = entry.entityType as LocalEntity;
+      const targetKey = `${entityType}:${entry.recordId}`;
+      const existing = affectedRecords.get(targetKey);
+      affectedRecords.set(targetKey, {
+        entityType,
+        recordId: entry.recordId,
+        isRoot: (existing?.isRoot ?? false) || entry.localId === root.localId,
+      });
+    }
+
+    for (const { entityType, recordId, isRoot } of affectedRecords.values()) {
+      const stillQueued = db.getFirstSync<{ localId: string }>(
+        `SELECT localId FROM outbox
+         WHERE userId = ? AND entityType = ? AND recordId = ?
+           AND status IN ('pending', 'failed', 'syncing', 'conflict')
+         LIMIT 1`,
+        userId,
+        entityType,
+        recordId,
+      );
+      if (stillQueued) continue;
+
+      const savedCloudPayload = db.getFirstSync<{ value: string }>(
+        'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
         userId,
         lastCloudKey(entityType, recordId),
+      )?.value;
+      const restored =
+        (isRoot ? cloudRecord : null) ??
+        (savedCloudPayload ? decode<LocalRecord>(savedCloudPayload) : null);
+
+      if (restored) {
+        const cleanRecord: LocalRecord = { ...restored, id: recordId };
+        delete cleanRecord.clientUpdatedAt;
+        mutatedScopes.add(entityType);
+        putRecord(db, userId, entityType, cleanRecord);
+        db.runSync(
+          'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
+          userId,
+          lastCloudKey(entityType, recordId),
+        );
+        db.runSync(
+          'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
+          userId,
+          entityType,
+          recordId,
+        );
+        continue;
+      }
+
+      const mapping = db.getFirstSync<{ cloudId: string }>(
+        'SELECT cloudId FROM idMappings WHERE userId = ? AND entityType = ? AND localId = ?',
+        userId,
+        entityType,
+        recordId,
       );
+      const currentPayload = readRecordPayload(db, userId, entityType, recordId);
+      const currentRecord = currentPayload ? decode<LocalRecord>(currentPayload) : null;
+      const versionRow = db.getFirstSync<{ cloudUpdatedAt: number | null }>(
+        'SELECT cloudUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+        userId,
+        entityType,
+        recordId,
+      );
+      const hasCloudRecord =
+        Boolean(mapping?.cloudId) ||
+        typeof currentRecord?.cloudId === 'string' ||
+        (versionRow?.cloudUpdatedAt !== null && versionRow?.cloudUpdatedAt !== undefined);
+
+      if (!hasCloudRecord) {
+        mutatedScopes.add(entityType);
+        deleteRecordById(db, userId, entityType, recordId);
+        db.runSync(
+          'DELETE FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+          userId,
+          entityType,
+          recordId,
+        );
+        continue;
+      }
+
+      mutatedScopes.add(entityType);
       db.runSync(
         'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
         userId,
         entityType,
         recordId,
       );
-      return;
     }
-
-    const mapping = db.getFirstSync<{ cloudId: string }>(
-      'SELECT cloudId FROM idMappings WHERE userId = ? AND entityType = ? AND localId = ?',
-      userId,
-      entityType,
-      recordId,
-    );
-    const currentPayload = readRecordPayload(db, userId, entityType, recordId);
-    const currentRecord = currentPayload ? decode<LocalRecord>(currentPayload) : null;
-    const versionRow = db.getFirstSync<{ cloudUpdatedAt: number | null }>(
-      'SELECT cloudUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
-      userId,
-      entityType,
-      recordId,
-    );
-    const hasCloudRecord =
-      Boolean(mapping?.cloudId) ||
-      typeof currentRecord?.cloudId === 'string' ||
-      (versionRow?.cloudUpdatedAt !== null && versionRow?.cloudUpdatedAt !== undefined);
-
-    if (!hasCloudRecord) {
-      mutatedEntity = entityType;
-      deleteRecordById(db, userId, entityType, recordId);
-      db.runSync(
-        'DELETE FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
-        userId,
-        entityType,
-        recordId,
-      );
-      return;
-    }
-
-    mutatedEntity = entityType;
-    db.runSync(
-      'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
-      userId,
-      entityType,
-      recordId,
-    );
   });
   await persistLocalDatabase();
-  notify(userId, mutatedEntity ? [mutatedEntity, 'syncStatus'] : ['syncStatus']);
+  notify(userId, mutatedScopes);
 }
 
 export async function getSyncCursor(userId: string): Promise<string | null> {

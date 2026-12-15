@@ -6,6 +6,7 @@
  * one `v1=` per valid secret.
  */
 import { base64url } from './tokens';
+import { ipv4Blocked, ipv6Blocked } from '../shared/networkPolicy';
 
 const encoder = new TextEncoder();
 
@@ -108,35 +109,6 @@ export function randomSalt(): string {
 }
 
 // ---------- SSRF screening ----------
-
-function ipv4Blocked(host: string): boolean {
-  const octets = host.split('.').map(Number);
-  if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part > 255))
-    return false;
-  const [a, b] = octets as [number, number, number, number];
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    a >= 224
-  );
-}
-
-function ipv6Blocked(host: string): boolean {
-  const value = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!value.includes(':')) return false;
-  if (value === '::' || value === '::1') return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(value);
-  if (mapped) return ipv4Blocked(mapped[1]!);
-  if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(value)) return true;
-  return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(value) || value.startsWith('64:ff9b:');
-}
 
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.corp'];
 

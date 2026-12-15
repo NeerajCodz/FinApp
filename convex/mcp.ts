@@ -1,10 +1,63 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 import { getOptionalUser } from './shared/auth';
-import { query } from './_generated/server';
-import type { Doc } from './_generated/dataModel';
+import { query, type QueryCtx } from './_generated/server';
+import type { Doc, Id } from './_generated/dataModel';
 import { normalizeNotificationPreferences } from './notifications/domain';
 import { privacyFor } from './security';
+
+const MAX_PAGE_SIZE = 100;
+const MAX_WINDOW_MS = 366 * 86_400_000;
+
+async function requireMcpUser(ctx: QueryCtx): Promise<Doc<'users'>> {
+  const user = await getOptionalUser(ctx);
+  if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
+  return user;
+}
+
+function assertPageSize(numItems: number, errorCode: string): void {
+  if (!Number.isInteger(numItems) || numItems < 1 || numItems > MAX_PAGE_SIZE) {
+    throw new Error(errorCode);
+  }
+}
+
+function assertDateWindow(
+  startAt: number | undefined,
+  endAt: number | undefined,
+  errorCode: string,
+): void {
+  if (
+    startAt === undefined ||
+    endAt === undefined ||
+    !Number.isFinite(startAt) ||
+    !Number.isFinite(endAt) ||
+    endAt <= startAt ||
+    endAt - startAt > MAX_WINDOW_MS
+  ) {
+    throw new Error(errorCode);
+  }
+}
+
+async function findGroupMembership(
+  ctx: QueryCtx,
+  groupId: Id<'groups'>,
+  userId: Id<'users'>,
+): Promise<Doc<'groupMembers'> | null> {
+  return ctx.db
+    .query('groupMembers')
+    .withIndex('by_group_user', (index) => index.eq('groupId', groupId).eq('userId', userId))
+    .unique();
+}
+
+async function requireGroupMember(
+  ctx: QueryCtx,
+  groupId: Id<'groups'>,
+  userId: Id<'users'>,
+): Promise<Doc<'groupMembers'>> {
+  const membership = await findGroupMembership(ctx, groupId, userId);
+  if (!membership) throw new Error('NOT_MEMBER');
+  return membership;
+}
 
 /** Line items for output; an empty list reads as "no items". */
 function lineItems(transaction: Doc<'transactions'>) {
@@ -41,22 +94,16 @@ export const listTransactions = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
+    const user = await requireMcpUser(ctx);
     if (
-      (args.minAmountMinor !== undefined &&
-        args.maxAmountMinor !== undefined &&
-        args.minAmountMinor > args.maxAmountMinor) ||
-      !Number.isFinite(args.startAt) ||
-      !Number.isFinite(args.endAt) ||
-      args.endAt <= args.startAt ||
-      args.endAt - args.startAt > 366 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
+      args.minAmountMinor !== undefined &&
+      args.maxAmountMinor !== undefined &&
+      args.minAmountMinor > args.maxAmountMinor
     ) {
       throw new Error('INVALID_FILTERS');
     }
+    assertDateWindow(args.startAt, args.endAt, 'INVALID_FILTERS');
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_FILTERS');
     const page = await ctx.db
       .query('transactions')
       .withIndex('by_owner_occurredAt', (index) =>
@@ -113,20 +160,10 @@ export const listOwnedRecords = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    const { numItems } = args.paginationOpts;
-    if (!Number.isInteger(numItems) || numItems < 1 || numItems > 100) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
-    if (
-      (args.startAt !== undefined || args.endAt !== undefined) &&
-      (!Number.isFinite(args.startAt) ||
-        !Number.isFinite(args.endAt) ||
-        args.endAt! <= args.startAt! ||
-        args.endAt! - args.startAt! > 366 * 86_400_000)
-    ) {
-      throw new Error('INVALID_DATE_RANGE');
+    const user = await requireMcpUser(ctx);
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_PAGE_SIZE');
+    if (args.startAt !== undefined || args.endAt !== undefined) {
+      assertDateWindow(args.startAt, args.endAt, 'INVALID_DATE_RANGE');
     }
 
     let page;
@@ -269,15 +306,8 @@ export const listOwnedRecords = query({
 export const listGroups = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isInteger(paginationOpts.numItems) ||
-      paginationOpts.numItems < 1 ||
-      paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
+    const user = await requireMcpUser(ctx);
+    assertPageSize(paginationOpts.numItems, 'INVALID_PAGE_SIZE');
     const membershipPage = await ctx.db
       .query('groupMembers')
       .withIndex('by_user', (index) => index.eq('userId', user._id))
@@ -317,26 +347,10 @@ export const listGroupExpenses = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isFinite(args.startAt) ||
-      !Number.isFinite(args.endAt) ||
-      args.endAt <= args.startAt ||
-      args.endAt - args.startAt > 366 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_FILTERS');
-    }
-    const membership = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_group_user', (index) =>
-        index.eq('groupId', args.groupId).eq('userId', user._id),
-      )
-      .unique();
-    if (!membership) throw new Error('NOT_MEMBER');
+    const user = await requireMcpUser(ctx);
+    assertDateWindow(args.startAt, args.endAt, 'INVALID_FILTERS');
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_FILTERS');
+    await requireGroupMember(ctx, args.groupId, user._id);
     const page = await ctx.db
       .query('transactions')
       .withIndex('by_group_occurredAt', (index) =>
@@ -377,28 +391,12 @@ export const listGroupMessages = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
+    const user = await requireMcpUser(ctx);
     const startAt = args.startAt ?? 0;
     const endAt = args.endAt ?? Date.now() + 1;
-    if (
-      !Number.isFinite(startAt) ||
-      !Number.isFinite(endAt) ||
-      endAt <= startAt ||
-      endAt - startAt > 366 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_FILTERS');
-    }
-    const membership = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_group_user', (index) =>
-        index.eq('groupId', args.groupId).eq('userId', user._id),
-      )
-      .unique();
-    if (!membership) throw new Error('NOT_MEMBER');
+    assertDateWindow(startAt, endAt, 'INVALID_FILTERS');
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_FILTERS');
+    await requireGroupMember(ctx, args.groupId, user._id);
     const now = Date.now();
     const page = await ctx.db
       .query('groupMessages')
@@ -431,15 +429,8 @@ export const listFriends = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
+    const user = await requireMcpUser(ctx);
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_PAGE_SIZE');
     const page =
       args.side === 'low'
         ? await ctx.db
@@ -478,15 +469,8 @@ export const listFriendRequests = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
+    const user = await requireMcpUser(ctx);
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_PAGE_SIZE');
     const page =
       args.direction === 'incoming'
         ? await ctx.db
@@ -535,26 +519,10 @@ export const listGroupSettlements = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isFinite(args.startAt) ||
-      !Number.isFinite(args.endAt) ||
-      args.endAt <= args.startAt ||
-      args.endAt - args.startAt > 366 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_FILTERS');
-    }
-    const membership = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_group_user', (index) =>
-        index.eq('groupId', args.groupId).eq('userId', user._id),
-      )
-      .unique();
-    if (!membership) throw new Error('NOT_MEMBER');
+    const user = await requireMcpUser(ctx);
+    assertDateWindow(args.startAt, args.endAt, 'INVALID_FILTERS');
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_FILTERS');
+    await requireGroupMember(ctx, args.groupId, user._id);
     const page = await ctx.db
       .query('settlements')
       .withIndex('by_group_occurredAt', (index) =>
@@ -590,19 +558,9 @@ export const dashboardPreview = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isFinite(args.startAt) ||
-      !Number.isFinite(args.endAt) ||
-      args.endAt <= args.startAt ||
-      args.endAt - args.startAt > 366 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_FILTERS');
-    }
+    const user = await requireMcpUser(ctx);
+    assertDateWindow(args.startAt, args.endAt, 'INVALID_FILTERS');
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_FILTERS');
     const page = await ctx.db
       .query('transactions')
       .withIndex('by_owner_occurredAt', (index) =>
@@ -636,13 +594,8 @@ export const dashboardPreview = query({
 export const groupSummary = query({
   args: { groupId: v.id('groups') },
   handler: async (ctx, { groupId }) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    const membership = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_group_user', (index) => index.eq('groupId', groupId).eq('userId', user._id))
-      .unique();
-    if (!membership) throw new Error('NOT_MEMBER');
+    const user = await requireMcpUser(ctx);
+    const membership = await requireGroupMember(ctx, groupId, user._id);
     const group = await ctx.db.get(groupId);
     if (!group || group.archivedAt !== undefined) throw new Error('GROUP_UNAVAILABLE');
     return {
@@ -667,8 +620,7 @@ const MAX_PEOPLE_SEARCH_SCAN = 1_000;
 export const searchPeople = query({
   args: { query: v.string() },
   handler: async (ctx, { query: rawQuery }) => {
-    const current = await getOptionalUser(ctx);
-    if (!current || current.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
+    const current = await requireMcpUser(ctx);
     const prefix = rawQuery.trim().replace(/^@+/, '').toLowerCase();
     if (!/^[a-z0-9_]{2,32}$/.test(prefix)) throw new Error('INVALID_SEARCH');
     const visible: Array<{
@@ -707,22 +659,16 @@ export const analyticsPreview = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
+    const user = await requireMcpUser(ctx);
+    assertDateWindow(args.startAt, args.endAt, 'INVALID_FILTERS');
     if (
-      !Number.isFinite(args.startAt) ||
-      !Number.isFinite(args.endAt) ||
       !Number.isFinite(args.previousStartAt) ||
-      args.endAt <= args.startAt ||
       args.startAt <= args.previousStartAt ||
-      args.endAt - args.startAt > 366 * 86_400_000 ||
-      args.endAt - args.previousStartAt > 732 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
+      args.endAt - args.previousStartAt > 2 * MAX_WINDOW_MS
     ) {
       throw new Error('INVALID_FILTERS');
     }
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_FILTERS');
     const page = await ctx.db
       .query('transactions')
       .withIndex('by_owner_occurredAt', (index) =>
@@ -787,22 +733,9 @@ export const analyticsPreview = query({
 export const listGroupMembers = query({
   args: { groupId: v.id('groups'), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
-    const membership = await ctx.db
-      .query('groupMembers')
-      .withIndex('by_group_user', (index) =>
-        index.eq('groupId', args.groupId).eq('userId', user._id),
-      )
-      .unique();
-    if (!membership) throw new Error('NOT_MEMBER');
+    const user = await requireMcpUser(ctx);
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_PAGE_SIZE');
+    await requireGroupMember(ctx, args.groupId, user._id);
     const page = await ctx.db
       .query('groupMembers')
       .withIndex('by_group', (index) => index.eq('groupId', args.groupId))
@@ -835,15 +768,8 @@ export const listGroupInvitations = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
+    const user = await requireMcpUser(ctx);
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_PAGE_SIZE');
     let page;
     if (args.lookup === 'user') {
       page = await ctx.db
@@ -905,15 +831,8 @@ export const listDirectConversations = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_PAGE_SIZE');
-    }
+    const user = await requireMcpUser(ctx);
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_PAGE_SIZE');
     const page =
       args.side === 'low'
         ? await ctx.db
@@ -959,20 +878,12 @@ export const listDirectConversations = query({
 export const getTransaction = query({
   args: { transactionId: v.string() },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
+    const user = await requireMcpUser(ctx);
     const transactionId = ctx.db.normalizeId('transactions', args.transactionId);
     const transaction = transactionId ? await ctx.db.get(transactionId) : null;
     if (!transactionId || !transaction) throw new Error('TRANSACTION_UNAVAILABLE');
     const groupId = transaction.groupId ? ctx.db.normalizeId('groups', transaction.groupId) : null;
-    const membership = groupId
-      ? await ctx.db
-          .query('groupMembers')
-          .withIndex('by_group_user', (index) =>
-            index.eq('groupId', groupId).eq('userId', user._id),
-          )
-          .unique()
-      : null;
+    const membership = groupId ? await findGroupMembership(ctx, groupId, user._id) : null;
     const isOwner = transaction.ownerId === user._id;
     const readable = groupId ? membership !== null : isOwner && transaction.deletedAt === undefined;
     if (!readable) throw new Error('TRANSACTION_UNAVAILABLE');
@@ -1062,19 +973,9 @@ export const listDirectMessages = query({
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
-    if (
-      !Number.isFinite(args.startAt) ||
-      !Number.isFinite(args.endAt) ||
-      args.endAt <= args.startAt ||
-      args.endAt - args.startAt > 366 * 86_400_000 ||
-      !Number.isInteger(args.paginationOpts.numItems) ||
-      args.paginationOpts.numItems < 1 ||
-      args.paginationOpts.numItems > 100
-    ) {
-      throw new Error('INVALID_FILTERS');
-    }
+    const user = await requireMcpUser(ctx);
+    assertDateWindow(args.startAt, args.endAt, 'INVALID_FILTERS');
+    assertPageSize(args.paginationOpts.numItems, 'INVALID_FILTERS');
     const conversation = await ctx.db.get(args.conversationId);
     if (
       !conversation ||
@@ -1114,8 +1015,7 @@ const NOTIFICATION_UNREAD_SCAN = 500;
 export const notificationState = query({
   args: {},
   handler: async (ctx) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) throw new Error('AUTH_REQUIRED');
+    const user = await requireMcpUser(ctx);
     const [recent, settings] = await Promise.all([
       ctx.db
         .query('notifications')
