@@ -124,7 +124,8 @@ export function Pill({
 
 export function RoleChip({ role }: { role: { name: string; color: string; icon: string | null } }) {
   return (
-    <span className="admin-role" style={{ color: role.color }}>
+    <span className="admin-role">
+      <span className="admin-role__dot" style={{ backgroundColor: role.color }} aria-hidden />
       {role.icon ? <i aria-hidden>{role.icon}</i> : null}
       {role.name}
     </span>

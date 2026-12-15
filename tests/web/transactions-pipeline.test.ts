@@ -47,7 +47,7 @@ vi.mock('@finapp/ui/finance', async (importOriginal) => {
   };
 });
 
-import TransactionsPage from '../../apps/web/app/(finance)/transactions/page';
+import TransactionsPage from '../../apps/web/app/(finance)/transactions/screen';
 
 const validTypes: Record<TransactionType, true> = {
   expense: true,

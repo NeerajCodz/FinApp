@@ -1,8 +1,10 @@
-'use client';
+import type { Metadata } from 'next';
+import AllGoalsAnalyticsScreen from './screen';
 
-import { GoalAnalyticsView } from '@/components/finance/GoalAnalyticsView';
+export const metadata: Metadata = {
+  title: 'Goals analytics',
+};
 
-/** Aggregate analytics across all active goals; static segment wins over goals/[id]. */
 export default function AllGoalsAnalyticsPage() {
-  return <GoalAnalyticsView />;
+  return <AllGoalsAnalyticsScreen />;
 }
