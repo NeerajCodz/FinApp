@@ -53,7 +53,7 @@ function mockDnsLookup(addresses: dns.LookupAddress[]) {
 
 function mockWebhookHttps(
   status: number,
-  onCall?: (req: { headers: Record<string, string>; body: string }) => void,
+  onCall?: (req: { url: string; headers: Record<string, string>; body: string }) => void,
   addresses: dns.LookupAddress[] = [{ address: '93.184.216.34', family: 4 }],
 ) {
   mockDnsLookup(addresses);
@@ -74,6 +74,7 @@ function mockWebhookHttps(
       if (chunk !== undefined && typeof chunk !== 'function') body += String(chunk);
       const finish = () => {
         onCall?.({
+          url: target.toString(),
           headers: (opts.headers ?? {}) as Record<string, string>,
           body,
         });
@@ -348,6 +349,92 @@ describe('personal access tokens and the gateway', () => {
     expect(write.status).toBe(404);
   });
 
+  it('enforces resource type between personal transactions and group expenses', async () => {
+    const { t, userId, pat, call } = await setup('scope-isolation-user');
+    const { token: setupToken } = await pat([
+      'accounts:write',
+      'transactions:write',
+      'groups:write',
+      'splits:write',
+    ]);
+    const account = await call(setupToken, 'POST', '/accounts', {
+      name: 'Primary',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: '100000',
+    });
+    expect(account.status).toBe(201);
+    const accountId = account.json.data.id as string;
+
+    const personalTx = await call(setupToken, 'POST', '/transactions', {
+      accountId,
+      type: 'expense',
+      amountMinor: '1500',
+      currency: 'INR',
+      title: 'Personal coffee',
+      occurredAt: Date.now(),
+    });
+    expect(personalTx.status).toBe(201);
+    const personalTxId = personalTx.json.data.id as string;
+
+    const group = await call(setupToken, 'POST', '/groups', {
+      name: 'Weekend trip',
+      currency: 'INR',
+      memberUsernames: [],
+    });
+    expect(group.status).toBe(201);
+    const groupId = group.json.data.id as string;
+
+    const groupExpense = await call(setupToken, 'POST', `/groups/${groupId}/expenses`, {
+      accountId,
+      title: 'Shared dinner',
+      amountMinor: '4000',
+      currency: 'INR',
+      occurredAt: Date.now(),
+      participants: [{ userId, amountMinor: '4000', method: 'equal' }],
+    });
+    expect(groupExpense.status).toBe(201);
+    const groupExpenseId = groupExpense.json.data.id as string;
+
+    const txOnlyPat = await pat(['transactions:read']);
+    const splitsOnlyPat = await pat(['splits:read']);
+
+    // splits:read-only PAT must not read a personal transaction via /expenses/{id}
+    const bypassA = await call(splitsOnlyPat.token, 'GET', `/expenses/${personalTxId}`);
+    expect(bypassA.status).toBe(404);
+    expect(bypassA.json.error.code).toBe('not_found');
+
+    // splits:read-only PAT can read a group expense via /expenses/{id}
+    const validExpense = await call(splitsOnlyPat.token, 'GET', `/expenses/${groupExpenseId}`);
+    expect(validExpense.status).toBe(200);
+    expect(validExpense.json.data.id).toBe(groupExpenseId);
+    expect(validExpense.json.data.group.id).toBe(groupId);
+
+    // transactions:read-only PAT must not read a group expense via /transactions/{id}
+    const bypassB = await call(txOnlyPat.token, 'GET', `/transactions/${groupExpenseId}`);
+    expect(bypassB.status).toBe(404);
+    expect(bypassB.json.error.code).toBe('not_found');
+
+    // transactions:read-only PAT can read a personal transaction via /transactions/{id}
+    const validTx = await call(txOnlyPat.token, 'GET', `/transactions/${personalTxId}`);
+    expect(validTx.status).toBe(200);
+    expect(validTx.json.data.id).toBe(personalTxId);
+    expect(validTx.json.data.group).toBeNull();
+
+    // Orphaned group expense (group document deleted while transaction still carries groupId)
+    // must never be misclassified as a personal transaction and must return 404 on both endpoints.
+    await t.run(async (ctx) => {
+      await ctx.db.delete(groupId as never);
+    });
+    const orphanedAsTx = await call(txOnlyPat.token, 'GET', `/transactions/${groupExpenseId}`);
+    expect(orphanedAsTx.status).toBe(404);
+    expect(orphanedAsTx.json.error.code).toBe('not_found');
+
+    const orphanedAsExpense = await call(splitsOnlyPat.token, 'GET', `/expenses/${groupExpenseId}`);
+    expect(orphanedAsExpense.status).toBe(404);
+    expect(orphanedAsExpense.json.error.code).toBe('not_found');
+  });
+
   it('serves the OpenAPI document without authentication', async () => {
     const { call } = await setup();
     const doc = await call(null, 'GET', '/openapi.json');
@@ -553,6 +640,160 @@ describe('webhooks', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('enforces app grant scopes, revocations, ping events, and multiple active grants', async () => {
+    const redirectUri = 'https://app.example.com/callback';
+    const verifier = 'v'.repeat(43);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const { t, userId, user, pat, call } = await setup('webhook-app-user');
+    const { token: userPat } = await pat(ALL);
+
+    const app = (await user.mutation(api.publicApi.oauthApps.createApp, {
+      name: 'Webhook App',
+      redirectUris: [redirectUri],
+      scopes: ['accounts:read', 'transactions:read', 'webhooks:manage'],
+      clientType: 'confidential',
+    })) as { id: string; clientId: string; clientSecret: string };
+
+    const issueAppToken = async (
+      actor: ReturnType<typeof t.withIdentity>,
+      scopes: string[],
+    ): Promise<{ access_token: string }> => {
+      const code = await actor.mutation(api.publicApi.oauthApps.authorize, {
+        clientId: app.clientId,
+        redirectUri,
+        codeChallenge: challenge,
+        scopes,
+      });
+      return (await t.mutation(internal.publicApi.oauthApps.exchangeCode, {
+        clientId: app.clientId,
+        clientSecret: app.clientSecret,
+        code,
+        redirectUri,
+        codeVerifier: verifier,
+      })) as { access_token: string };
+    };
+
+    // First active grant has accounts:read + webhooks:manage (missing transactions:read).
+    const firstGrant = await issueAppToken(user, ['accounts:read', 'webhooks:manage']);
+
+    // Register two endpoints owned by the same app to exercise appMayReceive memoization.
+    const ep1 = await call(firstGrant.access_token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/app-1',
+      events: ['account.created', 'transaction.created'],
+    });
+    const ep2 = await call(firstGrant.access_token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/app-2',
+      events: ['account.created', 'transaction.created'],
+    });
+    expect(ep1.status).toBe(201);
+    expect(ep2.status).toBe(201);
+
+    const deliveries: { url: string; type: string }[] = [];
+    mockWebhookHttps(204, ({ url, headers }) => {
+      deliveries.push({ url, type: headers['FinApp-Event-Type']! });
+    });
+
+    // 1. Valid scope: account.created delivers to both endpoints of the app.
+    const account = await call(userPat, 'POST', '/accounts', {
+      name: 'Checking',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: '0',
+    });
+    expect(account.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(2);
+    expect(deliveries.map((d) => d.url).sort()).toEqual([
+      'https://hooks.example.com/app-1',
+      'https://hooks.example.com/app-2',
+    ]);
+    expect(deliveries.every((d) => d.type === 'account.created')).toBe(true);
+
+    // 2. Missing scope: transaction.created is skipped because active grant lacks transactions:read.
+    deliveries.length = 0;
+    const tx1 = await call(userPat, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '1200',
+      currency: 'INR',
+      title: 'Tea',
+      occurredAt: Date.now(),
+    });
+    expect(tx1.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(0);
+
+    // 3. Multiple active grants: a second active grant with transactions:read unlocks delivery.
+    await issueAppToken(user, ['transactions:read']);
+    const tx2 = await call(userPat, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '1500',
+      currency: 'INR',
+      title: 'Coffee',
+      occurredAt: Date.now(),
+    });
+    expect(tx2.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(2);
+    expect(deliveries.every((d) => d.type === 'transaction.created')).toBe(true);
+
+    // 4. Ping event: delivered while an active grant exists.
+    deliveries.length = 0;
+    const pingActive = await call(
+      firstGrant.access_token,
+      'POST',
+      `/webhooks/${ep1.json.data.id}/test`,
+    );
+    expect(pingActive.status).toBe(200);
+    expect(pingActive.json.data.eventId).toBeTruthy();
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toEqual([{ url: 'https://hooks.example.com/app-1', type: 'ping' }]);
+
+    // 5. Revoked grants (with another user still holding an active grant for the same app).
+    await t.run((ctx) =>
+      ctx.db.insert('users', {
+        identityId: 'other-app-user',
+        email: 'other-app-user@example.com',
+        emailVerificationTime: 1,
+        displayName: 'Other User',
+      }),
+    );
+    const otherUser = t.withIdentity({ subject: 'other-app-user' });
+    await issueAppToken(otherUser, ['accounts:read', 'transactions:read']);
+
+    // Revoke all of the primary user's grants for this app.
+    const userGrants = await t.run((ctx) =>
+      ctx.db
+        .query('developerAppGrants')
+        .withIndex('by_user_createdAt', (q) => q.eq('userId', userId))
+        .collect(),
+    );
+    expect(userGrants).toHaveLength(2);
+    for (const grant of userGrants) {
+      await user.mutation(api.publicApi.oauthApps.revokeConnectedApp, { grantId: grant._id });
+    }
+
+    deliveries.length = 0;
+    const accountAfterRevoke = await call(userPat, 'POST', '/accounts', {
+      name: 'Savings',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: '0',
+    });
+    expect(accountAfterRevoke.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(0);
+
+    // Ping event via user session must also skip an app endpoint whose grants are revoked.
+    const pingRevoked = await user.mutation(api.publicApi.webhooks.sendTest, {
+      endpointId: ep1.json.data.id,
+    });
+    expect(pingRevoked.eventId).toBeNull();
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(0);
+  });
 });
 
 describe('OAuth apps', () => {
@@ -629,6 +870,98 @@ describe('OAuth apps', () => {
     expect((await call(rotated.access_token, 'GET', '/me')).status).toBe(401);
     const connected = await user.query(api.publicApi.oauthApps.listConnectedApps, {});
     expect(connected).toHaveLength(0);
+  });
+
+  it('tracks activeUsers, narrows only active grants on updateApp, and revokes only active grants on deleteApp', async () => {
+    const { t, user } = await setup('app-owner');
+    const app = (await user.mutation(api.publicApi.oauthApps.createApp, {
+      name: 'Analytics',
+      redirectUris: [redirectUri],
+      scopes: ['profile:read', 'accounts:read', 'transactions:read'],
+      clientType: 'confidential',
+    })) as { id: string; clientId: string; clientSecret: string };
+
+    const grantFor = async (actor: ReturnType<typeof t.withIdentity>, scopes: string[]) => {
+      const code = await actor.mutation(api.publicApi.oauthApps.authorize, {
+        clientId: app.clientId,
+        redirectUri,
+        codeChallenge: challenge,
+        scopes,
+      });
+      await t.mutation(internal.publicApi.oauthApps.exchangeCode, {
+        clientId: app.clientId,
+        clientSecret: app.clientSecret,
+        code,
+        redirectUri,
+        codeVerifier: verifier,
+      });
+    };
+
+    await t.run(async (ctx) => {
+      for (const subject of ['grant-user-2', 'grant-user-3']) {
+        await ctx.db.insert('users', {
+          identityId: subject,
+          email: `${subject}@example.com`,
+          emailVerificationTime: 1,
+          displayName: subject,
+        });
+      }
+    });
+    const user2 = t.withIdentity({ subject: 'grant-user-2' });
+    const user3 = t.withIdentity({ subject: 'grant-user-3' });
+
+    // Owner holds two active grants; user2 holds one active grant; user3 holds one revoked grant.
+    await grantFor(user, ['profile:read', 'accounts:read']);
+    await grantFor(user, ['transactions:read']);
+    await grantFor(user2, ['profile:read', 'accounts:read']);
+    await grantFor(user3, ['profile:read', 'accounts:read']);
+
+    const user3Grant = await t.run(async (ctx) => {
+      const u3 = await ctx.db
+        .query('users')
+        .filter((q) => q.eq(q.field('identityId'), 'grant-user-3'))
+        .unique();
+      return ctx.db
+        .query('developerAppGrants')
+        .withIndex('by_user_createdAt', (q) => q.eq('userId', u3!._id))
+        .unique();
+    });
+    await user3.mutation(api.publicApi.oauthApps.revokeConnectedApp, {
+      grantId: user3Grant!._id,
+    });
+    const revokedBefore = await t.run((ctx) => ctx.db.get(user3Grant!._id));
+    expect(revokedBefore?.revokedAt).toBeTypeOf('number');
+
+    // listMyApps counts distinct active users only (owner + user2 = 2).
+    const listed = await user.query(api.publicApi.oauthApps.listMyApps, {});
+    expect(listed).toHaveLength(1);
+    expect(listed[0]!.activeUsers).toBe(2);
+
+    // updateApp narrows scopes on active grants only, leaving revoked grants untouched.
+    await user.mutation(api.publicApi.oauthApps.updateApp, {
+      appId: app.id,
+      scopes: ['profile:read'],
+    });
+    const afterUpdate = await t.run((ctx) => ctx.db.query('developerAppGrants').collect());
+    const revokedAfterUpdate = afterUpdate.find((g) => g._id === user3Grant!._id)!;
+    expect(revokedAfterUpdate.scopes).toEqual(['profile:read', 'accounts:read']);
+    for (const active of afterUpdate.filter((g) => g._id !== user3Grant!._id)) {
+      expect(active.revokedAt).toBeUndefined();
+      expect(active.scopes.every((s) => s === 'profile:read')).toBe(true);
+    }
+
+    // deleteApp revokes remaining active grants without overwriting already-revoked timestamps.
+    vi.advanceTimersByTime(5_000);
+    await user.mutation(api.publicApi.oauthApps.deleteApp, { appId: app.id });
+    const afterDelete = await t.run((ctx) => ctx.db.query('developerAppGrants').collect());
+    const revokedAfterDelete = afterDelete.find((g) => g._id === user3Grant!._id)!;
+    expect(revokedAfterDelete.revokedAt).toBe(revokedBefore!.revokedAt);
+    for (const grant of afterDelete.filter((g) => g._id !== user3Grant!._id)) {
+      expect(grant.revokedAt).toBeTypeOf('number');
+      expect(grant.revokedAt).toBeGreaterThan(revokedBefore!.revokedAt!);
+      expect(grant.accessTokenHash).toBeUndefined();
+      expect(grant.refreshTokenHash).toBeUndefined();
+    }
   });
 });
 

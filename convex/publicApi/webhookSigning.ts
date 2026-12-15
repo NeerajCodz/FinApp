@@ -6,6 +6,9 @@
  * one `v1=` per valid secret.
  */
 import { base64url } from './tokens';
+import { ipv4Blocked, ipv6Blocked, isBlockedIp } from '../shared/networkPolicy';
+
+export { ipv4Blocked, ipv6Blocked, isBlockedIp };
 
 const encoder = new TextEncoder();
 
@@ -109,140 +112,7 @@ export function randomSalt(): string {
 
 // ---------- SSRF screening ----------
 
-const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const ALLOWED_WEBHOOK_PORTS = new Set(['443', '8443']);
-
-function parseIpv4Octets(host: string): [number, number, number, number] | null {
-  if (!IPV4_PATTERN.test(host)) return null;
-  const octets = host.split('.').map(Number);
-  if (
-    octets.length !== 4 ||
-    octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
-  )
-    return null;
-  return octets as [number, number, number, number];
-}
-
-export function ipv4Blocked(host: string): boolean {
-  const octets = parseIpv4Octets(host);
-  if (!octets) return false;
-  const [a, b] = octets;
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    a >= 224
-  );
-}
-
-function parseIpv6Groups(raw: string): number[] | null {
-  const value = raw
-    .replace(/^\[|\]$/g, '')
-    .split('%', 1)[0]!
-    .toLowerCase();
-  if (!value.includes(':')) return null;
-
-  let normalized = value;
-  const lastColon = value.lastIndexOf(':');
-  const tail = value.slice(lastColon + 1);
-  if (tail.includes('.')) {
-    const v4 = parseIpv4Octets(tail);
-    if (!v4) return null;
-    const high = ((v4[0] << 8) | v4[1]).toString(16);
-    const low = ((v4[2] << 8) | v4[3]).toString(16);
-    normalized = `${value.slice(0, lastColon + 1)}${high}:${low}`;
-  }
-
-  const halves = normalized.split('::');
-  if (halves.length > 2) return null;
-  const leftParts = halves[0] ? halves[0].split(':') : [];
-  const rightParts = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
-  const parsePart = (part: string): number | null =>
-    /^[0-9a-f]{1,4}$/.test(part) ? Number.parseInt(part, 16) : null;
-
-  const left: number[] = [];
-  for (const part of leftParts) {
-    const parsed = parsePart(part);
-    if (parsed === null) return null;
-    left.push(parsed);
-  }
-  const right: number[] = [];
-  for (const part of rightParts) {
-    const parsed = parsePart(part);
-    if (parsed === null) return null;
-    right.push(parsed);
-  }
-
-  if (halves.length === 1) {
-    return left.length === 8 ? left : null;
-  }
-  const missing = 8 - (left.length + right.length);
-  if (missing < 1) return null;
-  return [...left, ...Array<number>(missing).fill(0), ...right];
-}
-
-export function ipv6Blocked(host: string): boolean {
-  const value = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!value.includes(':')) return false;
-  const groups = parseIpv6Groups(value);
-  if (!groups) return true;
-
-  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ];
-
-  // Unspecified (::), loopback (::1), and deprecated IPv4-compatible (::/96)
-  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true;
-
-  // IPv4-mapped IPv6 (::ffff:0:0/96) — delegate to ipv4Blocked for consistent dotted/hex handling
-  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
-    const mappedIpv4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
-    return ipv4Blocked(mappedIpv4);
-  }
-
-  // IPv4-translated (::ffff:0:0:0/96)
-  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) return true;
-
-  // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
-  if (g0 === 0x0064 && g1 === 0xff9b) return true;
-
-  // Discard-only (100::/64)
-  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
-
-  // Unique local (fc00::/7), link-local (fe80::/10), site-local (fec0::/10), multicast (ff00::/8)
-  return (
-    (g0 & 0xfe00) === 0xfc00 ||
-    (g0 & 0xffc0) === 0xfe80 ||
-    (g0 & 0xffc0) === 0xfec0 ||
-    (g0 & 0xff00) === 0xff00
-  );
-}
-
-/**
- * Checks whether a literal IPv4 or IPv6 address belongs to a blocked (private, loopback,
- * link-local, CGNAT, multicast, or reserved) range. Fails closed for malformed inputs.
- */
-export function isBlockedIp(address: string): boolean {
-  const normalized = address.trim().replace(/^\[|\]$/g, '');
-  if (!normalized) return true;
-  if (normalized.includes(':')) return ipv6Blocked(normalized);
-  if (!parseIpv4Octets(normalized)) return true;
-  return ipv4Blocked(normalized);
-}
-
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.corp'];
 
 /**

@@ -254,11 +254,13 @@ describe('webhook signing', () => {
       '0:0:0:0:0:ffff:7f00:1',
       '::ffff:10.0.0.1',
       '::ffff:a00:1',
+      '::ffff:8.8.8.8',
+      '::ffff:808:808',
     ]) {
       expect(ipv6Blocked(ip), ip).toBe(true);
       expect(isBlockedIp(ip), ip).toBe(true);
     }
-    for (const ip of ['2606:4700:4700::1111', '::ffff:8.8.8.8', '::ffff:808:808']) {
+    for (const ip of ['2606:4700:4700::1111', '2001:4860:4860::8888']) {
       expect(ipv6Blocked(ip), ip).toBe(false);
       expect(isBlockedIp(ip), ip).toBe(false);
     }
