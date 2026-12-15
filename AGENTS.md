@@ -30,7 +30,7 @@ bunx lefthook run pre-commit
 
 ## Local CI Validation
 
-Every pull request and push to `main` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). On `main` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
+Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
 
 ### 1. Core validation suite
 
@@ -44,6 +44,7 @@ bun run validate
 
 ```sh
 bun run version:check
+bun run workflows:check-timeouts
 bun run typecheck
 bun run test
 bun run lint
@@ -71,10 +72,11 @@ bun run build:ui
 
 ### 3. Docker Compose validation (`checks` job)
 
-Validate `docker-compose.yml`:
+Validate `docker-compose.yml` and Dockerfile workspace manifest parity:
 
 ```sh
 docker compose config --quiet
+bun run docker:check
 ```
 
 ### 4. Convex codegen validation (`checks` job)
@@ -91,9 +93,17 @@ When `CONVEX_DEPLOYMENT` is configured in the environment, run full codegen:
 bunx convex codegen
 ```
 
+### 5. Workflow job timeouts policy (`checks` job)
+
+Verify that every GitHub Actions runner job (`runs-on`) under `.github/workflows/` defines a positive integer `timeout-minutes` value (while reusable workflow caller jobs using `uses` without `runs-on` omit `timeout-minutes`):
+
+```sh
+bun run workflows:check-timeouts
+```
+
 ### Backend pre-deploy checks
 
-Before pushing or merging Convex backend changes, you can run this focused subset of the `CI` checks locally (all four checks run in `.github/workflows/ci.yml`, which gates `.github/workflows/convex-deploy.yml` via `workflow_run` on `main` pushes):
+Before pushing or merging Convex backend changes, you can run this focused subset of the `CI` checks locally (all four checks run in `.github/workflows/ci.yml`, which gates `.github/workflows/convex-deploy.yml` via `workflow_run` on `prod` pushes):
 
 ```sh
 bun run version:check

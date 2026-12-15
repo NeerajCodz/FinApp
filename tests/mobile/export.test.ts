@@ -1,20 +1,58 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fileSystem = vi.hoisted(() => ({
-  documentDirectory: 'file:///Documents/',
-  makeDirectoryAsync: vi.fn(),
-  writeAsStringAsync: vi.fn(),
+  documentUri: 'file:///Documents/',
+  createDirectory: vi.fn(),
+  writeFile: vi.fn(),
 }));
 
-vi.mock('expo-file-system/legacy', () => fileSystem);
+function joinUri(...parts: (string | { uri: string })[]): string {
+  return parts
+    .map((part) => (typeof part === 'string' ? part : part.uri))
+    .reduce((acc, segment) => {
+      if (!acc) return segment;
+      return `${acc.replace(/\/+$/, '')}/${segment.replace(/^\/+/, '')}`;
+    }, '');
+}
+
+vi.mock('expo-file-system', () => {
+  class MockDirectory {
+    readonly uri: string;
+    constructor(...uris: (string | { uri: string })[]) {
+      const joined = joinUri(...uris);
+      this.uri = joined.endsWith('/') ? joined : `${joined}/`;
+    }
+    create(options?: { intermediates?: boolean; idempotent?: boolean }) {
+      fileSystem.createDirectory(this.uri, options);
+    }
+  }
+  class MockFile {
+    readonly uri: string;
+    constructor(...uris: (string | { uri: string })[]) {
+      this.uri = joinUri(...uris);
+    }
+    write(content: string | Uint8Array) {
+      fileSystem.writeFile(this.uri, content);
+    }
+  }
+  return {
+    Directory: MockDirectory,
+    File: MockFile,
+    Paths: {
+      get document() {
+        return new MockDirectory(fileSystem.documentUri);
+      },
+    },
+  };
+});
 
 import { csvValue, exportCsv } from '../../apps/mobile/lib/export/csv';
 import { writeExportBundle } from '../../apps/mobile/lib/export';
 
 describe('native privacy data export', () => {
   beforeEach(() => {
-    fileSystem.makeDirectoryAsync.mockReset();
-    fileSystem.writeAsStringAsync.mockReset();
+    fileSystem.createDirectory.mockReset();
+    fileSystem.writeFile.mockReset();
   });
 
   it('writes locally available records to five sanitized CSV files', async () => {
@@ -27,9 +65,12 @@ describe('native privacy data export', () => {
     });
 
     expect(directory).toBe('file:///Documents/finapp-export/');
-    expect(fileSystem.makeDirectoryAsync).toHaveBeenCalledWith(directory, { intermediates: true });
+    expect(fileSystem.createDirectory).toHaveBeenCalledWith(directory, {
+      intermediates: true,
+      idempotent: true,
+    });
     const writtenFiles = new Map(
-      fileSystem.writeAsStringAsync.mock.calls.map(([path, content]) => [path, content]),
+      fileSystem.writeFile.mock.calls.map(([path, content]) => [path, content]),
     );
     expect([...writtenFiles.keys()]).toEqual([
       `${directory}accounts.csv`,
@@ -88,7 +129,7 @@ describe('native privacy data export', () => {
     });
 
     const writtenFiles = new Map(
-      fileSystem.writeAsStringAsync.mock.calls.map(([path, content]) => [path, content]),
+      fileSystem.writeFile.mock.calls.map(([path, content]) => [path, content]),
     );
     expect(writtenFiles.get(`${directory}accounts.csv`)).toBe("id,name\nacc-1,'=1+1");
     expect(writtenFiles.get(`${directory}transactions.csv`)).toBe(

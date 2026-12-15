@@ -24,9 +24,17 @@ const statusLabels: Record<MessageStatus, string> = {
   failed: 'Failed',
 };
 
-const typeColors: Record<MessageType, string> = {
+const typeBorderColors: Record<MessageType, string> = {
   chat: 'var(--finapp-border-subtle)',
   system: 'var(--finapp-border)',
+  success: 'var(--finapp-positive)',
+  warning: 'var(--finapp-warning)',
+  error: 'var(--finapp-destructive)',
+};
+
+const typeLabelColors: Record<MessageType, string> = {
+  chat: 'var(--finapp-foreground-muted)',
+  system: 'var(--finapp-foreground-muted)',
   success: 'var(--finapp-positive)',
   warning: 'var(--finapp-warning)',
   error: 'var(--finapp-destructive)',
@@ -72,7 +80,7 @@ export function Message({
         gap: 6,
         maxWidth: 'min(100%, 42rem)',
         padding: '0.75rem 0.9rem',
-        border: `1px solid ${typeColors[type]}`,
+        border: `1px solid ${typeBorderColors[type]}`,
         borderRadius: 12,
         background:
           type === 'system' ? 'var(--finapp-surface-subtle)' : 'var(--finapp-surface-raised)',
@@ -99,7 +107,7 @@ export function Message({
             fontWeight: 650,
             textTransform: 'uppercase',
             letterSpacing: '0.06em',
-            color: typeColors[type],
+            color: typeLabelColors[type],
           }}
         >
           {type}

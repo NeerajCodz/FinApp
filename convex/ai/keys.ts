@@ -39,6 +39,41 @@ function hasValidBaseUrl(provider: AiProviderId, baseUrl: string | undefined): b
     : !baseUrl || validCustomBaseUrl(baseUrl);
 }
 
+/**
+ * Builds a `fetch`-compatible adapter that routes custom BYOK `baseUrl` requests through the
+ * Node.js SSRF-safe egress action (`internal.ai.egress.validatedRequest`).
+ */
+function createValidatedFetch(ctx: ActionCtx, timeoutMs?: number): typeof fetch {
+  return async (input, init) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method?.toUpperCase() ?? 'GET') === 'POST' ? 'POST' : 'GET';
+    const headers: Record<string, string> = {};
+    if (init?.headers) {
+      const normalized = new Headers(init.headers);
+      normalized.forEach((value, key) => {
+        headers[key] = value;
+      });
+    }
+    const body = typeof init?.body === 'string' ? init.body : undefined;
+    const result = await ctx.runAction(internal.ai.egress.validatedRequest, {
+      url,
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    });
+    if (!result.ok) {
+      if (result.reason === 'INVALID_BASE_URL') throw new Error('INVALID_BASE_URL');
+      throw new Error(result.detail ?? result.reason);
+    }
+    return new Response(result.status === 204 || result.status === 304 ? null : result.body, {
+      status: result.status,
+      headers: result.headers,
+    });
+  };
+}
+
 /** Your keys, newest first, without the secret. */
 export const list = query({
   args: {},
@@ -141,7 +176,11 @@ export const add = action({
     if (!model || model.length > AI_KEY_LIMITS.model) throw new Error('INVALID_MODEL');
     const baseUrl = args.baseUrl?.trim() || undefined;
     if (!hasValidBaseUrl(args.provider, baseUrl)) throw new Error('INVALID_BASE_URL');
-    const check = await checkProviderKey({ provider: args.provider, apiKey, baseUrl });
+    const check = await checkProviderKey(
+      { provider: args.provider, apiKey, baseUrl },
+      baseUrl ? createValidatedFetch(ctx, 10_000) : fetch,
+    );
+    if (check === 'INVALID_BASE_URL') throw new Error('INVALID_BASE_URL');
     if (check === 'AI_KEY_INVALID') throw new Error('AI_KEY_INVALID');
     const label = (args.label?.trim() || `${AI_PROVIDERS[args.provider].label} · ${model}`).slice(
       0,
@@ -257,11 +296,14 @@ export const test = action({
     }
     const apiKey = await decryptSecret(row.encryptedKey, String(userId));
     const status = statusOf(
-      await checkProviderKey({
-        provider: row.provider,
-        apiKey,
-        ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
-      }),
+      await checkProviderKey(
+        {
+          provider: row.provider,
+          apiKey,
+          ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
+        },
+        row.baseUrl ? createValidatedFetch(ctx, 10_000) : fetch,
+      ),
     );
     await ctx.runMutation(internal.ai.keys.setStatus, { keyId, status });
     return status;
@@ -292,7 +334,7 @@ export async function chatForUser(
       provider: row.provider,
       apiKey,
       model: row.model,
-      ...(row.baseUrl ? { baseUrl: row.baseUrl } : {}),
+      ...(row.baseUrl ? { baseUrl: row.baseUrl, fetchImpl: createValidatedFetch(ctx) } : {}),
     }),
     markInvalid: async () => {
       await ctx.runMutation(internal.ai.keys.setStatus, { keyId: row._id, status: 'invalid' });
