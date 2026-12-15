@@ -3,7 +3,7 @@ import { AppConsentScreen } from './screen';
 import '../../mcp/auth.css';
 
 export const metadata: Metadata = {
-  title: 'Review app access — Finapp',
+  title: 'Review app access',
   robots: { index: false, follow: false },
 };
 
