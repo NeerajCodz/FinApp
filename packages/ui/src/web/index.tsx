@@ -73,6 +73,20 @@ export { Bubble, type BubbleAlignment, type BubbleProps } from './Bubble';
 export { Carousel, type CarouselProps } from './Carousel';
 export { Combobox, type ComboboxOption, type ComboboxProps } from './Combobox';
 export { ContextMenu, type ContextMenuItem, type ContextMenuProps } from './ContextMenu';
+export {
+  CopyButton,
+  useCopyStatus,
+  type CopyButtonProps,
+  type CopyStatus,
+  type UseCopyStatusOptions,
+  type UseCopyStatusResult,
+} from './CopyButton';
+export {
+  LiveRegion,
+  type LiveRegionElement,
+  type LiveRegionPoliteness,
+  type LiveRegionProps,
+} from './LiveRegion';
 export { MessageScroller, type MessageScrollerProps } from './MessageScroller';
 export { NativeSelect, type NativeSelectOption, type NativeSelectProps } from './NativeSelect';
 export { Chart, type ChartDataPoint, type ChartProps } from './Chart';

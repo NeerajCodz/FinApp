@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { CaretRight, ChartBar, MagnifyingGlass } from '@phosphor-icons/react';
-import { SearchField } from '@finapp/ui/web';
+import { LiveRegion, SearchField } from '@finapp/ui/web';
 import { PersonAvatar, Tile } from './GroupUI';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import {
@@ -32,6 +32,23 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
   const [query, setQuery] = React.useState('');
   const people = (p.people ?? []).filter((person) => matchesHubSearch(person, query));
   const groups = (p.groups ?? []).filter((group) => matchesHubSearch(group, query));
+  const trimmedQuery = query.trim();
+  const searchStatus = trimmedQuery
+    ? [
+        p.people === undefined
+          ? ''
+          : people.length === 0
+            ? 'No people match your search.'
+            : `${people.length} ${people.length === 1 ? 'person' : 'people'} found.`,
+        p.groups === undefined
+          ? ''
+          : groups.length === 0
+            ? 'No groups match your search.'
+            : `${groups.length} ${groups.length === 1 ? 'group' : 'groups'} found.`,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -58,6 +75,9 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
         placeholder="Search people and groups"
         accessibilityLabel="Search people and groups"
       />
+      <LiveRegion visuallyHidden debounceMs={300}>
+        {searchStatus}
+      </LiveRegion>
 
       <section aria-labelledby="hub-people">
         <button type="button" className={styles.sectionTitle} onClick={p.onOpenPeople}>

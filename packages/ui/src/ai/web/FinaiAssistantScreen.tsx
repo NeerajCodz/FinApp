@@ -24,6 +24,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { LiveRegion } from '../../web/LiveRegion';
 import { ThinkingOrb } from '../../web/ThinkingOrb';
 import { FinaiLogo } from './FinaiLogo';
 import { FinaiMarkdown } from './FinaiMarkdown';
@@ -345,9 +346,14 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
                 <p>
                   Ask about spending, category limits, groups or friends, or tell me what to add.
                 </p>
-                {!p.available && (
-                  <p className={styles.notice}>{finaiErrorMessage('AI_NOT_CONFIGURED')}</p>
-                )}
+                <LiveRegion
+                  as="p"
+                  politeness="polite"
+                  className={!p.available ? styles.notice : undefined}
+                  visuallyHidden={p.available}
+                >
+                  {!p.available ? finaiErrorMessage('AI_NOT_CONFIGURED') : null}
+                </LiveRegion>
                 <div className={styles.suggestions}>
                   {FINAI_SUGGESTIONS.map((suggestion) => (
                     <button
@@ -391,9 +397,15 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
                       {p.showSteps !== false && message.steps?.length ? (
                         <FinaiSteps steps={message.steps} busy={isFinaiBusy(message)} />
                       ) : null}
-                      {message.status === 'error' ? (
-                        <p className={styles.errorText}>{finaiErrorMessage(message.errorCode)}</p>
-                      ) : !message.text && isFinaiBusy(message) ? (
+                      <LiveRegion
+                        as="p"
+                        politeness="assertive"
+                        className={message.status === 'error' ? styles.errorText : undefined}
+                        visuallyHidden={message.status !== 'error'}
+                      >
+                        {message.status === 'error' ? finaiErrorMessage(message.errorCode) : null}
+                      </LiveRegion>
+                      {message.status === 'error' ? null : !message.text && isFinaiBusy(message) ? (
                         message.steps?.some((step) => step.status === 'running') ? null : (
                           <ThinkingOrb
                             state={orbStateFor(message)}

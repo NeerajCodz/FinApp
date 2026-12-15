@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LiveRegion } from '@finapp/ui/web';
 
 type Entry = { title: string; section: string; href: string; text: string };
 
@@ -74,6 +75,15 @@ export function Search() {
     router.push(href);
   };
 
+  const statusMessage =
+    index === null && query
+      ? 'Loading…'
+      : index && terms.length
+        ? results.length === 0
+          ? `No results for “${query}”.`
+          : `${results.length} ${results.length === 1 ? 'result' : 'results'} for “${query}”.`
+        : '';
+
   return (
     <>
       <button type="button" className="search-button" onClick={show} aria-haspopup="dialog">
@@ -108,6 +118,9 @@ export function Search() {
                 } else if (event.key === 'Enter' && results[cursor]) go(results[cursor].href);
               }}
             />
+            <LiveRegion visuallyHidden debounceMs={300}>
+              {statusMessage}
+            </LiveRegion>
             <ul className="search-results" role="listbox">
               {index === null && query ? <li className="search-empty">Loading…</li> : null}
               {index && terms.length && !results.length ? (

@@ -21,6 +21,7 @@ const nativeAnalyticsExports = valueExports(
 /** Non-component helpers exported next to the primitives. */
 const WEB_HELPERS = new Set([
   'getTouchTargetStyle',
+  'useCopyStatus',
   'useRovingFocus',
   'useGridNavigation',
   'useDialogFocus',

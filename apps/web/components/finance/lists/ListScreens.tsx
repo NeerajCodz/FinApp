@@ -29,6 +29,7 @@ import {
   Avatar,
   Button,
   Checkbox,
+  CopyButton,
   Dialog,
   Input,
   InputGroup,
@@ -772,7 +773,6 @@ function ShareDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [copiedToken, setCopiedToken] = useState('');
   const members = (list.members ?? [
     { displayName: list.ownerName, role: 'owner' as const, isSelf: true, isPrimaryOwner: true },
     ...(list.recipients ?? []).map((member) => ({
@@ -827,16 +827,6 @@ function ShareDialog({
       return false;
     } finally {
       setPending(false);
-    }
-  }
-
-  async function copy(token: string) {
-    try {
-      await navigator.clipboard.writeText(sharedUrl(token));
-      setCopiedToken(token);
-      window.setTimeout(() => setCopiedToken(''), 1600);
-    } catch {
-      setError('Copy failed. Try copying the link again.');
     }
   }
 
@@ -1029,8 +1019,7 @@ function ShareDialog({
                 link={link}
                 active={active}
                 disabled={pending}
-                copied={copiedToken === link.token}
-                onCopy={() => void copy(link.token)}
+                onCopyError={() => setError('Copy failed. Try copying the link again.')}
                 onMutate={perform}
                 rotateLink={rotateLink}
                 revokeLink={revokeLink}
@@ -1044,10 +1033,18 @@ function ShareDialog({
                 <strong className={s.linkName}>Legacy view link</strong>
                 <small className={s.linkMeta}>Viewer · no expiry</small>
               </span>
-              <Button variant="outline" size="sm" onPress={() => void copy(list.publicToken!)}>
-                <Copy size={14} />
-                {copiedToken === list.publicToken ? 'Copied' : 'Copy'}
-              </Button>
+              <CopyButton
+                value={sharedUrl(list.publicToken!)}
+                label="Copy"
+                aria-label="Copy legacy share link"
+                copiedMessage="Share link copied to clipboard."
+                failedMessage="Copy failed. Try copying the link again."
+                resetMs={1600}
+                icon={<Copy size={14} aria-hidden />}
+                variant="outline"
+                size="sm"
+                onError={() => setError('Copy failed. Try copying the link again.')}
+              />
               <Button
                 variant="outline"
                 size="sm"
@@ -1084,8 +1081,7 @@ function LinkAccessRow({
   link,
   active,
   disabled,
-  copied,
-  onCopy,
+  onCopyError,
   onMutate,
   rotateLink,
   revokeLink,
@@ -1094,8 +1090,7 @@ function LinkAccessRow({
   link: { id: string; token: string; role: LinkRole; expiresAt?: number; revokedAt?: number };
   active: boolean;
   disabled: boolean;
-  copied: boolean;
-  onCopy: () => void;
+  onCopyError: () => void;
   onMutate: (task: () => Promise<unknown>, success: string) => Promise<boolean>;
   rotateLink: (args: {
     listId: ListId;
@@ -1144,10 +1139,19 @@ function LinkAccessRow({
         disabled={!active || disabled}
         min={localDateInput(Date.now() + 60_000)}
       />
-      <Button variant="outline" size="sm" disabled={!active} onPress={onCopy}>
-        <Copy size={14} />
-        {copied ? 'Copied' : 'Copy'}
-      </Button>
+      <CopyButton
+        value={sharedUrl(link.token)}
+        label="Copy"
+        aria-label={`Copy ${link.role} share link`}
+        copiedMessage="Share link copied to clipboard."
+        failedMessage="Copy failed. Try copying the link again."
+        resetMs={1600}
+        icon={<Copy size={14} aria-hidden />}
+        variant="outline"
+        size="sm"
+        disabled={!active}
+        onError={onCopyError}
+      />
       <Button
         variant="outline"
         size="sm"
