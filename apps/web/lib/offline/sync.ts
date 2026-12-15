@@ -1,7 +1,7 @@
 import {
-  areDependenciesMapped,
   dropRejectedDefault,
   getLocalRecord,
+  getMappedLocalIds,
   getOutboxEntry,
   listActiveOutbox,
   markOperationSynced,
@@ -24,6 +24,8 @@ const BULK_OPERATIONS = new Set(['notification.markAllRead']);
 
 /** Maximum automatic retry attempts for transient network/server errors before marking failed. */
 export const MAX_TRANSIENT_RETRIES = 6;
+
+const OUTBOX_BATCH_SIZE = 25;
 
 export type SyncResult = {
   localId: string;
@@ -109,29 +111,49 @@ function orderBatchCandidates(candidates: readonly OutboxEntry[]): OutboxEntry[]
   return ordered;
 }
 
+function areDependenciesSatisfied(
+  mappedIds: ReadonlySet<string>,
+  dependencies: readonly string[],
+): boolean {
+  return dependencies.every((dependency) => mappedIds.has(dependency));
+}
+
 export async function syncOutbox(
   userId: string,
   send: (entry: OutboxEntry) => Promise<SyncReceipt>,
   options: SyncOutboxOptions = {},
 ): Promise<SyncResult[]> {
-  const candidates = orderBatchCandidates(
-    (await listActiveOutbox(userId, ['pending'])).slice(0, 25),
-  );
+  const candidates = orderBatchCandidates(await listActiveOutbox(userId, ['pending']));
+  const mappedIds = await getMappedLocalIds(userId);
   const results: SyncResult[] = [];
   const attempted = new Set<string>();
   const blockedRecords = new Set<string>();
   let madeProgress = true;
 
-  while (madeProgress && results.length < 25) {
+  while (madeProgress && results.length < OUTBOX_BATCH_SIZE) {
     madeProgress = false;
+    const iterationBlockedRecords = new Set(blockedRecords);
+    const now = Date.now();
     for (const candidate of candidates) {
       if (attempted.has(candidate.localId)) continue;
       const recordKey =
         candidate.entityType && candidate.recordId
           ? `${candidate.entityType}:${candidate.recordId}`
           : null;
-      if (recordKey && blockedRecords.has(recordKey)) {
+      if (recordKey && iterationBlockedRecords.has(recordKey)) {
+        if (blockedRecords.has(recordKey)) attempted.add(candidate.localId);
+        continue;
+      }
+      if (candidate.nextRetryAt !== undefined && candidate.nextRetryAt > now) {
         attempted.add(candidate.localId);
+        if (recordKey) {
+          blockedRecords.add(recordKey);
+          iterationBlockedRecords.add(recordKey);
+        }
+        continue;
+      }
+      if (!areDependenciesSatisfied(mappedIds, candidate.dependencies)) {
+        if (recordKey) iterationBlockedRecords.add(recordKey);
         continue;
       }
       const current = await getOutboxEntry(userId, candidate.localId);
@@ -141,16 +163,23 @@ export async function syncOutbox(
       }
       if (current.nextRetryAt !== undefined && current.nextRetryAt > Date.now()) {
         attempted.add(current.localId);
+        if (recordKey) {
+          blockedRecords.add(recordKey);
+          iterationBlockedRecords.add(recordKey);
+        }
         continue;
       }
-      if (!(await areDependenciesMapped(userId, current.dependencies))) continue;
+      if (!areDependenciesSatisfied(mappedIds, current.dependencies)) {
+        if (recordKey) iterationBlockedRecords.add(recordKey);
+        continue;
+      }
 
       attempted.add(current.localId);
       madeProgress = true;
       await updateOutboxStatus(userId, current.localId, 'syncing', current.retryCount);
       try {
         const receipt = await send(current);
-        if (current.entityType && current.recordId && !BULK_OPERATIONS.has(current.operation))
+        if (current.entityType && current.recordId && !BULK_OPERATIONS.has(current.operation)) {
           await markSynced(
             userId,
             current.localId,
@@ -158,7 +187,11 @@ export async function syncOutbox(
             current.recordId,
             receipt,
           );
-        else await markOperationSynced(userId, current.localId, receipt);
+          mappedIds.add(current.recordId);
+          mappedIds.add(`${current.entityType}:${current.recordId}`);
+        } else {
+          await markOperationSynced(userId, current.localId, receipt);
+        }
         results.push({ localId: current.localId, status: 'synced' });
       } catch (error) {
         // A default naming an archived or deleted record can never sync: drop it, not retry.
@@ -166,7 +199,7 @@ export async function syncOutbox(
         if (rejected) {
           await dropRejectedDefault(userId, current.localId, rejected.field, rejected.id);
           results.push({ localId: current.localId, status: 'dropped' });
-          if (results.length >= 25) break;
+          if (results.length >= OUTBOX_BATCH_SIZE) break;
           continue;
         }
         // Convex wraps server errors, so match the code inside the message, not the whole text.
@@ -188,7 +221,10 @@ export async function syncOutbox(
             retryCount,
             lastError: safeError,
           });
-          if (recordKey) blockedRecords.add(recordKey);
+          if (recordKey) {
+            blockedRecords.add(recordKey);
+            iterationBlockedRecords.add(recordKey);
+          }
           results.push({ localId: current.localId, status: 'conflict' });
         } else {
           const transient = isTransientFailure(error);
@@ -202,7 +238,10 @@ export async function syncOutbox(
             retryAfter === undefined ? null : Date.now() + retryAfter,
             safeError,
           );
-          if (recordKey) blockedRecords.add(recordKey);
+          if (recordKey) {
+            blockedRecords.add(recordKey);
+            iterationBlockedRecords.add(recordKey);
+          }
           results.push({
             localId: current.localId,
             status: 'failed',
@@ -210,7 +249,7 @@ export async function syncOutbox(
           });
         }
       }
-      if (results.length >= 25) break;
+      if (results.length >= OUTBOX_BATCH_SIZE) break;
     }
   }
   return results;

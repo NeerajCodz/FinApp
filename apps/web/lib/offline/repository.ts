@@ -173,6 +173,33 @@ function assertDateRange(startAt: number, endAt: number): void {
     throw new Error('INVALID_DATE_RANGE');
 }
 
+const IGNORED_COMPARISON_KEYS = new Set([
+  '_id',
+  '_creationTime',
+  'id',
+  'clientId',
+  'cloudId',
+  'updatedAt',
+  'clientUpdatedAt',
+]);
+
+function sameFinancialContent(left: LocalRecord, right: LocalRecord): boolean {
+  const normalize = (value: unknown): unknown => {
+    if (typeof value === 'bigint') return { $bigint: value.toString() };
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value)
+          .filter(([key, item]) => item !== undefined && !IGNORED_COMPARISON_KEYS.has(key))
+          .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+          .map(([key, item]) => [key, normalize(item)]),
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+}
+
 function recordKey(userId: string, entityType: LocalEntity, id: string): string {
   return `${userId}\u0000${entityType}\u0000${id}`;
 }
@@ -548,30 +575,33 @@ export async function upsertCloudPages(
         const existingRequest = rows.get(key);
         existingRequest.onsuccess = () => {
           const existing = existingRequest.result as RecordRow | undefined;
-          if (existing?.clientUpdatedAt !== undefined && options?.skipLocalWrites) {
-            skipped = true;
-            return;
-          }
-          if (
-            existing?.clientUpdatedAt !== undefined &&
-            (options?.preserveLocalWrites || existing.clientUpdatedAt > updatedAt)
-          ) {
-            skipped = true;
-            conflictRecorded = true;
-            conflicts.put({
-              conflictId: `${entityType}:${localId}:${updatedAt}`,
-              userId,
-              entityType,
-              recordId: localId,
-              local: existing.record,
-              cloud: record,
-              localUpdatedAt: existing.clientUpdatedAt,
-              cloudUpdatedAt: updatedAt,
-              createdAt: Date.now(),
-              resolvedAt: null,
-            } satisfies ConflictRow);
-            markOutboxConflict(outbox, userId, entityType, localId);
-            return;
+          if (existing?.clientUpdatedAt !== undefined) {
+            if (options?.skipLocalWrites) {
+              skipped = true;
+              return;
+            }
+            if (!sameFinancialContent(existing.record, record)) {
+              skipped = true;
+              conflictRecorded = true;
+              conflicts.put({
+                conflictId: `${entityType}:${localId}:${updatedAt}`,
+                userId,
+                entityType,
+                recordId: localId,
+                local: existing.record,
+                cloud: record,
+                localUpdatedAt: existing.clientUpdatedAt,
+                cloudUpdatedAt: updatedAt,
+                createdAt: Date.now(),
+                resolvedAt: null,
+              } satisfies ConflictRow);
+              markOutboxConflict(outbox, userId, entityType, localId);
+              return;
+            }
+            if (options?.preserveLocalWrites) {
+              skipped = true;
+              return;
+            }
           }
           rows.put({
             key,
@@ -740,6 +770,21 @@ export async function getMappedCloudId(
   )) as MappingRow | undefined;
   await done;
   return mapping?.cloudId ?? null;
+}
+
+export async function getMappedLocalIds(userId: string): Promise<Set<string>> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('idMappings', 'readonly');
+  const done = transactionComplete(transaction);
+  const rows = (await requestResultFor(
+    transaction
+      .objectStore('idMappings')
+      .index('by-user-entity-local')
+      .getAll(IDBKeyRange.bound([userId, '', ''], [userId, '\uffff', '\uffff'])),
+  )) as MappingRow[];
+  await done;
+  return new Set(rows.flatMap((row) => [row.localId, `${row.entityType}:${row.localId}`]));
 }
 
 export async function areDependenciesMapped(
@@ -1038,25 +1083,27 @@ export async function applyCloudChanges(
           _id: change.documentId,
           cloudId: change.documentId,
         };
-        if (
-          existing?.clientUpdatedAt !== undefined &&
-          (change.entityType === 'account' || existing.clientUpdatedAt > change.updatedAt)
-        ) {
-          const conflictId = `${change.entityType}:${localId}:${revision}`;
-          conflicts.put({
-            conflictId,
-            userId,
-            entityType: change.entityType,
-            recordId: localId,
-            local: existing.record,
-            cloud: cloudRecord,
-            localUpdatedAt: existing.clientUpdatedAt,
-            createdAt: Date.now(),
-            cloudUpdatedAt: change.updatedAt,
-            resolvedAt: null,
-          } satisfies ConflictRow);
-          markOutboxConflict(outbox, userId, change.entityType, localId);
-          return;
+        if (existing?.clientUpdatedAt !== undefined) {
+          if (!sameFinancialContent(existing.record, cloudRecord)) {
+            const conflictId = `${change.entityType}:${localId}:${revision}`;
+            conflicts.put({
+              conflictId,
+              userId,
+              entityType: change.entityType,
+              recordId: localId,
+              local: existing.record,
+              cloud: cloudRecord,
+              localUpdatedAt: existing.clientUpdatedAt,
+              createdAt: Date.now(),
+              cloudUpdatedAt: change.updatedAt,
+              resolvedAt: null,
+            } satisfies ConflictRow);
+            markOutboxConflict(outbox, userId, change.entityType, localId);
+            return;
+          }
+          if (change.entityType === 'account') {
+            return;
+          }
         }
         records.put({
           key,
@@ -1666,73 +1713,121 @@ export async function discardFailedEntry(
   const done = transactionComplete(transaction);
   const outboxStore = transaction.objectStore('outbox');
   const recordsStore = transaction.objectStore('records');
-  let mutatedEntity: LocalEntity | undefined;
+  const mutatedScopes = new Set<LocalChangeScope>(['syncStatus']);
 
-  const entryRequest = outboxStore.get(localId);
-  entryRequest.onsuccess = () => {
-    const entry = entryRequest.result as OutboxEntry | undefined;
-    if (!entry || entry.userId !== userId || entry.status !== 'failed') return;
-    outboxStore.delete(localId);
-    if (!entry.entityType || !entry.recordId) return;
-    const { entityType, recordId } = entry;
-    const queuedRequests = ACTIVE_OUTBOX_STATUSES.map((status) =>
-      outboxStore.index('by-user-status').getAll(IDBKeyRange.only([userId, status])),
+  const activeRequests = ACTIVE_OUTBOX_STATUSES.map((status) =>
+    outboxStore.index('by-user-status').getAll(IDBKeyRange.only([userId, status])),
+  );
+  let loaded = 0;
+  const onActiveLoaded = () => {
+    loaded += 1;
+    if (loaded < activeRequests.length) return;
+    const activeEntries = activeRequests.flatMap(
+      (request) => (request.result as OutboxEntry[] | undefined) ?? [],
     );
-    const key = recordKey(userId, entityType, recordId);
-    const rowRequest = recordsStore.get(key);
-    rowRequest.onsuccess = () => {
-      const row = rowRequest.result as RecordRow | undefined;
-      if (!row) return;
-      const stillQueued = queuedRequests.some((queuedRequest) =>
-        ((queuedRequest.result as OutboxEntry[] | undefined) ?? []).some(
-          (other) =>
-            other.localId !== localId &&
-            other.entityType === entityType &&
-            other.recordId === recordId,
-        ),
-      );
-      if (stillQueued) return;
+    const root = activeEntries.find((entry) => entry.localId === localId);
+    if (!root || root.status !== 'failed') return;
 
-      const restored = cloudRecord ?? row.lastCloudRecord;
-      if (restored) {
-        const cleanRecord: LocalRecord = { ...restored, id: recordId };
+    const discardedIds = new Set<string>([root.localId]);
+    const discardedKeys = new Set<string>();
+    if (root.entityType && root.recordId) {
+      discardedKeys.add(root.recordId);
+      discardedKeys.add(`${root.entityType}:${root.recordId}`);
+    }
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const entry of activeEntries) {
+        if (discardedIds.has(entry.localId)) continue;
+        if (entry.dependencies.some((dependency) => discardedKeys.has(dependency))) {
+          discardedIds.add(entry.localId);
+          changed = true;
+          if (entry.entityType && entry.recordId) {
+            discardedKeys.add(entry.recordId);
+            discardedKeys.add(`${entry.entityType}:${entry.recordId}`);
+          }
+        }
+      }
+    }
+
+    for (const id of discardedIds) {
+      outboxStore.delete(id);
+    }
+
+    const remainingActive = activeEntries.filter((entry) => !discardedIds.has(entry.localId));
+
+    const affectedRecords = new Map<
+      string,
+      { entityType: LocalEntity; recordId: string; isRoot: boolean }
+    >();
+    for (const entry of activeEntries) {
+      if (!discardedIds.has(entry.localId) || !entry.entityType || !entry.recordId) continue;
+      const targetKey = `${entry.entityType}:${entry.recordId}`;
+      const existing = affectedRecords.get(targetKey);
+      affectedRecords.set(targetKey, {
+        entityType: entry.entityType,
+        recordId: entry.recordId,
+        isRoot: (existing?.isRoot ?? false) || entry.localId === root.localId,
+      });
+    }
+
+    for (const { entityType, recordId, isRoot } of affectedRecords.values()) {
+      const stillQueued = remainingActive.some(
+        (other) => other.entityType === entityType && other.recordId === recordId,
+      );
+      if (stillQueued) continue;
+
+      const key = recordKey(userId, entityType, recordId);
+      const rowRequest = recordsStore.get(key);
+      rowRequest.onsuccess = () => {
+        const row = rowRequest.result as RecordRow | undefined;
+        if (!row) return;
+
+        const restored = (isRoot ? cloudRecord : undefined) ?? row.lastCloudRecord;
+        if (restored) {
+          const cleanRecord: LocalRecord = { ...restored, id: recordId };
+          delete cleanRecord.clientUpdatedAt;
+          const restoredUpdatedAt =
+            typeof cleanRecord.updatedAt === 'number'
+              ? cleanRecord.updatedAt
+              : (row.cloudUpdatedAt ?? Date.now());
+          mutatedScopes.add(entityType);
+          recordsStore.put({
+            ...row,
+            updatedAt: restoredUpdatedAt,
+            cloudUpdatedAt: row.cloudUpdatedAt ?? restoredUpdatedAt,
+            clientUpdatedAt: undefined,
+            lastCloudRecord: undefined,
+            record: cleanRecord,
+          } satisfies RecordRow);
+          return;
+        }
+
+        if (!row.cloudId && row.cloudUpdatedAt === undefined) {
+          mutatedScopes.add(entityType);
+          recordsStore.delete(key);
+          return;
+        }
+
+        const cleanRecord: LocalRecord = { ...row.record };
         delete cleanRecord.clientUpdatedAt;
-        const restoredUpdatedAt =
-          typeof cleanRecord.updatedAt === 'number'
-            ? cleanRecord.updatedAt
-            : (row.cloudUpdatedAt ?? Date.now());
-        mutatedEntity = entityType;
+        mutatedScopes.add(entityType);
         recordsStore.put({
           ...row,
-          updatedAt: restoredUpdatedAt,
-          cloudUpdatedAt: row.cloudUpdatedAt ?? restoredUpdatedAt,
           clientUpdatedAt: undefined,
           lastCloudRecord: undefined,
           record: cleanRecord,
         } satisfies RecordRow);
-        return;
-      }
-
-      if (!row.cloudId && row.cloudUpdatedAt === undefined) {
-        mutatedEntity = entityType;
-        recordsStore.delete(key);
-        return;
-      }
-
-      const cleanRecord: LocalRecord = { ...row.record };
-      delete cleanRecord.clientUpdatedAt;
-      mutatedEntity = entityType;
-      recordsStore.put({
-        ...row,
-        clientUpdatedAt: undefined,
-        lastCloudRecord: undefined,
-        record: cleanRecord,
-      } satisfies RecordRow);
-    };
+      };
+    }
   };
+  for (const request of activeRequests) {
+    request.onsuccess = onActiveLoaded;
+  }
 
   await done;
-  notify(userId, mutatedEntity ? [mutatedEntity, 'syncStatus'] : ['syncStatus']);
+  notify(userId, mutatedScopes);
 }
 
 export function nextRetryDelay(retryCount: number): number {

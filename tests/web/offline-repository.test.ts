@@ -1775,4 +1775,384 @@ describe('browser offline repository', () => {
       'userb-old-synced',
     ]);
   });
+
+  it('records a conflict and preserves local snapshot on newer cloud edits while ignoring identical echoes', async () => {
+    const userId = 'user-newer-cloud-conflict';
+    const localId = await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.create',
+      { id: 'txn-newer-cloud', title: 'Lunch', amountMinor: 1500n, occurredAt: 100 },
+      { title: 'Lunch', amountMinor: 1500n },
+      { clientMutationId: 'newer-cloud-create' },
+    );
+    await repository.markSynced(
+      userId,
+      await outboxIdFor(userId, 'newer-cloud-create'),
+      'transaction',
+      localId,
+      { serverId: 'cloud-txn-newer', revision: '1', updatedAt: 100 },
+    );
+
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.update',
+      { id: localId, title: 'Lunch with team', amountMinor: 2200n, occurredAt: 100 },
+      { id: 'cloud-txn-newer', title: 'Lunch with team', amountMinor: 2200n },
+      { recordId: localId, clientMutationId: 'newer-cloud-edit' },
+    );
+
+    // Identical cloud echo (even with newer updatedAt) must not create a false conflict.
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-txn-newer',
+          revision: 2n,
+          updatedAt: Date.now() + 60_000,
+          document: {
+            clientId: localId,
+            title: 'Lunch with team',
+            amountMinor: 2200n,
+            occurredAt: 100,
+          },
+        },
+      ],
+      'cursor-echo',
+    );
+    expect(await repository.readConflicts(userId)).toEqual([]);
+
+    // Make a new local edit, then receive a DIFFERENT newer cloud edit via applyCloudChanges.
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.update',
+      { id: localId, title: 'Offline web edit', amountMinor: 2450n, occurredAt: 100 },
+      { id: 'cloud-txn-newer', title: 'Offline web edit', amountMinor: 2450n },
+      { recordId: localId, clientMutationId: 'newer-cloud-edit-2' },
+    );
+    const newerTimestamp = Date.now() + 120_000;
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-txn-newer',
+          revision: 3n,
+          updatedAt: newerTimestamp,
+          document: {
+            clientId: localId,
+            title: 'Newer mobile edit',
+            amountMinor: 3100n,
+            occurredAt: 100,
+          },
+        },
+      ],
+      'cursor-newer',
+    );
+
+    expect(await repository.getLocalRecord(userId, 'transaction', localId)).toMatchObject({
+      title: 'Offline web edit',
+      amountMinor: 2450n,
+    });
+    const conflicts = await repository.readConflicts(userId);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({
+      entityType: 'transaction',
+      recordId: localId,
+      localRecord: expect.objectContaining({ title: 'Offline web edit', amountMinor: 2450n }),
+      cloudRecord: expect.objectContaining({ title: 'Newer mobile edit', amountMinor: 3100n }),
+    });
+    const activeEntries = (await repository.listOutbox(userId)).filter(
+      (entry) => entry.clientMutationId !== 'newer-cloud-create',
+    );
+    expect(activeEntries.every((entry) => entry.status === 'conflict')).toBe(true);
+    expect(
+      (await repository.listOutbox(userId)).find(
+        (entry) => entry.clientMutationId === 'newer-cloud-create',
+      )?.status,
+    ).toBe('synced');
+
+    // upsertCloudPage with a newer differing record on a dirty non-account entity also conflicts.
+    await repository.upsertCloudPage(userId, 'category', [
+      { _id: 'cat-newer', name: 'Food', updatedAt: 10 },
+    ]);
+    await repository.commitLocalWrite(
+      userId,
+      'category',
+      'category.update',
+      { id: 'cat-newer', _id: 'cat-newer', name: 'Dining Local' },
+      { id: 'cat-newer', name: 'Dining Local' },
+      { recordId: 'cat-newer', clientMutationId: 'cat-local-edit' },
+    );
+    expect(
+      await repository.upsertCloudPage(userId, 'category', [
+        { _id: 'cat-newer', name: 'Dining Cloud', updatedAt: Date.now() + 60_000 },
+      ]),
+    ).toBe(false);
+    expect(await repository.getLocalRecord(userId, 'category', 'cat-newer')).toMatchObject({
+      name: 'Dining Local',
+    });
+    expect(
+      (await repository.readConflicts(userId)).some(
+        (conflict) => conflict.recordId === 'cat-newer',
+      ),
+    ).toBe(true);
+  });
+
+  it('preserves local snapshot so group expense TRANSACTION_CHANGED displays a non-blank local vs cloud diff', async () => {
+    const userId = 'user-group-expense-diff';
+    await repository.upsertCloudPage(userId, 'transaction', [
+      {
+        _id: 'cloud-group-tx',
+        groupId: 'cloud-group-1',
+        title: 'Dinner',
+        amountMinor: 6000n,
+        occurredAt: 100,
+        version: 1,
+        updatedAt: 100,
+      },
+    ]);
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'group.updateExpense',
+      {
+        id: 'cloud-group-tx',
+        _id: 'cloud-group-tx',
+        groupId: 'cloud-group-1',
+        title: 'Dinner (Web draft)',
+        amountMinor: 6800n,
+        occurredAt: 100,
+        version: 1,
+      },
+      {
+        transactionId: 'cloud-group-tx',
+        title: 'Dinner (Web draft)',
+        amountMinor: 6800n,
+        expectedVersion: 1,
+      },
+      { recordId: 'cloud-group-tx', clientMutationId: 'mut-group-diff' },
+    );
+
+    // Newer cloud update arrives via applyCloudChanges before syncOutbox runs.
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-group-tx',
+          revision: 12n,
+          updatedAt: Date.now() + 60_000,
+          document: {
+            groupId: 'cloud-group-1',
+            title: 'Dinner (Mobile edit)',
+            amountMinor: 7200n,
+            occurredAt: 100,
+            version: 2,
+          },
+        },
+      ],
+      'cursor-group-diff',
+    );
+
+    // Even if recordOutboxConflict runs for TRANSACTION_CHANGED, local snapshot is preserved.
+    const entry = (await repository.listOutbox(userId)).find(
+      (item) => item.clientMutationId === 'mut-group-diff',
+    )!;
+    const localSnapshot = await repository.getLocalRecord(userId, 'transaction', 'cloud-group-tx');
+    await repository.recordOutboxConflict(userId, entry, {
+      localRecord: localSnapshot,
+      cloudRecord: {
+        _id: 'cloud-group-tx',
+        groupId: 'cloud-group-1',
+        title: 'Dinner (Mobile edit)',
+        amountMinor: 7200n,
+        occurredAt: 100,
+        version: 2,
+        updatedAt: Date.now() + 60_000,
+      },
+      retryCount: 1,
+      lastError: 'This shared expense changed on another device.',
+    });
+
+    const [conflict] = await repository.readConflicts(userId);
+    expect(conflict).toBeDefined();
+    expect(conflict!.localRecord.title).toBe('Dinner (Web draft)');
+    expect(conflict!.localRecord.amountMinor).toBe(6800n);
+    expect(conflict!.cloudRecord.title).toBe('Dinner (Mobile edit)');
+    expect(conflict!.cloudRecord.amountMinor).toBe(7200n);
+    expect(conflict!.localRecord.title).not.toBe(conflict!.cloudRecord.title);
+    expect(conflict!.localRecord.amountMinor).not.toBe(conflict!.cloudRecord.amountMinor);
+  });
+
+  it('cascades discardFailedEntry across multi-level dependent child outbox rows and cleans up unmapped child records', async () => {
+    const userId = 'user-cascade-discard';
+    const parentAccountId = await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'Offline Account', balanceMinor: 0n },
+      { name: 'Offline Account' },
+      { clientMutationId: 'mut-parent-account' },
+    );
+    const childTxnId = await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.create',
+      { title: 'Child Expense', accountId: parentAccountId, amountMinor: 500n, occurredAt: 100 },
+      { title: 'Child Expense', accountId: parentAccountId, amountMinor: 500n },
+      { clientMutationId: 'mut-child-txn', dependencies: [`account:${parentAccountId}`] },
+    );
+    const grandchildTagId = await repository.commitLocalWrite(
+      userId,
+      'transactionTag',
+      'transactionTag.create',
+      { transactionId: childTxnId, tag: 'travel' },
+      { transactionId: childTxnId, tag: 'travel' },
+      { clientMutationId: 'mut-grandchild-tag', dependencies: [childTxnId] },
+    );
+    // Unrelated pending record must remain untouched.
+    const unrelatedId = await repository.commitLocalWrite(
+      userId,
+      'category',
+      'category.create',
+      { name: 'Unrelated Category' },
+      { name: 'Unrelated Category' },
+      { clientMutationId: 'mut-unrelated-cat' },
+    );
+
+    const parentOutboxId = await outboxIdFor(userId, 'mut-parent-account');
+    await repository.updateOutboxStatus(userId, parentOutboxId, 'failed', 1, null, 'REJECTED');
+
+    await repository.discardFailedEntry(userId, parentOutboxId);
+
+    const remainingOutbox = await repository.listOutbox(userId);
+    expect(remainingOutbox.map((entry) => entry.clientMutationId)).toEqual(['mut-unrelated-cat']);
+    expect(await repository.getLocalRecord(userId, 'account', parentAccountId)).toBeNull();
+    expect(await repository.getLocalRecord(userId, 'transaction', childTxnId)).toBeNull();
+    expect(await repository.getLocalRecord(userId, 'transactionTag', grandchildTagId)).toBeNull();
+    expect(await repository.getLocalRecord(userId, 'category', unrelatedId)).toMatchObject({
+      name: 'Unrelated Category',
+    });
+  });
+
+  it('syncOutbox syncs ready entries after 30 backed-off or dependency-blocked entries in one pass while preserving per-record FIFO', async () => {
+    const userId = 'user-ready-first-web';
+    let now = 5_000_000;
+    const futureRetryAt = now + 60_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      // 15 backed-off entries on distinct records
+      const backedOffRecordId = await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.create',
+        { title: 'Backed off 0', amountMinor: 100n, occurredAt: 10 },
+        { title: 'Backed off 0' },
+        { clientMutationId: 'backed-off-0' },
+      );
+      await repository.updateOutboxStatus(
+        userId,
+        await outboxIdFor(userId, 'backed-off-0'),
+        'pending',
+        1,
+        futureRetryAt,
+        'temporary',
+      );
+      now += 10;
+      // A second ready edit on the SAME backed-off record must NOT overtake it!
+      await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.update',
+        { id: backedOffRecordId, title: 'Second edit on backed-off', amountMinor: 150n },
+        { id: backedOffRecordId, title: 'Second edit on backed-off' },
+        { recordId: backedOffRecordId, clientMutationId: 'fifo-follower' },
+      );
+
+      for (let index = 1; index < 15; index += 1) {
+        now += 10;
+        await repository.commitLocalWrite(
+          userId,
+          'transaction',
+          'transaction.create',
+          { title: `Backed off ${index}`, amountMinor: 100n, occurredAt: 10 + index },
+          { title: `Backed off ${index}` },
+          { clientMutationId: `backed-off-${index}` },
+        );
+        await repository.updateOutboxStatus(
+          userId,
+          await outboxIdFor(userId, `backed-off-${index}`),
+          'pending',
+          1,
+          futureRetryAt,
+          'temporary',
+        );
+      }
+
+      // 15 dependency-blocked entries referencing an unmapped parent
+      for (let index = 0; index < 15; index += 1) {
+        now += 10;
+        await repository.commitLocalWrite(
+          userId,
+          'transaction',
+          'transaction.create',
+          { title: `Dep blocked ${index}`, amountMinor: 200n, occurredAt: 100 + index },
+          { title: `Dep blocked ${index}` },
+          {
+            clientMutationId: `dep-blocked-${index}`,
+            dependencies: ['account:missing-parent-account'],
+          },
+        );
+      }
+
+      // Ready entries queued after the 30 blocked entries (including a parent + dependent child)
+      now += 10;
+      const readyParentId = await repository.commitLocalWrite(
+        userId,
+        'account',
+        'account.create',
+        { name: 'Ready Parent Account' },
+        { name: 'Ready Parent Account' },
+        { clientMutationId: 'ready-parent' },
+      );
+      now += 10;
+      await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.create',
+        {
+          title: 'Ready Child Expense',
+          accountId: readyParentId,
+          amountMinor: 900n,
+          occurredAt: 200,
+        },
+        { title: 'Ready Child Expense', accountId: readyParentId, amountMinor: 900n },
+        { clientMutationId: 'ready-child', dependencies: [`account:${readyParentId}`] },
+      );
+
+      const sentMutations: string[] = [];
+      let rev = 1;
+      const results = await syncOutbox(userId, async (entry) => {
+        sentMutations.push(entry.clientMutationId);
+        rev += 1;
+        return { serverId: `srv-${entry.clientMutationId}`, revision: String(rev), updatedAt: 500 };
+      });
+
+      expect(sentMutations).toEqual(['ready-parent', 'ready-child']);
+      expect(results).toHaveLength(2);
+      expect(results.every((result) => result.status === 'synced')).toBe(true);
+      // Verify per-record FIFO follower did NOT run ahead of its backed-off first edit
+      expect(
+        (await repository.listOutbox(userId)).find(
+          (entry) => entry.clientMutationId === 'fifo-follower',
+        )?.status,
+      ).toBe('pending');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });
