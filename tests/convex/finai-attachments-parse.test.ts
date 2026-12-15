@@ -58,6 +58,128 @@ describe('spreadsheet readers', () => {
     expect(() => readXlsx(zipSync({ 'hello.txt': strToU8('hi') }))).toThrow('INVALID_SPREADSHEET');
     expect(() => readXlsx(new Uint8Array([1, 2, 3]))).toThrow();
   });
+
+  it('rejects STORED overlap archives with forged originalSize = 0 exceeding 60 MiB', () => {
+    const payload = new Uint8Array(1024 * 1024).fill(0x20); // 1 MiB
+    const firstName = strToU8('xl/worksheets/sheet1.xml');
+    const localHeader = new Uint8Array(30 + firstName.length);
+    const lhv = new DataView(localHeader.buffer);
+    lhv.setUint32(0, 0x04034b50, true); // local file header signature
+    lhv.setUint16(4, 20, true); // version needed
+    lhv.setUint16(8, 0, true); // STORED
+    lhv.setUint32(18, payload.length, true); // compressedSize = 1 MiB
+    lhv.setUint32(22, 0, true); // forged originalSize = 0
+    lhv.setUint16(26, firstName.length, true);
+    localHeader.set(firstName, 30);
+
+    const cdEntries: Uint8Array[] = [];
+    let cdLength = 0;
+    for (let i = 1; i <= 70; i++) {
+      const name = strToU8(`xl/worksheets/sheet${i}.xml`);
+      const cd = new Uint8Array(46 + name.length);
+      const cdv = new DataView(cd.buffer);
+      cdv.setUint32(0, 0x02014b50, true); // central directory signature
+      cdv.setUint16(4, 20, true);
+      cdv.setUint16(6, 20, true);
+      cdv.setUint16(10, 0, true); // STORED
+      cdv.setUint32(20, payload.length, true); // compressedSize = 1 MiB
+      cdv.setUint32(24, 0, true); // forged originalSize = 0
+      cdv.setUint16(28, name.length, true);
+      cdv.setUint32(42, 0, true); // all 70 entries point to local header offset 0
+      cd.set(name, 46);
+      cdEntries.push(cd);
+      cdLength += cd.length;
+    }
+
+    const cdOffset = localHeader.length + payload.length;
+    const eocd = new Uint8Array(22);
+    const eocdv = new DataView(eocd.buffer);
+    eocdv.setUint32(0, 0x06054b50, true);
+    eocdv.setUint16(8, 70, true);
+    eocdv.setUint16(10, 70, true);
+    eocdv.setUint32(12, cdLength, true);
+    eocdv.setUint32(16, cdOffset, true);
+
+    const storedOverlapZip = new Uint8Array(cdOffset + cdLength + eocd.length);
+    let cursor = 0;
+    storedOverlapZip.set(localHeader, cursor);
+    cursor += localHeader.length;
+    storedOverlapZip.set(payload, cursor);
+    cursor += payload.length;
+    for (const cd of cdEntries) {
+      storedOverlapZip.set(cd, cursor);
+      cursor += cd.length;
+    }
+    storedOverlapZip.set(eocd, cursor);
+
+    expect(storedOverlapZip.length).toBeLessThan(1.1 * 1024 * 1024);
+    expect(() => readSheets(storedOverlapZip, 'stored-overlap.xlsx')).toThrow(
+      'SPREADSHEET_TOO_LARGE',
+    );
+  });
+
+  it('rejects DEFLATE archives with forged originalSize = 0 inflating past 60 MiB', () => {
+    const oversizedPayload = new Uint8Array(65 * 1024 * 1024).fill(0x20); // 65 MiB
+    const deflateForgedSizeZip = zipSync({
+      'xl/workbook.xml': strToU8(
+        '<workbook><sheets><sheet name="S" sheetId="1"/></sheets></workbook>',
+      ),
+      'xl/sharedStrings.xml': [oversizedPayload, { level: 1 }],
+    });
+
+    // Forge originalSize to 0 in both local file headers (+22) and central directory headers (+24).
+    const view = new DataView(
+      deflateForgedSizeZip.buffer,
+      deflateForgedSizeZip.byteOffset,
+      deflateForgedSizeZip.byteLength,
+    );
+    for (let i = 0; i + 46 <= deflateForgedSizeZip.length; i++) {
+      const sig = view.getUint32(i, true);
+      if (sig === 0x04034b50) view.setUint32(i + 22, 0, true);
+      else if (sig === 0x02014b50) view.setUint32(i + 24, 0, true);
+    }
+
+    expect(deflateForgedSizeZip.length).toBeLessThan(256 * 1024);
+    expect(() => readSheets(deflateForgedSizeZip, 'deflate-forged.xlsx')).toThrow(
+      'SPREADSHEET_TOO_LARGE',
+    );
+  });
+
+  it('rejects malformed ZIPs with duplicate entries, unsupported compression, or truncated streams', () => {
+    // Truncated stream (tail/EOCD truncated and mid-entry truncated)
+    const valid = workbook();
+    expect(() => readXlsx(valid.subarray(0, valid.length - 40))).toThrow();
+    expect(() => readXlsx(valid.subarray(0, Math.floor(valid.length / 2)))).toThrow();
+
+    // Unsupported compression method (14 = LZMA) on a wanted entry
+    const badCompression = new Uint8Array(valid);
+    const badView = new DataView(badCompression.buffer);
+    badView.setUint16(8, 14, true);
+    expect(() => readXlsx(badCompression)).toThrow();
+
+    // Duplicate wanted entry name in sequential local headers with a valid EOCD
+    const single = zipSync({
+      'xl/workbook.xml': strToU8(
+        '<workbook><sheets><sheet name="S" sheetId="1"/></sheets></workbook>',
+      ),
+    });
+    const singleView = new DataView(single.buffer);
+    let cdStart = single.length;
+    for (let i = 0; i + 4 <= single.length; i++) {
+      if (singleView.getUint32(i, true) === 0x02014b50) {
+        cdStart = i;
+        break;
+      }
+    }
+    const localOnly = single.subarray(0, cdStart);
+    const eocd = new Uint8Array(22);
+    new DataView(eocd.buffer).setUint32(0, 0x06054b50, true);
+    const duplicated = new Uint8Array(localOnly.length * 2 + eocd.length);
+    duplicated.set(localOnly, 0);
+    duplicated.set(localOnly, localOnly.length);
+    duplicated.set(eocd, localOnly.length * 2);
+    expect(() => readXlsx(duplicated)).toThrow('INVALID_SPREADSHEET');
+  });
   it('dispatches ZIP signatures, not arbitrary PK-prefixed CSV', () => {
     expect(readSheets(strToU8('PK\u0005\u0006,date'), 'fake.csv')[0]!.rows).toEqual([
       ['PK\u0005\u0006', 'date'],
