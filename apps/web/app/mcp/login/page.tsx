@@ -3,7 +3,7 @@ import { McpLoginScreen } from './screen';
 import '../auth.css';
 
 export const metadata: Metadata = {
-  title: 'Connect your account — Finapp',
+  title: 'Connect your account',
   robots: { index: false, follow: false },
 };
 
