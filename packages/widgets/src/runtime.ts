@@ -1,3 +1,5 @@
+import { widgetTooltipScript } from './tooltip';
+
 /**
  * Browser runtime shared by every widget document. Plain ES2017 JavaScript in a string (no
  * template interpolation) that expects these globals from the shell:
@@ -109,25 +111,8 @@ export const widgetRuntime = String.raw`
   }
 
   // ---------- Tooltips ----------
-  var tip = null;
-  function hideTip() { if (tip) tip.style.display = 'none'; }
-  function showTip(target, x, y) {
-    var text = target.getAttribute('data-tip');
-    if (!text) return hideTip();
-    if (!tip) { tip = document.createElement('div'); tip.id = 'fa-tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); }
-    tip.textContent = text;
-    tip.style.display = 'block';
-    var w = tip.offsetWidth, h = tip.offsetHeight;
-    var left = Math.min(window.innerWidth - w - 6, Math.max(6, x + 12));
-    var top = y - h - 10 < 4 ? y + 16 : y - h - 10;
-    tip.style.left = left + 'px';
-    tip.style.top = top + 'px';
-  }
-  document.addEventListener('pointermove', function (event) {
-    var target = event.target && event.target.closest ? event.target.closest('[data-tip]') : null;
-    if (target) showTip(target, event.clientX, event.clientY); else hideTip();
-  });
-  document.addEventListener('pointerleave', hideTip);
+  function hideTip() { if (window.__faHideTip) window.__faHideTip(); }
+  /*__WIDGET_TOOLTIP__*/
 
   // ---------- Actions ----------
   function flash(from, text, tone) {
@@ -269,4 +254,4 @@ export const widgetRuntime = String.raw`
     reportSize();
   }).catch(function () { /* Not an MCP Apps host; the openai globals path (if any) is used. */ });
 })();
-`;
+`.replace('/*__WIDGET_TOOLTIP__*/', () => widgetTooltipScript);

@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback, useRef, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -7,6 +8,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  DefaultTooltipContent,
+  type DefaultTooltipContentProps,
   Legend,
   Line,
   LineChart,
@@ -17,7 +20,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { useTheme } from '@finapp/ui/web';
+import { DEFAULT_HOVER_CLOSE_DELAY_MS, useHoverFocusPopup, useTheme } from '@finapp/ui/web';
 import { formatDay, formatNumber } from '@/lib/format';
 
 export const SERIES_COLORS = [
@@ -48,6 +51,95 @@ export function useChartTheme() {
   };
 }
 
+export function useAccessibleRechartsTooltip() {
+  const [pinned, setPinned] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const activeKeyRef = useRef<string | null>(null);
+  const dismissedKeyRef = useRef<string | null>(null);
+  const closingFromLeaveRef = useRef(false);
+
+  const { containerProps } = useHoverFocusPopup({
+    open: pinned && !dismissed,
+    closeDelayMs: DEFAULT_HOVER_CLOSE_DELAY_MS,
+    onOpenChange: (next) => {
+      if (next) {
+        setPinned(true);
+        return;
+      }
+      if (!closingFromLeaveRef.current && activeKeyRef.current !== null) {
+        dismissedKeyRef.current = activeKeyRef.current;
+        setDismissed(true);
+      }
+      closingFromLeaveRef.current = false;
+      setPinned(false);
+    },
+  });
+  const { onPointerEnter, onPointerLeave } = containerProps;
+
+  const handleChartMove = useCallback(
+    (key: string | null) => {
+      if (key === null) {
+        closingFromLeaveRef.current = true;
+        onPointerLeave();
+        return;
+      }
+      activeKeyRef.current = key;
+      if (dismissedKeyRef.current !== null) {
+        if (dismissedKeyRef.current === key) return;
+        dismissedKeyRef.current = null;
+        setDismissed(false);
+      }
+      closingFromLeaveRef.current = false;
+      setPinned(true);
+      onPointerEnter();
+    },
+    [onPointerEnter, onPointerLeave],
+  );
+
+  const handleChartLeave = useCallback(() => {
+    dismissedKeyRef.current = null;
+    setDismissed(false);
+    closingFromLeaveRef.current = true;
+    onPointerLeave();
+  }, [onPointerLeave]);
+
+  const handleTooltipPointerEnter = useCallback(() => {
+    if (dismissedKeyRef.current !== null) return;
+    closingFromLeaveRef.current = false;
+    setPinned(true);
+    onPointerEnter();
+  }, [onPointerEnter]);
+
+  const handleTooltipPointerLeave = useCallback(() => {
+    closingFromLeaveRef.current = true;
+    onPointerLeave();
+  }, [onPointerLeave]);
+
+  const active = dismissed ? false : pinned ? true : undefined;
+
+  const renderContent = useCallback(
+    (props: DefaultTooltipContentProps<number | string, string> & { active?: boolean }) => {
+      if (!props.active || !props.payload?.length) return null;
+      return (
+        <div onPointerEnter={handleTooltipPointerEnter} onPointerLeave={handleTooltipPointerLeave}>
+          <DefaultTooltipContent {...props} />
+        </div>
+      );
+    },
+    [handleTooltipPointerEnter, handleTooltipPointerLeave],
+  );
+
+  return {
+    handleChartMove,
+    handleChartLeave,
+    tooltipProps: {
+      active,
+      wrapperStyle: { pointerEvents: 'auto' as const },
+      content: renderContent,
+    },
+  };
+}
+
 type Series = { key: string; label: string };
 type Point = Record<string, number>;
 
@@ -63,9 +155,23 @@ export function TimeChart({
   format?: (value: number) => string;
 }) {
   const theme = useChartTheme();
+  const tooltip = useAccessibleRechartsTooltip();
   const common = {
     data,
     margin: { top: 8, right: 8, bottom: 0, left: 0 },
+    onMouseMove: (state: {
+      isTooltipActive?: boolean;
+      activeTooltipIndex?: number;
+      activeLabel?: string | number;
+    }) => {
+      const key =
+        state?.isTooltipActive &&
+        (state.activeTooltipIndex !== undefined || state.activeLabel !== undefined)
+          ? String(state.activeTooltipIndex ?? state.activeLabel)
+          : null;
+      tooltip.handleChartMove(key);
+    },
+    onMouseLeave: tooltip.handleChartLeave,
   };
   const axes = (
     <>
@@ -86,6 +192,7 @@ export function TimeChart({
       />
       <Tooltip
         {...theme.tooltip}
+        {...tooltip.tooltipProps}
         labelFormatter={(value) => formatDay(Number(value))}
         formatter={(value, name) => [format(Number(value)), String(name)]}
       />
@@ -146,17 +253,26 @@ export function TimeChart({
 
 export function SplitChart({ data }: { data: { label: string; value: number }[] }) {
   const theme = useChartTheme();
+  const tooltip = useAccessibleRechartsTooltip();
   if (!data.length) return <div className="admin-empty">No data yet.</div>;
   return (
     <div className="admin-chart">
       <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
-          <Pie data={data} dataKey="value" nameKey="label" innerRadius="55%" outerRadius="85%">
+        <PieChart onMouseLeave={tooltip.handleChartLeave}>
+          <Pie
+            data={data}
+            dataKey="value"
+            nameKey="label"
+            innerRadius="55%"
+            outerRadius="85%"
+            onMouseEnter={(_entry, index) => tooltip.handleChartMove(String(index))}
+            onMouseLeave={tooltip.handleChartLeave}
+          >
             {data.map((entry, index) => (
               <Cell key={entry.label} fill={theme.color(index)} stroke="none" />
             ))}
           </Pie>
-          <Tooltip {...theme.tooltip} />
+          <Tooltip {...theme.tooltip} {...tooltip.tooltipProps} />
           <Legend />
         </PieChart>
       </ResponsiveContainer>

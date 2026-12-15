@@ -59,6 +59,16 @@ export {
   type UseGridNavigationResult,
 } from './useGridNavigation';
 export { useDialogFocus, type UseDialogFocusOptions } from './useDialogFocus';
+export {
+  createHoverFocusPopupController,
+  DEFAULT_HOVER_CLOSE_DELAY_MS,
+  useHoverFocusPopup,
+  type ClosePopupOptions,
+  type HoverFocusPopupController,
+  type HoverFocusPopupControllerConfig,
+  type UseHoverFocusPopupOptions,
+  type UseHoverFocusPopupResult,
+} from './useHoverFocusPopup';
 export { Popover, Sheet, Dialog, AlertDialog, Drawer, type AlertDialogProps } from './overlay';
 export { FilterOptionPopover, type FilterOptionPopoverOption } from './FilterOptionPopover';
 export { Textarea, InputOTP, type TextareaProps, type InputOTPProps } from './text-entry';
