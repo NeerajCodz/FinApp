@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { ScrollView, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BarChart3, Tag } from 'lucide-react-native';
@@ -6,46 +6,19 @@ import { ArrowRight, Plus, MagnifyingGlass as Search } from '@finapp/ui/icons/na
 import { Button, Input, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
-import { formatTransactionDate } from '../datetime';
 import { CategoryIcon } from './CategoryIcon';
 import { Meter } from '../../charts/native';
+import {
+  categoryActivityDateLabel,
+  categoryOverviewFilters,
+  useCategoriesOverviewViewModel,
+  type CategoriesOverviewProps,
+} from '../useCategoriesOverviewViewModel';
 
-export type CategoryOverviewItem = {
-  id: string;
-  name: string;
-  icon?: string;
-  kind: 'expense' | 'income';
-  currency: string;
-  monthSpentMinor: bigint;
-  monthReceivedMinor: bigint;
-  recentSpendMinor: bigint;
-  monthlyLimitMinor?: bigint;
-  /** Alert level for the limit, in percent (default 80). */
-  limitAlertPercent?: number;
-  transactionCount: number;
-  lastActivityAt?: number;
-};
-export type CategoriesOverviewProps = {
-  items: readonly CategoryOverviewItem[];
-  defaultCurrency: string;
-  loading?: boolean;
-  error?: string;
-  onOpenCategory: (id: string) => void;
-  onAddCategory: () => void;
-  onOpenAnalytics: () => void;
-};
-type Filter = 'all' | 'expense' | 'income' | 'with-limit';
-const filters: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'expense', label: 'Expense' },
-  { value: 'income', label: 'Income' },
-  { value: 'with-limit', label: 'With limit' },
-];
-
-function dateLabel(timestamp?: number) {
-  if (timestamp === undefined) return 'No activity in last 30 days';
-  return formatTransactionDate(timestamp, false, 'UTC');
-}
+export type {
+  CategoriesOverviewProps,
+  CategoryOverviewItem,
+} from '../useCategoriesOverviewViewModel';
 
 export function CategoriesOverview({
   items,
@@ -58,26 +31,8 @@ export function CategoriesOverview({
 }: CategoriesOverviewProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const [filter, setFilter] = useState<Filter>('all');
-  const [query, setQuery] = useState('');
-  const summary = useMemo(
-    () => ({
-      total: items.length,
-      limited: items.filter((item) => item.monthlyLimitMinor !== undefined).length,
-      recentSpendMinor: items
-        .filter((item) => item.currency === defaultCurrency)
-        .reduce((total, item) => total + item.recentSpendMinor, 0n),
-      inactive: items.filter((item) => item.lastActivityAt === undefined).length,
-    }),
-    [defaultCurrency, items],
-  );
-  const visible = items.filter((item) => {
-    if (filter === 'expense' && item.kind !== 'expense') return false;
-    if (filter === 'income' && item.kind !== 'income') return false;
-    if (filter === 'with-limit' && item.monthlyLimitMinor === undefined) return false;
-    return item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-  });
-  const recentSpendLabel = formatMinor(summary.recentSpendMinor, defaultCurrency);
+  const { filter, setFilter, query, setQuery, summary, visible, recentSpendLabel } =
+    useCategoriesOverviewViewModel(items, defaultCurrency);
 
   return (
     <ScrollView
@@ -162,7 +117,7 @@ export function CategoriesOverview({
           contentContainerStyle={styles.filters}
           accessibilityLabel="Filter categories"
         >
-          {filters.map((item) => {
+          {categoryOverviewFilters.map((item) => {
             const active = filter === item.value;
             return (
               <Pressable
@@ -262,7 +217,7 @@ export function CategoriesOverview({
                       >
                         {item.transactionCount}{' '}
                         {item.transactionCount === 1 ? 'transaction' : 'transactions'} this month ·{' '}
-                        {dateLabel(item.lastActivityAt)}
+                        {categoryActivityDateLabel(item.lastActivityAt)}
                       </Typography>
                       {item.monthlyLimitMinor === undefined ? (
                         <Typography variant="caption" style={{ color: tokens.foregroundSubtle }}>

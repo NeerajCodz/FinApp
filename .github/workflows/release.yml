@@ -1,10 +1,10 @@
 name: Release
 
-# When version.json changes on main, tag the release and publish a GitHub release for it.
+# When version.json changes on prod, tag the release and publish a GitHub release for it.
 # Tags: finapp-v<product>, web-v<x>, mobile-v<x>, ui-v<x>, backend-v<x> (existing tags are kept).
 on:
   push:
-    branches: [main]
+    branches: [prod]
     paths: [version.json]
   # Rebuild an existing release's notes and version.json (e.g. after editing a changelog).
   workflow_dispatch:
@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   validate:
     uses: ./.github/workflows/ci.yml
@@ -23,7 +27,9 @@ jobs:
 
   tag:
     needs: validate
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
@@ -39,6 +45,7 @@ jobs:
       - name: Check derived files
         run: node scripts/version.mjs check
       - name: Create missing tags
+        if: ${{ inputs.version == '' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -49,7 +56,7 @@ jobs:
               git tag -a "$tag" -m "$tag" && git push origin "$tag"
             fi
           done
-      - name: Publish the product release with notes and version.json
+      - name: Prepare release artifacts and notes
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ inputs.version }}
@@ -86,15 +93,24 @@ jobs:
             { echo; echo '## Pull requests'; echo; echo "$prs" | sed '1{/^## /d}' | node scripts/release-notes.mjs --escape; } >> notes.md
           fi
 
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "FinApp $version" --notes-file notes.md
-            gh release upload "$tag" dist/version.json dist/version.json.sha256 --clobber
-          else
-            gh release create "$tag" --title "FinApp $version" --notes-file notes.md dist/version.json dist/version.json.sha256
-          fi
+          env_eof="EOF_$(node -p "require('node:crypto').randomBytes(16).toString('hex')")"
+          {
+            printf 'RELEASE_VERSION<<%s\n%s\n%s\n' "$env_eof" "$version" "$env_eof"
+            printf 'RELEASE_TAG<<%s\n%s\n%s\n' "$env_eof" "$tag" "$env_eof"
+          } >> "$GITHUB_ENV"
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             dist/version.json
             dist/version.json.sha256
+      - name: Publish the product release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --title "FinApp $RELEASE_VERSION" --notes-file notes.md
+            gh release upload "$RELEASE_TAG" dist/version.json dist/version.json.sha256 --clobber
+          else
+            gh release create "$RELEASE_TAG" --title "FinApp $RELEASE_VERSION" --notes-file notes.md dist/version.json dist/version.json.sha256
+          fi

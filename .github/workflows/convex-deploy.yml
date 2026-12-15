@@ -3,7 +3,7 @@ name: Deploy Convex
 # Deploy the backend independently of frontend and Android releases.
 on:
   push:
-    branches: [main]
+    branches: [prod]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
     secrets: inherit
 
   verify:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -37,7 +37,7 @@ jobs:
 
   deploy:
     needs: [validate, verify]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -60,13 +60,13 @@ jobs:
             exit 1
           fi
           # Do not roll back production by rerunning a superseded commit.
-          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          latest=$(git ls-remote origin refs/heads/prod | cut -f1)
           if [ -z "$latest" ]; then
-            echo "::error::Unable to verify the current main branch."
+            echo "::error::Unable to verify the current prod branch."
             exit 1
           fi
           if [ "$GITHUB_SHA" != "$latest" ]; then
-            echo "::notice::Skipping superseded commit; deploy the latest main instead."
+            echo "::notice::Skipping superseded commit; deploy the latest prod instead."
             exit 0
           fi
           bunx convex deploy

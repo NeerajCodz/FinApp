@@ -7,9 +7,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { Button, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
-import { EntityColorPicker, EntityIcon, EntityIconPicker } from '@finapp/ui/finance';
+import {
+  EntityColorPicker,
+  EntityIcon,
+  EntityIconPicker,
+  OfflineStateNotice,
+  resolveOnlineQueryState,
+} from '@finapp/ui/finance';
 import { listRole } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 type ListId = Id<'transactionLists'>;
 
@@ -87,9 +95,12 @@ function ListHeader({
 export function ListFormScreen({ listId }: { listId?: string }) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
+  const { isConnected, retryNow } = useLocalSync();
   const id = listId as ListId | undefined;
-  const list = useQuery(api.lists.queries.get, id ? { listId: id } : 'skip');
-  const transactions = useQuery(api.lists.queries.transactionsForPicker, {});
+  const list = useQuery(api.lists.queries.get, id && isConnected ? { listId: id } : 'skip');
+  const transactions = useQuery(api.lists.queries.transactionsForPicker, isConnected ? {} : 'skip');
+  const listState = resolveOnlineQueryState({ isConnected, data: list });
+  const transactionsState = resolveOnlineQueryState({ isConnected, data: transactions });
   const createList = useMutation(api.lists.mutations.create);
   const updateList = useMutation(api.lists.mutations.update);
   const [name, setName] = React.useState('');
@@ -154,11 +165,8 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         router.replace(`/lists/${encodeURIComponent(String(createdId))}` as never);
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '';
       setError(
-        message.includes('LIST_TRANSACTION_UNAVAILABLE')
-          ? 'One of the selected transactions is no longer available. Refresh and try again.'
-          : 'Could not save this list. Check your connection and try again.',
+        describeSyncError(cause, 'Could not save this list. Check your connection and try again.'),
       );
     } finally {
       setPending(false);
@@ -173,7 +181,29 @@ export function ListFormScreen({ listId }: { listId?: string }) {
     );
   }
 
-  if (id && list === undefined)
+  if (id && listState === 'offline')
+    return (
+      <View
+        style={{
+          flex: 1,
+          padding: 16,
+          paddingTop: insets.top + 8,
+          gap: 16,
+          backgroundColor: tokens.background,
+        }}
+      >
+        <ListHeader
+          title="Edit list"
+          subtitle="Choose a name, icon, and the transactions to collect."
+          back={() => router.back()}
+        />
+        <OfflineStateNotice
+          description="Connect to the internet to load and edit this list."
+          onRetry={retryNow}
+        />
+      </View>
+    );
+  if (id && listState === 'loading')
     return (
       <View
         style={{
@@ -356,9 +386,15 @@ export function ListFormScreen({ listId }: { listId?: string }) {
             color: tokens.foreground,
           }}
         />
-        {transactions === undefined ? (
+        {transactionsState === 'offline' ? (
+          <OfflineStateNotice
+            description="Connect to the internet to choose transactions for this list."
+            onRetry={retryNow}
+            compact
+          />
+        ) : transactionsState === 'loading' ? (
           <Typography variant="small">Loading transactions…</Typography>
-        ) : filtered.length ? (
+        ) : transactionsState === 'ready' && filtered.length ? (
           filtered.map((item) => {
             const selected = selectedIds.includes(item.id);
             return (
