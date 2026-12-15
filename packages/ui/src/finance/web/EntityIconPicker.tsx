@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as LucideIcons from 'lucide-react';
 import type { LucideProps } from 'lucide-react';
@@ -18,95 +18,44 @@ import {
   useTheme,
   type GridCellFocusProps,
 } from '@finapp/ui/web';
+import type { EmojiPickerOption } from '../emoji-picker-data';
+import { iconPurposeCategories } from '../icon-picker-data';
 import {
-  allEmojiPickerOptions,
-  emojiPickerCategories,
-  getEmojiPickerOptions,
-  getPopularEmojiOptions,
-  getRecentEmojiOptions,
-  recordRecentEmoji,
-  type EmojiPickerOption,
-} from '../emoji-picker-data';
-import { getIconPurpose, iconPurposeCategories, type IconPurpose } from '../icon-picker-data';
+  buildIconCatalog,
+  buildIconLookup,
+  emojiTabs,
+  resolveIconComponent,
+  useEntityIconPickerViewModel,
+  type EntityIconPickerProps,
+} from '../useEntityIconPickerViewModel';
 
-export type EntityIconPickerMode = 'emoji' | 'lucide' | 'phosphor' | 'either' | 'all';
+export type { EntityIconPickerMode, EntityIconPickerProps } from '../useEntityIconPickerViewModel';
 type LucideIconComponent = React.ComponentType<LucideProps>;
 type PhosphorIconComponent = React.ComponentType<PhosphorProps>;
-type PickerKind = 'emoji' | 'lucide' | 'phosphor';
 
-const emojiTabs = [
-  { id: 'recent', label: 'Recent' },
-  { id: 'popular', label: 'Popular' },
-  ...emojiPickerCategories,
-];
+const lucideIcons = buildIconCatalog<LucideIconComponent>(
+  Object.entries(LucideIcons),
+  (name, icon) =>
+    /^[A-Z]/.test(name) &&
+    name !== 'Icon' &&
+    typeof icon === 'object' &&
+    icon !== null &&
+    '$$typeof' in icon,
+);
 
-export type EntityIconPickerProps = {
-  mode: EntityIconPickerMode;
-  value?: string;
-  onChange: (value?: string) => void;
-  compact?: boolean;
-  allowClear?: boolean;
-  label?: string;
-};
+const phosphorIcons = buildIconCatalog<PhosphorIconComponent>(
+  Object.entries(PhosphorIcons),
+  (name, icon) =>
+    /^[A-Z]/.test(name) &&
+    name !== 'IconContext' &&
+    name !== 'IconBase' &&
+    typeof icon === 'object' &&
+    icon !== null &&
+    '$$typeof' in icon,
+);
 
-const lucideIcons = Object.entries(LucideIcons)
-  .filter(
-    ([name, icon]) =>
-      /^[A-Z]/.test(name) &&
-      name !== 'Icon' &&
-      typeof icon === 'object' &&
-      icon !== null &&
-      '$$typeof' in icon,
-  )
-  .map(([name, icon]) => ({
-    name,
-    searchText: name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase(),
-    purpose: getIconPurpose(name),
-    Icon: icon as unknown as LucideIconComponent,
-  }))
-  .sort((left, right) => left.name.localeCompare(right.name));
-
-const phosphorIcons = Object.entries(PhosphorIcons)
-  .filter(
-    ([name, icon]) =>
-      /^[A-Z]/.test(name) &&
-      name !== 'IconContext' &&
-      name !== 'IconBase' &&
-      typeof icon === 'object' &&
-      icon !== null &&
-      '$$typeof' in icon,
-  )
-  .map(([name, icon]) => ({
-    name,
-    searchText: name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase(),
-    purpose: getIconPurpose(name),
-    Icon: icon as unknown as PhosphorIconComponent,
-  }))
-  .sort((left, right) => left.name.localeCompare(right.name));
-
-const phosphorIconsByName: Record<string, PhosphorIconComponent> = {};
-for (const { name, Icon } of phosphorIcons) {
-  phosphorIconsByName[name] = Icon;
-  phosphorIconsByName[name.toLowerCase().replace(/[^a-z0-9]/g, '')] = Icon;
-}
-
-function phosphorComponentFor(value: string): PhosphorIconComponent | undefined {
-  const name = value.slice('phosphor:'.length);
-  return (
-    phosphorIconsByName[name] ?? phosphorIconsByName[name.toLowerCase().replace(/[^a-z0-9]/g, '')]
-  );
-}
-
-const iconsByName: Record<string, LucideIconComponent> = {};
-for (const { name, Icon } of lucideIcons) {
-  iconsByName[name] = Icon;
-  iconsByName[name.toLowerCase().replace(/[^a-z0-9]/g, '')] = Icon;
-}
-
-function componentFor(value: string): LucideIconComponent | undefined {
-  const name = value.startsWith('lucide:') ? value.slice('lucide:'.length) : value;
-  return iconsByName[name] ?? iconsByName[name.toLowerCase().replace(/[^a-z0-9]/g, '')];
-}
+const phosphorIconsByName = buildIconLookup(phosphorIcons);
+const iconsByName = buildIconLookup(lucideIcons);
 
 export function EntityIcon({
   value,
@@ -119,12 +68,14 @@ export function EntityIcon({
 }) {
   const { tokens } = useTheme();
   if (!value) return null;
-  const Phosphor = value.startsWith('phosphor:') ? phosphorComponentFor(value) : undefined;
+  const Phosphor = value.startsWith('phosphor:')
+    ? resolveIconComponent(phosphorIconsByName, value, 'phosphor:')
+    : undefined;
   if (Phosphor)
     return (
       <Phosphor size={size} color={color ?? tokens.primary} weight="fill" aria-hidden="true" />
     );
-  const Icon = componentFor(value);
+  const Icon = resolveIconComponent(iconsByName, value, 'lucide:');
   if (Icon) return <Icon size={size} color={color ?? tokens.primary} aria-hidden="true" />;
   if (value.startsWith('lucide:')) {
     const Fallback = iconsByName.CircleHelp;
@@ -390,97 +341,38 @@ export function EntityIconPicker({
 }: EntityIconPickerProps) {
   const { tokens } = useTheme();
   const pickerId = useId();
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<PickerKind>(
-    mode === 'emoji' ? 'emoji' : mode === 'phosphor' ? 'phosphor' : 'lucide',
-  );
-  const [activeCategory, setActiveCategory] = useState('recent');
-  const [activeIconPurpose, setActiveIconPurpose] = useState<IconPurpose>('finance');
-  const [visibleIconCount, setVisibleIconCount] = useState(120);
-  const triggerLabel =
-    label ??
-    (value
-      ? mode === 'emoji'
-        ? 'Change emoji'
-        : 'Change icon'
-      : mode === 'emoji'
-        ? 'Choose emoji'
-        : 'Choose icon');
-  const matchingEmojis = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    const recent = getRecentEmojiOptions();
-    const options = needle
-      ? allEmojiPickerOptions
-      : activeCategory === 'recent'
-        ? recent.length
-          ? recent
-          : getPopularEmojiOptions()
-        : activeCategory === 'popular'
-          ? getPopularEmojiOptions()
-          : activeCategory === 'all'
-            ? allEmojiPickerOptions
-            : getEmojiPickerOptions(activeCategory);
-    return needle
-      ? options.filter(
-          (emoji) => emoji.searchText.includes(needle) || emoji.native.includes(needle),
-        )
-      : options;
-  }, [activeCategory, search]);
-  const matchingIcons = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return lucideIcons.filter((icon) =>
-      needle
-        ? icon.searchText.includes(needle)
-        : activeIconPurpose === 'all' || icon.purpose === activeIconPurpose,
-    );
-  }, [activeIconPurpose, search]);
-  const matchingPhosphorIcons = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return phosphorIcons.filter((icon) =>
-      needle
-        ? icon.searchText.includes(needle)
-        : activeIconPurpose === 'all' || icon.purpose === activeIconPurpose,
-    );
-  }, [activeIconPurpose, search]);
-  const displayedIcons = matchingIcons.slice(0, visibleIconCount);
-  const displayedPhosphorIcons = matchingPhosphorIcons.slice(0, visibleIconCount);
-  const hasKindTabs = mode === 'either' || mode === 'all';
-  const kindChoices: readonly PickerKind[] =
-    mode === 'all' ? ['emoji', 'lucide', 'phosphor'] : ['emoji', 'lucide'];
-
-  function openPicker() {
-    if (mode === 'either' || mode === 'all') {
-      setKind(
-        value?.startsWith('phosphor:')
-          ? 'phosphor'
-          : value?.startsWith('lucide:')
-            ? 'lucide'
-            : 'emoji',
-      );
-    } else setKind(mode);
-    setActiveCategory(getRecentEmojiOptions().length ? 'recent' : 'popular');
-    setActiveIconPurpose('finance');
-    setVisibleIconCount(120);
-    setOpen(true);
-  }
-
-  function select(nextValue?: string) {
-    if (nextValue && !nextValue.startsWith('lucide:') && !nextValue.startsWith('phosphor:')) {
-      recordRecentEmoji(nextValue);
-    }
-    onChange(nextValue);
-    setOpen(false);
-    setSearch('');
-  }
-
-  function changeKind(nextKind: PickerKind) {
-    setKind(nextKind);
-    setSearch('');
-    setVisibleIconCount(120);
-    setActiveCategory(getRecentEmojiOptions().length ? 'recent' : 'popular');
-    setActiveIconPurpose('finance');
-  }
+  const {
+    open,
+    search,
+    kind,
+    activeCategory,
+    activeIconPurpose,
+    triggerLabel,
+    sheetTitle,
+    matchingEmojis,
+    matchingIcons,
+    matchingPhosphorIcons,
+    displayedIcons,
+    displayedPhosphorIcons,
+    hasKindTabs,
+    kindChoices,
+    openPicker,
+    closePicker,
+    select,
+    changeKind,
+    handleSearchChange,
+    selectIconPurpose,
+    selectEmojiCategory,
+    showMoreIcons,
+  } = useEntityIconPickerViewModel({
+    mode,
+    value,
+    onChange,
+    label,
+    lucideIcons,
+    phosphorIcons,
+    emojiAwareTriggerLabel: true,
+  });
 
   const kindTabs = useRovingFocus<HTMLButtonElement>({
     count: kindChoices.length,
@@ -499,9 +391,7 @@ export function EntityIconPicker({
     onActiveIndexChange: (index) => {
       const category = iconPurposeCategories[index];
       if (!category) return;
-      setActiveIconPurpose(category.id);
-      setSearch('');
-      setVisibleIconCount(120);
+      selectIconPurpose(category.id);
     },
   });
 
@@ -512,8 +402,7 @@ export function EntityIconPicker({
     onActiveIndexChange: (index) => {
       const category = emojiTabs[index];
       if (!category) return;
-      setActiveCategory(category.id);
-      setSearch('');
+      selectEmojiCategory(category.id);
     },
   });
 
@@ -549,10 +438,7 @@ export function EntityIconPicker({
         accessibilityLabel={kind === 'emoji' ? 'Search emoji' : `Search ${kind} icons`}
         placeholder={kind === 'emoji' ? 'Search all emoji' : `Search all ${kind} icons`}
         value={search}
-        onChangeText={(nextSearch) => {
-          setSearch(nextSearch);
-          setVisibleIconCount(120);
-        }}
+        onChangeText={handleSearchChange}
         autoCapitalize="none"
         autoCorrect="off"
       />
@@ -575,11 +461,7 @@ export function EntityIconPicker({
                 aria-selected={activeIconPurpose === category.id}
                 aria-controls={`${pickerId}-${kind}-panel`}
                 tabIndex={itemProps.tabIndex}
-                onClick={() => {
-                  setActiveIconPurpose(category.id);
-                  setSearch('');
-                  setVisibleIconCount(120);
-                }}
+                onClick={() => selectIconPurpose(category.id)}
                 style={{
                   minHeight: 34,
                   padding: '0 10px',
@@ -620,10 +502,7 @@ export function EntityIconPicker({
                   aria-selected={activeCategory === category.id}
                   aria-controls={`${pickerId}-emoji-panel`}
                   tabIndex={itemProps.tabIndex}
-                  onClick={() => {
-                    setActiveCategory(category.id);
-                    setSearch('');
-                  }}
+                  onClick={() => selectEmojiCategory(category.id)}
                   style={{
                     minHeight: 34,
                     padding: '0 10px',
@@ -744,7 +623,7 @@ export function EntityIconPicker({
           {matchingIcons.length === 0 ? (
             <Typography variant="small">No Lucide icon matches that search.</Typography>
           ) : matchingIcons.length > displayedIcons.length ? (
-            <Button variant="ghost" onPress={() => setVisibleIconCount((count) => count + 120)}>
+            <Button variant="ghost" onPress={showMoreIcons}>
               Show more icons ({matchingIcons.length - displayedIcons.length} remaining)
             </Button>
           ) : null}
@@ -830,7 +709,7 @@ export function EntityIconPicker({
           {matchingPhosphorIcons.length === 0 ? (
             <Typography variant="small">No Phosphor icon matches that search.</Typography>
           ) : matchingPhosphorIcons.length > displayedPhosphorIcons.length ? (
-            <Button variant="ghost" onPress={() => setVisibleIconCount((count) => count + 120)}>
+            <Button variant="ghost" onPress={showMoreIcons}>
               Show more icons ({matchingPhosphorIcons.length - displayedPhosphorIcons.length}{' '}
               remaining)
             </Button>
@@ -858,22 +737,7 @@ export function EntityIconPicker({
         )}
         {!compact && <Text>{triggerLabel}</Text>}
       </Button>
-      <Sheet
-        visible={open}
-        onClose={() => {
-          setOpen(false);
-          setSearch('');
-        }}
-        title={
-          mode === 'emoji'
-            ? 'Choose an emoji'
-            : mode === 'phosphor'
-              ? 'Choose a Phosphor icon'
-              : mode === 'lucide'
-                ? 'Choose a Lucide icon'
-                : 'Choose an emoji or icon'
-        }
-      >
+      <Sheet visible={open} onClose={closePicker} title={sheetTitle}>
         {hasKindTabs && (
           <div
             role="tablist"
