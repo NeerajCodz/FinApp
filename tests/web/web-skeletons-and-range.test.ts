@@ -314,7 +314,7 @@ describe('useWebTransactionRange', () => {
 describe('finance routes replace bare loading text with shared skeletons', () => {
   it('uses shared skeletons instead of bare text loaders across analytics, breakdown, account, and trash', () => {
     const analytics = readFileSync(
-      join(repoRoot, 'apps/web/app/(finance)/analytics/page.tsx'),
+      join(repoRoot, 'apps/web/app/(finance)/analytics/screen.tsx'),
       'utf8',
     );
     expect(analytics).not.toContain('Loading analytics…');
@@ -325,20 +325,20 @@ describe('finance routes replace bare loading text with shared skeletons', () =>
     expect(analytics).toContain('<ListSkeleton');
 
     const breakdown = readFileSync(
-      join(repoRoot, 'apps/web/app/(finance)/analytics/breakdown/[dimension]/page.tsx'),
+      join(repoRoot, 'apps/web/app/(finance)/analytics/breakdown/[dimension]/screen.tsx'),
       'utf8',
     );
     expect(breakdown).not.toContain('Loading breakdown…');
     expect(breakdown).toContain('<CardListSkeleton');
 
     const account = readFileSync(
-      join(repoRoot, 'apps/web/app/(finance)/account/[id]/page.tsx'),
+      join(repoRoot, 'apps/web/app/(finance)/account/[id]/screen.tsx'),
       'utf8',
     );
     expect(account).not.toContain('Loading account…');
     expect(account).toContain('<CardListSkeleton');
 
-    const trash = readFileSync(join(repoRoot, 'apps/web/app/(finance)/trash/page.tsx'), 'utf8');
+    const trash = readFileSync(join(repoRoot, 'apps/web/app/(finance)/trash/screen.tsx'), 'utf8');
     expect(trash).not.toContain('>Loading…<');
     expect(trash).toContain('<ListSkeleton');
   });

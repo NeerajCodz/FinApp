@@ -86,7 +86,7 @@ import {
   FinanceShell,
   shouldRedirectToSignIn,
 } from '../../apps/web/components/finance/FinanceShell';
-import DashboardPage from '../../apps/web/app/(finance)/dashboard/page';
+import DashboardPage from '../../apps/web/app/(finance)/dashboard/screen';
 
 function renderWithTheme(element: React.ReactElement) {
   return renderToStaticMarkup(React.createElement(ThemeProvider, null, element));

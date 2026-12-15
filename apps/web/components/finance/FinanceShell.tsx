@@ -22,7 +22,8 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Avatar, Sheet, ShellSkeleton, SkipLink } from '@finapp/ui/web';
+import { Avatar, MainLandmark, Sheet, ShellSkeleton, SkipLink } from '@finapp/ui/web';
+import { resolveActiveFinanceNavHref } from './financeNavigation';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
 import {
@@ -112,8 +113,6 @@ const sharedMobileNavigation: NavItem[] = [
   groupsNavigation,
   mobileNavigation[3],
 ];
-/** People covers the hub and everything under it: people, groups, chats and profiles. */
-const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];
 const SHARED_QUICK_ADD_LABELS = new Set<QuickAddLabel>(['Split expense', 'Settlement']);
 type QuickAddLabel = (typeof quickAddActions)[number]['label'];
 const quickAddIcons: Record<QuickAddLabel, LucideIcon> = {
@@ -241,21 +240,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
       .toLocaleUpperCase() || 'U';
 
   const profileHref = '/profile';
-  const isActive = (href: string) =>
-    href === '/groups'
-      ? pathname === '/groups' || pathname.startsWith('/groups/') || pathname.startsWith('/group/')
-      : href === '/network'
-        ? PEOPLE_SECTION.some((prefix) =>
-            prefix.endsWith('/')
-              ? pathname.startsWith(prefix)
-              : pathname === prefix || pathname.startsWith(`${prefix}/`),
-          )
-        : pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
-  const isProfileActive =
-    pathname === '/profile' ||
-    pathname.startsWith('/profile/') ||
-    pathname === '/settings' ||
-    pathname.startsWith('/settings/');
+  const activeNavHref = resolveActiveFinanceNavHref(pathname, usageMode);
 
   return (
     <QuickAddContext.Provider value={openQuickAdd}>
@@ -286,7 +271,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
                 <Link
                   key={href}
                   href={href}
-                  aria-current={isActive(href) ? 'page' : undefined}
+                  aria-current={activeNavHref === href ? 'page' : undefined}
                   aria-label={badgeCount > 0 ? `${label}, ${badgeLabel} unread` : undefined}
                 >
                   <Icon size={22} aria-hidden="true" />
@@ -302,7 +287,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
             <Link
               href={profileHref}
               className="finance-sidebar-profile"
-              aria-current={isProfileActive ? 'page' : undefined}
+              aria-current={activeNavHref === profileHref ? 'page' : undefined}
             >
               <Avatar
                 initials={profileInitials}
@@ -329,7 +314,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
             beforeAdd={
               <>
                 {mobileNavigation.slice(0, 2).map(({ href, label, icon: Icon }) => {
-                  const active = isActive(href);
+                  const active = activeNavHref === href;
                   return (
                     <Link
                       key={href}
@@ -348,14 +333,12 @@ export function FinanceShell({ children }: { children: ReactNode }) {
             afterAdd={
               <>
                 {mobileNavigation.slice(2).map(({ href, label, icon: Icon }) => {
-                  const active =
-                    href === '/profile'
-                      ? isProfileActive || pathname === profileHref
-                      : isActive(href);
+                  const targetHref = href === '/profile' ? profileHref : href;
+                  const active = activeNavHref === targetHref;
                   return (
                     <Link
                       key={href}
-                      href={href === '/profile' ? profileHref : href}
+                      href={targetHref}
                       aria-label={label}
                       aria-current={active ? 'page' : undefined}
                       className={active ? 'active' : ''}
@@ -370,9 +353,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
           />
         }
       >
-        <main id="main" tabIndex={-1}>
-          {isStartingUp ? <ShellSkeleton /> : children}
-        </main>
+        <MainLandmark>{isStartingUp ? <ShellSkeleton /> : children}</MainLandmark>
       </FinanceWorkspace>
       {!isStartingUp ? (
         <>

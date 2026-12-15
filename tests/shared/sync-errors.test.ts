@@ -116,4 +116,49 @@ describe('shared client error translator (syncErrors)', () => {
       ),
     ).toEqual({ field: 'defaultExpenseCategoryId', id: 'cat-1' });
   });
+
+  it('maps all Convex list error codes to plain sentences without raw metadata', () => {
+    const listCodes = [
+      'INVALID_LIST_RECIPIENT',
+      'LIST_RECIPIENT_NOT_FOUND',
+      'LIST_TRANSACTION_UNAVAILABLE',
+      'INVALID_LIST_TRANSACTION',
+      'LIST_ITEM_NOT_FOUND',
+      'OWNER_MUST_LEAVE_LIST_TO_REMOVE',
+      'CREATOR_ROLE_LOCKED',
+      'USE_LIST_LEAVE_ACTION',
+      'LIST_DESCRIPTION_TOO_LONG',
+      'INVALID_LIST_ICON',
+      'INVALID_LIST_COLOR',
+      'INVALID_LINK_EXPIRY',
+      'LIST_MUST_HAVE_AN_OWNER',
+    ] as const;
+
+    for (const code of listCodes) {
+      const wrapped = new Error(
+        `[CONVEX M(lists/mutations:setMember)] [Request ID: req-42] Server Error\nUncaught Error: ${code}\n    at handler (../convex/lists/mutations.ts:126:10)`,
+      );
+      expect(syncErrorCode(wrapped)).toBe(code);
+      const message = describeSyncError(wrapped, 'Could not update the list.');
+      expect(message).not.toBe('Could not update the list.');
+      expect(message).not.toContain('[CONVEX');
+      expect(message).not.toContain('Request ID');
+      expect(message).not.toMatch(/\b[A-Z][A-Z0-9_]{3,}\b/);
+    }
+  });
+
+  it('falls back safely for unknown list or split-expense errors', () => {
+    const unknownConvex = new Error(
+      '[CONVEX M(lists/mutations:update)] [Request ID: deadbeef] Server Error\nUncaught Error: UNKNOWN_LIST_FAILURE',
+    );
+    expect(syncErrorCode(unknownConvex)).toBeNull();
+    expect(describeSyncError(unknownConvex, 'Could not save this list.')).toBe(
+      'Could not save this list.',
+    );
+
+    const unknownSplit = new Error('Unexpected database constraint violation');
+    expect(describeSyncError(unknownSplit, 'Could not save this split.')).toBe(
+      'Could not save this split.',
+    );
+  });
 });

@@ -3,6 +3,7 @@ import { v } from 'convex/values';
 import { advanceReadPointer, type ChatScope } from './shared/chat';
 import { foldBudgets } from './categories/fromBudgets';
 import { computeAccountBalanceMinor } from './accounts/balance';
+import { ledgerBalances, loadGroupLedger } from './groups/ledger';
 
 export const removeLegacyCategoryKind = internalMutation({
   args: { cursor: v.union(v.string(), v.null()) },
@@ -105,6 +106,96 @@ export const backfillAccountBalances = internalMutation({
       cursor: page.isDone ? null : page.continueCursor,
       done: page.isDone,
       updated,
+      skipped,
+    };
+  },
+});
+
+/**
+ * Materializes per-member balances and live settlement counts in `groupMemberBalances` for
+ * existing groups and sets `groups.balancesStatus` (`ready` or `incomplete`). Run until `done`:
+ * `npx convex run migrations:backfillGroupBalances '{"cursor":null}'`.
+ * Idempotent: groups whose `balancesStatus` is already set are skipped without writes, and
+ * `updatedAt` / `syncChanges` are untouched so offline clients do not flag conflicts.
+ */
+export const backfillGroupBalances = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query('groups').paginate({ numItems: 10, cursor });
+    let materialized = 0;
+    let incomplete = 0;
+    let skipped = 0;
+    for (const group of page.page) {
+      if (group.balancesStatus !== undefined) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        const ledger = await loadGroupLedger(ctx, group._id, group.currency);
+        const balances = ledgerBalances(ledger);
+        const settlementCounts = new Map<string, number>();
+        for (const settlement of ledger.settlements) {
+          settlementCounts.set(
+            settlement.fromUserId,
+            (settlementCounts.get(settlement.fromUserId) ?? 0) + 1,
+          );
+          settlementCounts.set(
+            settlement.toUserId,
+            (settlementCounts.get(settlement.toUserId) ?? 0) + 1,
+          );
+        }
+        const existingRows = await ctx.db
+          .query('groupMemberBalances')
+          .withIndex('by_group', (q) => q.eq('groupId', group._id))
+          .collect();
+        const existingByUser = new Map(existingRows.map((row) => [String(row.userId), row]));
+        const userIds = new Set([...Object.keys(balances), ...settlementCounts.keys()]);
+        for (const userId of userIds) {
+          const balanceMinor = balances[userId] ?? 0n;
+          const settlementCount = settlementCounts.get(userId) ?? 0;
+          const existing = existingByUser.get(userId);
+          existingByUser.delete(userId);
+          if (balanceMinor === 0n && settlementCount === 0) {
+            if (existing) await ctx.db.delete(existing._id);
+            continue;
+          }
+          if (existing) {
+            if (
+              existing.balanceMinor !== balanceMinor ||
+              existing.settlementCount !== settlementCount
+            ) {
+              await ctx.db.patch(existing._id, { balanceMinor, settlementCount });
+            }
+          } else {
+            const memberId = ctx.db.normalizeId('users', userId);
+            if (!memberId) continue;
+            await ctx.db.insert('groupMemberBalances', {
+              groupId: group._id,
+              userId: memberId,
+              balanceMinor,
+              settlementCount,
+            });
+          }
+        }
+        for (const stale of existingByUser.values()) {
+          await ctx.db.delete(stale._id);
+        }
+        await ctx.db.patch(group._id, { balancesStatus: 'ready' });
+        materialized += 1;
+      } catch (error) {
+        if (error instanceof Error && error.message === 'INCOMPLETE_GROUP_SPLITS') {
+          await ctx.db.patch(group._id, { balancesStatus: 'incomplete' });
+          incomplete += 1;
+          continue;
+        }
+        throw error;
+      }
+    }
+    return {
+      cursor: page.isDone ? null : page.continueCursor,
+      done: page.isDone,
+      materialized,
+      incomplete,
       skipped,
     };
   },

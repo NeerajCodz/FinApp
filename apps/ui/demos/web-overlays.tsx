@@ -46,6 +46,7 @@ import {
   ScrollArea,
   SectionHeader,
   Sheet,
+  MainLandmark,
   SkipLink,
   Sidebar,
   SidebarContent,
@@ -627,6 +628,24 @@ import { ThemedFrame } from '@/components/docs/themed-frame';
       <SkipLink href={str(state, 'href') || '#main'}>
         {str(state, 'children') || 'Skip to content'}
       </SkipLink>
+    ),
+  },
+  'main-landmark': {
+    code: `import { MainLandmark, SkipLink } from '@finapp/ui/web';
+
+<SkipLink href="#main" />
+<MainLandmark>Primary page content</MainLandmark>`,
+    Preview: () => (
+      <MainLandmark id="main-landmark-preview">
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--finapp-foreground-muted)' }}>
+          Focusable primary page landmark (tabIndex=-1).
+        </p>
+      </MainLandmark>
+    ),
+    Playground: ({ state }) => (
+      <MainLandmark id={str(state, 'id') || 'main-landmark-playground'}>
+        {str(state, 'children') || 'Primary page content'}
+      </MainLandmark>
     ),
   },
   menubar: {
