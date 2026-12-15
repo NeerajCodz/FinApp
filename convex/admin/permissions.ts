@@ -130,13 +130,24 @@ export function canManageRole(actorRoles: readonly RoleLike[], target: RoleLike)
   return target.position < highestPosition(actorRoles);
 }
 
-/** Whether the actor may give `role` to (or take it from) someone. */
-export function canAssignRole(actorRoles: readonly RoleLike[], role: RoleLike): boolean {
-  // Only an owner can make another owner.
+/** Whether the actor may remove `role` from someone (position-based, no subset check). */
+export function canUnassignRole(actorRoles: readonly RoleLike[], role: RoleLike): boolean {
+  // Only an owner can manage the Owner role.
   if (role.system === 'owner') return isOwner(actorRoles);
   if (!hasPermission(actorRoles, 'ASSIGN_ROLES') && !hasPermission(actorRoles, 'MANAGE_ROLES'))
     return false;
   return role.position < highestPosition(actorRoles);
+}
+
+/**
+ * Whether the actor may give `role` to someone: requires `ASSIGN_ROLES` or `MANAGE_ROLES`,
+ * a strictly higher role, and holding every permission granted by `role`.
+ */
+export function canAssignRole(actorRoles: readonly RoleLike[], role: RoleLike): boolean {
+  // Only an owner can make another owner.
+  if (role.system === 'owner') return isOwner(actorRoles);
+  if (!canUnassignRole(actorRoles, role)) return false;
+  return permissionChangeAllowed(actorRoles, [], role.permissions);
 }
 
 /**

@@ -1,9 +1,9 @@
 import type { OutboxEntry, ConflictReview } from '../outbox/queue';
 import {
-  areDependenciesMapped,
   dropRejectedDefault,
   getLocalRecord,
   getMappedCloudId,
+  getMappedLocalIds,
   listOutbox,
   markOperationSynced,
   markSynced,
@@ -54,7 +54,7 @@ export type SyncResult = {
 
 const mobileSyncRepository: OfflineSyncRepositoryAdapter<OutboxEntry, LocalRecord, LocalEntity> = {
   listOutbox,
-  areDependenciesMapped,
+  getMappedLocalIds,
   updateOutboxStatus,
   markSynced,
   markOperationSynced,

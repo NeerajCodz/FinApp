@@ -1,8 +1,8 @@
 import {
-  areDependenciesMapped,
   dropRejectedDefault,
   getLocalRecord,
   getMappedCloudId,
+  getMappedLocalIds,
   listOutbox,
   markOperationSynced,
   markSynced,
@@ -34,7 +34,7 @@ export type SyncOutboxOptions = {
 
 const webSyncRepository: OfflineSyncRepositoryAdapter<OutboxEntry, LocalRecord, LocalEntity> = {
   listOutbox,
-  areDependenciesMapped,
+  getMappedLocalIds,
   updateOutboxStatus,
   markSynced,
   markOperationSynced,

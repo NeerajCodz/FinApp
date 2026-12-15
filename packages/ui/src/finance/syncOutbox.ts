@@ -88,7 +88,7 @@ export interface OfflineSyncRepositoryAdapter<
   TEntity extends string = OfflineSyncEntity,
 > {
   listOutbox(userId: string): Promise<readonly TEntry[]>;
-  areDependenciesMapped(userId: string, dependencies: readonly string[]): Promise<boolean>;
+  getMappedLocalIds(userId: string): Promise<Set<string>>;
   updateOutboxStatus(
     userId: string,
     localId: string,
@@ -198,7 +198,7 @@ export type SyncOutboxAdapter<
 > = Pick<
   OfflineSyncRepositoryAdapter<TEntry, TRecord, TEntity>,
   | 'listOutbox'
-  | 'areDependenciesMapped'
+  | 'getMappedLocalIds'
   | 'updateOutboxStatus'
   | 'markSynced'
   | 'markOperationSynced'
@@ -211,6 +211,13 @@ export type SyncOutboxAdapter<
 
 const OUTBOX_BATCH_LIMIT = 25;
 
+function areDependenciesSatisfied(
+  mappedIds: ReadonlySet<string>,
+  dependencies: readonly string[],
+): boolean {
+  return dependencies.every((dependency) => mappedIds.has(dependency));
+}
+
 export function createSyncOutbox<
   TEntry extends OutboxEntryBase = OutboxEntryBase,
   TRecord extends OfflineSyncRecord = OfflineSyncRecord,
@@ -222,9 +229,8 @@ export function createSyncOutbox<
     options: SyncOutboxRunOptions<TEntry, TRecord> = {},
   ): Promise<SharedSyncResult[]> {
     const sourceEntries = options.entries ?? (await adapter.listOutbox(userId));
-    const candidates = sourceEntries
-      .filter((entry) => entry.status === 'pending')
-      .slice(0, OUTBOX_BATCH_LIMIT);
+    const candidates = sourceEntries.filter((entry) => entry.status === 'pending');
+    const mappedIds = await adapter.getMappedLocalIds(userId);
     const results: SharedSyncResult[] = [];
     const attempted = new Set<string>();
     const blockedRecords = new Set<string>();
@@ -232,14 +238,28 @@ export function createSyncOutbox<
 
     while (madeProgress && results.length < OUTBOX_BATCH_LIMIT) {
       madeProgress = false;
+      const iterationBlockedRecords = new Set(blockedRecords);
+      const now = Date.now();
       for (const candidate of candidates) {
         if (attempted.has(candidate.localId)) continue;
         const recordKey =
           candidate.entityType && candidate.recordId
             ? `${candidate.entityType}:${candidate.recordId}`
             : null;
-        if (recordKey && blockedRecords.has(recordKey)) {
+        if (recordKey && iterationBlockedRecords.has(recordKey)) {
+          if (blockedRecords.has(recordKey)) attempted.add(candidate.localId);
+          continue;
+        }
+        if (candidate.nextRetryAt !== undefined && candidate.nextRetryAt > now) {
           attempted.add(candidate.localId);
+          if (recordKey) {
+            blockedRecords.add(recordKey);
+            iterationBlockedRecords.add(recordKey);
+          }
+          continue;
+        }
+        if (!areDependenciesSatisfied(mappedIds, candidate.dependencies ?? [])) {
+          if (recordKey) iterationBlockedRecords.add(recordKey);
           continue;
         }
         const current = (await adapter.listOutbox(userId)).find(
@@ -251,9 +271,16 @@ export function createSyncOutbox<
         }
         if (current.nextRetryAt !== undefined && current.nextRetryAt > Date.now()) {
           attempted.add(current.localId);
+          if (recordKey) {
+            blockedRecords.add(recordKey);
+            iterationBlockedRecords.add(recordKey);
+          }
           continue;
         }
-        if (!(await adapter.areDependenciesMapped(userId, current.dependencies ?? []))) continue;
+        if (!areDependenciesSatisfied(mappedIds, current.dependencies ?? [])) {
+          if (recordKey) iterationBlockedRecords.add(recordKey);
+          continue;
+        }
 
         attempted.add(current.localId);
         madeProgress = true;
@@ -268,6 +295,8 @@ export function createSyncOutbox<
               current.recordId,
               receipt,
             );
+            mappedIds.add(current.recordId);
+            mappedIds.add(`${current.entityType}:${current.recordId}`);
           } else {
             await adapter.markOperationSynced(userId, current.localId, receipt);
           }
@@ -311,7 +340,10 @@ export function createSyncOutbox<
               retryCount,
               lastError: safeError,
             });
-            if (recordKey) blockedRecords.add(recordKey);
+            if (recordKey) {
+              blockedRecords.add(recordKey);
+              iterationBlockedRecords.add(recordKey);
+            }
             results.push({
               localId: current.localId,
               status: 'conflict',
@@ -329,7 +361,10 @@ export function createSyncOutbox<
               retryAfter === undefined ? null : Date.now() + retryAfter,
               safeError,
             );
-            if (recordKey) blockedRecords.add(recordKey);
+            if (recordKey) {
+              blockedRecords.add(recordKey);
+              iterationBlockedRecords.add(recordKey);
+            }
             results.push({
               localId: current.localId,
               status: 'failed',

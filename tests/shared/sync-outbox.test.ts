@@ -47,7 +47,7 @@ function createHarness(initialEntries: TestEntry[], mappedDeps = new Set<string>
   const adapter: SyncOutboxAdapter<TestEntry, OfflineSyncRecord, OfflineSyncEntity> = {
     decodePayload: (payload) => payload,
     listOutbox: vi.fn(async () => [...entries.values()]),
-    areDependenciesMapped: vi.fn(async (_userId, deps) => deps.every((dep) => mappedDeps.has(dep))),
+    getMappedLocalIds: vi.fn(async () => new Set(mappedDeps)),
     updateOutboxStatus: vi.fn(
       async (_userId, localId, status, retryCount, nextRetryAt, lastError) => {
         const existing = entries.get(localId);
@@ -301,5 +301,42 @@ describe('shared syncOutbox engine', () => {
     expect(entries.get('exhausted-1')?.status).toBe('failed');
     expect(entries.get('exhausted-1')?.retryCount).toBe(MAX_TRANSIENT_RETRIES);
     expect(entries.get('deferred-1')?.status).toBe('pending');
+  });
+
+  it('schedules ready entries behind more than 25 deferred entries while blocking same-record writes', async () => {
+    const future = Date.now() + 60_000;
+    const deferredEntries = Array.from({ length: 26 }, (_, index) =>
+      makeEntry({
+        localId: `deferred-${index}`,
+        operation: 'account.rename',
+        entityType: 'account',
+        recordId: `acct-deferred-${index}`,
+        nextRetryAt: future,
+      }),
+    );
+    const blockedSameRecord = makeEntry({
+      localId: 'blocked-same-record',
+      operation: 'account.setIcon',
+      entityType: 'account',
+      recordId: 'acct-deferred-0',
+    });
+    const readyEntry = makeEntry({
+      localId: 'ready-after-26',
+      operation: 'account.create',
+      entityType: 'account',
+      recordId: 'acct-ready',
+    });
+
+    const { engine } = createHarness([...deferredEntries, blockedSameRecord, readyEntry]);
+    const sent: string[] = [];
+    const results = await engine.syncOutbox('user-1', async (entry) => {
+      sent.push(entry.localId);
+      return { serverId: `cloud-${entry.localId}`, revision: '1', updatedAt: 100 };
+    });
+
+    expect(sent).toEqual(['ready-after-26']);
+    expect(results).toEqual([
+      { localId: 'ready-after-26', status: 'synced', serverId: 'cloud-ready-after-26' },
+    ]);
   });
 });

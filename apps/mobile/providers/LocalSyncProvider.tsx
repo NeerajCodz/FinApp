@@ -60,6 +60,11 @@ import {
   type GroupExpenseUpdateRequest,
   type GroupWriteResult,
 } from '@/local/groupExpenseActions';
+import {
+  DEFAULT_SYNC_CONCURRENCY,
+  groupSyncConcurrency,
+  runWithConcurrency,
+} from '@finapp/ui/finance/sync-concurrency';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import {
   createConflictRecordResolver,
@@ -361,10 +366,8 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     [convex, fetchAccountPage],
   );
 
-  const bootstrapRange = React.useCallback(
-    async (targetUserId: string, days: LocalSyncWindow) => {
-      const endAt = Date.now();
-      const startAt = days === 'all' ? 0 : endAt - days * 86_400_000;
+  const fetchBootstrapTransactions = React.useCallback(
+    async (targetUserId: string, days: LocalSyncWindow, startAt: number, endAt: number) => {
       let cursor: string | null = null;
       while (true) {
         const page: TransactionBootstrapPage = await convex.query(
@@ -381,9 +384,13 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         cursor = page.continueCursor;
       }
       await recordCoverage(targetUserId, 'transactions', startAt, endAt);
+    },
+    [convex],
+  );
 
-      const groups = await upsertAndReadGroupIds(targetUserId);
-      for (const groupId of groups) {
+  const fetchGroupBootstrapRange = React.useCallback(
+    async (targetUserId: string, groupId: string, startAt: number, endAt: number) => {
+      const fetchTransactions = async () => {
         let transactionCursor: string | null = null;
         while (true) {
           const page: GroupTransactionRangeResult = await convex.query(
@@ -409,7 +416,9 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
             throw new Error('INVALID_SYNC_CURSOR');
           transactionCursor = page.transactions.continueCursor;
         }
+      };
 
+      const fetchSettlements = async () => {
         let settlementCursor: string | null = null;
         while (true) {
           const page: GroupSettlementRangeResult = await convex.query(
@@ -432,50 +441,107 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
             throw new Error('INVALID_SYNC_CURSOR');
           settlementCursor = page.settlements.continueCursor;
         }
-        await recordCoverage(targetUserId, `group:${groupId}`, startAt, endAt);
-      }
+      };
+
+      await runWithConcurrency([fetchTransactions, fetchSettlements], 2);
+      await recordCoverage(targetUserId, `group:${groupId}`, startAt, endAt);
     },
     [convex],
   );
 
+  const fetchGroupBootstrapRanges = React.useCallback(
+    async (
+      targetUserId: string,
+      startAt: number,
+      endAt: number,
+      concurrency: number = groupSyncConcurrency(DEFAULT_SYNC_CONCURRENCY),
+      shouldStop?: () => boolean,
+    ) => {
+      const groups = await upsertAndReadGroupIds(targetUserId);
+      const tasks = groups.map(
+        (groupId) => () => fetchGroupBootstrapRange(targetUserId, groupId, startAt, endAt),
+      );
+      await runWithConcurrency(tasks, concurrency, shouldStop);
+    },
+    [fetchGroupBootstrapRange],
+  );
+
+  const bootstrapRange = React.useCallback(
+    async (targetUserId: string, days: LocalSyncWindow) => {
+      const endAt = Date.now();
+      const startAt = days === 'all' ? 0 : endAt - days * 86_400_000;
+      let backfillFailed = false;
+      const results = await Promise.allSettled([
+        fetchBootstrapTransactions(targetUserId, days, startAt, endAt).catch((error: unknown) => {
+          backfillFailed = true;
+          throw error;
+        }),
+        fetchGroupBootstrapRanges(
+          targetUserId,
+          startAt,
+          endAt,
+          groupSyncConcurrency(DEFAULT_SYNC_CONCURRENCY - 1),
+          () => backfillFailed,
+        ).catch((error: unknown) => {
+          backfillFailed = true;
+          throw error;
+        }),
+      ]);
+      const rejected = results.find(
+        (result): result is PromiseRejectedResult => result.status === 'rejected',
+      );
+      if (rejected) throw rejected.reason;
+    },
+    [fetchBootstrapTransactions, fetchGroupBootstrapRanges],
+  );
+
   const bootstrapSnapshot = React.useCallback(
-    async (targetUserId: string) => {
-      const identity = await convex.query(api.sync.queries.bootstrapIdentity, {});
-      await upsertCloudPage(targetUserId, 'profile', [identity.profile as LocalRecord]);
-      if (identity.settings)
-        await upsertCloudPage(targetUserId, 'settings', [identity.settings as LocalRecord]);
-      for (const section of bootstrapSections) {
-        let cursor: string | null = null;
-        while (true) {
-          const page: SectionBootstrapPage = await convex.query(api.sync.queries.bootstrapSection, {
-            section,
-            paginationOpts: { numItems: 100, cursor },
-          });
-          const primaryType = sectionEntity[section];
-          if (primaryType)
-            await upsertCloudPage(targetUserId, primaryType, page.page as LocalRecord[]);
-          if (page.section === 'accounts') {
-            await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
-          } else if (page.section === 'groupMemberships') {
-            const related = page.related as {
-              groups: LocalRecord[];
-              members: LocalRecord[];
-              invites: LocalRecord[];
-              expenses: LocalRecord[];
-              settlements: LocalRecord[];
-            };
-            await upsert(targetUserId, 'group', related.groups);
-            await upsert(targetUserId, 'groupMember', related.members);
-            await upsert(targetUserId, 'groupInvite', related.invites);
-            await upsert(targetUserId, 'transaction', related.expenses);
-            await upsert(targetUserId, 'settlement', related.settlements);
+    async (targetUserId: string, extraTasks: readonly (() => Promise<void>)[] = []) => {
+      const tasks: (() => Promise<void>)[] = [
+        async () => {
+          const identity = await convex.query(api.sync.queries.bootstrapIdentity, {});
+          await upsertCloudPage(targetUserId, 'profile', [identity.profile as LocalRecord]);
+          if (identity.settings)
+            await upsertCloudPage(targetUserId, 'settings', [identity.settings as LocalRecord]);
+        },
+        ...extraTasks,
+        ...bootstrapSections.map((section) => async () => {
+          let cursor: string | null = null;
+          while (true) {
+            const page: SectionBootstrapPage = await convex.query(
+              api.sync.queries.bootstrapSection,
+              {
+                section,
+                paginationOpts: { numItems: 100, cursor },
+              },
+            );
+            const primaryType = sectionEntity[section];
+            if (primaryType)
+              await upsertCloudPage(targetUserId, primaryType, page.page as LocalRecord[]);
+            if (page.section === 'accounts') {
+              await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
+            } else if (page.section === 'groupMemberships') {
+              const related = page.related as {
+                groups: LocalRecord[];
+                members: LocalRecord[];
+                invites: LocalRecord[];
+                expenses: LocalRecord[];
+                settlements: LocalRecord[];
+              };
+              await upsert(targetUserId, 'group', related.groups);
+              await upsert(targetUserId, 'groupMember', related.members);
+              await upsert(targetUserId, 'groupInvite', related.invites);
+              await upsert(targetUserId, 'transaction', related.expenses);
+              await upsert(targetUserId, 'settlement', related.settlements);
+            }
+            if (page.isDone) break;
+            if (!page.continueCursor || page.continueCursor === cursor)
+              throw new Error('INVALID_SYNC_CURSOR');
+            cursor = page.continueCursor;
           }
-          if (page.isDone) break;
-          if (!page.continueCursor || page.continueCursor === cursor)
-            throw new Error('INVALID_SYNC_CURSOR');
-          cursor = page.continueCursor;
-        }
-      }
+        }),
+      ];
+      await runWithConcurrency(tasks, DEFAULT_SYNC_CONCURRENCY);
     },
     [convex],
   );
@@ -484,15 +550,25 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     async (targetUserId: string, days: LocalSyncWindow) => {
       const complete = await hasCompletedBootstrap(targetUserId);
       if (!complete) {
-        await bootstrapSnapshot(targetUserId);
-        await bootstrapRange(targetUserId, days);
+        const endAt = Date.now();
+        const startAt = days === 'all' ? 0 : endAt - days * 86_400_000;
+        await bootstrapSnapshot(targetUserId, [
+          () => fetchBootstrapTransactions(targetUserId, days, startAt, endAt),
+        ]);
+        await fetchGroupBootstrapRanges(targetUserId, startAt, endAt);
         await pullChanges(targetUserId);
         await markBootstrapCompleted(targetUserId);
         return;
       }
       await bootstrapRange(targetUserId, days);
     },
-    [bootstrapRange, bootstrapSnapshot, pullChanges],
+    [
+      bootstrapRange,
+      bootstrapSnapshot,
+      fetchBootstrapTransactions,
+      fetchGroupBootstrapRanges,
+      pullChanges,
+    ],
   );
 
   /**
@@ -506,11 +582,16 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       const head: ChangesPage = await convex.query(api.sync.queries.changes, {
         paginationOpts: { numItems: 1, cursor: null },
       });
-      await bootstrapSnapshot(targetUserId);
-      await bootstrapRange(targetUserId, await getSyncWindow(targetUserId));
+      const days = await getSyncWindow(targetUserId);
+      const endAt = Date.now();
+      const startAt = days === 'all' ? 0 : endAt - days * 86_400_000;
+      await bootstrapSnapshot(targetUserId, [
+        () => fetchBootstrapTransactions(targetUserId, days, startAt, endAt),
+      ]);
+      await fetchGroupBootstrapRanges(targetUserId, startAt, endAt);
       await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
     },
-    [bootstrapRange, bootstrapSnapshot, convex],
+    [bootstrapSnapshot, convex, fetchBootstrapTransactions, fetchGroupBootstrapRanges],
   );
 
   const runOutboxEntry = React.useMemo(
