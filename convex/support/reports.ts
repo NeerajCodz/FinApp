@@ -8,7 +8,7 @@ import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { mutation, query, type MutationCtx, type QueryCtx } from '../_generated/server';
-import { requireUser, getOptionalUser } from '../shared/auth';
+import { requireUser } from '../shared/auth';
 import { cryptoContext, decryptOrPlaceholder, encryptText } from '../admin/crypto';
 import { adminError, logAdminAction, requireAdminPermission, userCard } from '../admin/guard';
 import { applyRestriction, sendWarning } from '../admin/users';
@@ -127,28 +127,6 @@ export const create = mutation({
     });
     await trackUsage(ctx, user._id, 'report.create');
     return id;
-  },
-});
-
-/** Reports you filed (status only; staff notes aren't shown). */
-export const mine = query({
-  args: {},
-  handler: async (ctx) => {
-    const user = await getOptionalUser(ctx);
-    if (!user) return [];
-    const rows = await ctx.db
-      .query('reports')
-      .withIndex('by_reporter_createdAt', (q) => q.eq('reporterId', user._id))
-      .order('desc')
-      .take(50);
-    return rows.map((row) => ({
-      id: row._id,
-      targetType: row.targetType,
-      reason: row.reason,
-      reasonLabel: REPORT_REASONS[row.reason as keyof typeof REPORT_REASONS] ?? row.reason,
-      status: row.status,
-      createdAt: row.createdAt,
-    }));
   },
 });
 

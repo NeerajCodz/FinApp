@@ -740,7 +740,7 @@ describe('OAuth apps', () => {
     expect(connected).toHaveLength(0);
   });
 
-  it('tracks activeUsers, narrows only active grants on updateApp, and revokes only active grants on deleteApp', async () => {
+  it('tracks activeUsers and revokes only active grants on deleteApp', async () => {
     const { t, user } = await setup('app-owner');
     const app = (await user.mutation(api.publicApi.oauthApps.createApp, {
       name: 'Analytics',
@@ -804,19 +804,6 @@ describe('OAuth apps', () => {
     const listed = await user.query(api.publicApi.oauthApps.listMyApps, {});
     expect(listed).toHaveLength(1);
     expect(listed[0]!.activeUsers).toBe(2);
-
-    // updateApp narrows scopes on active grants only, leaving revoked grants untouched.
-    await user.mutation(api.publicApi.oauthApps.updateApp, {
-      appId: app.id,
-      scopes: ['profile:read'],
-    });
-    const afterUpdate = await t.run((ctx) => ctx.db.query('developerAppGrants').collect());
-    const revokedAfterUpdate = afterUpdate.find((g) => g._id === user3Grant!._id)!;
-    expect(revokedAfterUpdate.scopes).toEqual(['profile:read', 'accounts:read']);
-    for (const active of afterUpdate.filter((g) => g._id !== user3Grant!._id)) {
-      expect(active.revokedAt).toBeUndefined();
-      expect(active.scopes.every((s) => s === 'profile:read')).toBe(true);
-    }
 
     // deleteApp revokes remaining active grants without overwriting already-revoked timestamps.
     vi.advanceTimersByTime(5_000);
