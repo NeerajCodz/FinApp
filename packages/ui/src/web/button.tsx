@@ -9,6 +9,7 @@ export type ButtonSize = 'sm' | 'default' | 'lg' | 'icon';
 type ButtonAction = (event: React.MouseEvent<HTMLButtonElement>) => unknown;
 
 export type ButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
+  ref?: React.Ref<HTMLButtonElement>;
   variant?: ButtonVariant;
   size?: ButtonSize;
   onPress?: ButtonAction;
@@ -18,25 +19,23 @@ export type ButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'o
   accessibilityHint?: string;
 };
 
-export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  {
-    children,
-    variant = 'primary',
-    size = 'default',
-    type = 'button',
-    className,
-    onPress,
-    onClick,
-    accessibilityLabel,
-    accessibilityRole,
-    accessibilityHint,
-    'aria-label': ariaLabel,
-    role,
-    'aria-description': ariaDescription,
-    ...props
-  },
+export function Button({
   ref,
-) {
+  children,
+  variant = 'primary',
+  size = 'default',
+  type = 'button',
+  className,
+  onPress,
+  onClick,
+  accessibilityLabel,
+  accessibilityRole,
+  accessibilityHint,
+  'aria-label': ariaLabel,
+  role,
+  'aria-description': ariaDescription,
+  ...props
+}: ButtonProps) {
   const [pending, setPending] = React.useState(false);
   const pendingRef = React.useRef(false);
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -77,12 +76,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       )}
     </button>
   );
-});
+}
 
-export const IconButton = React.forwardRef<
-  HTMLButtonElement,
-  Omit<ButtonProps, 'children'> & { children: React.ReactNode; label: string }
->(function IconButton({ children, label, variant = 'outline', ...props }, ref) {
+export function IconButton({
+  ref,
+  children,
+  label,
+  variant = 'outline',
+  ...props
+}: Omit<ButtonProps, 'children'> & { children: React.ReactNode; label: string }) {
   return (
     <Button
       ref={ref}
@@ -95,4 +97,4 @@ export const IconButton = React.forwardRef<
       {children}
     </Button>
   );
-});
+}

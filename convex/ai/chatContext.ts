@@ -8,8 +8,8 @@
 import { v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import { internalQuery, type QueryCtx } from '../_generated/server';
-import { loadGroupLedger, ledgerBalances } from '../groups/ledger';
-import { simplifyDebts } from '../splits/domain';
+import { groupBalances } from '../groups/ledger';
+import { simplifyDebts, type BalanceMap } from '../splits/domain';
 
 const scopeType = v.union(v.literal('group'), v.literal('direct'));
 
@@ -183,9 +183,9 @@ export const sharedLedger = internalQuery({
     const names = new Map<string, string>();
     const nameOf = (userId: string) => displayName(ctx, userId as Id<'users'>, names);
 
-    let ledger;
+    let balances: BalanceMap;
     try {
-      ledger = await loadGroupLedger(ctx, group._id, group.currency);
+      balances = await groupBalances(ctx, group._id, group.currency);
     } catch (error) {
       if (error instanceof Error && error.message === 'INCOMPLETE_GROUP_SPLITS')
         return {
@@ -198,7 +198,6 @@ export const sharedLedger = internalQuery({
         };
       throw error;
     }
-    const balances = ledgerBalances(ledger);
     for (const member of members) balances[member.userId] ??= 0n;
     const memberRows = await Promise.all(
       Object.entries(balances).map(async ([userId, amountMinor]) => ({
@@ -220,46 +219,78 @@ export const sharedLedger = internalQuery({
         amountMinor: transfer.amountMinor,
       })),
     );
-    const recentExpenses = [...ledger.expenses]
-      .sort((a, b) => b.occurredAt - a.occurredAt)
-      .slice(0, 15);
+    const recentExpenses: Doc<'transactions'>[] = [];
+    for await (const expense of ctx.db
+      .query('transactions')
+      .withIndex('by_group_occurredAt', (q) => q.eq('groupId', group._id))
+      .order('desc')) {
+      if (
+        expense.type !== 'expense' ||
+        expense.status !== 'posted' ||
+        expense.deletedAt !== undefined ||
+        expense.currency !== group.currency
+      )
+        continue;
+      recentExpenses.push(expense);
+      if (recentExpenses.length >= 15) break;
+    }
     const expenses = await Promise.all(
-      recentExpenses.map(async (expense) => ({
-        id: String(expense._id),
-        title: expense.title,
-        amountMinor: expense.amountMinor,
-        occurredAt: expense.occurredAt,
-        paidBy: await Promise.all(
-          ledger.payers
-            .filter((row) => row.transactionId === expense._id)
-            .map(async (row) => ({ name: await nameOf(row.userId), amountMinor: row.amountMinor })),
-        ),
-        shares: await Promise.all(
-          ledger.participants
-            .filter((row) => row.transactionId === expense._id)
-            .map(async (row) => ({ name: await nameOf(row.userId), amountMinor: row.amountMinor })),
-        ),
-        ...(expense.items?.length
-          ? {
-              items: expense.items.slice(0, 20).map((item) => ({
-                title: item.title,
-                amountMinor: item.amountMinor,
-              })),
-            }
-          : {}),
-      })),
+      recentExpenses.map(async (expense) => {
+        const [payers, participants] = await Promise.all([
+          ctx.db
+            .query('expensePayers')
+            .withIndex('by_transaction', (q) => q.eq('transactionId', expense._id))
+            .collect(),
+          ctx.db
+            .query('expenseParticipants')
+            .withIndex('by_transaction', (q) => q.eq('transactionId', expense._id))
+            .collect(),
+        ]);
+        return {
+          id: String(expense._id),
+          title: expense.title,
+          amountMinor: expense.amountMinor,
+          occurredAt: expense.occurredAt,
+          paidBy: await Promise.all(
+            payers.map(async (row) => ({
+              name: await nameOf(row.userId),
+              amountMinor: row.amountMinor,
+            })),
+          ),
+          shares: await Promise.all(
+            participants.map(async (row) => ({
+              name: await nameOf(row.userId),
+              amountMinor: row.amountMinor,
+            })),
+          ),
+          ...(expense.items?.length
+            ? {
+                items: expense.items.slice(0, 20).map((item) => ({
+                  title: item.title,
+                  amountMinor: item.amountMinor,
+                })),
+              }
+            : {}),
+        };
+      }),
     );
+    const recentSettlements: Doc<'settlements'>[] = [];
+    for await (const row of ctx.db
+      .query('settlements')
+      .withIndex('by_group_occurredAt', (q) => q.eq('groupId', group._id))
+      .order('desc')) {
+      if (row.deletedAt !== undefined || row.currency !== group.currency) continue;
+      recentSettlements.push(row);
+      if (recentSettlements.length >= 10) break;
+    }
     const settlements = await Promise.all(
-      [...ledger.settlements]
-        .sort((a, b) => b.occurredAt - a.occurredAt)
-        .slice(0, 10)
-        .map(async (row) => ({
-          from: await nameOf(row.fromUserId),
-          to: await nameOf(row.toUserId),
-          amountMinor: row.amountMinor,
-          occurredAt: row.occurredAt,
-          ...(row.note ? { note: row.note } : {}),
-        })),
+      recentSettlements.map(async (row) => ({
+        from: await nameOf(row.fromUserId),
+        to: await nameOf(row.toUserId),
+        amountMinor: row.amountMinor,
+        occurredAt: row.occurredAt,
+        ...(row.note ? { note: row.note } : {}),
+      })),
     );
     return {
       group: { id: String(group._id), name: group.name, currency: group.currency },
