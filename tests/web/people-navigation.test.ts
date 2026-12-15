@@ -6,7 +6,7 @@ import {
   mobileTabNavigation,
   profileWorkspaceItems,
 } from '@finapp/ui/navigation';
-import { isFinanceNavItemActive } from '../../apps/web/components/finance/FinanceShell';
+import { resolveActiveFinanceNavHref } from '../../apps/web/components/finance/financeNavigation';
 
 const repoRoot = resolve(process.cwd(), '../..');
 const readFromRoot = (path: string) => readFileSync(join(repoRoot, path), 'utf8');
@@ -22,32 +22,27 @@ describe('desktop sidebar active-state scoping', () => {
 
   it('marks only Groups active for /groups and /group/[id] in shared mode', () => {
     for (const pathname of ['/groups', '/groups/new', '/group/abc123', '/group/abc123/analytics']) {
-      expect(isFinanceNavItemActive('/groups', pathname, 'shared')).toBe(true);
-      expect(isFinanceNavItemActive('/network', pathname, 'shared')).toBe(false);
-      const activeLinks = sharedSidebarHrefs.filter((href) =>
-        isFinanceNavItemActive(href, pathname, 'shared'),
-      );
+      const activeHref = resolveActiveFinanceNavHref(pathname, 'shared');
+      expect(activeHref).toBe('/groups');
+      const activeLinks = sharedSidebarHrefs.filter((href) => href === activeHref);
       expect(activeLinks).toEqual(['/groups']);
     }
   });
 
   it('marks only People active for /network and /people in shared mode', () => {
     for (const pathname of ['/network', '/network/analytics', '/people']) {
-      expect(isFinanceNavItemActive('/network', pathname, 'shared')).toBe(true);
-      expect(isFinanceNavItemActive('/groups', pathname, 'shared')).toBe(false);
-      const activeLinks = sharedSidebarHrefs.filter((href) =>
-        isFinanceNavItemActive(href, pathname, 'shared'),
-      );
+      const activeHref = resolveActiveFinanceNavHref(pathname, 'shared');
+      expect(activeHref).toBe('/network');
+      const activeLinks = sharedSidebarHrefs.filter((href) => href === activeHref);
       expect(activeLinks).toEqual(['/network']);
     }
   });
 
   it('marks People active for /groups and /group/[id] in personal mode', () => {
     for (const pathname of ['/groups', '/group/abc123', '/network', '/people']) {
-      expect(isFinanceNavItemActive('/network', pathname, 'personal')).toBe(true);
-      const activeLinks = personalSidebarHrefs.filter((href) =>
-        isFinanceNavItemActive(href, pathname, 'personal'),
-      );
+      const activeHref = resolveActiveFinanceNavHref(pathname, 'personal');
+      expect(activeHref).toBe('/network');
+      const activeLinks = personalSidebarHrefs.filter((href) => href === activeHref);
       expect(activeLinks).toEqual(['/network']);
     }
   });
@@ -97,12 +92,14 @@ describe('mobile bottom bar and Profile workspace parity', () => {
     expect(peopleTile?.description).toBeTruthy();
     expect(groupsTile?.description).toBeTruthy();
 
-    expect(readFromRoot('apps/web/app/(finance)/profile/page.tsx')).toContain('users: UsersRound');
+    expect(readFromRoot('apps/web/app/(finance)/profile/screen.tsx')).toContain(
+      'users: UsersRound',
+    );
     expect(readFromRoot('apps/mobile/app/(tabs)/profile.tsx')).toContain('users: UsersRound');
   });
 
   it('renders friend requests and group invitations inline on web /people when Requests filter is active', () => {
-    const peoplePage = readFromRoot('apps/web/app/(finance)/people/page.tsx');
+    const peoplePage = readFromRoot('apps/web/app/(finance)/people/screen.tsx');
 
     expect(peoplePage).toContain("filter === 'requests' ? renderRequestsSections() : null");
     expect(peoplePage).toContain('title="Friend requests"');

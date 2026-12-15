@@ -124,6 +124,26 @@ describe('money presentation', () => {
       payers: [{ amountMinor: '250', amountFormatted: '₹2.50' }],
     });
   });
+
+  it('falls back to limitCurrency and preserves values above Number.MAX_SAFE_INTEGER', () => {
+    expect(
+      presentMoney({
+        limitCurrency: 'USD',
+        monthlyLimitMinor: 50_000n,
+        nested: [{ totalMinor: 9_007_199_254_740_993n }],
+      }),
+    ).toEqual({
+      limitCurrency: 'USD',
+      monthlyLimitMinor: '50000',
+      monthlyLimitFormatted: '$500.00',
+      nested: [
+        {
+          totalMinor: '9007199254740993',
+          totalFormatted: '$90,071,992,547,409.93',
+        },
+      ],
+    });
+  });
 });
 
 describe('MCP plugin tools', () => {

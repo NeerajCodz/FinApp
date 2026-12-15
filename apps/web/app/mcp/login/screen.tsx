@@ -17,7 +17,7 @@ export function McpLoginScreen() {
       setNextPath(requested);
   }, []);
   return (
-    <ThemeProvider forcedMode="dark">
+    <ThemeProvider syncDocumentRoot>
       <main className="mcp-access-page">
         <a className="mcp-access-skip" href="#mcp-login-title">
           Skip to sign in

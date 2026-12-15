@@ -22,7 +22,8 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Avatar, Sheet, SkipLink } from '@finapp/ui/web';
+import { Avatar, MainLandmark, Sheet, SkipLink } from '@finapp/ui/web';
+import { resolveActiveFinanceNavHref } from './financeNavigation';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
 import {
@@ -112,27 +113,6 @@ const sharedMobileNavigation: NavItem[] = [
   mobileNavigation[2],
   mobileNavigation[3],
 ];
-/** People covers the hub and everything under it: people, groups, chats and profiles. */
-const PEOPLE_SECTION = ['/network', '/people', '/groups', '/group', '/messages', '/profile/'];
-/** In shared mode, Groups has its own sidebar entry so People excludes /groups and /group. */
-const SHARED_PEOPLE_SECTION = ['/network', '/people', '/messages', '/profile/'];
-
-export function isFinanceNavItemActive(href: string, pathname: string, usageMode: UsageMode) {
-  if (href === '/groups') {
-    return (
-      pathname === '/groups' || pathname.startsWith('/groups/') || pathname.startsWith('/group/')
-    );
-  }
-  if (href === '/network') {
-    const prefixes = usageMode === 'shared' ? SHARED_PEOPLE_SECTION : PEOPLE_SECTION;
-    return prefixes.some((prefix) =>
-      prefix.endsWith('/')
-        ? pathname.startsWith(prefix)
-        : pathname === prefix || pathname.startsWith(`${prefix}/`),
-    );
-  }
-  return pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
-}
 const SHARED_QUICK_ADD_LABELS = new Set<QuickAddLabel>(['Split expense', 'Settlement']);
 type QuickAddLabel = (typeof quickAddActions)[number]['label'];
 const quickAddIcons: Record<QuickAddLabel, LucideIcon> = {
@@ -245,12 +225,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
       .toLocaleUpperCase() || 'U';
 
   const profileHref = '/profile';
-  const isActive = (href: string) => isFinanceNavItemActive(href, pathname, usageMode);
-  const isProfileActive =
-    pathname === '/profile' ||
-    pathname.startsWith('/profile/') ||
-    pathname === '/settings' ||
-    pathname.startsWith('/settings/');
+  const activeNavHref = resolveActiveFinanceNavHref(pathname, usageMode);
 
   return (
     <QuickAddContext.Provider value={openQuickAdd}>
@@ -281,7 +256,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
                 <Link
                   key={href}
                   href={href}
-                  aria-current={isActive(href) ? 'page' : undefined}
+                  aria-current={activeNavHref === href ? 'page' : undefined}
                   aria-label={badgeCount > 0 ? `${label}, ${badgeLabel} unread` : undefined}
                 >
                   <Icon size={22} aria-hidden="true" />
@@ -297,7 +272,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
             <Link
               href={profileHref}
               className="finance-sidebar-profile"
-              aria-current={isProfileActive ? 'page' : undefined}
+              aria-current={activeNavHref === profileHref ? 'page' : undefined}
             >
               <Avatar
                 initials={profileInitials}
@@ -324,7 +299,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
             beforeAdd={
               <>
                 {mobileNavigation.slice(0, 2).map(({ href, label, icon: Icon }) => {
-                  const active = isActive(href);
+                  const active = activeNavHref === href;
                   return (
                     <Link
                       key={href}
@@ -343,14 +318,12 @@ export function FinanceShell({ children }: { children: ReactNode }) {
             afterAdd={
               <>
                 {mobileNavigation.slice(2).map(({ href, label, icon: Icon }) => {
-                  const active =
-                    href === '/profile'
-                      ? isProfileActive || pathname === profileHref
-                      : isActive(href);
+                  const targetHref = href === '/profile' ? profileHref : href;
+                  const active = activeNavHref === targetHref;
                   return (
                     <Link
                       key={href}
-                      href={href === '/profile' ? profileHref : href}
+                      href={targetHref}
                       aria-label={label}
                       aria-current={active ? 'page' : undefined}
                       className={active ? 'active' : ''}
@@ -365,9 +338,7 @@ export function FinanceShell({ children }: { children: ReactNode }) {
           />
         }
       >
-        <main id="main" tabIndex={-1}>
-          {children}
-        </main>
+        <MainLandmark>{children}</MainLandmark>
       </FinanceWorkspace>
       <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">
         <QuickAddActions onClose={closeQuickAdd} usageMode={usageMode} />
