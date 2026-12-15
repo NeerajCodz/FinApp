@@ -199,9 +199,9 @@ describe('runtime device locale date helpers', () => {
       'packages/ui/src/activity/native/DateRangePopover.tsx',
       'apps/web/components/finance/lists/SharedListScreen.tsx',
       'apps/mobile/components/lists/ListCollaborationScreens.tsx',
-      'apps/web/app/(finance)/activity/page.tsx',
+      'apps/web/app/(finance)/activity/screen.tsx',
       'apps/mobile/app/(tabs)/activity.tsx',
-      'apps/web/app/(finance)/analytics/page.tsx',
+      'apps/web/app/(finance)/analytics/screen.tsx',
       'apps/mobile/app/analytics/index.tsx',
     ];
 
@@ -212,7 +212,7 @@ describe('runtime device locale date helpers', () => {
 
     // Routine sync jargon must stay out of web and mobile Analytics screens.
     for (const relPath of [
-      'apps/web/app/(finance)/analytics/page.tsx',
+      'apps/web/app/(finance)/analytics/screen.tsx',
       'apps/mobile/app/analytics/index.tsx',
     ]) {
       const content = readFileSync(join(repoRoot, relPath), 'utf8');
@@ -223,7 +223,7 @@ describe('runtime device locale date helpers', () => {
     }
 
     // Preserve onboarding currency detection and profileForm timezone offset parsing.
-    expect(readFileSync(join(repoRoot, 'apps/web/app/onboarding/page.tsx'), 'utf8')).toContain(
+    expect(readFileSync(join(repoRoot, 'apps/web/app/onboarding/screen.tsx'), 'utf8')).toContain(
       "startsWith('en-US')",
     );
     expect(readFileSync(join(repoRoot, 'apps/mobile/app/(auth)/onboarding.tsx'), 'utf8')).toContain(
