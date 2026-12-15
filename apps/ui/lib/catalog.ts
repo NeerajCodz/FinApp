@@ -1333,9 +1333,32 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
     a11y: [
       'Follows WCAG 2.2 Technique G1: remains hidden until focused and renders above sticky chrome.',
-      'Pair with <main id="main" tabIndex={-1}> so activating the link moves keyboard focus.',
+      'Pair with MainLandmark so activating the link moves keyboard focus reliably across browsers.',
     ],
-    related: ['sidebar', 'navigation-menu'],
+    related: ['main-landmark', 'sidebar', 'navigation-menu'],
+  },
+  {
+    slug: 'main-landmark',
+    title: 'Main Landmark',
+    exports: ['MainLandmark'],
+    category: 'Navigation',
+    kind: 'component',
+    importPath: '@finapp/ui/web',
+    source: web('MainLandmark.tsx'),
+    description:
+      'Programmatically focusable <main> landmark paired with SkipLink so keyboard and assistive technology users can land directly in primary page content.',
+    props: [
+      opt('id', 'string', 'Landmark identifier targeted by SkipLink.', "'main'"),
+      opt('tabIndex', 'number', 'Programmatic focus tabIndex for the landmark.', '-1'),
+      opt('children', 'React.ReactNode', 'Primary page content.'),
+      className,
+      style,
+    ],
+    a11y: [
+      'Defaults to id="main" and tabIndex={-1} in line with WCAG 2.2 Techniques ARIA11 and H101.',
+      'Suppresses mouse-click focus outlines on the non-interactive landmark container.',
+    ],
+    related: ['skip-link', 'sidebar'],
   },
   {
     slug: 'section-header',

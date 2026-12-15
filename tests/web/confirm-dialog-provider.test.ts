@@ -137,11 +137,11 @@ describe('ConfirmDialogProvider and useConfirm', () => {
 
   it('uses 30-day Trash recovery copy for web and mobile transaction deletes while keeping permanent warnings on /trash', () => {
     const webDetail = readFileSync(
-      join(REPO_ROOT, 'apps/web/app/(finance)/transaction/[id]/page.tsx'),
+      join(REPO_ROOT, 'apps/web/app/(finance)/transaction/[id]/screen.tsx'),
       'utf8',
     );
     const webBulk = readFileSync(
-      join(REPO_ROOT, 'apps/web/app/(finance)/transactions/page.tsx'),
+      join(REPO_ROOT, 'apps/web/app/(finance)/transactions/screen.tsx'),
       'utf8',
     );
     const mobileDetail = readFileSync(
@@ -149,7 +149,7 @@ describe('ConfirmDialogProvider and useConfirm', () => {
       'utf8',
     );
     const trashPage = readFileSync(
-      join(REPO_ROOT, 'apps/web/app/(finance)/trash/page.tsx'),
+      join(REPO_ROOT, 'apps/web/app/(finance)/trash/screen.tsx'),
       'utf8',
     );
 
