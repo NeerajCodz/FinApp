@@ -3,20 +3,32 @@ import { Alert, Linking, Share, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import { SCOPE_GROUPS, type ApiScope } from '@convex/publicApi/scopes';
+import type { ApiScope } from '@convex/publicApi/scopes';
 import { WEBHOOK_EVENT_TYPES } from '@convex/publicApi/webhookEvents';
 import { Check, Square, SquareCheck, Terminal } from 'lucide-react-native';
 import {
+  AUDIT_KIND_LABELS,
+  CLIENT_TYPES,
   DateTimePicker,
+  EXPIRY_OPTIONS,
+  filterScopeGroups,
+  formatAuditActor,
+  formatDeveloperTimestamp,
+  formatScopeActionLabel,
+  formatWebhookDeliverySummary,
+  formatWebhookStatus,
   SettingsChips,
   SettingsGroup,
   SettingsHero,
   SettingsLink,
   SettingsScreen,
   SettingsSwitch,
+  toggleApiScope,
+  useDeveloperAppsController,
+  useDeveloperTokensController,
+  useDeveloperWebhooksController,
 } from '@finapp/ui/finance';
 import { Button, Input, Pressable, Text, Textarea, useTheme } from '@finapp/ui/native';
-import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 /** Same docs target as web: the docs site when configured, otherwise the repo docs. */
@@ -27,30 +39,12 @@ const DOCS_URL = DOCS_SITE
 
 const back = () => (router.canGoBack() ? router.back() : router.navigate('/settings' as never));
 
-const when = (at: number | undefined) =>
-  at === undefined
-    ? '—'
-    : new Date(at).toLocaleString(undefined, {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-
-/** Readable error from a Convex mutation failure (codes like TOO_MANY_TOKENS). */
-function errorText(cause: unknown, fallback: string) {
-  return describeSyncError(cause, fallback);
-}
-
 function confirm(title: string, message: string, action: string, onConfirm: () => void) {
   Alert.alert(title, message, [
     { text: 'Cancel', style: 'cancel' },
     { text: action, style: 'destructive', onPress: onConfirm },
   ]);
 }
-
-const capital = (value: string) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 
 function Block({ children, gap = 10 }: { children: React.ReactNode; gap?: number }) {
   return <View style={{ paddingHorizontal: 12, paddingVertical: 12, gap }}>{children}</View>;
@@ -190,25 +184,17 @@ function CheckRow({
 function ScopePicker({
   value,
   onChange,
+  allowed,
 }: {
   value: ApiScope[];
   onChange: (next: ApiScope[]) => void;
+  allowed?: readonly string[];
 }) {
   const { tokens } = useTheme();
-  const toggle = (scope: ApiScope, on: boolean) => {
-    const next = new Set(value);
-    if (on) {
-      next.add(scope);
-      if (scope.endsWith(':write')) next.add(scope.replace(':write', ':read') as ApiScope);
-    } else {
-      next.delete(scope);
-      if (scope.endsWith(':read')) next.delete(scope.replace(':read', ':write') as ApiScope);
-    }
-    onChange([...next]);
-  };
+  const groups = filterScopeGroups(allowed);
   return (
     <View style={{ gap: 8 }}>
-      {SCOPE_GROUPS.map((group) => (
+      {groups.map((group) => (
         <View
           key={group.resource}
           style={{
@@ -225,17 +211,14 @@ function ScopePicker({
           <Text style={{ minWidth: 96, color: tokens.foreground, fontWeight: '600' }}>
             {group.label}
           </Text>
-          {group.scopes.map((scope) => {
-            const kind = scope.split(':')[1]!;
-            return (
-              <CheckRow
-                key={scope}
-                label={kind === 'manage' ? 'Manage' : capital(kind)}
-                checked={value.includes(scope)}
-                onChange={(on) => toggle(scope, on)}
-              />
-            );
-          })}
+          {group.scopes.map((scope) => (
+            <CheckRow
+              key={scope}
+              label={formatScopeActionLabel(scope)}
+              checked={value.includes(scope)}
+              onChange={(on) => onChange(toggleApiScope(value, scope, on))}
+            />
+          ))}
         </View>
       ))}
     </View>
@@ -301,99 +284,69 @@ function SecretReveal({
   );
 }
 
-type Expiry = 'never' | '7d' | '30d' | '90d' | 'custom';
-const EXPIRY_OPTIONS: readonly { value: Expiry; label: string }[] = [
-  { value: '7d', label: 'In 7 days' },
-  { value: '30d', label: 'In 30 days' },
-  { value: '90d', label: 'In 90 days' },
-  { value: 'custom', label: 'On a date…' },
-  { value: 'never', label: 'Never' },
-];
-
 function TokensSection({ live }: { live: boolean }) {
   const list = useQuery(api.pats.queries.list, live ? {} : 'skip');
   const create = useMutation(api.pats.mutations.create);
   const revoke = useMutation(api.pats.mutations.revoke);
   const regenerate = useMutation(api.pats.mutations.regenerate);
-  const [creating, setCreating] = React.useState(false);
-  const [name, setName] = React.useState('');
-  const [scopes, setScopes] = React.useState<ApiScope[]>(['profile:read']);
-  const [expiry, setExpiry] = React.useState<Expiry>('30d');
-  const [customAt, setCustomAt] = React.useState(() => Date.now() + 30 * 86_400_000);
-  const [revealed, setRevealed] = React.useState<string | null>(null);
-  const [message, setMessage] = React.useState('');
-  const [busy, setBusy] = React.useState(false);
   const [showInactive, setShowInactive] = React.useState(false);
 
-  const active = list?.tokens.filter((token) => token.status === 'active') ?? [];
-  const inactive = list?.tokens.filter((token) => token.status !== 'active').slice(0, 10) ?? [];
-
-  async function submit() {
-    if (!name.trim() || !scopes.length) return setMessage('Add a name and at least one scope.');
-    setBusy(true);
-    setMessage('');
-    try {
-      const endOfDay = new Date(customAt);
-      endOfDay.setHours(23, 59, 59, 0);
-      const result = await create({
-        name,
-        scopes,
-        expiry: expiry === 'custom' ? { customAt: endOfDay.getTime() } : { preset: expiry },
-      });
-      setRevealed(result.token);
-      setCreating(false);
-      setName('');
-      setScopes(['profile:read']);
-    } catch (cause) {
-      setMessage(errorText(cause, 'Could not create the token'));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const controller = useDeveloperTokensController({
+    tokens: list?.tokens,
+    limit: list?.limit,
+    customExpiryMode: 'timestamp',
+    createToken: create,
+    regenerateToken: regenerate,
+    revokeToken: revoke,
+  });
 
   return (
     <SettingsGroup
       title="Personal access tokens"
-      description={`Use a token as "Authorization: Bearer fa_pat_…" to call the API as yourself. Up to ${list?.limit ?? 25} active tokens.`}
+      description={`Use a token as "Authorization: Bearer fa_pat_…" to call the API as yourself. Up to ${controller.limit} active tokens.`}
     >
-      {revealed ? (
-        <SecretReveal label="Your new token" value={revealed} onDone={() => setRevealed(null)} />
+      {controller.revealed ? (
+        <SecretReveal
+          label="Your new token"
+          value={controller.revealed}
+          onDone={controller.clearRevealed}
+        />
       ) : null}
-      {creating ? (
+      {controller.creating ? (
         <Block gap={12}>
           <View style={{ gap: 6 }}>
             <FieldLabel>Name</FieldLabel>
             <Input
-              value={name}
+              value={controller.name}
               maxLength={80}
               placeholder="e.g. Spreadsheet sync"
-              onChangeText={setName}
+              onChangeText={controller.setName}
               accessibilityLabel="Token name"
             />
           </View>
           <View style={{ marginHorizontal: -12 }}>
             <SettingsChips
               title="Expires"
-              value={expiry}
+              value={controller.expiry}
               options={EXPIRY_OPTIONS}
-              onChange={setExpiry}
+              onChange={controller.setExpiry}
             />
           </View>
-          {expiry === 'custom' ? (
+          {controller.expiry === 'custom' ? (
             <View style={{ gap: 6 }}>
               <FieldLabel>Expiry date (up to a year)</FieldLabel>
-              <DateTimePicker value={customAt} onChange={setCustomAt} />
+              <DateTimePicker value={controller.customAt} onChange={controller.setCustomAt} />
             </View>
           ) : null}
           <View style={{ gap: 6 }}>
             <FieldLabel>Scopes</FieldLabel>
-            <ScopePicker value={scopes} onChange={setScopes} />
+            <ScopePicker value={controller.scopes} onChange={controller.setScopes} />
           </View>
           <Row>
-            <Button size="sm" disabled={busy} onPress={() => void submit()}>
-              {busy ? 'Creating…' : 'Create token'}
+            <Button size="sm" disabled={controller.busy} onPress={() => void controller.submit()}>
+              {controller.busy ? 'Creating…' : 'Create token'}
             </Button>
-            <Button size="sm" variant="outline" onPress={() => setCreating(false)}>
+            <Button size="sm" variant="outline" onPress={() => controller.setCreating(false)}>
               Cancel
             </Button>
           </Row>
@@ -401,24 +354,24 @@ function TokensSection({ live }: { live: boolean }) {
       ) : (
         <Block>
           <Row>
-            <Button size="sm" disabled={!live} onPress={() => setCreating(true)}>
+            <Button size="sm" disabled={!live} onPress={() => controller.setCreating(true)}>
               New token
             </Button>
           </Row>
         </Block>
       )}
-      {message ? <Message text={message} /> : null}
+      {controller.message ? <Message text={controller.message} /> : null}
       {list === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage tokens'} />
-      ) : active.length ? (
-        active.map((token) => (
+      ) : controller.active.length ? (
+        controller.active.map((token) => (
           <Block key={token.id} gap={8}>
             <ItemHead title={token.name} trailing={<Status label="Active" tone="positive" />} />
             <Meta>
-              {token.tokenPrefix}… · created {when(token.createdAt)} · expires{' '}
-              {token.expiresAt ? when(token.expiresAt) : 'never'} · last used{' '}
+              {token.tokenPrefix}… · created {formatDeveloperTimestamp(token.createdAt)} · expires{' '}
+              {token.expiresAt ? formatDeveloperTimestamp(token.expiresAt) : 'never'} · last used{' '}
               {token.lastUsedAt
-                ? `${when(token.lastUsedAt)}${token.lastUsedIpFingerprint ? ` (from ${token.lastUsedIpFingerprint})` : ''}`
+                ? `${formatDeveloperTimestamp(token.lastUsedAt)}${token.lastUsedIpFingerprint ? ` (from ${token.lastUsedIpFingerprint})` : ''}`
                 : 'never'}
             </Meta>
             <ScopeChips scopes={token.scopes} />
@@ -431,13 +384,7 @@ function TokensSection({ live }: { live: boolean }) {
                     `Regenerate "${token.name}"?`,
                     'The current value stops working.',
                     'Regenerate',
-                    async () => {
-                      try {
-                        setRevealed((await regenerate({ tokenId: token.id })).token);
-                      } catch (cause) {
-                        setMessage(errorText(cause, 'Could not regenerate the token'));
-                      }
-                    },
+                    () => void controller.regenerate(token.id),
                   )
                 }
               >
@@ -451,7 +398,7 @@ function TokensSection({ live }: { live: boolean }) {
                     `Revoke "${token.name}"?`,
                     'Apps using it lose access now.',
                     'Revoke',
-                    () => void revoke({ tokenId: token.id }),
+                    () => void controller.revoke(token.id),
                   )
                 }
               >
@@ -463,7 +410,7 @@ function TokensSection({ live }: { live: boolean }) {
       ) : (
         <SettingsLink title="No active tokens" description="Create one to start using the API." />
       )}
-      {inactive.length ? (
+      {controller.inactive.length ? (
         <Block gap={6}>
           <Pressable
             accessibilityRole="button"
@@ -471,11 +418,11 @@ function TokensSection({ live }: { live: boolean }) {
             onPress={() => setShowInactive((open) => !open)}
           >
             <Meta>
-              {showInactive ? '▾' : '▸'} Revoked and expired ({inactive.length})
+              {showInactive ? '▾' : '▸'} Revoked and expired ({controller.inactive.length})
             </Meta>
           </Pressable>
           {showInactive
-            ? inactive.map((token) => (
+            ? controller.inactive.map((token) => (
                 <Meta key={token.id}>
                   {token.name} · {token.tokenPrefix}… · {token.status}
                 </Meta>
@@ -521,7 +468,8 @@ function ConnectedAppsSection({ live }: { live: boolean }) {
               }
             />
             <Meta>
-              Since {when(grant.createdAt)} · last used {when(grant.lastUsedAt)}
+              Since {formatDeveloperTimestamp(grant.createdAt)} · last used{' '}
+              {formatDeveloperTimestamp(grant.lastUsedAt)}
             </Meta>
             <ScopeChips scopes={grant.scopes} />
           </Block>
@@ -540,41 +488,37 @@ function WebhooksSection({ live }: { live: boolean }) {
   const remove = useMutation(api.publicApi.webhooks.remove);
   const rotate = useMutation(api.publicApi.webhooks.rotateSecret);
   const sendTest = useMutation(api.publicApi.webhooks.sendTest);
-  const [creating, setCreating] = React.useState(false);
-  const [url, setUrl] = React.useState('');
-  const [events, setEvents] = React.useState<string[]>(['transaction.created']);
-  const [revealed, setRevealed] = React.useState<string | null>(null);
-  const [message, setMessage] = React.useState('');
   const [openDeliveries, setOpenDeliveries] = React.useState<string | null>(null);
 
-  async function submit() {
-    setMessage('');
-    try {
-      const endpoint = await create({ url, events });
-      setRevealed(endpoint.secret);
-      setCreating(false);
-      setUrl('');
-    } catch (cause) {
-      setMessage(errorText(cause, 'Could not add the endpoint'));
-    }
-  }
+  const controller = useDeveloperWebhooksController({
+    endpoints,
+    createEndpoint: create,
+    updateEndpoint: update,
+    removeEndpoint: remove,
+    rotateSecret: rotate,
+    sendTestEvent: sendTest,
+  });
 
   return (
     <SettingsGroup
       title="Webhooks"
       description="FinApp POSTs signed JSON events to your HTTPS endpoint. Failed deliveries are retried with backoff; endpoints are paused after repeated failures."
     >
-      {revealed ? (
-        <SecretReveal label="Signing secret" value={revealed} onDone={() => setRevealed(null)} />
+      {controller.revealed ? (
+        <SecretReveal
+          label="Signing secret"
+          value={controller.revealed}
+          onDone={controller.clearRevealed}
+        />
       ) : null}
-      {creating ? (
+      {controller.creating ? (
         <Block gap={12}>
           <View style={{ gap: 6 }}>
             <FieldLabel>Endpoint URL (public HTTPS)</FieldLabel>
             <Input
-              value={url}
+              value={controller.url}
               placeholder="https://example.com/finapp/webhooks"
-              onChangeText={setUrl}
+              onChangeText={controller.setUrl}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -588,24 +532,20 @@ function WebhooksSection({ live }: { live: boolean }) {
                 key={type}
                 mono
                 label={type}
-                checked={events.includes(type)}
-                onChange={(on) =>
-                  setEvents((current) =>
-                    on ? [...current, type] : current.filter((value) => value !== type),
-                  )
-                }
+                checked={controller.events.includes(type)}
+                onChange={(on) => controller.toggleEvent(type, on)}
               />
             ))}
           </View>
           <Row>
             <Button
               size="sm"
-              disabled={!events.length || !url.trim()}
-              onPress={() => void submit()}
+              disabled={!controller.canSubmit}
+              onPress={() => void controller.submit()}
             >
               Add endpoint
             </Button>
-            <Button size="sm" variant="outline" onPress={() => setCreating(false)}>
+            <Button size="sm" variant="outline" onPress={() => controller.setCreating(false)}>
               Cancel
             </Button>
           </Row>
@@ -613,122 +553,103 @@ function WebhooksSection({ live }: { live: boolean }) {
       ) : (
         <Block>
           <Row>
-            <Button size="sm" disabled={!live} onPress={() => setCreating(true)}>
+            <Button size="sm" disabled={!live} onPress={() => controller.setCreating(true)}>
               Add endpoint
             </Button>
           </Row>
         </Block>
       )}
-      {message ? <Message text={message} /> : null}
+      {controller.message ? <Message text={controller.message} /> : null}
       {endpoints === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage webhooks'} />
       ) : endpoints.length ? (
-        endpoints.map((endpoint) => (
-          <Block key={endpoint.id} gap={8}>
-            <ItemHead
-              title={endpoint.url}
-              trailing={
-                <Status
-                  tone={endpoint.enabled ? 'positive' : 'danger'}
-                  label={
-                    endpoint.enabled
-                      ? 'Enabled'
-                      : endpoint.disabledReason === 'too_many_failures'
-                        ? 'Paused after failures'
-                        : endpoint.disabledReason === 'endpoint_gone'
-                          ? 'Paused (410 Gone)'
-                          : 'Disabled'
-                  }
-                />
-              }
-            />
-            <Meta>
-              Secret {endpoint.secretPrefix}…
-              {endpoint.appName ? ` · created by ${endpoint.appName}` : ''} · added{' '}
-              {when(endpoint.createdAt)}
-              {endpoint.consecutiveFailures
-                ? ` · ${endpoint.consecutiveFailures} failed deliveries in a row`
-                : ''}
-            </Meta>
-            <ScopeChips scopes={endpoint.events} />
-            <View style={{ marginHorizontal: -12 }}>
-              <SettingsSwitch
-                title="Deliver events"
-                description="Turning it back on resets the failure count."
-                checked={endpoint.enabled}
-                onChange={(enabled) => void update({ endpointId: endpoint.id, enabled })}
+        endpoints.map((endpoint) => {
+          const status = formatWebhookStatus(endpoint);
+          return (
+            <Block key={endpoint.id} gap={8}>
+              <ItemHead
+                title={endpoint.url}
+                trailing={<Status tone={status.tone} label={status.label} />}
               />
-            </View>
-            <Row>
-              <Button
-                size="sm"
-                variant="outline"
-                onPress={() => void sendTest({ endpointId: endpoint.id })}
-              >
-                Send test event
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onPress={() =>
-                  confirm(
-                    'Rotate the signing secret?',
-                    'The old secret keeps working for 24 hours.',
-                    'Rotate',
-                    async () => {
-                      try {
-                        setRevealed((await rotate({ endpointId: endpoint.id })).secret);
-                      } catch (cause) {
-                        setMessage(errorText(cause, 'Could not rotate the secret'));
-                      }
-                    },
-                  )
-                }
-              >
-                Rotate secret
-              </Button>
-              <Button
-                size="sm"
-                variant="destructive"
-                onPress={() =>
-                  confirm(
-                    'Delete this endpoint?',
-                    'FinApp stops sending events to it.',
-                    'Delete',
-                    () => void remove({ endpointId: endpoint.id }),
-                  )
-                }
-              >
-                Delete
-              </Button>
-            </Row>
-            {endpoint.deliveries.length ? (
-              <View style={{ gap: 6 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: openDeliveries === endpoint.id }}
+              <Meta>
+                Secret {endpoint.secretPrefix}…
+                {endpoint.appName ? ` · created by ${endpoint.appName}` : ''} · added{' '}
+                {formatDeveloperTimestamp(endpoint.createdAt)}
+                {endpoint.consecutiveFailures
+                  ? ` · ${endpoint.consecutiveFailures} failed deliveries in a row`
+                  : ''}
+              </Meta>
+              <ScopeChips scopes={endpoint.events} />
+              <View style={{ marginHorizontal: -12 }}>
+                <SettingsSwitch
+                  title="Deliver events"
+                  description="Turning it back on resets the failure count."
+                  checked={endpoint.enabled}
+                  onChange={(enabled) => void controller.toggleEnabled(endpoint.id, enabled)}
+                />
+              </View>
+              <Row>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onPress={() => void controller.sendTest(endpoint.id)}
+                >
+                  Send test event
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
                   onPress={() =>
-                    setOpenDeliveries((open) => (open === endpoint.id ? null : endpoint.id))
+                    confirm(
+                      'Rotate the signing secret?',
+                      'The old secret keeps working for 24 hours.',
+                      'Rotate',
+                      () => void controller.rotate(endpoint.id),
+                    )
                   }
                 >
-                  <Meta>{openDeliveries === endpoint.id ? '▾' : '▸'} Recent deliveries</Meta>
-                </Pressable>
-                {openDeliveries === endpoint.id
-                  ? endpoint.deliveries.map((delivery) => (
-                      <Meta key={delivery.id}>
-                        {delivery.eventType} · attempt {delivery.attempt} · {delivery.status}
-                        {delivery.responseStatus ? ` · HTTP ${delivery.responseStatus}` : ''}
-                        {delivery.errorCode ? ` · ${delivery.errorCode}` : ''}
-                        {delivery.durationMs !== undefined
-                          ? ` · ${delivery.durationMs} ms`
-                          : ''} · {when(delivery.createdAt)}
-                      </Meta>
-                    ))
-                  : null}
-              </View>
-            ) : null}
-          </Block>
-        ))
+                  Rotate secret
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onPress={() =>
+                    confirm(
+                      'Delete this endpoint?',
+                      'FinApp stops sending events to it.',
+                      'Delete',
+                      () => void controller.remove(endpoint.id),
+                    )
+                  }
+                >
+                  Delete
+                </Button>
+              </Row>
+              {endpoint.deliveries.length ? (
+                <View style={{ gap: 6 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: openDeliveries === endpoint.id }}
+                    onPress={() =>
+                      setOpenDeliveries((open) => (open === endpoint.id ? null : endpoint.id))
+                    }
+                  >
+                    <Meta>{openDeliveries === endpoint.id ? '▾' : '▸'} Recent deliveries</Meta>
+                  </Pressable>
+                  {openDeliveries === endpoint.id
+                    ? endpoint.deliveries.map((delivery) => (
+                        <Meta key={delivery.id}>
+                          {delivery.eventType} · attempt {delivery.attempt} ·{' '}
+                          {formatWebhookDeliverySummary(delivery)} ·{' '}
+                          {formatDeveloperTimestamp(delivery.createdAt)}
+                        </Meta>
+                      ))
+                    : null}
+                </View>
+              ) : null}
+            </Block>
+          );
+        })
       ) : (
         <SettingsLink title="No webhook endpoints" />
       )}
@@ -736,55 +657,22 @@ function WebhooksSection({ live }: { live: boolean }) {
   );
 }
 
-const CLIENT_TYPES = [
-  { value: 'confidential', label: 'Confidential (server-side, has a secret)' },
-  { value: 'public', label: 'Public (mobile or single-page app, PKCE only)' },
-] as const;
-
 /** OAuth apps you build (developer side). */
 function AppsSection({ live }: { live: boolean }) {
   const apps = useQuery(api.publicApi.oauthApps.listMyApps, live ? {} : 'skip');
   const createApp = useMutation(api.publicApi.oauthApps.createApp);
   const rotate = useMutation(api.publicApi.oauthApps.rotateAppSecret);
   const remove = useMutation(api.publicApi.oauthApps.deleteApp);
-  const [creating, setCreating] = React.useState(false);
-  const [form, setForm] = React.useState({
-    name: '',
-    description: '',
-    logoUrl: '',
-    homepageUrl: '',
-    redirectUris: '',
-    clientType: 'confidential' as 'confidential' | 'public',
-  });
-  const [scopes, setScopes] = React.useState<ApiScope[]>(['profile:read']);
-  const [revealed, setRevealed] = React.useState<{ label: string; value: string } | null>(null);
-  const [message, setMessage] = React.useState('');
-  const set = (key: Exclude<keyof typeof form, 'clientType'>) => (value: string) =>
-    setForm((current) => ({ ...current, [key]: value }));
 
-  async function submit() {
-    setMessage('');
-    if (!form.name.trim() || !form.redirectUris.trim())
-      return setMessage('Add an app name and at least one redirect URI.');
-    try {
-      const app = await createApp({
-        name: form.name,
-        description: form.description || undefined,
-        logoUrl: form.logoUrl || undefined,
-        homepageUrl: form.homepageUrl || undefined,
-        redirectUris: form.redirectUris.split(/\s+/).filter(Boolean),
-        scopes,
-        clientType: form.clientType,
-      });
-      setCreating(false);
-      setRevealed({
-        label: `Client ID ${app.clientId}${app.clientSecret ? ' — client secret' : ''}`,
-        value: app.clientSecret ?? app.clientId,
-      });
-    } catch (cause) {
-      setMessage(errorText(cause, 'Could not register the app'));
-    }
-  }
+  const controller = useDeveloperAppsController({
+    apps,
+    createApp,
+    rotateAppSecret: rotate,
+    deleteApp: remove,
+  });
+
+  const setText = (key: Exclude<keyof typeof controller.form, 'clientType'>) => (value: string) =>
+    controller.setField(key, value);
 
   const urlProps = { autoCapitalize: 'none', autoCorrect: false, keyboardType: 'url' } as const;
 
@@ -793,38 +681,50 @@ function AppsSection({ live }: { live: boolean }) {
       title="Your OAuth apps"
       description="Let other people connect their FinApp to your app with OAuth 2.1 (authorization code + PKCE). You get a client id and, for server-side apps, a secret."
     >
-      {revealed ? (
+      {controller.revealed ? (
         <SecretReveal
-          label={revealed.label}
-          value={revealed.value}
-          onDone={() => setRevealed(null)}
+          label={controller.revealed.label}
+          value={controller.revealed.value}
+          onDone={controller.clearRevealed}
         />
       ) : null}
-      {creating ? (
+      {controller.creating ? (
         <Block gap={12}>
           <View style={{ gap: 6 }}>
             <FieldLabel>App name</FieldLabel>
-            <Input value={form.name} maxLength={80} onChangeText={set('name')} />
+            <Input value={controller.form.name} maxLength={80} onChangeText={setText('name')} />
           </View>
           <View style={{ gap: 6 }}>
             <FieldLabel>Description (shown on the consent screen)</FieldLabel>
-            <Textarea value={form.description} maxLength={300} onChangeText={set('description')} />
+            <Textarea
+              value={controller.form.description}
+              maxLength={300}
+              onChangeText={setText('description')}
+            />
           </View>
           <View style={{ gap: 6 }}>
             <FieldLabel>Logo URL (https)</FieldLabel>
-            <Input value={form.logoUrl} onChangeText={set('logoUrl')} {...urlProps} />
+            <Input
+              value={controller.form.logoUrl}
+              onChangeText={setText('logoUrl')}
+              {...urlProps}
+            />
           </View>
           <View style={{ gap: 6 }}>
             <FieldLabel>Website (https)</FieldLabel>
-            <Input value={form.homepageUrl} onChangeText={set('homepageUrl')} {...urlProps} />
+            <Input
+              value={controller.form.homepageUrl}
+              onChangeText={setText('homepageUrl')}
+              {...urlProps}
+            />
           </View>
           <View style={{ gap: 6 }}>
             <FieldLabel>
               Redirect URIs (one per line; https, or http://localhost for development)
             </FieldLabel>
             <Textarea
-              value={form.redirectUris}
-              onChangeText={set('redirectUris')}
+              value={controller.form.redirectUris}
+              onChangeText={setText('redirectUris')}
               autoCapitalize="none"
               autoCorrect={false}
             />
@@ -835,20 +735,20 @@ function AppsSection({ live }: { live: boolean }) {
               <CheckRow
                 key={option.value}
                 label={option.label}
-                checked={form.clientType === option.value}
-                onChange={() => setForm((current) => ({ ...current, clientType: option.value }))}
+                checked={controller.form.clientType === option.value}
+                onChange={() => controller.setField('clientType', option.value)}
               />
             ))}
           </View>
           <View style={{ gap: 6 }}>
             <FieldLabel>Maximum scopes the app may request</FieldLabel>
-            <ScopePicker value={scopes} onChange={setScopes} />
+            <ScopePicker value={controller.scopes} onChange={controller.setScopes} />
           </View>
           <Row>
-            <Button size="sm" onPress={() => void submit()}>
+            <Button size="sm" disabled={controller.busy} onPress={() => void controller.submit()}>
               Register app
             </Button>
-            <Button size="sm" variant="outline" onPress={() => setCreating(false)}>
+            <Button size="sm" variant="outline" onPress={() => controller.setCreating(false)}>
               Cancel
             </Button>
           </Row>
@@ -856,13 +756,13 @@ function AppsSection({ live }: { live: boolean }) {
       ) : (
         <Block>
           <Row>
-            <Button size="sm" disabled={!live} onPress={() => setCreating(true)}>
+            <Button size="sm" disabled={!live} onPress={() => controller.setCreating(true)}>
               Register an app
             </Button>
           </Row>
         </Block>
       )}
-      {message ? <Message text={message} /> : null}
+      {controller.message ? <Message text={controller.message} /> : null}
       {apps === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage apps'} />
       ) : apps.length ? (
@@ -879,7 +779,7 @@ function AppsSection({ live }: { live: boolean }) {
             <Meta>
               Client ID {app.clientId}
               {app.clientSecretPrefix ? ` · secret ${app.clientSecretPrefix}…` : ''} · created{' '}
-              {when(app.createdAt)}
+              {formatDeveloperTimestamp(app.createdAt)}
             </Meta>
             <Meta>Redirects: {app.redirectUris.join(', ')}</Meta>
             <ScopeChips scopes={app.scopes} />
@@ -893,14 +793,7 @@ function AppsSection({ live }: { live: boolean }) {
                       'Rotate the client secret?',
                       'The old one stops working.',
                       'Rotate',
-                      async () => {
-                        try {
-                          const result = await rotate({ appId: app.id });
-                          setRevealed({ label: 'New client secret', value: result.clientSecret });
-                        } catch (cause) {
-                          setMessage(errorText(cause, 'Could not rotate the secret'));
-                        }
-                      },
+                      () => void controller.rotateSecret(app.id),
                     )
                   }
                 >
@@ -915,7 +808,7 @@ function AppsSection({ live }: { live: boolean }) {
                     `Delete ${app.name}?`,
                     "Every user's connection and token for it stops working.",
                     'Delete app',
-                    () => void remove({ appId: app.id }),
+                    () => void controller.removeApp(app.id),
                   )
                 }
               >
@@ -930,24 +823,6 @@ function AppsSection({ live }: { live: boolean }) {
     </SettingsGroup>
   );
 }
-
-const KIND_LABEL: Record<string, string> = {
-  'api.request': 'API request',
-  'api.rate_limited': 'Rate limited',
-  'token.created': 'Token created',
-  'token.regenerated': 'Token regenerated',
-  'token.revoked': 'Token revoked',
-  'app.created': 'App registered',
-  'app.deleted': 'App deleted',
-  'app.secret_rotated': 'App secret rotated',
-  'app.authorized': 'App connected',
-  'app.revoked': 'App disconnected',
-  'app.refresh_reuse_revoked': 'App disconnected (token reuse)',
-  'webhook.created': 'Webhook added',
-  'webhook.deleted': 'Webhook deleted',
-  'webhook.secret_rotated': 'Webhook secret rotated',
-  'webhook.disabled': 'Webhook paused',
-};
 
 function ActivitySection({ live }: { live: boolean }) {
   const { tokens } = useTheme();
@@ -967,17 +842,14 @@ function ActivitySection({ live }: { live: boolean }) {
                 numberOfLines={1}
                 style={{ flex: 1, color: tokens.foreground, fontSize: 14, fontWeight: '600' }}
               >
-                {KIND_LABEL[event.kind] ?? event.kind}
+                {AUDIT_KIND_LABELS[event.kind] ?? event.kind}
               </Text>
               <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
-                {when(event.createdAt)}
+                {formatDeveloperTimestamp(event.createdAt)}
               </Text>
             </View>
             <Meta>
-              {event.label ?? '—'}
-              {event.actorType !== 'user'
-                ? ` (${event.actorType === 'pat' ? 'token' : 'app'})`
-                : ''}
+              {formatAuditActor(event)}
               {event.method ? ` · ${event.method} ${event.route}` : ''}
               {event.status ? ` · ${event.status}` : ''}
               {event.ipFingerprint ? ` · ${event.ipFingerprint}` : ''}
