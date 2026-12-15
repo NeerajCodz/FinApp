@@ -1,10 +1,21 @@
 import { createHash } from 'node:crypto';
+import dns from 'node:dns/promises';
+import { EventEmitter } from 'node:events';
+import type { ClientRequest, IncomingMessage } from 'node:http';
+import https from 'node:https';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
+import {
+  DCR_GLOBAL_BUCKET,
+  DCR_IP_BUCKET,
+  DCR_MAX_ACTIVE_CLIENTS,
+  DCR_STALE_TTL_MS,
+} from '../../convex/mcpOAuth';
 import schema from '../../convex/schema';
 import {
+  CIMD_MAX_BYTES,
   isCimdClientId,
   JWKS_MAX_BYTES,
   parseCimdDocument,
@@ -21,9 +32,47 @@ const challenge = createHash('sha256').update(verifier).digest('base64url');
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
+
+function mockHttpsRequest(statusCode: number, body: string, headers: Record<string, string> = {}) {
+  return vi.spyOn(https, 'request').mockImplementation(((
+    _options: unknown,
+    callback?: (res: IncomingMessage) => void,
+  ) => {
+    const req = new EventEmitter() as ClientRequest;
+    let reqDestroyed = false;
+    req.destroy = (() => {
+      reqDestroyed = true;
+      return req;
+    }) as unknown as ClientRequest['destroy'];
+    req.end = (() => {
+      queueMicrotask(() => {
+        if (reqDestroyed) return;
+        const res = new EventEmitter() as IncomingMessage;
+        let resDestroyed = false;
+        res.statusCode = statusCode;
+        res.headers = headers;
+        res.complete = true;
+        res.destroy = (() => {
+          resDestroyed = true;
+          return res;
+        }) as unknown as IncomingMessage['destroy'];
+        callback?.(res);
+        if (!resDestroyed && body.length > 0) {
+          res.emit('data', Buffer.from(body, 'utf8'));
+        }
+        if (!resDestroyed) {
+          res.emit('end');
+        }
+      });
+      return req;
+    }) as unknown as ClientRequest['end'];
+    return req;
+  }) as unknown as typeof https.request);
+}
 
 async function setup() {
   const t = convexTest(schema, modules);
@@ -298,7 +347,7 @@ describe('client ID metadata documents', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('enforces redirect: error and response size cap when fetching remote JWKS', async () => {
+  it('pins validated IPs, rejects redirects, and enforces response size cap when fetching remote JWKS', async () => {
     const { t, authorize } = await setup();
     const { publicKey, privateKey } = await generateKeyPair('ES256');
     const jwk = await exportJWK(publicKey);
@@ -322,15 +371,39 @@ describe('client ID metadata documents', () => {
         .setJti(jti)
         .sign(privateKey);
 
-    // Oversized JWKS payload fails closed with INVALID_CLIENT.
-    const oversizedFetch = vi.fn().mockResolvedValue(
-      new Response('x'.repeat(JWKS_MAX_BYTES + 1), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    vi.stubGlobal('fetch', oversizedFetch);
+    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+
+    // Redirect responses fail closed with INVALID_CLIENT (redirect: error semantics).
+    const redirectSpy = mockHttpsRequest(302, '', {
+      location: 'https://127.0.0.1/internal',
+    });
     const code1 = await authorize(registration.client_id);
+    await expect(
+      t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+        code: code1,
+        clientId: registration.client_id,
+        redirectUri,
+        codeVerifier: verifier,
+        clientAssertion: await signAssertion('jti-redirect'),
+      }),
+    ).rejects.toThrow('INVALID_CLIENT');
+    expect(redirectSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: '93.184.216.34',
+        family: 4,
+        servername: 'example.com',
+        method: 'GET',
+        agent: false,
+        headers: expect.objectContaining({ Host: 'example.com' }),
+      }),
+      expect.any(Function),
+    );
+    redirectSpy.mockRestore();
+
+    // Oversized JWKS payload fails closed with INVALID_CLIENT.
+    const oversizedSpy = mockHttpsRequest(200, 'x'.repeat(JWKS_MAX_BYTES + 1), {
+      'content-type': 'application/json',
+    });
     await expect(
       t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
         code: code1,
@@ -340,19 +413,13 @@ describe('client ID metadata documents', () => {
         clientAssertion: await signAssertion('jti-oversized'),
       }),
     ).rejects.toThrow('INVALID_CLIENT');
-    expect(oversizedFetch).toHaveBeenCalledWith(
-      'https://example.com/oauth/jwks.json',
-      expect.objectContaining({ method: 'GET', redirect: 'error' }),
-    );
+    expect(oversizedSpy).toHaveBeenCalledTimes(1);
+    oversizedSpy.mockRestore();
 
-    // Valid JWKS response succeeds and passes redirect: 'error'.
-    const validFetch = vi.fn().mockResolvedValue(
-      new Response(jwksBody, {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    vi.stubGlobal('fetch', validFetch);
+    // Valid JWKS response succeeds with IP pinning and Host/SNI preserved.
+    const validSpy = mockHttpsRequest(200, jwksBody, {
+      'content-type': 'application/json',
+    });
     const grant = await t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
       code: code1,
       clientId: registration.client_id,
@@ -361,10 +428,203 @@ describe('client ID metadata documents', () => {
       clientAssertion: await signAssertion('jti-valid'),
     });
     expect(grant.refreshToken).toEqual(expect.any(String));
-    expect(validFetch).toHaveBeenCalledWith(
-      'https://example.com/oauth/jwks.json',
-      expect.objectContaining({ method: 'GET', redirect: 'error' }),
+    expect(validSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: '93.184.216.34',
+        family: 4,
+        servername: 'example.com',
+        path: '/oauth/jwks.json',
+        method: 'GET',
+        agent: false,
+        headers: expect.objectContaining({ Host: 'example.com' }),
+      }),
+      expect.any(Function),
     );
+
+    // Refresh token grant also succeeds with IP-pinned JWKS verification.
+    const refreshed = await t.action(api.mcpOAuthActions.refreshWithClientAssertion, {
+      refreshToken: grant.refreshToken,
+      clientId: registration.client_id,
+      clientAssertion: await signAssertion('jti-refresh-valid'),
+    });
+    expect(refreshed.refreshToken).not.toBe(grant.refreshToken);
+  });
+
+  it('rejects DNS-resolved private, loopback, link-local, mapped IPv6, mixed dual-stack, and failed DNS lookups in resolveClient without issuing outbound requests', async () => {
+    const { t } = await setup();
+    const requestSpy = vi.spyOn(https, 'request');
+
+    const blockedDnsResults: Array<Array<{ address: string; family: number }>> = [
+      [{ address: '127.0.0.1', family: 4 }],
+      [{ address: '::1', family: 6 }],
+      [{ address: '169.254.169.254', family: 4 }],
+      [{ address: 'fe80::1', family: 6 }],
+      [{ address: '10.0.0.1', family: 4 }],
+      [{ address: '172.16.0.5', family: 4 }],
+      [{ address: '192.168.1.10', family: 4 }],
+      [{ address: '100.64.0.1', family: 4 }],
+      [{ address: '::ffff:127.0.0.1', family: 6 }],
+      [{ address: '::ffff:7f00:1', family: 6 }],
+      [
+        { address: '93.184.216.34', family: 4 },
+        { address: '127.0.0.1', family: 4 },
+      ],
+      [],
+    ];
+
+    for (const records of blockedDnsResults) {
+      const lookupSpy = vi.spyOn(dns, 'lookup').mockResolvedValue(records as never);
+      await expect(
+        t.action(api.mcpOAuthActions.resolveClient, {
+          clientId: 'https://private-target.example.test/client.json',
+        }),
+      ).rejects.toThrow('CLIENT_METADATA_UNAVAILABLE');
+      lookupSpy.mockRestore();
+    }
+
+    const failingLookup = vi
+      .spyOn(dns, 'lookup')
+      .mockRejectedValue(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }));
+    await expect(
+      t.action(api.mcpOAuthActions.resolveClient, {
+        clientId: 'https://private-target.example.test/client.json',
+      }),
+    ).rejects.toThrow('CLIENT_METADATA_UNAVAILABLE');
+    failingLookup.mockRestore();
+
+    expect(requestSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects DNS-resolved private/loopback/link-local JWKS hosts in exchangeWithClientAssertion and refreshWithClientAssertion without issuing outbound requests', async () => {
+    const { t, authorize } = await setup();
+    const { privateKey } = await generateKeyPair('ES256');
+    const registration = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Private DNS JWKS client',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'private_key_jwt',
+      jwksUri: 'https://private-target.example.test/jwks.json',
+    });
+    vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.example');
+
+    const signAssertion = (jti: string) =>
+      new SignJWT({})
+        .setProtectedHeader({ alg: 'ES256', kid: 'k1' })
+        .setIssuer(registration.client_id)
+        .setSubject(registration.client_id)
+        .setAudience('https://finapp.example/oauth/token')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .setJti(jti)
+        .sign(privateKey);
+
+    const code = await authorize(registration.client_id);
+    const requestSpy = vi.spyOn(https, 'request');
+
+    const blockedDnsResults: Array<Array<{ address: string; family: number }>> = [
+      [{ address: '127.0.0.1', family: 4 }],
+      [{ address: '::1', family: 6 }],
+      [{ address: '169.254.169.254', family: 4 }],
+      [{ address: '10.1.2.3', family: 4 }],
+      [{ address: '::ffff:127.0.0.1', family: 6 }],
+      [
+        { address: '93.184.216.34', family: 4 },
+        { address: '192.168.0.1', family: 4 },
+      ],
+    ];
+
+    for (let i = 0; i < blockedDnsResults.length; i += 1) {
+      const lookupSpy = vi.spyOn(dns, 'lookup').mockResolvedValue(blockedDnsResults[i] as never);
+      await expect(
+        t.action(api.mcpOAuthActions.exchangeWithClientAssertion, {
+          code,
+          clientId: registration.client_id,
+          redirectUri,
+          codeVerifier: verifier,
+          clientAssertion: await signAssertion(`jti-ex-${i}`),
+        }),
+      ).rejects.toThrow('INVALID_CLIENT');
+
+      await expect(
+        t.action(api.mcpOAuthActions.refreshWithClientAssertion, {
+          refreshToken: 'r'.repeat(64),
+          clientId: registration.client_id,
+          clientAssertion: await signAssertion(`jti-ref-${i}`),
+        }),
+      ).rejects.toThrow('INVALID_CLIENT');
+      lookupSpy.mockRestore();
+    }
+
+    expect(requestSpy).not.toHaveBeenCalled();
+  });
+
+  it('resolves, pins, and caches public CIMD documents and collapses malformed JSON without leaking body snippets', async () => {
+    const { t } = await setup();
+    const lookupSpy = vi
+      .spyOn(dns, 'lookup')
+      .mockResolvedValue([{ address: '104.18.32.47', family: 4 }] as never);
+
+    // Malformed JSON collapses to INVALID_CLIENT_METADATA without leaking response content.
+    const badJsonSpy = mockHttpsRequest(200, '<html>INTERNAL_SECRET_BANNER</html>');
+    await expect(t.action(api.mcpOAuthActions.resolveClient, { clientId })).rejects.toSatisfy(
+      (error: unknown) => {
+        const err = error as Error;
+        return (
+          err instanceof Error &&
+          err.message === 'INVALID_CLIENT_METADATA' &&
+          !String(err.cause ?? '').includes('INTERNAL_SECRET_BANNER')
+        );
+      },
+    );
+    badJsonSpy.mockRestore();
+
+    // Oversized CIMD response collapses to INVALID_CLIENT_METADATA.
+    const tooLargeSpy = mockHttpsRequest(200, 'a'.repeat(CIMD_MAX_BYTES + 1));
+    await expect(t.action(api.mcpOAuthActions.resolveClient, { clientId })).rejects.toThrow(
+      'INVALID_CLIENT_METADATA',
+    );
+    tooLargeSpy.mockRestore();
+
+    // Redirect on CIMD fails closed with CLIENT_METADATA_UNAVAILABLE.
+    const redirectSpy = mockHttpsRequest(302, '', { location: 'https://127.0.0.1/client.json' });
+    await expect(t.action(api.mcpOAuthActions.resolveClient, { clientId })).rejects.toThrow(
+      'CLIENT_METADATA_UNAVAILABLE',
+    );
+    redirectSpy.mockRestore();
+
+    // Valid public CIMD document resolves, pins IP/SNI/Host, and caches.
+    const validDoc = JSON.stringify({
+      client_id: clientId,
+      client_name: 'ChatGPT',
+      redirect_uris: [redirectUri],
+      token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+      token_endpoint_auth_method: 'private_key_jwt',
+    });
+    const validSpy = mockHttpsRequest(200, validDoc, { 'content-type': 'application/json' });
+    const resolved = await t.action(api.mcpOAuthActions.resolveClient, { clientId });
+    expect(resolved).toEqual({
+      clientId,
+      clientName: 'ChatGPT',
+      redirectUris: [redirectUri],
+    });
+    expect(validSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: '104.18.32.47',
+        family: 4,
+        servername: 'chatgpt.com',
+        path: '/oauth/client.json',
+        method: 'GET',
+        agent: false,
+        headers: { Host: 'chatgpt.com', Accept: 'application/json' },
+      }),
+      expect.any(Function),
+    );
+
+    // Subsequent resolveClient hits the cache without another DNS or HTTPS call.
+    const lookupCallsBefore = lookupSpy.mock.calls.length;
+    const cached = await t.action(api.mcpOAuthActions.resolveClient, { clientId });
+    expect(cached).toMatchObject({ clientId, clientName: 'ChatGPT', redirectUris: [redirectUri] });
+    expect(validSpy).toHaveBeenCalledTimes(1);
+    expect(lookupSpy).toHaveBeenCalledTimes(lookupCallsBefore);
   });
 
   it('picks the auth method from the intersection, preferring the singular choice', () => {
@@ -475,5 +735,175 @@ describe('token request client credentials', () => {
     expect(readClientCredentials(basic, new URLSearchParams({ client_secret: 'b' }))).toEqual({
       error: 'invalid_request',
     });
+  });
+});
+
+describe('DCR rate limiting, caps, and pruning', () => {
+  it('rejects burst unauthenticated registerClient calls with RATE_LIMITED before 60', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
+    const { t } = await setup();
+
+    let succeeded = 0;
+    let rateLimited = false;
+    for (let i = 0; i < 60; i += 1) {
+      try {
+        await t.mutation(api.mcpOAuth.registerClient, {
+          clientName: `probe-client-${i}`,
+          redirectUris: ['https://example.test/cb'],
+        });
+        succeeded += 1;
+      } catch (cause) {
+        expect(String(cause)).toContain('RATE_LIMITED');
+        rateLimited = true;
+        break;
+      }
+    }
+
+    expect(rateLimited).toBe(true);
+    expect(succeeded).toBe(DCR_GLOBAL_BUCKET.capacity);
+    expect(succeeded).toBeLessThan(60);
+    const stored = await t.run((ctx) => ctx.db.query('mcpOAuthClients').collect());
+    expect(stored).toHaveLength(DCR_GLOBAL_BUCKET.capacity);
+  });
+
+  it('enforces per-caller-IP limits while allowing legitimate registrations from other IPs', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
+    const { t } = await setup();
+    const ipA = createHash('sha256').update('203.0.113.10').digest('hex');
+    const ipB = createHash('sha256').update('203.0.113.20').digest('hex');
+
+    for (let i = 0; i < DCR_IP_BUCKET.capacity; i += 1) {
+      const reg = await t.mutation(api.mcpOAuth.registerClient, {
+        clientName: `ip-a-${i}`,
+        redirectUris: [redirectUri],
+        callerKey: ipA,
+      });
+      expect(reg.client_id).toEqual(expect.any(String));
+    }
+
+    await expect(
+      t.mutation(api.mcpOAuth.registerClient, {
+        clientName: 'ip-a-over-limit',
+        redirectUris: [redirectUri],
+        callerKey: ipA,
+      }),
+    ).rejects.toThrow('RATE_LIMITED');
+
+    // A different caller IP can still register legitimately.
+    const fromIpB = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'ip-b-legitimate',
+      redirectUris: [redirectUri],
+      callerKey: ipB,
+    });
+    expect(fromIpB.client_name).toBe('ip-b-legitimate');
+  });
+
+  it('rejects registrations with RATE_LIMITED when active DCR clients reach the cap', async () => {
+    const { t } = await setup();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < DCR_MAX_ACTIVE_CLIENTS; i += 1) {
+        await ctx.db.insert('mcpOAuthClients', {
+          clientId: i.toString(16).padStart(64, '0'),
+          clientName: `existing-dcr-${i}`,
+          redirectUris: [redirectUri],
+          createdAt: now,
+          registration: 'dcr',
+        });
+      }
+    });
+
+    await expect(
+      t.mutation(api.mcpOAuth.registerClient, {
+        clientName: 'over-cap-client',
+        redirectUris: [redirectUri],
+      }),
+    ).rejects.toThrow('RATE_LIMITED');
+  });
+
+  it('prunes stale unused DCR clients while preserving active grants, active codes, recent DCR, static, and CIMD clients', async () => {
+    vi.useFakeTimers();
+    const baseTime = new Date('2026-06-01T00:00:00Z').getTime();
+    vi.setSystemTime(baseTime);
+    const { t, owner, authorize } = await setup();
+
+    // 1. Stale unused DCR client -> should be pruned
+    const staleUnused = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Stale unused DCR',
+      redirectUris: [redirectUri],
+    });
+    // 2. Stale DCR client with an unrevoked grant -> must NOT be pruned
+    const staleWithGrant = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Stale active-grant DCR',
+      redirectUris: [redirectUri],
+    });
+    const grantCode = await authorize(staleWithGrant.client_id);
+    await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
+      code: grantCode,
+      clientId: staleWithGrant.client_id,
+      redirectUri,
+      codeVerifier: verifier,
+      authTransport: 'none',
+    });
+    // 3. Stale DCR client with only a revoked grant -> should be pruned
+    const staleRevoked = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Stale revoked-grant DCR',
+      redirectUris: [redirectUri],
+    });
+    const revokedCode = await authorize(staleRevoked.client_id);
+    const revokedGrant = await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
+      code: revokedCode,
+      clientId: staleRevoked.client_id,
+      redirectUri,
+      codeVerifier: verifier,
+      authTransport: 'none',
+    });
+    await owner.mutation(api.mcpOAuth.revokeGrant, { grantId: revokedGrant.grantId });
+    // 4. Stale DCR client with an active authorization code -> must NOT be pruned
+    const staleWithActiveCode = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Stale active-code DCR',
+      redirectUris: [redirectUri],
+    });
+    // 5. Stale static client -> must NOT be pruned
+    const staticClient = await owner.mutation(api.mcpOAuth.createStaticClient, {
+      clientName: 'Owner static client',
+    });
+    // 6. Stale CIMD client -> must NOT be pruned
+    const cimdId = 'https://chatgpt.com/oauth/client.json';
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: cimdId,
+      clientName: 'ChatGPT CIMD',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
+
+    // Advance past stale TTL
+    vi.setSystemTime(baseTime + DCR_STALE_TTL_MS + 60_000);
+
+    // Issue a fresh (unexpired, unconsumed) authorization code for staleWithActiveCode
+    await authorize(staleWithActiveCode.client_id);
+
+    // 7. Recent unused DCR client -> must NOT be pruned
+    const recentUnused = await t.mutation(api.mcpOAuth.registerClient, {
+      clientName: 'Recent unused DCR',
+      redirectUris: [redirectUri],
+    });
+
+    const result = await t.mutation(internal.mcpOAuth.pruneStaleDcrClients, {});
+    expect(result.deleted).toBe(2);
+    expect(result.skipped).toBe(2);
+
+    const remainingIds = await t.run(async (ctx) =>
+      (await ctx.db.query('mcpOAuthClients').collect()).map((c) => c.clientId),
+    );
+    expect(remainingIds).not.toContain(staleUnused.client_id);
+    expect(remainingIds).not.toContain(staleRevoked.client_id);
+    expect(remainingIds).toContain(staleWithGrant.client_id);
+    expect(remainingIds).toContain(staleWithActiveCode.client_id);
+    expect(remainingIds).toContain(recentUnused.client_id);
+    expect(remainingIds).toContain(staticClient.clientId);
+    expect(remainingIds).toContain(cimdId);
   });
 });

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { manrope, spaceGrotesk } from '@finapp/ui/web/fonts';
+import { MainLandmark, SkipLink } from '@finapp/ui/web';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import '@finapp/ui/web/styles.css';
@@ -38,16 +39,14 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <style dangerouslySetInnerHTML={{ __html: themeCss() }} />
       </head>
       <body>
-        <a className="skip" href="#content">
-          Skip to content
-        </a>
+        <SkipLink href="#content" />
         <DocsNavProvider>
           <DocsHeader />
           <div className="shell">
             <Sidebar nav={nav} />
-            <main id="content" className="main">
+            <MainLandmark id="content" className="main">
               {children}
-            </main>
+            </MainLandmark>
           </div>
         </DocsNavProvider>
         <Analytics />

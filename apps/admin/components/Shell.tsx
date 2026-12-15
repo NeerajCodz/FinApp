@@ -27,7 +27,15 @@ import {
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
-import { Avatar, Button, Spinner, useResponsiveDrawer, useTheme } from '@finapp/ui/web';
+import {
+  Avatar,
+  Button,
+  MainLandmark,
+  SkipLink,
+  Spinner,
+  useResponsiveDrawer,
+  useTheme,
+} from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { api } from '@convex/_generated/api';
 import type { AdminPermission } from '@convex/admin/permissions';
@@ -236,6 +244,7 @@ function AuthenticatedShell({
 
   return (
     <AdminProvider me={me}>
+      <SkipLink href="#main" />
       <div className="admin-shell">
         <aside
           id={drawerId}
@@ -304,7 +313,7 @@ function AuthenticatedShell({
             </Button>
             <strong>Finapp Admin</strong>
           </div>
-          <main className="admin-main">
+          <MainLandmark className="admin-main">
             {!me.mfaEnabled ? (
               <div className="admin-banner" role="status">
                 <ShieldAlert size={20} aria-hidden />
@@ -319,7 +328,7 @@ function AuthenticatedShell({
             ) : null}
             <CrashAlertBanner />
             {children}
-          </main>
+          </MainLandmark>
         </div>
       </div>
     </AdminProvider>

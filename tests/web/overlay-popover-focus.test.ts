@@ -707,7 +707,7 @@ describe('responsive mobile drawer inert and focus trap behavior', () => {
 describe('migrated overlays, menus, view toggles, and mobile drawers across surfaces', () => {
   it('migrates People Requests modal to shared Dialog without a window Escape listener', () => {
     const source = readFileSync(
-      new URL('../../apps/web/app/(finance)/people/page.tsx', import.meta.url),
+      new URL('../../apps/web/app/(finance)/people/screen.tsx', import.meta.url),
       'utf8',
     );
     expect(source).toContain("import { Button, Dialog, Input } from '@finapp/ui/web'");
