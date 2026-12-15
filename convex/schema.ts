@@ -125,6 +125,19 @@ export default defineSchema({
       v.array(v.object({ hash: v.string(), usedAt: v.optional(v.number()) })),
     ),
     recoveryCreatedAt: optionalTime,
+    failedAttempts: v.optional(v.number()),
+    failedWindowStart: optionalTime,
+    lockedUntil: optionalTime,
+    disableChallenge: v.optional(
+      v.object({
+        challengeIdHash: v.string(),
+        codeHash: v.string(),
+        sentAt: timestamp,
+        expiresAt: timestamp,
+      }),
+    ),
+    disableProofHash: v.optional(v.string()),
+    disableProofExpiresAt: optionalTime,
     updatedAt: timestamp,
   }).index('by_user', ['userId']),
   appLockResetChallenges: defineTable({
