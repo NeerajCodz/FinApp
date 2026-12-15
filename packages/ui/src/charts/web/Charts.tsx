@@ -6,6 +6,7 @@
  * the validated series palette, so charts follow light/dark and accents.
  */
 import * as React from 'react';
+import { contrastForeground } from '../../tokens';
 import { useTheme } from '../../web/ThemeProvider';
 import {
   areaPath,
@@ -1131,13 +1132,16 @@ export function SegmentedBar({
       role="img"
       aria-label={`${caption}: ${parts.map((p) => `${p.label} ${Math.round((Math.max(0, p.value) / (total || 1)) * 100)}%`).join(', ')}`}
     >
-      {parts.map((part, index) =>
-        part.value > 0 ? (
+      {parts.map((part, index) => {
+        if (part.value <= 0) return null;
+        const fill = part.color ?? seriesColor(index, colors.dark);
+        return (
           <span
             key={part.label}
             style={{
               flexGrow: part.value,
-              background: part.color ?? seriesColor(index, colors.dark),
+              background: fill,
+              color: contrastForeground(fill),
               borderRadius: tall ? 4 : 999,
             }}
             title={`${part.label}: ${Math.round((part.value / (total || 1)) * 100)}%`}
@@ -1146,8 +1150,8 @@ export function SegmentedBar({
               ? `${Math.round((part.value / (total || 1)) * 100)}%`
               : null}
           </span>
-        ) : null,
-      )}
+        );
+      })}
     </div>
   );
 }

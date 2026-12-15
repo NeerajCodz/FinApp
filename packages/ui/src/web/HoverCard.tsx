@@ -134,6 +134,7 @@ export function HoverCard({
             triggerRef.current = node;
           }}
           type="button"
+          className="finapp-hover-card__trigger finapp-target"
           aria-label={resolvedAriaLabel}
           aria-describedby={showSrHint ? triggerHintId : undefined}
           aria-haspopup="dialog"
@@ -141,17 +142,6 @@ export function HoverCard({
           aria-controls={open ? dialogId : undefined}
           onClick={() => toggle()}
           onKeyDown={handleTriggerKeyDown}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            border: 0,
-            padding: 0,
-            background: 'transparent',
-            color: 'inherit',
-            font: 'inherit',
-            lineHeight: 'inherit',
-            cursor: 'pointer',
-          }}
         >
           {children}
         </button>

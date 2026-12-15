@@ -62,7 +62,7 @@ export function QuestionnaireNew({
     padding: '10px 12px',
     color: 'var(--finapp-foreground)',
     background: 'var(--finapp-input)',
-    border: '1px solid var(--finapp-border)',
+    border: '1px solid var(--finapp-border-control)',
     borderRadius: 10,
     font: 'inherit',
   };

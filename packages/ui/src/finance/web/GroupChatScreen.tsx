@@ -8,55 +8,13 @@ import { GroupPage, Tile, PersonAvatar, s } from './GroupUI';
 import { ChatThread } from '../../chat/web/ChatThread';
 import { FinaiSurface } from '../../ai/web/FinaiSurface';
 import { ThinkingOrb } from '../../web/ThinkingOrb';
-import {
-  FINAI_MENTION,
-  finaiErrorMessage,
-  orbStateFor,
-  finaiChatOverrides,
-  finaiTypingNames,
-  type ServerFinaiChatFields,
-} from '../../ai/finai';
-import {
-  chatHeaderSubtitle,
-  type ChatMessage,
-  type ChatPerson,
-  type ChatPin,
-  type ChatReactionEmoji,
-} from '../../chat/model';
+import { FINAI_MENTION, finaiErrorMessage, orbStateFor, finaiTypingNames } from '../../ai/finai';
+import { chatHeaderSubtitle, type ChatPin, type ChatReactionEmoji } from '../../chat/model';
 import type { VoiceClip } from '../../chat/web/voice';
 import { VoiceBubble } from '../../chat/web/voice';
+import { groupChatMessages, type GroupChatItem } from '../groupChat';
 
-export type GroupChatItem = {
-  id: string;
-  kind: 'message' | 'expense' | 'settlement';
-  date: string;
-  accessibleLabel: string;
-  sender?: string;
-  senderAvatarId?: string;
-  senderAvatarUrl?: string | null;
-  ownMessage?: boolean;
-  text?: string;
-  attachmentUrl?: string | null;
-  title?: string;
-  amount?: string;
-  icon?: string;
-  color?: string;
-  readBy?: readonly string[];
-  onPress?: () => void;
-  createdAt?: number;
-  senderId?: string;
-  status?: 'sent' | 'pending' | 'failed';
-  reactions?: readonly { emoji: string; count: number }[];
-  myReaction?: string | null;
-  pinned?: boolean;
-  canPin?: boolean;
-  seenByPeople?: readonly ChatPerson[];
-  /** FinAI reply state when this message is an @finai answer. */
-  ai?: ServerFinaiChatFields;
-  /** Voice message: clip URL and length. */
-  audioUrl?: string | null;
-  durationMs?: number;
-};
+export type { GroupChatItem } from '../groupChat';
 
 export type GroupChatScreenProps = {
   items: readonly GroupChatItem[];
@@ -105,53 +63,6 @@ export type GroupChatScreenProps = {
   onFinaiDecide?: (actionId: string, decision: 'confirm' | 'cancel') => Promise<unknown>;
 };
 
-function threadMessages(items: readonly GroupChatItem[]): ChatMessage[] {
-  return items.map((item) => {
-    const base = {
-      id: item.id,
-      createdAt: item.createdAt ?? 0,
-      mine: !!item.ownMessage,
-      senderId: item.senderId,
-      senderName: item.ownMessage ? 'You' : item.sender,
-      senderAvatarUrl: item.senderAvatarUrl,
-      senderAvatarId: item.senderAvatarId,
-    };
-    if (item.kind !== 'message')
-      return {
-        ...base,
-        kind: 'event' as const,
-        event: {
-          label: item.kind === 'expense' ? 'Expense added' : 'Settlement recorded',
-          title: item.title ?? '',
-          amount: item.amount,
-          icon: item.icon,
-          color: item.color,
-          onPress: item.onPress,
-        },
-      };
-    return {
-      ...base,
-      kind:
-        item.audioUrl !== undefined
-          ? ('audio' as const)
-          : item.text === undefined && item.attachmentUrl !== undefined
-            ? ('image' as const)
-            : ('text' as const),
-      text: item.text,
-      imageUrl: item.audioUrl !== undefined ? undefined : item.attachmentUrl,
-      audioUrl: item.audioUrl,
-      durationMs: item.durationMs,
-      status: item.status,
-      reactions: item.reactions,
-      myReaction: item.myReaction,
-      pinned: item.pinned,
-      canPin: item.canPin,
-      seenBy: item.seenByPeople,
-      ...finaiChatOverrides(item.ai),
-    };
-  });
-}
-
 function EventCard({ item }: { item: GroupChatItem }) {
   const { tokens } = useTheme();
   const body = (
@@ -184,7 +95,7 @@ function EventCard({ item }: { item: GroupChatItem }) {
 export function GroupChatScreen(p: GroupChatScreenProps) {
   const { tokens } = useTheme();
   const timelineRef = useRef<HTMLDivElement>(null);
-  const messages = React.useMemo(() => threadMessages(p.items), [p.items]);
+  const messages = React.useMemo(() => groupChatMessages(p.items), [p.items]);
   useEffect(() => {
     if (p.embedded && p.canSend && p.items.length && timelineRef.current) {
       timelineRef.current.scrollTop = timelineRef.current.scrollHeight;

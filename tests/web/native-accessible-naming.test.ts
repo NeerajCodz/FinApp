@@ -292,19 +292,19 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
   });
 
   it('associates visible labels with InputOTP and onboarding country trigger in apps/web routes', () => {
-    const verifySource = readRepoFile('apps/web/app/verify/page.tsx');
+    const verifySource = readRepoFile('apps/web/app/verify/screen.tsx');
     expect(verifySource).toContain('<Label htmlFor="verify-code">Six-digit code</Label>');
     expect(verifySource).toContain('<InputOTP id="verify-code"');
 
-    const forgotSource = readRepoFile('apps/web/app/forgot-password/page.tsx');
+    const forgotSource = readRepoFile('apps/web/app/forgot-password/screen.tsx');
     expect(forgotSource).toContain('<Label htmlFor="reset-code">Six-digit code</Label>');
     expect(forgotSource).toContain('<InputOTP id="reset-code"');
 
-    const twoFactorSource = readRepoFile('apps/web/app/two-factor/page.tsx');
+    const twoFactorSource = readRepoFile('apps/web/app/two-factor/screen.tsx');
     expect(twoFactorSource).toContain('<Label htmlFor="two-factor-code">');
     expect(twoFactorSource).toContain('<InputOTP id="two-factor-code"');
 
-    const onboardingSource = readRepoFile('apps/web/app/onboarding/page.tsx');
+    const onboardingSource = readRepoFile('apps/web/app/onboarding/screen.tsx');
     expect(onboardingSource).toContain(
       '<Label id="onboarding-country-label">Country and currency</Label>',
     );
