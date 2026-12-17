@@ -279,7 +279,7 @@ export function AppConsentScreen() {
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider forcedMode="dark">
+    <ThemeProvider syncDocumentRoot>
       <main className="mcp-access-page">
         <header className="mcp-access-header">
           <Link className="mcp-access-brand" href="/">

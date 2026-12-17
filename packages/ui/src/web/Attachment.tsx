@@ -53,7 +53,7 @@ export function Attachment({
         padding: '12px 14px',
         color: 'var(--finapp-foreground)',
         background: 'var(--finapp-surface-raised, var(--finapp-card))',
-        border: '1px solid var(--finapp-border-subtle)',
+        border: '1px solid var(--finapp-border-control)',
         borderRadius: 14,
         ...style,
       }}
@@ -115,7 +115,7 @@ export function Attachment({
               marginTop: 6,
               overflow: 'hidden',
               borderRadius: 3,
-              background: 'var(--finapp-border)',
+              background: 'var(--finapp-border-control)',
             }}
           >
             <div
@@ -150,7 +150,7 @@ const actionStyle: React.CSSProperties = {
   font: 'inherit',
   fontSize: 12,
   background: 'transparent',
-  border: '1px solid var(--finapp-border)',
+  border: '1px solid var(--finapp-border-control)',
   borderRadius: 8,
   cursor: 'pointer',
 };
