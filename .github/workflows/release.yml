@@ -67,9 +67,19 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           version="${INPUT_VERSION:-$(node -p "require('./version.json').version")}"
+          semver_regex='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if ! (LC_ALL=C; [[ "$version" =~ $semver_regex ]]); then
+            echo "::error::Invalid release version format; expected SemVer (X.Y.Z or X.Y.Z-prerelease)."
+            exit 1
+          fi
           tag="finapp-v$version"
+          tag_regex='^finapp-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if ! (LC_ALL=C; [[ "$tag" =~ $tag_regex ]]); then
+            echo "::error::Invalid release tag format."
+            exit 1
+          fi
           if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "::error::Tag $tag does not exist."
+            echo "::error::Release tag '$tag' does not exist in git."
             exit 1
           fi
           # The release's manifest is the root version.json exactly as committed at the tag:
@@ -88,9 +98,10 @@ jobs:
             { echo; echo '## Pull requests'; echo; echo "$prs" | sed '1{/^## /d}' | node scripts/release-notes.mjs --escape; } >> notes.md
           fi
 
+          env_eof="EOF_$(node -p "require('node:crypto').randomBytes(16).toString('hex')")"
           {
-            echo "RELEASE_VERSION=$version"
-            echo "RELEASE_TAG=$tag"
+            printf 'RELEASE_VERSION<<%s\n%s\n%s\n' "$env_eof" "$version" "$env_eof"
+            printf 'RELEASE_TAG<<%s\n%s\n%s\n' "$env_eof" "$tag" "$env_eof"
           } >> "$GITHUB_ENV"
       - name: Attest build provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
