@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAuthActions } from '@convex-dev/auth/react';
-import { Button, Input, InputOTP, Label } from '@finapp/ui/web';
+import { Button, Field, FormMessage, Input, InputOTP } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
@@ -97,10 +97,14 @@ export default function ForgotPasswordPage() {
                 noValidate
                 className="auth-form"
               >
-                <div className="auth-field">
-                  <Label htmlFor="email">Email</Label>
+                <Field
+                  id="email"
+                  label="Email"
+                  error={error}
+                  className="auth-field"
+                  errorClassName="auth-error"
+                >
                   <Input
-                    id="email"
                     type="email"
                     autoComplete="email"
                     autoCapitalize="none"
@@ -108,15 +112,9 @@ export default function ForgotPasswordPage() {
                     placeholder="you@example.com"
                     value={email}
                     onChangeText={setEmail}
-                    error={!!error}
                     required
                   />
-                </div>
-                {error && (
-                  <p className="auth-error" role="alert" aria-live="polite">
-                    {error}
-                  </p>
-                )}
+                </Field>
                 <Button
                   type="submit"
                   size="lg"
@@ -128,29 +126,36 @@ export default function ForgotPasswordPage() {
               </form>
             ) : (
               <form method="post" onSubmit={resetPassword} noValidate className="auth-form">
-                <div className="auth-field">
-                  <Label htmlFor="reset-code">Six-digit code</Label>
-                  <InputOTP id="reset-code" value={code} onChangeText={setCode} />
-                </div>
-                <div className="auth-field">
-                  <Label htmlFor="new-password">New password</Label>
+                <Field
+                  id="reset-code"
+                  label="Six-digit code"
+                  invalid={Boolean(error)}
+                  describedBy={error ? 'reset-password-error' : undefined}
+                  className="auth-field"
+                >
+                  <InputOTP value={code} onChangeText={setCode} />
+                </Field>
+                <Field
+                  id="new-password"
+                  label="New password"
+                  helperText="Use at least eight characters."
+                  invalid={Boolean(error)}
+                  describedBy={error ? 'reset-password-error' : undefined}
+                  className="auth-field"
+                  helperClassName="auth-helper"
+                >
                   <Input
-                    id="new-password"
                     type="password"
                     autoComplete="new-password"
                     placeholder="At least eight characters"
                     value={password}
                     onChangeText={setPassword}
-                    error={!!error}
                     required
                   />
-                  <span className="auth-helper">Use at least eight characters.</span>
-                </div>
-                {error && (
-                  <p className="auth-error" role="alert" aria-live="polite">
-                    {error}
-                  </p>
-                )}
+                </Field>
+                <FormMessage id="reset-password-error" variant="error" className="auth-error">
+                  {error}
+                </FormMessage>
                 <Button
                   type="submit"
                   size="lg"

@@ -293,16 +293,23 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
 
   it('associates visible labels with InputOTP and onboarding country trigger in apps/web routes', () => {
     const verifySource = readRepoFile('apps/web/app/verify/screen.tsx');
-    expect(verifySource).toContain('<Label htmlFor="verify-code">Six-digit code</Label>');
-    expect(verifySource).toContain('<InputOTP id="verify-code"');
+    expect(verifySource).toContain('id="verify-code"');
+    expect(verifySource).toContain('label="Six-digit code"');
+    expect(verifySource).toContain('<InputOTP value={code} onChangeText={setCode} />');
 
     const forgotSource = readRepoFile('apps/web/app/forgot-password/screen.tsx');
-    expect(forgotSource).toContain('<Label htmlFor="reset-code">Six-digit code</Label>');
-    expect(forgotSource).toContain('<InputOTP id="reset-code"');
+    expect(forgotSource).toContain('id="reset-code"');
+    expect(forgotSource).toContain('label="Six-digit code"');
+    expect(forgotSource).toContain('<InputOTP value={code} onChangeText={setCode} />');
 
     const twoFactorSource = readRepoFile('apps/web/app/two-factor/screen.tsx');
-    expect(twoFactorSource).toContain('<Label htmlFor="two-factor-code">');
-    expect(twoFactorSource).toContain('<InputOTP id="two-factor-code"');
+    expect(twoFactorSource).toContain(
+      "id={method === 'recovery' ? 'two-factor-recovery' : 'two-factor-code'}",
+    );
+    expect(twoFactorSource).toContain(
+      "label={method === 'recovery' ? 'Recovery code' : 'Six-digit code'}",
+    );
+    expect(twoFactorSource).toContain('<InputOTP value={code} onChangeText={setCode} />');
 
     const onboardingSource = readRepoFile('apps/web/app/onboarding/screen.tsx');
     expect(onboardingSource).toContain(
