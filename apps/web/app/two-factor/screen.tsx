@@ -8,7 +8,7 @@ import { useAuthActions } from '@convex-dev/auth/react';
 import { api } from '@convex/_generated/api';
 import { formatAuthError } from '@convex/shared/authErrors';
 import { ArrowLeft, KeyRound, Mail, Smartphone } from 'lucide-react';
-import { Button, Input, InputOTP } from '@finapp/ui/web';
+import { Button, Field, FormMessage, Input, InputOTP } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { pendingGroupInvitationPath } from '@/lib/authRoutes';
@@ -178,28 +178,36 @@ export default function TwoFactorPage() {
           ) : null}
           <form method="post" onSubmit={submit} noValidate className="auth-form">
             {method === 'email' && !emailSent ? (
-              <div className="auth-field">
-                <p className="auth-helper">
-                  We’ll email a six-digit code to the address on your account.
-                </p>
-                <Button
-                  type="button"
-                  size="lg"
-                  onPress={() => void requestEmail()}
-                  disabled={pending}
-                >
-                  {pending ? 'Sending…' : 'Email me a code'}
-                </Button>
-              </div>
-            ) : (
               <>
                 <div className="auth-field">
-                  <span className="auth-label">
-                    {method === 'recovery' ? 'Recovery code' : 'Six-digit code'}
-                  </span>
+                  <p className="auth-helper">
+                    We’ll email a six-digit code to the address on your account.
+                  </p>
+                  <Button
+                    type="button"
+                    size="lg"
+                    onPress={() => void requestEmail()}
+                    disabled={pending}
+                  >
+                    {pending ? 'Sending…' : 'Email me a code'}
+                  </Button>
+                </div>
+                <FormMessage variant="error" className="auth-error">
+                  {error}
+                </FormMessage>
+              </>
+            ) : (
+              <>
+                <Field
+                  id={method === 'recovery' ? 'two-factor-recovery' : 'two-factor-code'}
+                  label={method === 'recovery' ? 'Recovery code' : 'Six-digit code'}
+                  error={error}
+                  describedBy={notice ? 'two-factor-notice' : undefined}
+                  className="auth-field"
+                  errorClassName="auth-error"
+                >
                   {method === 'recovery' ? (
                     <Input
-                      aria-label="Recovery code"
                       autoComplete="one-time-code"
                       autoCapitalize="none"
                       spellCheck={false}
@@ -211,17 +219,10 @@ export default function TwoFactorPage() {
                   ) : (
                     <InputOTP value={code} onChangeText={setCode} />
                   )}
-                </div>
-                {notice ? (
-                  <p className="auth-helper" role="status">
-                    {notice}
-                  </p>
-                ) : null}
-                {error ? (
-                  <p className="auth-error" role="alert" aria-live="polite">
-                    {error}
-                  </p>
-                ) : null}
+                </Field>
+                <FormMessage id="two-factor-notice" variant="status" className="auth-helper">
+                  {notice}
+                </FormMessage>
                 <Button
                   type="submit"
                   size="lg"
@@ -242,11 +243,6 @@ export default function TwoFactorPage() {
                 ) : null}
               </>
             )}
-            {method === 'email' && !emailSent && error ? (
-              <p className="auth-error" role="alert" aria-live="polite">
-                {error}
-              </p>
-            ) : null}
             <Link className="auth-back-link" href="/sign-in">
               <ArrowLeft size={15} /> Return to sign in
             </Link>
