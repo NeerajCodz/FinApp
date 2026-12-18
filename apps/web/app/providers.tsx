@@ -83,6 +83,16 @@ function AccentSync({ children }: { children: ReactNode }) {
   return children;
 }
 
+function ScopedConfirmDialogProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { userId } = useBrowserSync();
+  return (
+    <ConfirmDialogProvider resetKey={`${pathname ?? ''}::${userId ?? ''}`}>
+      {children}
+    </ConfirmDialogProvider>
+  );
+}
+
 function ApplicationProviders({ children }: { children: ReactNode }) {
   const client = useMemo(() => {
     if (!convexUrl) return null;
@@ -114,12 +124,12 @@ function ApplicationProviders({ children }: { children: ReactNode }) {
     <ConvexAuthProvider client={client}>
       <CrashReporting />
       <ThemeProvider syncDocumentRoot>
-        <ConfirmDialogProvider>
-          <BrowserSyncProvider>
+        <BrowserSyncProvider>
+          <ScopedConfirmDialogProvider>
             <AccentSync>{children}</AccentSync>
             <ThemedToaster />
-          </BrowserSyncProvider>
-        </ConfirmDialogProvider>
+          </ScopedConfirmDialogProvider>
+        </BrowserSyncProvider>
       </ThemeProvider>
     </ConvexAuthProvider>
   );

@@ -45,6 +45,8 @@ import {
   EntityIconPicker,
   OfflineStateNotice,
   resolveOnlineQueryState,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
 } from '@finapp/ui/finance';
 import {
   isListShared,
@@ -54,6 +56,7 @@ import {
 } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
+import { useLocalRecords } from '@/lib/offline/hooks';
 import {
   EmptyState,
   IconTile,
@@ -210,6 +213,8 @@ export function ListsIndexScreen() {
   const confirm = useConfirm();
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
   const lists = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
   const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const trash = useMutation(api.lists.mutations.remove);
@@ -345,8 +350,7 @@ export function ListsIndexScreen() {
                             onSelect: async () => {
                               const confirmed = await confirm({
                                 title: `Move “${list.name}” to Trash?`,
-                                description:
-                                  'Transactions stay in their owners’ records. The list stays in Trash for 30 days.',
+                                description: trashMoveDescription('list', trashRetentionDays),
                                 confirmLabel: 'Move to Trash',
                                 destructive: true,
                               });
@@ -1477,6 +1481,8 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   const confirm = useConfirm();
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
   const id = listId as ListId;
   const list = useQuery(
     api.lists.queries.get,
@@ -1529,10 +1535,10 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   );
 
   async function ownerTrash() {
+    if (pending) return;
     const confirmed = await confirm({
       title: `Move “${list?.name ?? 'this list'}” to Trash?`,
-      description:
-        'The transactions stay in their owners’ records. The list stays in Trash for 30 days.',
+      description: trashMoveDescription('list', trashRetentionDays),
       confirmLabel: 'Move to Trash',
       destructive: true,
     });
@@ -1550,6 +1556,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   }
 
   async function leaveList() {
+    if (pending) return;
     const confirmed = await confirm({
       title: 'Leave this list?',
       description: 'You will lose access to this list. Another owner must remain.',
@@ -1662,6 +1669,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
                       icon: <UserMinus size={15} />,
                       destructive: true,
                       onSelect: async () => {
+                        if (pending) return;
                         const confirmed = await confirm({
                           title: 'Remove this list from your shared directory?',
                           description: 'You will no longer see this list in your shared directory.',
@@ -1669,11 +1677,14 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
                           destructive: true,
                         });
                         if (!confirmed) return;
+                        setPending(true);
                         try {
                           await removeForMe({ listId: id });
                           router.replace('/lists');
                         } catch {
                           setError('Could not remove this list from your directory.');
+                        } finally {
+                          setPending(false);
                         }
                       },
                     },

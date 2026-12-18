@@ -6,6 +6,8 @@ import {
   TransactionDetailScreen,
   transactionViews,
   formatTransactionDate,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
   type SemanticType,
   type TransactionType,
 } from '@finapp/ui/finance';
@@ -58,7 +60,9 @@ export default function PersonalTransactionDetailPage() {
   const accountState = useLocalRecords<Account>('account');
   const categoryState = useLocalRecords<Category>('category');
   const profileState = useLocalRecords<Profile>('profile');
+  const settingsState = useLocalRecords('settings');
   const tagState = useLocalRecords('transactionTag');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
   const [deletePending, setDeletePending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const routeId = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -153,8 +157,7 @@ export default function PersonalTransactionDetailPage() {
     if (!transaction || !userId || !canDelete || deletePending) return;
     const confirmed = await confirm({
       title: 'Move transaction to Trash?',
-      description:
-        'This transaction will move to Trash and stay recoverable for 30 days before permanent removal.',
+      description: trashMoveDescription('transaction', trashRetentionDays),
       confirmLabel: 'Move to Trash',
       destructive: true,
     });

@@ -4,6 +4,12 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_TRASH_RETENTION_DAYS,
+  formatTrashRetentionDuration,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
+} from '../../packages/ui/src/finance/trashRetention';
+import {
   ConfirmDialogProvider,
   createConfirmQueue,
   useConfirm,
@@ -40,14 +46,18 @@ describe('ConfirmDialogProvider and useConfirm', () => {
     }
 
     const html = renderToStaticMarkup(
-      React.createElement(ConfirmDialogProvider, null, React.createElement(Consumer)),
+      React.createElement(
+        ConfirmDialogProvider,
+        { resetKey: '/transactions::user-1' },
+        React.createElement(Consumer),
+      ),
     );
     expect(html).toContain('Delete transaction');
     expect(html).not.toContain('role="alertdialog"');
     expect(typeof capturedConfirm).toBe('function');
   });
 
-  it('queues back-to-back confirm requests sequentially in FIFO order', async () => {
+  it('enforces single-flight protection while allowing sequential confirmations after settlement', async () => {
     const states: Array<ConfirmQueueEntry | null> = [];
     const queue = createConfirmQueue((active) => {
       states.push(active);
@@ -55,49 +65,70 @@ describe('ConfirmDialogProvider and useConfirm', () => {
 
     const firstPromise = queue.enqueue({
       title: 'Move transaction to Trash?',
-      description: 'Recoverable for 30 days.',
+      description: trashMoveDescription('transaction', 30),
       confirmLabel: 'Move to Trash',
       destructive: true,
     });
+
+    // Overlapping confirm call while active must be rejected immediately (resolving false)
+    // so double-clicks or rapid triggers cannot queue duplicate destructive actions.
+    const duplicatePromise = queue.enqueue({
+      title: 'Move transaction to Trash?',
+      description: trashMoveDescription('transaction', 30),
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    expect(await duplicatePromise).toBe(false);
+
+    const firstActive = queue.getActive();
+    expect(firstActive?.options.title).toBe('Move transaction to Trash?');
+
+    // Confirming the first dialog clears active before resolving.
+    queue.settle(firstActive!.id, true);
+    expect(await firstPromise).toBe(true);
+    expect(queue.getActive()).toBeNull();
+
+    // Calling settle again with the first dialog's id (e.g. AlertDialog calling onClose after onConfirm)
+    // must be a no-op.
+    queue.settle(firstActive!.id, false);
+    expect(queue.getActive()).toBeNull();
+
+    // Once settled, a subsequent confirmation opens cleanly.
     const secondPromise = queue.enqueue({
       title: 'Revoke token?',
       description: 'Apps using it lose access immediately.',
       confirmLabel: 'Revoke token',
       destructive: true,
     });
-
-    const firstActive = queue.getActive();
-    expect(firstActive?.options.title).toBe('Move transaction to Trash?');
-
-    // Confirming the first dialog advances to the second dialog.
-    queue.settle(firstActive!.id, true);
-    expect(await firstPromise).toBe(true);
-
-    // Calling settle again with the first dialog's id (e.g. AlertDialog calling onClose after onConfirm)
-    // must be a no-op and must not dismiss the second queued dialog.
-    queue.settle(firstActive!.id, false);
     const secondActive = queue.getActive();
     expect(secondActive?.options.title).toBe('Revoke token?');
 
-    // Dismissing the second dialog resolves false and returns queue to idle.
     queue.settle(secondActive!.id, false);
     expect(await secondPromise).toBe(false);
     expect(queue.getActive()).toBeNull();
     expect(states.map((entry) => entry?.options.title ?? null)).toEqual([
       'Move transaction to Trash?',
+      null,
       'Revoke token?',
       null,
     ]);
   });
 
-  it('resolves active and queued confirmations to false on cancelAll (unmount cleanup)', async () => {
+  it('resolves active confirmation to false on cancelAll (unmount or route/session change)', async () => {
     const queue = createConfirmQueue(() => {});
     const p1 = queue.enqueue({ title: 'First?' });
     const p2 = queue.enqueue({ title: 'Second?' });
 
+    expect(await p2).toBe(false);
     queue.cancelAll();
-    expect(await Promise.all([p1, p2])).toEqual([false, false]);
+    expect(await p1).toBe(false);
     expect(queue.getActive()).toBeNull();
+  });
+
+  it('scopes ConfirmDialogProvider in web providers by route pathname and account userId', () => {
+    const providers = readFileSync(join(REPO_ROOT, 'apps/web/app/providers.tsx'), 'utf8');
+    expect(providers).toContain('ScopedConfirmDialogProvider');
+    expect(providers).toContain("resetKey={`${pathname ?? ''}::${userId ?? ''}`}");
   });
 
   it('fails fast in development when useConfirm is called outside ConfirmDialogProvider', () => {
@@ -135,30 +166,51 @@ describe('ConfirmDialogProvider and useConfirm', () => {
     expect(offending).toEqual([]);
   });
 
-  it('uses 30-day Trash recovery copy for web and mobile transaction deletes while keeping permanent warnings on /trash', () => {
-    const webDetail = readFileSync(
-      join(REPO_ROOT, 'apps/web/app/(finance)/transaction/[id]/screen.tsx'),
-      'utf8',
-    );
-    const webBulk = readFileSync(
-      join(REPO_ROOT, 'apps/web/app/(finance)/transactions/screen.tsx'),
-      'utf8',
-    );
-    const mobileDetail = readFileSync(
-      join(REPO_ROOT, 'apps/mobile/app/transaction/[id].tsx'),
-      'utf8',
-    );
+  it('formats Trash recovery copy to match configured retention days including 1 day and Never (0)', () => {
+    expect(resolveTrashRetentionDays([])).toBe(DEFAULT_TRASH_RETENTION_DAYS);
+    expect(resolveTrashRetentionDays([{ trashRetentionDays: 7, updatedAt: 100 }])).toBe(7);
+    expect(
+      resolveTrashRetentionDays([
+        { trashRetentionDays: 14, updatedAt: 100 },
+        { trashRetentionDays: 0, updatedAt: 200 },
+      ]),
+    ).toBe(0);
+    expect(resolveTrashRetentionDays([{ trashRetentionDays: -5, updatedAt: 100 }])).toBe(30);
+
+    expect(formatTrashRetentionDuration(1)).toBe('1 day');
+    expect(formatTrashRetentionDuration(14)).toBe('14 days');
+
+    expect(trashMoveDescription('transaction', 1)).toContain('1 day before permanent removal');
+    expect(trashMoveDescription('transactions', 7)).toContain('7 days before permanent removal');
+    expect(trashMoveDescription('recurring', 60)).toContain('60 days before permanent removal');
+    expect(trashMoveDescription('goal', 90)).toContain('90 days before permanent removal');
+    expect(trashMoveDescription('list', 14)).toContain('stays in Trash for 14 days.');
+
+    expect(trashMoveDescription('transaction', 0)).toContain('until you permanently delete it');
+    expect(trashMoveDescription('transactions', 0)).toContain('until you permanently delete them');
+    expect(trashMoveDescription('list', 0)).toContain('until you permanently delete it');
+  });
+
+  it('uses configured Trash retention copy across web and mobile delete screens while keeping permanent warnings on /trash', () => {
+    const trashScreens = [
+      'apps/web/app/(finance)/transaction/[id]/screen.tsx',
+      'apps/web/app/(finance)/transactions/screen.tsx',
+      'apps/web/app/(finance)/recurring/[recurringId]/screen.tsx',
+      'apps/web/app/(finance)/goals/[id]/edit/screen.tsx',
+      'apps/web/components/finance/lists/ListScreens.tsx',
+      'apps/mobile/app/transaction/[id].tsx',
+    ];
+    for (const relPath of trashScreens) {
+      const content = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(content).toContain('resolveTrashRetentionDays');
+      expect(content).toContain('trashMoveDescription');
+      expect(content).not.toContain('30 days');
+    }
+
     const trashPage = readFileSync(
       join(REPO_ROOT, 'apps/web/app/(finance)/trash/screen.tsx'),
       'utf8',
     );
-
-    expect(webDetail).toContain('Move transaction to Trash?');
-    expect(webDetail).toContain('30 days');
-    expect(webBulk).toContain('to Trash?');
-    expect(webBulk).toContain('30 days');
-    expect(mobileDetail).toContain('Move transaction to Trash?');
-    expect(mobileDetail).toContain('30 days');
     expect(trashPage).toContain('This cannot be undone.');
   });
 });

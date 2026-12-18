@@ -1143,8 +1143,15 @@ export const CATALOG: readonly CatalogEntry[] = [
     importPath: '@finapp/ui/web',
     source: web('ConfirmDialogProvider.tsx'),
     description:
-      'Promise-based confirmation provider and useConfirm() hook built on AlertDialog with FIFO queuing.',
-    props: [req('children', 'React.ReactNode', 'The application subtree that calls useConfirm().')],
+      'Promise-based confirmation provider and useConfirm() hook built on AlertDialog with single-flight protection and scope-based dismissal.',
+    props: [
+      req('children', 'React.ReactNode', 'The application subtree that calls useConfirm().'),
+      opt(
+        'resetKey',
+        'string | number | null',
+        'Dismisses any open confirmation (resolving false) whenever this scope key changes (e.g. route or user session).',
+      ),
+    ],
     a11y: [
       'Renders AlertDialog with role="alertdialog", aria-modal="true", focus trap, and initial focus on Cancel.',
     ],

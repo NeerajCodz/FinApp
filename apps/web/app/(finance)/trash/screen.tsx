@@ -169,6 +169,7 @@ export default function TrashPage() {
               className={styles.danger}
               disabled={busy !== null || !live}
               onClick={async () => {
+                if (busy !== null || !live) return;
                 const confirmed = await confirm({
                   title: 'Empty Trash?',
                   description:
@@ -300,6 +301,7 @@ export default function TrashPage() {
                     aria-label={`Delete ${item.title} for good`}
                     disabled={busy !== null}
                     onClick={async () => {
+                      if (busy !== null) return;
                       const extra =
                         item.kind === 'account'
                           ? 'Its transactions are deleted too. '

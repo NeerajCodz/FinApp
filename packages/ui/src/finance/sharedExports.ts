@@ -12,6 +12,14 @@ export {
 export type { SocialProfileSummary, SocialRelationshipStatus } from './social';
 export { resolveDefaultCurrency, type CurrencyPreferenceRecord } from './defaultCurrency';
 export {
+  DEFAULT_TRASH_RETENTION_DAYS,
+  formatTrashRetentionDuration,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
+  type TrashMoveSubject,
+  type TrashRetentionRecord,
+} from './trashRetention';
+export {
   useExpenseComposer,
   composerSteps,
   type ComposerStep,

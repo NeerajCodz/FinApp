@@ -4,6 +4,8 @@ import * as React from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   GoalEditor,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
   useGoalEditController,
   type GoalAccountRecord,
   type GoalContributionRecord,
@@ -22,6 +24,8 @@ export default function EditGoalPage() {
   const confirm = useConfirm();
   const { records: goals, loading, error: loadError } = useLocalRecords<GoalRecord>('goal');
   const accountState = useLocalRecords<GoalAccountRecord>('account');
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
   const {
     records: contributionRecords,
     loading: contributionsLoading,
@@ -37,7 +41,7 @@ export default function EditGoalPage() {
     confirmArchive: (name) =>
       confirm({
         title: `Archive “${name}”?`,
-        description: 'Archived goals move to Trash and stay recoverable for 30 days.',
+        description: trashMoveDescription('goal', trashRetentionDays),
         confirmLabel: 'Archive goal',
         destructive: true,
       }),

@@ -2,7 +2,12 @@
 
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { RecurringDetailView, type RecurringRuleView } from '@finapp/ui/finance';
+import {
+  RecurringDetailView,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
+  type RecurringRuleView,
+} from '@finapp/ui/finance';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
@@ -25,6 +30,8 @@ export default function RecurringDetailPage() {
   const { userId } = useBrowserSync();
   const rulesState = useLocalRecords<Rule>('recurringRule');
   const accountsState = useLocalRecords<Account>('account');
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const requestedId = decodeURIComponent(String(recurringId ?? ''));
@@ -60,8 +67,7 @@ export default function RecurringDetailPage() {
     if (!userId || !rule || pending) return;
     const confirmed = await confirm({
       title: 'Move recurring schedule to Trash?',
-      description:
-        'This recurring schedule will move to Trash and stay recoverable for 30 days before permanent removal.',
+      description: trashMoveDescription('recurring', trashRetentionDays),
       confirmLabel: 'Move to Trash',
       destructive: true,
     });

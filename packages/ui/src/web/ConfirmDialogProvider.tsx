@@ -15,6 +15,12 @@ export type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
 
 export type ConfirmDialogProviderProps = {
   children: React.ReactNode;
+  /**
+   * Scope key (for example, route pathname + active user ID). Whenever this value changes,
+   * any open confirmation dialog is dismissed and resolved to `false` so prompts cannot
+   * outlive their route or account session.
+   */
+  resetKey?: string | number | null;
 };
 
 export type ConfirmQueueEntry = {
@@ -31,50 +37,44 @@ export type ConfirmQueueController = {
 };
 
 /**
- * Pure FIFO confirmation queue controller shared by ConfirmDialogProvider and unit tests.
- * Keying settlement on `expectedId` prevents `AlertDialog`'s `onConfirm -> onClose` sequence
- * from settling the next queued dialog after a confirmation.
+ * Pure single-flight confirmation controller shared by ConfirmDialogProvider and unit tests.
+ * - Rejects overlapping `enqueue` calls while a confirmation is already active (resolving `false`)
+ *   so double-clicks or rapid re-triggers cannot queue duplicate destructive actions.
+ * - Clears `active` before resolving so sequential `await confirm(A)` -> `await confirm(B)` works.
+ * - Keying settlement on `expectedId` prevents `AlertDialog`'s `onConfirm -> onClose` sequence
+ *   from double-settling or dismissing a subsequent dialog.
  */
 export function createConfirmQueue(
   onActiveChange: (active: ConfirmQueueEntry | null) => void,
 ): ConfirmQueueController {
   let nextId = 1;
   let active: ConfirmQueueEntry | null = null;
-  const pending: ConfirmQueueEntry[] = [];
 
-  const enqueue = (options: ConfirmOptions): Promise<boolean> =>
-    new Promise<boolean>((resolve) => {
+  const enqueue = (options: ConfirmOptions): Promise<boolean> => {
+    if (active) {
+      return Promise.resolve(false);
+    }
+    return new Promise<boolean>((resolve) => {
       const entry: ConfirmQueueEntry = { id: nextId++, options, resolve };
-      if (!active) {
-        active = entry;
-        onActiveChange(active);
-      } else {
-        pending.push(entry);
-      }
+      active = entry;
+      onActiveChange(active);
     });
+  };
 
   const settle = (expectedId: number, result: boolean): void => {
     if (!active || active.id !== expectedId) return;
     const settled = active;
-    active = pending.shift() ?? null;
-    onActiveChange(active);
+    active = null;
+    onActiveChange(null);
     settled.resolve(result);
   };
 
   const cancelAll = (): void => {
-    const toCancel: ConfirmQueueEntry[] = [];
-    if (active) {
-      toCancel.push(active);
-      active = null;
-    }
-    while (pending.length > 0) {
-      const item = pending.shift();
-      if (item) toCancel.push(item);
-    }
+    if (!active) return;
+    const toCancel = active;
+    active = null;
     onActiveChange(null);
-    for (const item of toCancel) {
-      item.resolve(false);
-    }
+    toCancel.resolve(false);
   };
 
   return {
@@ -89,12 +89,20 @@ const ConfirmContext = createContext<ConfirmFn | null>(null);
 
 const fallbackConfirm: ConfirmFn = () => Promise.resolve(false);
 
-export function ConfirmDialogProvider({ children }: ConfirmDialogProviderProps) {
+export function ConfirmDialogProvider({ children, resetKey }: ConfirmDialogProviderProps) {
   const [active, setActive] = useState<ConfirmQueueEntry | null>(null);
   const queueRef = useRef<ConfirmQueueController | null>(null);
   if (!queueRef.current) {
     queueRef.current = createConfirmQueue(setActive);
   }
+  const prevResetKeyRef = useRef(resetKey);
+
+  useEffect(() => {
+    if (prevResetKeyRef.current !== resetKey) {
+      prevResetKeyRef.current = resetKey;
+      queueRef.current?.cancelAll();
+    }
+  }, [resetKey]);
 
   useEffect(() => {
     const queue = queueRef.current;

@@ -2,7 +2,12 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { resolveTransactionDateOptions, TransactionsScreen } from '@finapp/ui/finance';
+import {
+  resolveTransactionDateOptions,
+  resolveTrashRetentionDays,
+  TransactionsScreen,
+  trashMoveDescription,
+} from '@finapp/ui/finance';
 import { useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -34,6 +39,8 @@ export default function TransactionsPage() {
   const accountState = useLocalRecords<Entity>('account');
   const categoryState = useLocalRecords<Entity>('category');
   const profileState = useLocalRecords<Profile>('profile');
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
   const [query, setQuery] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState('all');
   const [rangeError, setRangeError] = React.useState('');
@@ -151,8 +158,7 @@ export default function TransactionsPage() {
     const count = selectedIds.length;
     const confirmed = await confirm({
       title: `Move ${count} selected ${count === 1 ? 'transaction' : 'transactions'} to Trash?`,
-      description:
-        'Deleted transactions move to Trash and stay recoverable for 30 days before permanent removal.',
+      description: trashMoveDescription('transactions', trashRetentionDays),
       confirmLabel: 'Move to Trash',
       destructive: true,
     });
