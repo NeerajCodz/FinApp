@@ -4,7 +4,7 @@ export function formatTransactionDate(
   timeZone?: string,
 ): string {
   const includeTime = hasTime === true;
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     ...(includeTime ? { timeStyle: 'short' } : {}),
     ...(timeZone ? { timeZone } : {}),
