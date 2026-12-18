@@ -1524,6 +1524,23 @@ export async function markBootstrapCompleted(userId: string): Promise<void> {
   notify(userId, ['syncStatus']);
 }
 
+export function summarizeLocalSyncStatus(
+  entries: readonly OutboxEntry[],
+  lastSyncedAt: number | null,
+): LocalSyncStatus {
+  let pending = 0;
+  let syncing = 0;
+  let failed = 0;
+  let conflicts = 0;
+  for (const entry of entries) {
+    if (entry.status === 'pending') pending += 1;
+    else if (entry.status === 'syncing') syncing += 1;
+    else if (entry.status === 'failed') failed += 1;
+    else if (entry.status === 'conflict') conflicts += 1;
+  }
+  return { pending, syncing, failed, conflicts, lastSyncedAt };
+}
+
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
   requireUser(userId);
   const db = await openWebDatabase();
@@ -1601,13 +1618,16 @@ export async function recoverInterruptedSync(userId: string): Promise<void> {
   const done = transactionComplete(transaction);
   const store = transaction.objectStore('outbox');
   const request = store.index('by-user-status').getAll(IDBKeyRange.only([userId, 'syncing']));
+  let recovered = 0;
   request.onsuccess = () => {
-    for (const entry of request.result as OutboxEntry[]) {
+    const entries = request.result as OutboxEntry[];
+    recovered = entries.length;
+    for (const entry of entries) {
       store.put({ ...entry, status: 'pending', nextRetryAt: undefined });
     }
   };
   await done;
-  notify(userId, ['syncStatus']);
+  if (recovered > 0) notify(userId, ['syncStatus']);
 }
 
 export async function recordOutboxConflict(
