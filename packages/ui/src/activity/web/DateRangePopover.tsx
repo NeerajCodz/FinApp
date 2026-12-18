@@ -49,7 +49,7 @@ export function DateRangePopover({
   const days = useMemo(() => calendarMonthDays(month), [month]);
   const monthLabel = useMemo(() => {
     const [year = 1970, monthNumber = 1] = month.split('-').map(Number);
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(undefined, {
       month: 'long',
       year: 'numeric',
       timeZone: 'UTC',
