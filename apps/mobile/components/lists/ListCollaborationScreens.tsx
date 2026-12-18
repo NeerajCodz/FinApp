@@ -42,7 +42,12 @@ import {
   Typography,
   useTheme,
 } from '@finapp/ui/native';
-import { EntityIcon, OfflineStateNotice, resolveOnlineQueryState } from '@finapp/ui/finance';
+import {
+  EntityIcon,
+  OfflineStateNotice,
+  formatTransactionDate,
+  resolveOnlineQueryState,
+} from '@finapp/ui/finance';
 import { Illustration } from '@finapp/ui/illustrations';
 import {
   isListShared,
@@ -1680,11 +1685,7 @@ export function ListTransactionSection({
                   ) : null}
                   {showDateTime && item.occurredAt ? (
                     <Typography variant="caption">
-                      {new Date(item.occurredAt).toLocaleDateString('en-GB', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
+                      {formatTransactionDate(item.occurredAt)}
                     </Typography>
                   ) : null}
                 </View>
