@@ -3,6 +3,7 @@ import { Modal, ScrollView, View } from 'react-native';
 import { Pressable } from '../../native/Pressable';
 import { Button, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
+import { describeSyncError } from '../syncErrors';
 
 export type IncomingInvitation = {
   id: string;
@@ -46,9 +47,7 @@ export function InvitationInbox({
         `${invite.groupName}: invitation ${response === 'accept' ? 'accepted' : 'declined'}.`,
       );
     } catch (cause) {
-      setActionError(
-        cause instanceof Error ? cause.message : 'Could not respond to this invitation.',
-      );
+      setActionError(describeSyncError(cause, 'Could not respond to this invitation.'));
     } finally {
       setBusy(null);
     }
@@ -164,7 +163,7 @@ export function InvitationNotificationActions({
       await onRespond(invitation.id, response);
       setResult(response === 'accept' ? 'Invitation accepted.' : 'Invitation declined.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not respond to invitation.');
+      setError(describeSyncError(cause, 'Could not respond to invitation.'));
     } finally {
       setBusy(false);
     }
