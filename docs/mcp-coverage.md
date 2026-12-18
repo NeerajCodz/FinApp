@@ -90,7 +90,7 @@ the Transaction Lists rows below were added for the 1.13.1 release.
 
 | Capability                     | Convex function                                                                                   | MCP tool                                                 | Scope               | Status                  |
 | ------------------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------- | ----------------------- |
-| Friends                        | `social/queries:friends`, `mcp:listFriends`                                                       | `finapp.social.friends.list`                             | read                | existing                |
+| Friends                        | `social/queries:friends`, `mcp:listFriends` (deprecated alias)                                    | `finapp.social.friends.list`                             | read                | existing                |
 | Remove friend                  | `social/mutations:removeFriend` (new)                                                             | `finapp.social.friends.remove`                           | write:social        | new (confirm)           |
 | Friend requests                | `mcp:listFriendRequests`, `social/queries:requests`                                               | `finapp.social.requests.list`                            | read                | existing                |
 | Send / answer / cancel request | `social/mutations:sendRequest`, `respondToRequest`, `cancelRequest`                               | `finapp.social.requests.send`, `.respond`, `.cancel`     | write:social        | existing                |
