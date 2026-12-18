@@ -79,10 +79,7 @@ jobs:
             printf 'VERSION<<%s\n%s\n%s\n' "$env_eof" "$version" "$env_eof"
             printf 'FILE_VERSION<<%s\n%s\n%s\n' "$env_eof" "$file_version" "$env_eof"
           } >> "$GITHUB_ENV"
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.14
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-bun-deps
       - name: Build ${{ matrix.profile }} on EAS
         working-directory: apps/mobile
         env:
