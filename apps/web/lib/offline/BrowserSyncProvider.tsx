@@ -519,8 +519,14 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   );
   const remoteRevision = reactiveChanges?.latestRevision.toString();
   const scopedStatus = statusUserId === userId ? status : emptyStatus;
-  const scopedFailedEntries = statusUserId === userId ? failedEntries : [];
-  const scopedConflicts = statusUserId === userId ? conflicts : [];
+  const scopedFailedEntries = React.useMemo(
+    () => (statusUserId === userId ? failedEntries : []),
+    [failedEntries, statusUserId, userId],
+  );
+  const scopedConflicts = React.useMemo(
+    () => (statusUserId === userId ? conflicts : []),
+    [conflicts, statusUserId, userId],
+  );
 
   React.useEffect(() => {
     setOnline(navigator.onLine);

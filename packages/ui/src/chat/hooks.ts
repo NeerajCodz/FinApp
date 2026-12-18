@@ -61,9 +61,11 @@ export type TypingEntry = { userId: string; updatedAt: number };
 export function useLiveTypists(entries: readonly TypingEntry[] | undefined): string[] {
   const seen = React.useRef(new Map<string, { updatedAt: number; receivedAt: number }>());
   const [now, setNow] = React.useState(() => Date.now());
-  const current = entries ?? [];
-  const signature = current.map((entry) => `${entry.userId}:${entry.updatedAt}`).join('|');
+  const signature = JSON.stringify(
+    (entries ?? []).map((entry) => ({ userId: entry.userId, updatedAt: entry.updatedAt })),
+  );
   const live = React.useMemo(() => {
+    const current = JSON.parse(signature) as TypingEntry[];
     const map = seen.current;
     const received = Date.now();
     const ids = new Set(current.map((entry) => entry.userId));
@@ -76,7 +78,6 @@ export function useLiveTypists(entries: readonly TypingEntry[] | undefined): str
     return [...map]
       .filter(([, value]) => now - value.receivedAt < TYPING_DISPLAY_MS)
       .map(([userId]) => userId);
-    // `signature` captures every change to `current`.
   }, [signature, now]);
   React.useEffect(() => {
     if (!seen.current.size) return;

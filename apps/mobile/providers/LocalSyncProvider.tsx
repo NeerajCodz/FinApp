@@ -541,8 +541,14 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
   const userId = authenticatedUserId ?? (!isConnected || profilePending ? storedUserId : null);
   const validatedOnline = Boolean(auth.isAuthenticated && isConnected && authenticatedUserId);
   const scopedStatus = statusUserId === userId ? status : emptyStatus;
-  const scopedFailedEntries = statusUserId === userId ? failedEntries : [];
-  const scopedConflicts = statusUserId === userId ? conflicts : [];
+  const scopedFailedEntries = React.useMemo(
+    () => (statusUserId === userId ? failedEntries : []),
+    [failedEntries, statusUserId, userId],
+  );
+  const scopedConflicts = React.useMemo(
+    () => (statusUserId === userId ? conflicts : []),
+    [conflicts, statusUserId, userId],
+  );
   React.useEffect(() => {
     if (!validatedOnline) return;
     let foreground = AppState.currentState === 'active';
@@ -1409,7 +1415,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       active = false;
       subscription?.remove();
     };
-  }, [router]);
+  }, []);
 
   const groupWrites = React.useMemo(() => {
     const context = () => {

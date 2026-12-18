@@ -602,9 +602,11 @@ export function IncludePastExpensesSheet({
 }) {
   const { tokens } = useTheme();
   const selectable = expenses.filter((expense) => expense.preview.eligible && expense.editable);
+  const selectableIdsRef = React.useRef<string[]>([]);
+  selectableIdsRef.current = selectable.map((expense) => expense.id);
   const [selected, setSelected] = React.useState<string[]>([]);
   React.useEffect(() => {
-    if (visible) setSelected(selectable.map((expense) => expense.id));
+    if (visible) setSelected(selectableIdsRef.current);
     // Reset the selection each time the sheet opens.
   }, [visible]);
   const toggle = (id: string) =>

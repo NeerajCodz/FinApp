@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useConvexAuth } from '@convex-dev/auth/react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
@@ -26,6 +26,7 @@ export function AppConsentScreen() {
   const [selected, setSelected] = useState<ApiScope[]>([]);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [loginUrl, setLoginUrl] = useState('/mcp/login');
   const profile = useQuery(api.mcpOAuth.currentUser, isAuthenticated ? {} : 'skip');
   const app = useQuery(
     api.publicApi.oauthApps.publicApp,
@@ -34,6 +35,9 @@ export function AppConsentScreen() {
   const authorize = useMutation(api.publicApi.oauthApps.authorize);
 
   useEffect(() => {
+    setLoginUrl(
+      `/mcp/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`,
+    );
     const params = new URLSearchParams(window.location.search);
     const scopes = (params.get('scope') ?? '').split(/\s+/).filter(Boolean);
     const next = {
@@ -59,11 +63,6 @@ export function AppConsentScreen() {
     // Reads start selected; writes start off and must be opted into.
     setSelected(next.scopes.filter((scope) => !isWrite(scope)));
   }, []);
-
-  const loginUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '/mcp/login';
-    return `/mcp/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`;
-  }, [request]);
 
   const mismatch = Boolean(
     request && app !== undefined && (!app || !app.redirectUris.includes(request.redirectUri)),

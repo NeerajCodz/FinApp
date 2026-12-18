@@ -265,7 +265,7 @@ export function ProfileEditScreen({
   const previewUrl = draft?.avatar.kind === 'newPhoto' ? draft.avatar.previewUrl : null;
 
   React.useEffect(() => {
-    if (draft?.avatar.kind === 'preset') setGender(draft.avatar.gender);
+    if (editor.baseline?.avatar.kind === 'preset') setGender(editor.baseline.avatar.gender);
     // Only follow the saved avatar when the editor first loads.
   }, [editor.baseline]);
   React.useEffect(() => () => void (previewUrl && URL.revokeObjectURL(previewUrl)), [previewUrl]);

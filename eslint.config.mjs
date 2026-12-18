@@ -258,13 +258,22 @@ export default defineConfig(
     },
   },
   {
-    // Crash-class rules: hooks order and keyed lists.
+    // Crash-class rules: keyed lists in JSX.
     files: ['**/*.tsx'],
-    plugins: { react, 'react-hooks': reactHooks },
+    plugins: { react },
     settings: { react: { version: '19.2' } },
     rules: {
-      'react-hooks/rules-of-hooks': 'error',
       'react/jsx-key': ['error', { checkFragmentShorthand: true }],
+    },
+  },
+  {
+    // Crash-class rules: React hooks ordering and dependency completeness across TS and TSX.
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['convex/**', 'packages/mcp/**', 'scripts/**'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
   {

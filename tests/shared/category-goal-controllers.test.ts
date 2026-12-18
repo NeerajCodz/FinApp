@@ -68,20 +68,20 @@ function mountHook<T>(useHook: () => T) {
       }
     });
 
-  const render = () => {
+  const RenderHook = () => {
     stateIndex = 0;
     refIndex = 0;
     effectIndex = 0;
     latest = useHook();
     return latest;
   };
-  render();
+  RenderHook();
 
   return {
     get current() {
       return latest;
     },
-    rerender: render,
+    rerender: RenderHook,
     unmount() {
       useStateSpy.mockRestore();
       useRefSpy.mockRestore();
