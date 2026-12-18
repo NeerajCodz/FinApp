@@ -118,7 +118,7 @@ describe('category refund spending', () => {
         }),
       ),
     );
-    expect(markup).toContain('Food: -$5');
+    expect(markup).toMatch(/<span>Food<\/span>[\s\S]*?>-\$5<\/span>/);
     expect(markup).toContain('-50%');
     expect(markup).toContain('$2');
     expect(markup).not.toContain('$90');
