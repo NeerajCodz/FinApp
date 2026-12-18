@@ -6,7 +6,9 @@
  * one `v1=` per valid secret.
  */
 import { base64url } from './tokens';
-import { ipv4Blocked, ipv6Blocked } from '../shared/networkPolicy';
+import { ipv4Blocked, ipv6Blocked, isBlockedIp } from '../shared/networkPolicy';
+
+export { ipv4Blocked, ipv6Blocked, isBlockedIp };
 
 const encoder = new TextEncoder();
 
@@ -110,15 +112,27 @@ export function randomSalt(): string {
 
 // ---------- SSRF screening ----------
 
+const ALLOWED_WEBHOOK_PORTS = new Set(['443', '8443']);
 const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.corp'];
+
+export type CheckWebhookUrlOptions = {
+  /**
+   * Permits previously allowed HTTPS ports `1024–65535` when re-validating already-registered
+   * endpoints at delivery time so existing public webhooks are not disabled on rollout. New
+   * registrations and URL updates always use strict mode (`443` and `8443` only).
+   */
+  allowLegacyHighPorts?: boolean;
+};
 
 /**
  * Rejects webhook targets that could reach private infrastructure: non-HTTPS URLs, embedded
  * credentials, localhost names, IP literals in private, loopback, link-local, CGNAT, multicast or
- * reserved ranges, and single-label hostnames. Deliveries also refuse redirects.
+ * reserved ranges, single-label hostnames, and non-HTTPS ports. Deliveries also refuse redirects
+ * and validate every DNS-resolved IP address at connection time.
  */
 export function checkWebhookUrl(
   raw: string,
+  options?: CheckWebhookUrlOptions,
 ): { ok: true; url: string } | { ok: false; reason: string } {
   let url: URL;
   try {
@@ -138,8 +152,15 @@ export function checkWebhookUrl(
   )
     return { ok: false, reason: 'PRIVATE_ADDRESS' };
   if (!host.includes('.') && !host.includes(':')) return { ok: false, reason: 'PRIVATE_ADDRESS' };
-  if (url.port && !['443', '8443'].includes(url.port) && Number(url.port) < 1024)
-    return { ok: false, reason: 'PORT_NOT_ALLOWED' };
+  if (url.port && !ALLOWED_WEBHOOK_PORTS.has(url.port)) {
+    const portNumber = Number(url.port);
+    const allowLegacy =
+      options?.allowLegacyHighPorts === true &&
+      Number.isInteger(portNumber) &&
+      portNumber >= 1024 &&
+      portNumber <= 65535;
+    if (!allowLegacy) return { ok: false, reason: 'PORT_NOT_ALLOWED' };
+  }
   url.hash = '';
   return { ok: true, url: url.toString() };
 }
