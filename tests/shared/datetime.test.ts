@@ -168,4 +168,69 @@ describe('formatTransactionDate', () => {
     formatTransactionDate(ts, false, timeZones[0]);
     expect(instantiations).toBe(afterFill + 1);
   });
+
+  it('reflects default time zone changes when timeZone is unspecified', () => {
+    const OriginalDateTimeFormat = Intl.DateTimeFormat;
+    let currentDefaultTimeZone = 'America/Los_Angeles';
+    let instantiations = 0;
+
+    const SpyDateTimeFormat = function (
+      this: unknown,
+      locales?: Intl.LocalesArgument,
+      options?: Intl.DateTimeFormatOptions,
+    ) {
+      instantiations += 1;
+      const effectiveOptions = options?.timeZone
+        ? options
+        : { ...options, timeZone: currentDefaultTimeZone };
+      return new OriginalDateTimeFormat(locales, effectiveOptions);
+    } as unknown as typeof Intl.DateTimeFormat;
+    SpyDateTimeFormat.supportedLocalesOf = OriginalDateTimeFormat.supportedLocalesOf;
+
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(SpyDateTimeFormat);
+
+    // 2026-01-15T22:30:00Z is Jan 15 in America/Los_Angeles and Jan 16 in Asia/Tokyo
+    const ts = Date.UTC(2026, 0, 15, 22, 30, 0);
+
+    const beforeTravelDate = formatTransactionDate(ts, false);
+    const beforeTravelDateTime = formatTransactionDate(ts, true);
+    expect(beforeTravelDate).toBe(
+      new OriginalDateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeZone: 'America/Los_Angeles',
+      }).format(ts),
+    );
+    expect(beforeTravelDateTime).toBe(
+      new OriginalDateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'America/Los_Angeles',
+      }).format(ts),
+    );
+
+    // Simulate the device default time zone changing after travel
+    currentDefaultTimeZone = 'Asia/Tokyo';
+
+    const afterTravelDate = formatTransactionDate(ts, false);
+    const afterTravelDateTime = formatTransactionDate(ts, true);
+    const afterTravelEmptyTz = formatTransactionDate(ts, true, '');
+
+    expect(afterTravelDate).toBe(
+      new OriginalDateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeZone: 'Asia/Tokyo',
+      }).format(ts),
+    );
+    expect(afterTravelDateTime).toBe(
+      new OriginalDateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Tokyo',
+      }).format(ts),
+    );
+    expect(afterTravelEmptyTz).toBe(afterTravelDateTime);
+    expect(afterTravelDate).not.toBe(beforeTravelDate);
+    expect(afterTravelDateTime).not.toBe(beforeTravelDateTime);
+    expect(instantiations).toBe(5);
+  });
 });

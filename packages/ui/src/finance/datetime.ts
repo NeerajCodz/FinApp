@@ -7,14 +7,19 @@ export function formatTransactionDate(
   timeZone?: string,
 ): string {
   const includeTime = hasTime === true;
-  const normalizedTimeZone = timeZone || '';
-  const cacheKey = `${includeTime ? '1' : '0'}:${normalizedTimeZone}`;
+  if (!timeZone) {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      ...(includeTime ? { timeStyle: 'short' } : {}),
+    }).format(occurredAt);
+  }
+  const cacheKey = `${includeTime ? '1' : '0'}:${timeZone}`;
   let formatter = transactionDateFormatters.get(cacheKey);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium',
       ...(includeTime ? { timeStyle: 'short' } : {}),
-      ...(normalizedTimeZone ? { timeZone: normalizedTimeZone } : {}),
+      timeZone,
     });
     if (transactionDateFormatters.size >= MAX_DATE_FORMATTERS) {
       const oldestKey = transactionDateFormatters.keys().next().value;
