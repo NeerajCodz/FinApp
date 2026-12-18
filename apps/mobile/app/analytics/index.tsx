@@ -15,6 +15,7 @@ import {
   AnalyticsChartPanel,
   AnalyticsFilters,
   AnalyticsHeader,
+  AnalyticsStatusNotice,
   AnalyticsSummary,
   BarChart,
   BreakdownDonut,
@@ -23,7 +24,7 @@ import {
 } from '@finapp/ui/analytics';
 import { Meter } from '@finapp/ui/charts';
 import { FinanceEmptyState, TransactionRow } from '@finapp/ui/finance';
-import { Button, Empty, Pressable, Typography, useTheme } from '@finapp/ui/native';
+import { Empty, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
 import { spendingContribution } from '@/lib/analytics-spending';
 import { exportCsv } from '@/lib/export/csv';
@@ -79,7 +80,7 @@ function InlineLink({ label, onPress }: { label: string; onPress: () => void }) 
 }
 
 function rangeTitle(startAt: number, endAt: number, period: AnalyticsPeriod, timeZone: string) {
-  const date = new Intl.DateTimeFormat('en-US', {
+  const date = new Intl.DateTimeFormat(undefined, {
     timeZone,
     ...(period === 'week'
       ? { month: 'short', day: 'numeric' }
@@ -94,7 +95,7 @@ function rangeTitle(startAt: number, endAt: number, period: AnalyticsPeriod, tim
 }
 
 function customRangeTitle(startAt: number, endAt: number, timeZone: string) {
-  const formatter = new Intl.DateTimeFormat('en-US', {
+  const formatter = new Intl.DateTimeFormat(undefined, {
     timeZone,
     month: 'short',
     day: 'numeric',
@@ -483,15 +484,11 @@ function AnalyticsContent() {
     }
     return counts;
   }, [postedCurrentRecords, categories]);
-  const error =
-    profileState.error ||
-    categoryState.error ||
-    accountState.error ||
-    transactionState.error ||
-    rangeState.error ||
-    recurringState.error ||
-    groupState.error ||
-    settlementState.error;
+  const coreError =
+    profileState.error || categoryState.error || accountState.error || transactionState.error;
+  const rangeError = rangeState.error;
+  const auxiliaryError = recurringState.error || groupState.error || settlementState.error;
+  const error = coreError || rangeError || auxiliaryError;
   const hasRangeData = rangeState.covered || Boolean(rangeState.data?.length);
   const retry = () => {
     profileState.retry();
@@ -545,14 +542,14 @@ function AnalyticsContent() {
   const trendBuckets = analytics?.buckets ?? [];
   const trendAxisFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat('en-US', {
+      new Intl.DateTimeFormat(undefined, {
         timeZone,
         ...(period === 'year' ? { month: 'short' } : { day: 'numeric' }),
       }),
     [period, timeZone],
   );
   const trendDetailFormatter = useMemo(
-    () => new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone }),
+    () => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone }),
     [timeZone],
   );
   const trendLabels = trendBuckets.map((bucket) => trendAxisFormatter.format(bucket.startAt));
@@ -621,7 +618,7 @@ function AnalyticsContent() {
       );
     })
     .slice(0, 4);
-  const monthDay = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' });
+  const monthDay = new Intl.DateTimeFormat(undefined, { timeZone, month: 'short', day: 'numeric' });
   const activeAccounts = (accountState.data ?? []).filter(
     (account) =>
       account.archivedAt === undefined &&
@@ -630,15 +627,6 @@ function AnalyticsContent() {
         : recordId(account) === accountFilter) &&
       (account.currency ?? defaultCurrency) === currency,
   );
-  const statusText = rangeState.refreshing
-    ? 'Refreshing transactions…'
-    : !isConnected
-      ? 'Offline: results include only records saved on this device.'
-      : error
-        ? 'Showing saved data; this range may be incomplete.'
-        : rangeState.covered
-          ? 'Selected server date range loaded.'
-          : 'Showing records saved on this device for this period.';
 
   return (
     <ScrollView
@@ -718,24 +706,14 @@ function AnalyticsContent() {
         type={typeFilter}
         onTypeChange={(value) => setTypeFilter(value as AnalyticsType)}
       />
-      <View
-        accessibilityRole={error ? 'alert' : 'text'}
-        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
-      >
-        <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-          {statusText}
-        </Typography>
-        {!!error && (
-          <Button size="sm" variant="outline" onPress={retry}>
-            Retry
-          </Button>
-        )}
-        {!!error && !(analytics && hasRangeData) && (
-          <Typography variant="caption" style={{ color: tokens.destructive }}>
-            Local finance data could not be loaded.
-          </Typography>
-        )}
-      </View>
+      <AnalyticsStatusNotice
+        isConnected={isConnected}
+        rangeLoading={rangeState.refreshing}
+        hasCoreError={Boolean(coreError) || (Boolean(error) && !(analytics && hasRangeData))}
+        hasRangeError={Boolean(rangeError)}
+        hasAuxiliaryError={Boolean(auxiliaryError)}
+        onRetry={retry}
+      />
       {!userId || (profileState.data && !profile) ? (
         <Empty
           title="Analytics unavailable"
