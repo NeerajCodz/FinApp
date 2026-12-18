@@ -24,6 +24,10 @@ const WEB_HELPERS = new Set([
   'useRovingFocus',
   'useGridNavigation',
   'useDialogFocus',
+  'useModalFocusTrap',
+  'usePopoverDismiss',
+  'useRovingMenu',
+  'useResponsiveDrawer',
 ]);
 const CHART_COMPONENTS = [...chartExports].filter((name) => /^[A-Z]/.test(name));
 
