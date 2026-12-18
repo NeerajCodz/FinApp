@@ -25,8 +25,9 @@ import {
   getSyncWindow,
   hasCompletedAccountSnapshotRepair,
   hasCompletedBootstrap,
-  listOutbox,
+  listActiveOutbox,
   markBootstrapCompleted,
+  pruneSyncedOutbox,
   getSyncRevision,
   recordCoverage,
   recoverInterruptedSync,
@@ -614,7 +615,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       Promise.all([
         getLocalSyncStatus(userId),
         getSyncWindow(userId),
-        listOutbox(userId),
+        listActiveOutbox(userId),
         readConflicts(userId, { includeResolved: false }),
       ])
         .then(([nextStatus, nextWindow, entries, conflictRecords]) => {
@@ -970,26 +971,32 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         await bootstrap(userId, await getSyncWindow(userId));
       else await resnapshotLegacyCursor(userId);
       await pullChanges(userId);
-      await syncOutbox(userId, await listOutbox(userId), (entry) => runOutboxEntry(userId, entry), {
-        resolveConflictRecord: async (entry) => {
-          if (!entry.entityType || !entry.recordId) return null;
-          try {
-            await pullChanges(userId);
-          } catch {
-            /* Fall back to local snapshot if pulling latest cloud record fails. */
-          }
-          const openConflicts = (await readConflicts(userId, { includeResolved: false })).filter(
-            (conflict) => conflict.resolvedAt === null,
-          );
-          const matched = openConflicts.find(
-            (conflict) =>
-              conflict.entityType === entry.entityType && conflict.recordId === entry.recordId,
-          );
-          if (matched) return matched.cloudRecord;
-          return getLocalRecord(userId, entry.entityType as LocalEntity, entry.recordId);
+      await syncOutbox(
+        userId,
+        await listActiveOutbox(userId),
+        (entry) => runOutboxEntry(userId, entry),
+        {
+          resolveConflictRecord: async (entry) => {
+            if (!entry.entityType || !entry.recordId) return null;
+            try {
+              await pullChanges(userId);
+            } catch {
+              /* Fall back to local snapshot if pulling latest cloud record fails. */
+            }
+            const openConflicts = (await readConflicts(userId, { includeResolved: false })).filter(
+              (conflict) => conflict.resolvedAt === null,
+            );
+            const matched = openConflicts.find(
+              (conflict) =>
+                conflict.entityType === entry.entityType && conflict.recordId === entry.recordId,
+            );
+            if (matched) return matched.cloudRecord;
+            return getLocalRecord(userId, entry.entityType as LocalEntity, entry.recordId);
+          },
         },
-      });
+      );
       await pullChanges(userId);
+      await pruneSyncedOutbox(userId);
       await repairAccountSnapshots(userId, fetchAccountPage);
     } catch (error) {
       console.warn('[sync] flush failed', error);

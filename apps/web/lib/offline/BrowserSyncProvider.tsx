@@ -29,8 +29,9 @@ import {
   markSyncWindowBackfillCompleted,
   setSyncWindow as persistSyncWindow,
   hasCompletedBootstrap,
-  listOutbox,
+  listActiveOutbox,
   markBootstrapCompleted,
+  pruneSyncedOutbox,
   readConflicts,
   readLocal,
   recoverInterruptedSync,
@@ -985,6 +986,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           },
         });
         await pullChanges(userId);
+        await pruneSyncedOutbox(userId);
       } catch (error) {
         if (!signingOut.current) {
           console.warn('[sync] flush failed', error);
@@ -1058,7 +1060,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       Promise.all([
         getSyncState(userId),
         getSyncWindow(userId),
-        listOutbox(userId),
+        listActiveOutbox(userId),
         readConflicts(userId),
       ])
         .then(([cursorState, nextWindow, entries, nextConflicts]) => {
