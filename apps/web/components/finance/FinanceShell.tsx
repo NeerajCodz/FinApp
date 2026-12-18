@@ -111,7 +111,7 @@ const personalMobileNavigation: NavItem[] = [
 const sharedMobileNavigation: NavItem[] = [
   mobileNavigation[0],
   mobileNavigation[1],
-  groupsNavigation,
+  mobileNavigation[2],
   mobileNavigation[3],
 ];
 const SHARED_QUICK_ADD_LABELS = new Set<QuickAddLabel>(['Split expense', 'Settlement']);

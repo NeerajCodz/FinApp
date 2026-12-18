@@ -39,9 +39,9 @@ const sharedNavItems: readonly [NavItem, NavItem, NavItem, NavItem] = [
     icon: ClockCounterClockwise,
   },
   {
-    label: 'Groups',
-    route: '/(tabs)/groups',
-    match: ['/groups', '/group', '/network', '/people'],
+    label: mobileTabNavigation[2].label,
+    route: '/(tabs)/network',
+    match: ['/network', '/people', '/groups', '/group'],
     icon: UsersThree,
   },
   {
