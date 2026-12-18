@@ -308,7 +308,8 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
         category.archivedAt === undefined &&
         category.monthlyLimitMinor !== undefined &&
         category.monthlyLimitMinor !== null &&
-        amount(category.monthlyLimitMinor) > 0n,
+        amount(category.monthlyLimitMinor) > 0n &&
+        (typeof category.limitCurrency !== 'string' || category.limitCurrency === input.currency),
     )
     .map((category) => {
       const currency =

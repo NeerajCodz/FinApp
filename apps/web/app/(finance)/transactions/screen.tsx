@@ -2,7 +2,14 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { resolveTransactionDateOptions, TransactionsScreen } from '@finapp/ui/finance';
+import {
+  TransactionsScreen,
+  collectAvailableCurrencies,
+  resolveActiveCurrency,
+  resolveRecordCurrency,
+  resolveTransactionDateOptions,
+  useActiveCurrency,
+} from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, readLocal, type LocalRecord } from '@/lib/offline/repository';
@@ -13,12 +20,10 @@ import {
   filterAndSortWebTransactions,
   filterWebTransactionRows,
   prepareWebTransactionRows,
-  summarizePreviousWebTransactions,
-  summarizeWebTransactions,
   type WebEntityRecord,
   type WebTransactionRecord,
 } from '@/lib/transactionsPipeline';
-import { belongsToUser, SignInGate } from '../_personal';
+import { asMinor, belongsToUser, SignInGate } from '../_personal';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Transaction = WebTransactionRecord;
@@ -34,6 +39,7 @@ export default function TransactionsPage() {
   const profileState = useLocalRecords<Profile>('profile');
   const [query, setQuery] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState('all');
+  const [showAllCurrencies, setShowAllCurrencies] = React.useState(false);
   const [rangeError, setRangeError] = React.useState('');
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [deletePending, setDeletePending] = React.useState(false);
@@ -99,13 +105,46 @@ export default function TransactionsPage() {
     [transactionState.records, userId, startAt, endAt],
   );
   const profile = profileState.records[0];
-  const defaultCurrency = profile?.defaultCurrency;
+  const defaultCurrency = String(profile?.defaultCurrency ?? transactions[0]?.currency ?? 'INR');
   const { locale, timeZone } = resolveTransactionDateOptions(profile?.timezone);
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const userTransactions = React.useMemo(
+    () =>
+      transactionState.records.filter(
+        (record) => userId && belongsToUser(record, userId) && record.deletedAt === undefined,
+      ),
+    [transactionState.records, userId],
+  );
+  const availableCurrencies = React.useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts,
+        transactions: userTransactions,
+      }),
+    [accounts, defaultCurrency, userTransactions],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const isAllCurrencies = availableCurrencies.length > 1 && showAllCurrencies;
+  const currencyScope = isAllCurrencies ? 'ALL' : currency;
+  const scopedTransactions = React.useMemo(
+    () =>
+      isAllCurrencies
+        ? transactions
+        : transactions.filter((record) => {
+            const account =
+              typeof record.accountId === 'string'
+                ? accountByAlias.get(record.accountId)
+                : undefined;
+            return resolveRecordCurrency(record, account, defaultCurrency) === currency;
+          }),
+    [accountByAlias, currency, defaultCurrency, isAllCurrencies, transactions],
+  );
   const memoizedRows = React.useMemo(
     () =>
       locale && timeZone
         ? prepareWebTransactionRows(
-            transactions,
+            scopedTransactions,
             accountByAlias,
             categoryByAlias,
             defaultCurrency,
@@ -113,13 +152,13 @@ export default function TransactionsPage() {
             locale,
           )
         : undefined,
-    [transactions, accountByAlias, categoryByAlias, defaultCurrency, timeZone, locale],
+    [scopedTransactions, accountByAlias, categoryByAlias, defaultCurrency, timeZone, locale],
   );
   // If a default cannot be observed, don't retain labels across renders.
   const preparedRows =
     memoizedRows ??
     prepareWebTransactionRows(
-      transactions,
+      scopedTransactions,
       accountByAlias,
       categoryByAlias,
       defaultCurrency,
@@ -172,23 +211,66 @@ export default function TransactionsPage() {
       setDeletePending(false);
     }
   }
-  const currency = String(defaultCurrency ?? transactions[0]?.currency ?? 'INR');
-  const currentSummary = React.useMemo(
-    () => summarizeWebTransactions(transactions, currency, defaultCurrency),
-    [transactions, currency, defaultCurrency],
-  );
-  const previousSummary = React.useMemo(
-    () =>
-      summarizePreviousWebTransactions(
-        previousRecords,
-        userId,
-        previousStartAt,
-        startAt,
-        currency,
-        defaultCurrency,
-      ),
-    [previousRecords, userId, previousStartAt, startAt, currency, defaultCurrency],
-  );
+  const currentSummary = React.useMemo(() => {
+    let totalExpense = 0n;
+    let totalIncome = 0n;
+    let expenseCount = 0;
+    let incomeCount = 0;
+    for (const record of scopedTransactions) {
+      if (record.status !== 'posted') continue;
+      if (record.type === 'expense') {
+        if (!isAllCurrencies) totalExpense += asMinor(record.amountMinor);
+        expenseCount += 1;
+      } else if (record.type === 'refund') {
+        if (!isAllCurrencies) totalExpense -= asMinor(record.amountMinor);
+      } else if (record.type === 'income') {
+        if (!isAllCurrencies) totalIncome += asMinor(record.amountMinor);
+        incomeCount += 1;
+      }
+    }
+    return { totalExpense, totalIncome, expenseCount, incomeCount };
+  }, [isAllCurrencies, scopedTransactions]);
+  const previousSummary = React.useMemo(() => {
+    if (isAllCurrencies || !previousRecords) return undefined;
+    let totalExpense = 0n;
+    let totalIncome = 0n;
+    let expenseCount = 0;
+    for (const record of previousRecords) {
+      if (
+        !userId ||
+        !belongsToUser(record, userId) ||
+        record.deletedAt !== undefined ||
+        record.status === 'voided' ||
+        !Number.isFinite(Number(record.occurredAt)) ||
+        Number(record.occurredAt) < previousStartAt ||
+        Number(record.occurredAt) >= startAt
+      ) {
+        continue;
+      }
+      if (record.status !== 'posted') continue;
+      const account =
+        typeof record.accountId === 'string' ? accountByAlias.get(record.accountId) : undefined;
+      if (resolveRecordCurrency(record, account, defaultCurrency) !== currency) continue;
+      if (record.type === 'expense') {
+        totalExpense += asMinor(record.amountMinor);
+        expenseCount += 1;
+      } else if (record.type === 'refund') {
+        totalExpense -= asMinor(record.amountMinor);
+      } else if (record.type === 'income') {
+        totalIncome += asMinor(record.amountMinor);
+      }
+    }
+    return { totalExpense, totalIncome, expenseCount };
+  }, [
+    accountByAlias,
+    currency,
+    defaultCurrency,
+    isAllCurrencies,
+    previousRecords,
+    previousStartAt,
+    startAt,
+    userId,
+  ]);
   const loading =
     transactionState.loading ||
     accountState.loading ||
@@ -210,12 +292,27 @@ export default function TransactionsPage() {
       month={month}
       typeFilter={typeFilter}
       currency={currency}
+      currencies={availableCurrencies}
+      currencyScope={currencyScope}
+      currencyNote={
+        isAllCurrencies
+          ? 'Totals stay separate across currencies. Select a currency to view monthly totals.'
+          : undefined
+      }
+      onCurrencyChange={(next) => {
+        if (next === 'ALL') {
+          setShowAllCurrencies(true);
+        } else {
+          setShowAllCurrencies(false);
+          setActiveCurrency(next);
+        }
+      }}
       totalExpense={currentSummary.totalExpense}
       totalIncome={currentSummary.totalIncome}
       previousTotalExpense={previousSummary?.totalExpense}
       previousTotalIncome={previousSummary?.totalIncome}
       previousExpenseCount={previousSummary?.expenseCount}
-      transactionCount={transactions.length}
+      transactionCount={scopedTransactions.length}
       expenseCount={currentSummary.expenseCount}
       incomeCount={currentSummary.incomeCount}
       loading={loading}

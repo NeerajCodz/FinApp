@@ -384,6 +384,20 @@ describe('mobile transactions pipeline', () => {
       }
     });
 
+    const useContextSpy = vi.spyOn(React, 'useContext').mockImplementation(() => null);
+    const useCallbackSpy = vi.spyOn(React, 'useCallback').mockImplementation(((
+      fn: unknown,
+      deps: readonly unknown[],
+    ) => {
+      const idx = memoIdx++;
+      const prev = memoSlots[idx];
+      if (prev && deps && depsEqual(prev.deps, deps)) {
+        return prev.value;
+      }
+      memoSlots[idx] = { deps: deps ?? [], value: fn };
+      return fn;
+    }) as typeof React.useCallback);
+
     function renderRoute() {
       stateIdx = 0;
       memoIdx = 0;
@@ -499,6 +513,8 @@ describe('mobile transactions pipeline', () => {
       useStateSpy.mockRestore();
       useMemoSpy.mockRestore();
       useEffectSpy.mockRestore();
+      useContextSpy.mockRestore();
+      useCallbackSpy.mockRestore();
     }
   });
 });

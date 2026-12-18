@@ -9,6 +9,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { AccessibilityInfo, Platform, Text as RNText } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeProvider, ToastViewport, useTheme } from '@finapp/ui/native';
+import { ActiveCurrencyProvider } from '@finapp/ui/finance';
 import { Button, View } from '@finapp/ui/native';
 import type { AccentValue } from '@finapp/ui/tokens';
 import Storage from 'expo-sqlite/kv-store';
@@ -40,6 +41,11 @@ const configuredConvexUrl =
   Constants.expoConfig?.extra?.convexUrl ?? process.env.EXPO_PUBLIC_CONVEX_URL;
 const platform = Platform.OS === 'android' ? 'android' : Platform.OS === 'web' ? 'web' : 'ios';
 const convexClient = new ConvexReactClient(resolveConvexUrl(configuredConvexUrl, platform));
+
+function ActiveCurrencySync({ children }: { children: React.ReactNode }) {
+  const { userId } = useLocalSync();
+  return <ActiveCurrencyProvider userId={userId}>{children}</ActiveCurrencyProvider>;
+}
 
 function AccentSync({ children }: { children: React.ReactNode }) {
   const { userId } = useLocalSync();
@@ -292,15 +298,17 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AccentSync>
-          <AppErrorBoundary>
-            <AuthGate>
-              <ThemedStack />
-              {/* Inside the app-lock boundary, so a locked app hides it from assistive tech too. */}
-              <FinaiLauncher />
-            </AuthGate>
-            <AppToasts />
-            <NotificationEffects />
-          </AppErrorBoundary>
+          <ActiveCurrencySync>
+            <AppErrorBoundary>
+              <AuthGate>
+                <ThemedStack />
+                {/* Inside the app-lock boundary, so a locked app hides it from assistive tech too. */}
+                <FinaiLauncher />
+              </AuthGate>
+              <AppToasts />
+              <NotificationEffects />
+            </AppErrorBoundary>
+          </ActiveCurrencySync>
         </AccentSync>
       </ThemeProvider>
     </SafeAreaProvider>

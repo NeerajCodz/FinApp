@@ -1,7 +1,14 @@
 import React from 'react';
 import { Alert, View } from 'react-native';
 import { router } from 'expo-router';
-import { resolveTransactionDateOptions, TransactionsScreen } from '@finapp/ui/finance';
+import {
+  TransactionsScreen,
+  collectAvailableCurrencies,
+  resolveActiveCurrency,
+  resolveRecordCurrency,
+  resolveTransactionDateOptions,
+  useActiveCurrency,
+} from '@finapp/ui/finance';
 import { Typography } from '@finapp/ui/native';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
@@ -12,8 +19,6 @@ import {
   filterActiveMobileTransactions,
   filterMobileTransactionRows,
   prepareMobileTransactionRows,
-  summarizeMobileTransactions,
-  summarizePreviousMobileTransactions,
 } from '@/lib/transactionsPipeline';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
@@ -21,6 +26,7 @@ export default function TransactionsRoute() {
   const { userId, fetchTransactionRange } = useLocalSync();
   const [query, setQuery] = React.useState(''),
     [typeFilter, setTypeFilter] = React.useState('all'),
+    [showAllCurrencies, setShowAllCurrencies] = React.useState(false),
     [month, setMonth] = React.useState(() => {
       const now = new Date();
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -51,37 +57,116 @@ export default function TransactionsRoute() {
     () => filterActiveMobileTransactions(transactions.data),
     [transactions.data],
   );
-  const defaultCurrency = profiles.data?.[0]?.defaultCurrency;
+  const accountList = React.useMemo(() => accounts.data ?? [], [accounts.data]);
+  const accountByAlias = React.useMemo(() => {
+    const index = new Map<string, LocalRecord>();
+    for (const candidate of accountList) {
+      for (const value of [candidate.id, candidate._id, candidate.cloudId, candidate.clientId]) {
+        if (typeof value === 'string' && value.length > 0 && !index.has(value)) {
+          index.set(value, candidate);
+        }
+      }
+    }
+    return index;
+  }, [accountList]);
+  const defaultCurrency = String(
+    profiles.data?.[0]?.defaultCurrency ?? records[0]?.currency ?? 'INR',
+  );
   const profileTimeZone = profiles.data?.[0]?.timezone;
   const { locale, timeZone } = resolveTransactionDateOptions(
     typeof profileTimeZone === 'string' ? profileTimeZone : undefined,
   );
-  const currency = String(defaultCurrency ?? records[0]?.currency ?? 'INR');
-  const currentSummary = React.useMemo(
-    () => summarizeMobileTransactions(records, currency),
-    [records, currency],
-  );
-  const previousSummary = React.useMemo(
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const availableCurrencies = React.useMemo(
     () =>
-      summarizePreviousMobileTransactions(
-        previousRange.data,
-        previousRange.covered,
-        currency,
+      collectAvailableCurrencies({
         defaultCurrency,
-      ),
-    [previousRange.data, previousRange.covered, currency, defaultCurrency],
+        accounts: accountList,
+        transactions: records,
+      }),
+    [accountList, defaultCurrency, records],
   );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const isAllCurrencies = availableCurrencies.length > 1 && showAllCurrencies;
+  const currencyScope = isAllCurrencies ? 'ALL' : currency;
+  const scopedRecords = React.useMemo(
+    () =>
+      isAllCurrencies
+        ? records
+        : records.filter((record) => {
+            const account =
+              typeof record.accountId === 'string'
+                ? accountByAlias.get(record.accountId)
+                : undefined;
+            return resolveRecordCurrency(record, account, defaultCurrency) === currency;
+          }),
+    [accountByAlias, currency, defaultCurrency, isAllCurrencies, records],
+  );
+  const currentSummary = React.useMemo(() => {
+    let totalExpense = 0n;
+    let totalIncome = 0n;
+    let expenseCount = 0;
+    let incomeCount = 0;
+    for (const record of scopedRecords) {
+      if (record.status !== 'posted') continue;
+      if (record.type === 'expense') {
+        if (!isAllCurrencies) totalExpense += BigInt(String(record.amountMinor ?? 0));
+        expenseCount += 1;
+      } else if (record.type === 'refund') {
+        if (!isAllCurrencies) totalExpense -= BigInt(String(record.amountMinor ?? 0));
+      } else if (record.type === 'income') {
+        if (!isAllCurrencies) totalIncome += BigInt(String(record.amountMinor ?? 0));
+        incomeCount += 1;
+      }
+    }
+    return { totalExpense, totalIncome, expenseCount, incomeCount };
+  }, [isAllCurrencies, scopedRecords]);
+  const previousSummary = React.useMemo(() => {
+    if (isAllCurrencies || !previousRange.covered) return undefined;
+    let totalExpense = 0n;
+    let totalIncome = 0n;
+    let expenseCount = 0;
+    for (const record of previousRange.data ?? []) {
+      if (record.deletedAt !== undefined || record.status === 'voided') continue;
+      if (record.status !== 'posted') continue;
+      const account =
+        typeof record.accountId === 'string' ? accountByAlias.get(record.accountId) : undefined;
+      if (resolveRecordCurrency(record, account, defaultCurrency) !== currency) continue;
+      if (record.type === 'expense') {
+        totalExpense += BigInt(String(record.amountMinor ?? 0));
+        expenseCount += 1;
+      } else if (record.type === 'refund') {
+        totalExpense -= BigInt(String(record.amountMinor ?? 0));
+      } else if (record.type === 'income') {
+        totalIncome += BigInt(String(record.amountMinor ?? 0));
+      }
+    }
+    return { totalExpense, totalIncome, expenseCount };
+  }, [
+    accountByAlias,
+    currency,
+    defaultCurrency,
+    isAllCurrencies,
+    previousRange.covered,
+    previousRange.data,
+  ]);
   const memoizedRows = React.useMemo(
     () =>
       locale && timeZone
-        ? prepareMobileTransactionRows(records, accounts.data, categories.data, timeZone, locale)
+        ? prepareMobileTransactionRows(
+            scopedRecords,
+            accounts.data,
+            categories.data,
+            timeZone,
+            locale,
+          )
         : undefined,
-    [records, accounts.data, categories.data, timeZone, locale],
+    [scopedRecords, accounts.data, categories.data, timeZone, locale],
   );
   // If a default cannot be observed, don't retain labels across renders.
   const preparedRows =
     memoizedRows ??
-    prepareMobileTransactionRows(records, accounts.data, categories.data, timeZone, locale);
+    prepareMobileTransactionRows(scopedRecords, accounts.data, categories.data, timeZone, locale);
   const items = React.useMemo(
     () => filterMobileTransactionRows(preparedRows, query, typeFilter),
     [preparedRows, query, typeFilter],
@@ -144,12 +229,27 @@ export default function TransactionsRoute() {
       month={month}
       typeFilter={typeFilter}
       currency={currency}
+      currencies={availableCurrencies}
+      currencyScope={currencyScope}
+      currencyNote={
+        isAllCurrencies
+          ? 'Totals stay separate across currencies. Select a currency to view monthly totals.'
+          : undefined
+      }
+      onCurrencyChange={(next) => {
+        if (next === 'ALL') {
+          setShowAllCurrencies(true);
+        } else {
+          setShowAllCurrencies(false);
+          setActiveCurrency(next);
+        }
+      }}
       totalExpense={currentSummary.totalExpense}
       totalIncome={currentSummary.totalIncome}
       previousTotalExpense={previousSummary?.totalExpense}
       previousTotalIncome={previousSummary?.totalIncome}
       previousExpenseCount={previousSummary?.expenseCount}
-      transactionCount={records.length}
+      transactionCount={scopedRecords.length}
       expenseCount={currentSummary.expenseCount}
       incomeCount={currentSummary.incomeCount}
       loading={transactions.loading || accounts.loading || categories.loading || profiles.loading}
