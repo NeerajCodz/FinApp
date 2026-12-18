@@ -12,6 +12,7 @@ import {
   GEMINI_API_BASE,
 } from './config';
 import { aiError } from './errors';
+import { validCustomBaseUrl } from '../shared/aiProviders';
 import {
   backoff,
   BLOCKED_FINISH,
@@ -130,6 +131,13 @@ export async function streamChat(options: ChatStreamOptions): Promise<ChatStream
   const apiKey = requireGeminiKey(options.apiKey);
   const defaults = aiGeneration[options.role];
   const fetchImpl = options.fetchImpl ?? fetch;
+  if (
+    options.baseUrl &&
+    (!validCustomBaseUrl(options.baseUrl) || !options.fetchImpl || options.fetchImpl === fetch)
+  ) {
+    throw aiError('AI_UNAVAILABLE');
+  }
+  const managesTimeouts = Boolean((fetchImpl as { managesTimeouts?: boolean }).managesTimeouts);
   const sleep = options.sleep ?? defaultSleep;
   const timeoutMs = options.timeoutMs ?? defaults.timeoutMs;
   const firstChunkMs = Math.max(
@@ -170,9 +178,11 @@ export async function streamChat(options: ChatStreamOptions): Promise<ChatStream
     const wait =
       attempt < attempts - 1 && (options.model ? true : aiShouldBackoff(options.role, attempt));
     const controller = new AbortController();
-    let timer = setTimeout(() => controller.abort(), connectMs);
+    let timer: ReturnType<typeof setTimeout> | undefined = managesTimeouts
+      ? undefined
+      : setTimeout(() => controller.abort(), connectMs);
     const restartTimer = (ms = timeoutMs) => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       timer = setTimeout(() => controller.abort(), ms);
     };
     let response: Response;
@@ -185,11 +195,14 @@ export async function streamChat(options: ChatStreamOptions): Promise<ChatStream
         signal: controller.signal,
       });
     } catch (cause) {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       if (cause instanceof Error && cause.message === 'INVALID_BASE_URL') {
         throw aiError('AI_UNAVAILABLE');
       }
-      lastFailure = controller.signal.aborted ? 'timeout' : 'unavailable';
+      lastFailure =
+        controller.signal.aborted || (cause instanceof Error && cause.name === 'TimeoutError')
+          ? 'timeout'
+          : 'unavailable';
       console.warn('[ai] Gemini stream failed', model, lastFailure, String(cause));
       if (wait) await sleep(backoff(attempt, null));
       continue;

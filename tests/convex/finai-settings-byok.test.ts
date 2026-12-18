@@ -17,10 +17,12 @@ import { keyHint, validCustomBaseUrl } from '../../convex/shared/aiProviders';
 import { executeValidatedRequest, isPublicIp, resolvePublicAddress } from '../../convex/ai/egress';
 import {
   anthropicMessages,
+  checkProviderKey,
   openAiMessages,
   providerChat,
   toJsonSchema,
 } from '../../convex/ai/providers';
+import { streamChat } from '../../convex/ai/geminiChat';
 import { chatForUser } from '../../convex/ai/keys';
 import { decryptSecret, encryptSecret } from '../../convex/ai/keyVault';
 
@@ -380,11 +382,13 @@ describe('BYOK egress IP validation and pinning', () => {
       '255.255.255.255',
       '::',
       '::1',
+      '0:0:0:0:0:0:0:1',
       'fc00::1',
       'fd12:3456::1',
       'fe80::1',
       'fe80::1%eth0',
       '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
       '::ffff:169.254.169.254',
       '::ffff:10.0.0.1',
       '::ffff:8.8.8.8',
@@ -450,7 +454,6 @@ describe('BYOK egress IP validation and pinning', () => {
       method: 'GET',
       headers: { authorization: 'Bearer sk-test', host: 'spoofed.example' },
     });
-
     expect(okResult).toEqual({
       ok: true,
       status: 200,
@@ -659,6 +662,62 @@ describe('BYOK egress IP validation and pinning', () => {
     });
     expect(result.text).toBe('Hello from pinned BYOK!');
     expect(httpsRequestSpy).toHaveBeenCalledTimes(3);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Simulate DNS rebinding to link-local metadata IP after the key was saved.
+    httpsRequestSpy.mockClear();
+    vi.spyOn(dns.promises, 'lookup').mockResolvedValue([
+      { address: '169.254.169.254', family: 4 },
+    ] as never);
+
+    expect(await me.action(api.ai.keys.test, { keyId: added.id })).toBe('unreachable');
+    await expect(
+      byok.chat!({
+        role: 'chat',
+        contents: [{ role: 'user', parts: [{ text: 'hi again' }] }],
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow('AI_UNAVAILABLE');
+    expect(httpsRequestSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses raw unvalidated fetch in checkProviderKey, providerChat, and streamChat when baseUrl is set', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"data":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(
+      await checkProviderKey({
+        provider: 'custom',
+        apiKey: 'sk-test',
+        baseUrl: 'https://private-target.example.test/v1',
+      }),
+    ).toBe('INVALID_BASE_URL');
+
+    await expect(
+      providerChat({
+        provider: 'custom',
+        apiKey: 'sk-test',
+        model: 'gpt-test',
+        baseUrl: 'https://private-target.example.test/v1',
+      })({
+        role: 'chat',
+        contents: [{ role: 'user', parts: [{ text: 'hello' }] }],
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow('AI_UNAVAILABLE');
+
+    await expect(
+      streamChat({
+        role: 'chat',
+        apiKey: 'test-key',
+        model: 'gemini-test',
+        baseUrl: 'https://private-target.example.test/v1beta',
+        contents: [{ role: 'user', parts: [{ text: 'hello' }] }],
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow('AI_UNAVAILABLE');
+
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
