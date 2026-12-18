@@ -61,7 +61,7 @@ export function AnalyticsFilters({
   return (
     <section className={styles.toolbar} aria-label="Analytics filters">
       <div className={styles.range}>
-        <div className={styles.periods} aria-label="Period">
+        <div className={styles.periods} role="group" aria-label="Period">
           {periods.map((option) => (
             <button
               key={option.value}
@@ -82,7 +82,7 @@ export function AnalyticsFilters({
           onPresetSelect={onPeriodChange}
           onRangeApply={onRangeApply}
         />
-        <div className={styles.periods} aria-label="Navigate periods">
+        <div className={styles.periods} role="group" aria-label="Navigate periods">
           <button
             type="button"
             className={styles.period}
