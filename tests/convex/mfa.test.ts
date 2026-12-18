@@ -587,3 +587,155 @@ describe('sign-in challenges with other factors', () => {
     ).toEqual({ userId });
   });
 });
+
+describe('MFA settings rate limiting and email 2FA disable guard', () => {
+  it('locks confirmTotp after 5 invalid attempts and unlocks after the 15-minute cooldown', async () => {
+    const { t, userId, me } = await fixture();
+    await me.action(api.mfa.startTotp, {});
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(me.action(api.mfa.confirmTotp, { code: '000000' })).rejects.toThrow(
+        'INVALID_CODE',
+      );
+    }
+
+    // 6th attempt is rate-limited even with a valid code.
+    await expect(
+      me.action(api.mfa.confirmTotp, { code: await codeFor(t, userId, true) }),
+    ).rejects.toThrow('TWO_FACTOR_RATE_LIMITED');
+
+    // Expire the lockout window and verify a valid code succeeds and resets counters.
+    const row = await t.run((ctx) => ctx.db.query('mfaFactors').first());
+    expect(row?.failedAttempts).toBe(5);
+    expect(row?.lockedUntil).toBeGreaterThan(Date.now());
+    await t.run((ctx) => ctx.db.patch(row!._id, { lockedUntil: Date.now() - 1 }));
+
+    const result = await me.action(api.mfa.confirmTotp, { code: await codeFor(t, userId, true) });
+    expect(result.recoveryCodes).toHaveLength(10);
+
+    const cleared = await t.run((ctx) => ctx.db.query('mfaFactors').first());
+    expect(cleared?.failedAttempts).toBeUndefined();
+    expect(cleared?.lockedUntil).toBeUndefined();
+  });
+
+  it('locks disableTotp after 5 invalid attempts and blocks valid recovery codes while locked', async () => {
+    const { t, userId, me } = await fixture();
+    await me.action(api.mfa.startTotp, {});
+    const { recoveryCodes } = await me.action(api.mfa.confirmTotp, {
+      code: await codeFor(t, userId, true),
+    });
+    const validRecoveryCode = recoveryCodes![0]!;
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(me.action(api.mfa.disableTotp, { code: '000000' })).rejects.toThrow(
+        'INVALID_CODE',
+      );
+    }
+
+    // Subsequent wrong codes and valid recovery codes are blocked with TWO_FACTOR_RATE_LIMITED.
+    await expect(me.action(api.mfa.disableTotp, { code: '000000' })).rejects.toThrow(
+      'TWO_FACTOR_RATE_LIMITED',
+    );
+    await expect(me.action(api.mfa.disableTotp, { code: validRecoveryCode })).rejects.toThrow(
+      'TWO_FACTOR_RATE_LIMITED',
+    );
+
+    // Once cooldown expires, the valid recovery code works again.
+    const row = await t.run((ctx) => ctx.db.query('mfaFactors').first());
+    await t.run((ctx) => ctx.db.patch(row!._id, { lockedUntil: Date.now() - 1 }));
+
+    await expect(me.action(api.mfa.disableTotp, { code: validRecoveryCode })).resolves.toBeNull();
+    expect(await me.query(api.mfa.status, {})).toMatchObject({ totp: false });
+  });
+
+  it('locks regenerateRecoveryCodes after 5 invalid attempts and resets counters on success', async () => {
+    const { t, userId, me } = await fixture();
+    await me.action(api.mfa.startTotp, {});
+    const { recoveryCodes } = await me.action(api.mfa.confirmTotp, {
+      code: await codeFor(t, userId, true),
+    });
+
+    // 4 failures followed by a valid code should reset the failure counter.
+    for (let i = 0; i < 4; i += 1) {
+      await expect(me.action(api.mfa.regenerateRecoveryCodes, { code: '000000' })).rejects.toThrow(
+        'INVALID_CODE',
+      );
+    }
+    const fresh = await me.action(api.mfa.regenerateRecoveryCodes, { code: recoveryCodes![0]! });
+    expect(fresh.recoveryCodes).toHaveLength(10);
+
+    // 5 consecutive failures now trigger the lockout.
+    for (let i = 0; i < 5; i += 1) {
+      await expect(me.action(api.mfa.regenerateRecoveryCodes, { code: '000000' })).rejects.toThrow(
+        'INVALID_CODE',
+      );
+    }
+    await expect(
+      me.action(api.mfa.regenerateRecoveryCodes, { code: fresh.recoveryCodes[0]! }),
+    ).rejects.toThrow('TWO_FACTOR_RATE_LIMITED');
+  });
+
+  it('requires verified proof to disable email 2FA via email OTP or TOTP and blocks replay', async () => {
+    const { t, userId, me } = await fixture();
+    await me.mutation(api.users.mutations.setTwoFactorEnabled, { enabled: true });
+    expect(await me.query(api.users.queries.securityPreferences, {})).toEqual({
+      twoFactorEnabled: true,
+    });
+
+    // Unverified and forged calls are rejected.
+    await expect(
+      me.mutation(api.users.mutations.setTwoFactorEnabled, { enabled: false }),
+    ).rejects.toThrow('TWO_FACTOR_VERIFICATION_REQUIRED');
+    await expect(
+      me.mutation(api.users.mutations.setTwoFactorEnabled, {
+        enabled: false,
+        verificationProof: 'forged-proof',
+      }),
+    ).rejects.toThrow('TWO_FACTOR_VERIFICATION_REQUIRED');
+
+    // Request an email OTP challenge and verify with the emailed code.
+    vi.stubEnv('AUTH_RESEND_KEY', 're_test_key');
+    vi.stubEnv('AUTH_EMAIL_FROM', 'Finapp <mail@example.com>');
+    const sendEmail = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal('fetch', sendEmail);
+
+    const { challengeId } = await me.action(api.mfa.requestEmailTwoFactorDisableCode, {});
+    const payload = JSON.parse(sendEmail.mock.calls[0]![1]!.body as string);
+    const emailCode = payload.text.match(/\b(\d{6})\b/)?.[1];
+    expect(emailCode).toMatch(/^\d{6}$/);
+
+    // Invalid code fails and counts toward lockout.
+    await expect(
+      me.action(api.mfa.verifyEmailTwoFactorDisable, { challengeId, code: '000000' }),
+    ).rejects.toThrow('INVALID_CODE');
+
+    const { verificationProof } = await me.action(api.mfa.verifyEmailTwoFactorDisable, {
+      challengeId,
+      code: emailCode!,
+    });
+    await expect(
+      me.mutation(api.users.mutations.setTwoFactorEnabled, { enabled: false, verificationProof }),
+    ).resolves.toEqual({ twoFactorEnabled: false });
+
+    // Re-enable and ensure the previous proof cannot be replayed.
+    await me.mutation(api.users.mutations.setTwoFactorEnabled, { enabled: true });
+    await expect(
+      me.mutation(api.users.mutations.setTwoFactorEnabled, { enabled: false, verificationProof }),
+    ).rejects.toThrow('TWO_FACTOR_VERIFICATION_REQUIRED');
+
+    // Verify disabling email 2FA using TOTP when an authenticator app is enabled.
+    await me.action(api.mfa.startTotp, {});
+    const { recoveryCodes } = await me.action(api.mfa.confirmTotp, {
+      code: await codeFor(t, userId, true),
+    });
+    const totpProof = await me.action(api.mfa.verifyEmailTwoFactorDisable, {
+      code: recoveryCodes![0]!,
+    });
+    await expect(
+      me.mutation(api.users.mutations.setTwoFactorEnabled, {
+        enabled: false,
+        verificationProof: totpProof.verificationProof,
+      }),
+    ).resolves.toEqual({ twoFactorEnabled: false });
+  });
+});

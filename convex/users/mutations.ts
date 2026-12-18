@@ -18,6 +18,7 @@ import { publishMutationResult, replayMutationResult, recordSyncChange } from '.
 import { avatarUrlForUser } from '../avatars/helpers';
 import type { Doc } from '../_generated/dataModel';
 import { recordSecurityEvent } from '../admin/guard';
+import { consumeDisableTwoFactorProof } from '../mfa';
 
 type UserMutationContext = Parameters<typeof requireUser>[0];
 
@@ -309,12 +310,18 @@ export async function updateSettings(ctx: UserMutationContext, settings: Partial
 }
 
 export const setTwoFactorEnabled = mutation({
-  args: { enabled: v.boolean() },
-  handler: async (ctx, { enabled }) => {
+  args: {
+    enabled: v.boolean(),
+    verificationProof: v.optional(v.string()),
+  },
+  handler: async (ctx, { enabled, verificationProof }) => {
     const user = await requireUser(ctx);
     if (!user) throw new Error('AUTH_REQUIRED');
     if (enabled && user.emailVerificationTime === undefined) {
       throw new Error('EMAIL_NOT_VERIFIED');
+    }
+    if (!enabled) {
+      await consumeDisableTwoFactorProof(ctx, user._id, verificationProof);
     }
 
     const settings = await ctx.db

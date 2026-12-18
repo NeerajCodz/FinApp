@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
-import { useMutation, useQuery } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { Button } from '@finapp/ui/web';
@@ -76,12 +76,19 @@ export default function SecuritySettingsPage() {
   const sessions = useQuery(api.security.sessions, live ? {} : 'skip');
   const mfa = useQuery(api.mfa.status, live ? {} : 'skip');
   const setTwoFactor = useMutation(api.users.mutations.setTwoFactorEnabled);
+  const requestDisableEmailCode = useAction(api.mfa.requestEmailTwoFactorDisableCode);
+  const verifyDisableEmail = useAction(api.mfa.verifyEmailTwoFactorDisable);
   const updatePrivacy = useMutation(api.security.updatePrivacy);
   const signOutSession = useMutation(api.security.signOutSession);
   const signOutOthers = useMutation(api.security.signOutOtherSessions);
 
   const [message, setMessage] = React.useState('');
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [disableEmailForm, setDisableEmailForm] = React.useState<{
+    mode: 'email' | 'app';
+    challengeId?: string;
+  } | null>(null);
+  const [disableEmailCode, setDisableEmailCode] = React.useState('');
   const [passkeyAvailable, setPasskeyAvailable] = React.useState(false);
   const [passkeyOn, setPasskeyOn] = React.useState(false);
   const [passcodeOn, setPasscodeOn] = React.useState(false);
@@ -205,15 +212,122 @@ export default function SecuritySettingsPage() {
           title="Email codes"
           description="Ask for a six-digit email code after your password"
           checked={preferences?.twoFactorEnabled ?? false}
-          disabled={!live || preferences == null || busy === '2fa'}
-          onChange={(enabled) =>
+          disabled={!live || preferences == null || busy === '2fa' || busy === '2fa-send'}
+          onChange={(enabled) => {
+            if (enabled) {
+              setDisableEmailForm(null);
+              setDisableEmailCode('');
+              void run('2fa', () => setTwoFactor({ enabled: true }), 'Two-factor sign-in is on.');
+              return;
+            }
+            if (mfa?.totp) {
+              setDisableEmailCode('');
+              setDisableEmailForm({ mode: 'app' });
+              return;
+            }
             void run(
-              '2fa',
-              () => setTwoFactor({ enabled }),
-              enabled ? 'Two-factor sign-in is on.' : 'Two-factor sign-in is off.',
-            )
-          }
+              '2fa-send',
+              async () => {
+                const { challengeId } = await requestDisableEmailCode({});
+                setDisableEmailCode('');
+                setDisableEmailForm({ mode: 'email', challengeId });
+              },
+              'We emailed you a six-digit code.',
+            );
+          }}
         />
+        {disableEmailForm ? (
+          <SettingsItem
+            icon={<MailCheck size={19} />}
+            tone="warning"
+            title="Confirm turning off email codes"
+            description={
+              disableEmailForm.mode === 'email'
+                ? 'Enter the six-digit code we emailed you.'
+                : 'Enter a code from your authenticator app or a recovery code.'
+            }
+          >
+            <form
+              style={{ display: 'grid', gap: 10, maxWidth: 320 }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(
+                  '2fa',
+                  async () => {
+                    const { verificationProof } = await verifyDisableEmail({
+                      code: disableEmailCode,
+                      ...(disableEmailForm.mode === 'email' && disableEmailForm.challengeId
+                        ? { challengeId: disableEmailForm.challengeId }
+                        : {}),
+                    });
+                    await setTwoFactor({ enabled: false, verificationProof });
+                    setDisableEmailForm(null);
+                    setDisableEmailCode('');
+                  },
+                  'Two-factor sign-in is off.',
+                );
+              }}
+            >
+              <SettingsField
+                label={
+                  disableEmailForm.mode === 'email'
+                    ? 'Email verification code'
+                    : 'App code or recovery code'
+                }
+                inputMode={disableEmailForm.mode === 'email' ? 'numeric' : 'text'}
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={disableEmailForm.mode === 'email' ? 6 : 16}
+                value={disableEmailCode}
+                onChange={(event) =>
+                  setDisableEmailCode(
+                    disableEmailForm.mode === 'email'
+                      ? sixDigits(event.target.value)
+                      : event.target.value.trim(),
+                  )
+                }
+              />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <Button
+                  size="sm"
+                  type="submit"
+                  variant="destructive"
+                  disabled={busy !== null || disableEmailCode.length < 6}
+                >
+                  {busy === '2fa' ? 'Checking…' : 'Turn off'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onPress={() =>
+                    void run(
+                      '2fa-send',
+                      async () => {
+                        const { challengeId } = await requestDisableEmailCode({});
+                        setDisableEmailCode('');
+                        setDisableEmailForm({ mode: 'email', challengeId });
+                      },
+                      'We emailed you a six-digit code.',
+                    )
+                  }
+                >
+                  {disableEmailForm.mode === 'email' ? 'Resend code' : 'Use email code'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => {
+                    setDisableEmailForm(null);
+                    setDisableEmailCode('');
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </SettingsItem>
+        ) : null}
         <MfaSettings live={live} onMessage={setMessage} />
         <SettingsLink
           icon={<KeyRound size={19} />}
