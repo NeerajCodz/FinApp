@@ -2,39 +2,28 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { TransactionsScreen } from '@finapp/ui/finance';
-import { formatTransactionDate, type TransactionType } from '@finapp/ui/finance';
-import { formatMinor } from '@convex/shared/money';
+import { resolveTransactionDateOptions, TransactionsScreen } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, readLocal, type LocalRecord } from '@/lib/offline/repository';
-import { aliasesOf, asMinor, belongsToUser, idOf, SignInGate } from '../_personal';
+import {
+  buildAliasMap,
+  buildWebTransactionByIdMap,
+  deriveWebSelectableIds,
+  filterAndSortWebTransactions,
+  filterWebTransactionRows,
+  prepareWebTransactionRows,
+  summarizePreviousWebTransactions,
+  summarizeWebTransactions,
+  type WebEntityRecord,
+  type WebTransactionRecord,
+} from '@/lib/transactionsPipeline';
+import { belongsToUser, SignInGate } from '../_personal';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
-type Transaction = LocalRecord & {
-  title?: string;
-  merchant?: string;
-  note?: string;
-  type?: string;
-  amountMinor?: bigint | number | string;
-  currency?: string;
-  accountId?: string;
-  categoryId?: string;
-  occurredAt?: number;
-  hasTime?: boolean;
-  status?: string;
-  deletedAt?: number;
-  groupId?: string;
-};
-type Entity = LocalRecord & { name?: string; icon?: string; currency?: string };
+type Transaction = WebTransactionRecord;
+type Entity = WebEntityRecord;
 type Profile = LocalRecord & { timezone?: string; defaultCurrency?: string };
-const validTypes: Record<TransactionType, true> = {
-  expense: true,
-  income: true,
-  transfer: true,
-  refund: true,
-  adjustment: true,
-};
 
 export default function TransactionsPage() {
   const router = useRouter();
@@ -95,81 +84,59 @@ export default function TransactionsPage() {
     };
   }, [endAt, fetchTransactionRange, isConnected, startAt, userId]);
 
-  const accounts = accountState.records.filter((record) => userId && belongsToUser(record, userId));
-  const categories = categoryState.records.filter(
-    (record) => userId && belongsToUser(record, userId),
+  const accounts = React.useMemo(
+    () => (userId ? accountState.records.filter((record) => belongsToUser(record, userId)) : []),
+    [accountState.records, userId],
   );
-  const transactions = transactionState.records
-    .filter(
-      (record) =>
-        userId &&
-        belongsToUser(record, userId) &&
-        record.deletedAt === undefined &&
-        record.status !== 'voided' &&
-        Number.isFinite(Number(record.occurredAt)) &&
-        Number(record.occurredAt) >= startAt &&
-        Number(record.occurredAt) < endAt,
-    )
-    .sort((left, right) => Number(right.occurredAt) - Number(left.occurredAt));
+  const categories = React.useMemo(
+    () => (userId ? categoryState.records.filter((record) => belongsToUser(record, userId)) : []),
+    [categoryState.records, userId],
+  );
+  const accountByAlias = React.useMemo(() => buildAliasMap(accounts), [accounts]);
+  const categoryByAlias = React.useMemo(() => buildAliasMap(categories), [categories]);
+  const transactions = React.useMemo(
+    () => filterAndSortWebTransactions(transactionState.records, userId, startAt, endAt),
+    [transactionState.records, userId, startAt, endAt],
+  );
   const profile = profileState.records[0];
-  const items = transactions.flatMap((record) => {
-    const id = idOf(record);
-    const type = validTypes[record.type as TransactionType]
-      ? (record.type as TransactionType)
-      : null;
-    if (!id || !type) return [];
-    const account = accounts.find(
-      (candidate) =>
-        typeof record.accountId === 'string' && aliasesOf(candidate).includes(record.accountId),
+  const defaultCurrency = profile?.defaultCurrency;
+  const { locale, timeZone } = resolveTransactionDateOptions(profile?.timezone);
+  const memoizedRows = React.useMemo(
+    () =>
+      locale && timeZone
+        ? prepareWebTransactionRows(
+            transactions,
+            accountByAlias,
+            categoryByAlias,
+            defaultCurrency,
+            timeZone,
+            locale,
+          )
+        : undefined,
+    [transactions, accountByAlias, categoryByAlias, defaultCurrency, timeZone, locale],
+  );
+  // If a default cannot be observed, don't retain labels across renders.
+  const preparedRows =
+    memoizedRows ??
+    prepareWebTransactionRows(
+      transactions,
+      accountByAlias,
+      categoryByAlias,
+      defaultCurrency,
+      timeZone,
+      locale,
     );
-    const category = categories.find(
-      (candidate) =>
-        typeof record.categoryId === 'string' && aliasesOf(candidate).includes(record.categoryId),
-    );
-    const currency = String(
-      record.currency ?? account?.currency ?? profile?.defaultCurrency ?? 'INR',
-    );
-    const searchText = [
-      record.title,
-      record.merchant,
-      record.note,
-      account?.name,
-      category?.name,
-      formatMinor(asMinor(record.amountMinor), currency),
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLocaleLowerCase();
-    if (query.trim() && !searchText.includes(query.trim().toLocaleLowerCase())) return [];
-    if (typeFilter !== 'all' && type !== typeFilter) return [];
-    return [
-      {
-        id,
-        title: String(record.title ?? record.merchant ?? 'Transaction'),
-        category: String(
-          category?.name ??
-            (record.groupId ? 'Split expense' : type === 'transfer' ? 'Transfer' : 'Uncategorized'),
-        ),
-        categoryIcon: typeof category?.icon === 'string' ? category.icon : undefined,
-        account: account?.name,
-        merchant: typeof record.merchant === 'string' ? record.merchant : undefined,
-        note: typeof record.note === 'string' ? record.note : undefined,
-        date: formatTransactionDate(Number(record.occurredAt), record.hasTime, profile?.timezone),
-        amountMinor: asMinor(record.amountMinor),
-        currency,
-        type,
-      },
-    ];
-  });
-  const selectableIdsKey = JSON.stringify(
-    items.flatMap((item) => {
-      const record = transactions.find((candidate) => idOf(candidate) === item.id);
-      return record?.ownerId === userId && record.groupId === undefined ? [item.id] : [];
-    }),
+  const items = React.useMemo(
+    () => filterWebTransactionRows(preparedRows, query, typeFilter),
+    [preparedRows, query, typeFilter],
+  );
+  const transactionById = React.useMemo(
+    () => buildWebTransactionByIdMap(transactions),
+    [transactions],
   );
   const selectableIds = React.useMemo(
-    () => new Set<string>(JSON.parse(selectableIdsKey) as string[]),
-    [selectableIdsKey],
+    () => deriveWebSelectableIds(items, transactionById, userId),
+    [items, transactionById, userId],
   );
   React.useEffect(() => {
     setSelectedIds((current) => {
@@ -186,7 +153,7 @@ export default function TransactionsPage() {
       await Promise.all(
         selectedIds.map(async (id) => {
           if (!selectableIds.has(id)) throw new Error('Transaction is not deletable.');
-          const record = transactions.find((candidate) => idOf(candidate) === id);
+          const record = transactionById.get(id);
           if (!record) throw new Error('Transaction is unavailable.');
           await commitLocalWrite(
             userId,
@@ -205,62 +172,22 @@ export default function TransactionsPage() {
       setDeletePending(false);
     }
   }
-  const currency = String(profile?.defaultCurrency ?? transactions[0]?.currency ?? 'INR');
-  const previousTransactions = previousRecords?.filter(
-    (record) =>
-      userId &&
-      belongsToUser(record, userId) &&
-      record.deletedAt === undefined &&
-      record.status !== 'voided' &&
-      Number.isFinite(Number(record.occurredAt)) &&
-      Number(record.occurredAt) >= previousStartAt &&
-      Number(record.occurredAt) < startAt,
+  const currency = String(defaultCurrency ?? transactions[0]?.currency ?? 'INR');
+  const currentSummary = React.useMemo(
+    () => summarizeWebTransactions(transactions, currency, defaultCurrency),
+    [transactions, currency, defaultCurrency],
   );
-  const previousExpenses = previousTransactions?.filter(
-    (record) =>
-      record.type === 'expense' &&
-      record.status === 'posted' &&
-      String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
-  );
-  const previousTotalExpense = previousTransactions
-    ?.filter(
-      (record) =>
-        (record.type === 'expense' || record.type === 'refund') &&
-        record.status === 'posted' &&
-        String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
-    )
-    .reduce(
-      (sum, record) =>
-        sum +
-        (record.type === 'refund' ? -asMinor(record.amountMinor) : asMinor(record.amountMinor)),
-      0n,
-    );
-  const previousTotalIncome = previousTransactions
-    ?.filter(
-      (record) =>
-        record.type === 'income' &&
-        record.status === 'posted' &&
-        String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
-    )
-    .reduce((sum, record) => sum + asMinor(record.amountMinor), 0n);
-  const totalExpense = transactions.reduce(
-    (sum, record) =>
-      (record.type === 'expense' || record.type === 'refund') &&
-      record.status === 'posted' &&
-      String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency
-        ? sum +
-          (record.type === 'refund' ? -asMinor(record.amountMinor) : asMinor(record.amountMinor))
-        : sum,
-    0n,
-  );
-  const totalIncome = transactions.reduce(
-    (sum, record) =>
-      record.type === 'income' &&
-      record.status === 'posted' &&
-      String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency
-        ? sum + asMinor(record.amountMinor)
-        : sum,
-    0n,
+  const previousSummary = React.useMemo(
+    () =>
+      summarizePreviousWebTransactions(
+        previousRecords,
+        userId,
+        previousStartAt,
+        startAt,
+        currency,
+        defaultCurrency,
+      ),
+    [previousRecords, userId, previousStartAt, startAt, currency, defaultCurrency],
   );
   const loading =
     transactionState.loading ||
@@ -283,21 +210,14 @@ export default function TransactionsPage() {
       month={month}
       typeFilter={typeFilter}
       currency={currency}
-      totalExpense={totalExpense}
-      totalIncome={totalIncome}
-      previousTotalExpense={previousTotalExpense}
-      previousTotalIncome={previousTotalIncome}
-      previousExpenseCount={previousExpenses?.length}
+      totalExpense={currentSummary.totalExpense}
+      totalIncome={currentSummary.totalIncome}
+      previousTotalExpense={previousSummary?.totalExpense}
+      previousTotalIncome={previousSummary?.totalIncome}
+      previousExpenseCount={previousSummary?.expenseCount}
       transactionCount={transactions.length}
-      expenseCount={
-        transactions.filter(
-          (record) =>
-            record.type === 'expense' &&
-            record.status === 'posted' &&
-            String(record.currency ?? profile?.defaultCurrency ?? 'INR') === currency,
-        ).length
-      }
-      incomeCount={transactions.filter((record) => record.type === 'income').length}
+      expenseCount={currentSummary.expenseCount}
+      incomeCount={currentSummary.incomeCount}
       loading={loading}
       error={error}
       rangeError={rangeError}
