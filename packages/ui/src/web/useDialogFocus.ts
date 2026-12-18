@@ -23,6 +23,16 @@ export type UseDialogFocusOptions = {
   lockBodyScroll?: boolean;
 };
 
+// Resolve the ref when closing: a rerender may replace its element while the dialog is open.
+function restoreDialogFocus(
+  returnFocusRef: UseDialogFocusOptions['returnFocusRef'],
+  previousFocus: HTMLElement | null,
+): void {
+  const current = returnFocusRef?.current;
+  const target = current?.isConnected ? current : previousFocus;
+  if (target?.isConnected) target.focus();
+}
+
 export function useDialogFocus({
   open,
   containerRef,
@@ -45,7 +55,6 @@ export function useDialogFocus({
 
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const returnFocusElement = returnFocusRef?.current ?? null;
     const previousOverflow = lockBodyScroll ? document.body.style.overflow : null;
     if (lockBodyScroll) {
       document.body.style.overflow = 'hidden';
@@ -104,8 +113,7 @@ export function useDialogFocus({
       if (lockBodyScroll && previousOverflow !== null) {
         document.body.style.overflow = previousOverflow;
       }
-      const restoreTarget = returnFocusElement ?? previousFocus;
-      restoreTarget?.focus();
+      restoreDialogFocus(returnFocusRef, previousFocus);
     };
   }, [containerRef, initialFocus, initialFocusRef, lockBodyScroll, open, returnFocusRef]);
 }
