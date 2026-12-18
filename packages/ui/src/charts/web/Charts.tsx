@@ -686,9 +686,12 @@ export function RankedBars({
               type={onSelect ? 'button' : undefined}
               className={styles.rankedRow}
               onClick={onSelect ? () => onSelect(item) : undefined}
-              aria-label={`${item.label}: ${item.display}`}
             >
-              {item.icon ? <span className={styles.rankedIcon}>{item.icon}</span> : null}
+              {item.icon ? (
+                <span className={styles.rankedIcon} aria-hidden="true">
+                  {item.icon}
+                </span>
+              ) : null}
               <span className={styles.rankedLabel}>
                 <span>{item.label}</span>
                 {item.detail ? <small>{item.detail}</small> : null}
