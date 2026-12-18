@@ -7,6 +7,7 @@ import {
   AnalyticsChartPanel,
   AnalyticsFilters,
   AnalyticsHeader,
+  AnalyticsStatusNotice,
   AnalyticsSummary,
   BarChart,
   BreakdownDonut,
@@ -27,7 +28,7 @@ import {
 import { useAnalyticsDashboard, useAnalyticsRangeState } from '@finapp/ui/analytics/use-analytics';
 import { Meter } from '@finapp/ui/charts';
 import { FinanceEmptyState, TransactionRow, formatTransactionDate } from '@finapp/ui/finance';
-import { Button, Empty, Pressable, Typography, useTheme } from '@finapp/ui/native';
+import { Empty, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
@@ -155,16 +156,11 @@ function AnalyticsContent() {
       Alert.alert('Export failed', 'Your device could not open a share sheet.');
     });
   };
-
-  const error =
-    profileState.error ||
-    categoryState.error ||
-    accountState.error ||
-    transactionState.error ||
-    txRangeState.error ||
-    recurringState.error ||
-    groupState.error ||
-    settlementState.error;
+  const coreError =
+    profileState.error || categoryState.error || accountState.error || transactionState.error;
+  const rangeError = txRangeState.error;
+  const auxiliaryError = recurringState.error || groupState.error || settlementState.error;
+  const error = coreError || rangeError || auxiliaryError;
   const hasRangeData = txRangeState.covered || Boolean(txRangeState.data?.length);
   const retry = () => {
     profileState.retry();
@@ -197,17 +193,6 @@ function AnalyticsContent() {
       },
     });
   };
-
-  const statusText = txRangeState.refreshing
-    ? 'Refreshing transactions…'
-    : !isConnected
-      ? 'Offline: results include only records saved on this device.'
-      : error
-        ? 'Showing saved data; this range may be incomplete.'
-        : txRangeState.covered
-          ? 'Selected server date range loaded.'
-          : 'Showing records saved on this device for this period.';
-
   const { analytics, currency, dailyChart, categoryChart } = dashboard;
 
   return (
@@ -249,24 +234,14 @@ function AnalyticsContent() {
         type={dashboard.typeFilter}
         onTypeChange={dashboard.onTypeChange}
       />
-      <View
-        accessibilityRole={error ? 'alert' : 'text'}
-        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
-      >
-        <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-          {statusText}
-        </Typography>
-        {!!error && (
-          <Button size="sm" variant="outline" onPress={retry}>
-            Retry
-          </Button>
-        )}
-        {!!error && !(analytics && hasRangeData) && (
-          <Typography variant="caption" style={{ color: tokens.destructive }}>
-            Local finance data could not be loaded.
-          </Typography>
-        )}
-      </View>
+      <AnalyticsStatusNotice
+        isConnected={isConnected}
+        rangeLoading={txRangeState.refreshing}
+        hasCoreError={Boolean(coreError) || (Boolean(error) && !(analytics && hasRangeData))}
+        hasRangeError={Boolean(rangeError)}
+        hasAuxiliaryError={Boolean(auxiliaryError)}
+        onRetry={retry}
+      />
       {!userId || (profileState.data && !profile) ? (
         <Empty
           title="Analytics unavailable"

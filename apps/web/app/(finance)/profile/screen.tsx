@@ -30,6 +30,7 @@ import {
   Tags,
   Target,
   Trash2,
+  UsersRound,
   Wallet,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -62,6 +63,7 @@ const workspaceIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
   target: Target,
   calendarClock: CalendarClock,
   list: List,
+  users: UsersRound,
   chart: ChartNoAxesCombined,
   trash: Trash2,
 };

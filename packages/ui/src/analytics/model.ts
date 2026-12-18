@@ -143,7 +143,7 @@ export function formatRangeTitle(
   period: AnalyticsPeriod,
   timeZone: string,
 ): string {
-  const date = new Intl.DateTimeFormat('en-US', {
+  const date = new Intl.DateTimeFormat(undefined, {
     timeZone,
     ...(period === 'week'
       ? { month: 'short', day: 'numeric' }
@@ -158,7 +158,7 @@ export function formatRangeTitle(
 }
 
 export function formatCustomRangeTitle(startAt: number, endAt: number, timeZone: string): string {
-  const formatter = new Intl.DateTimeFormat('en-US', {
+  const formatter = new Intl.DateTimeFormat(undefined, {
     timeZone,
     month: 'short',
     day: 'numeric',
@@ -257,11 +257,11 @@ export function buildDailyChartSeries(
   now = Date.now(),
 ) {
   const maxMinor = buckets.reduce((max, b) => (b.amountMinor > max ? b.amountMinor : max), 0n);
-  const axisFmt = new Intl.DateTimeFormat('en-US', {
+  const axisFmt = new Intl.DateTimeFormat(undefined, {
     timeZone,
     ...(period === 'year' ? { month: 'short' } : { day: 'numeric' }),
   });
-  const detailFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone });
+  const detailFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone });
   const currentBucket = buckets.findIndex((b) => now >= b.startAt && now < b.endAt);
   return {
     hasNegativeBucket: buckets.some((b) => b.amountMinor < 0n),
@@ -492,7 +492,7 @@ export function deriveAnalyticsDashboard(input: AnalyticsDashboardInput) {
             );
         })();
 
-  const monthDayFmt = new Intl.DateTimeFormat('en-US', {
+  const monthDayFmt = new Intl.DateTimeFormat(undefined, {
     timeZone,
     month: 'short',
     day: 'numeric',
