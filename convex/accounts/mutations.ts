@@ -5,7 +5,7 @@ import { requireOwner } from '../shared/permissions';
 import { assertCurrency } from '../shared/validators';
 import { publishMutationResult, replayMutationResult, recordSyncChange } from '../sync/common';
 import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
-import { nextAccountBalance } from './balance';
+import { computeAccountBalanceMinor } from './balance';
 
 export type AccountDraft<OwnerId extends string = string> = {
   ownerId: OwnerId;
@@ -254,15 +254,23 @@ export const updateDetails = mutation({
     }
     const updatedAt = Date.now();
     const openingBalanceDelta = args.openingBalanceMinor - account.openingBalanceMinor;
+    const balanceMinor =
+      openingBalanceDelta === 0n
+        ? undefined
+        : account.balanceMinor !== undefined
+          ? account.balanceMinor + openingBalanceDelta
+          : await computeAccountBalanceMinor(ctx, {
+              _id: account._id,
+              ownerId: account.ownerId,
+              openingBalanceMinor: args.openingBalanceMinor,
+            });
     await ctx.db.patch(args.accountId, {
       name,
       type: args.type,
       customType,
       currency: args.currency,
       openingBalanceMinor: args.openingBalanceMinor,
-      ...(openingBalanceDelta !== 0n
-        ? { balanceMinor: nextAccountBalance(account, openingBalanceDelta) }
-        : {}),
+      ...(balanceMinor !== undefined ? { balanceMinor } : {}),
       ...(args.icon !== undefined ? { icon: args.icon ?? undefined } : {}),
       ...(args.color !== undefined ? { color: args.color ?? undefined } : {}),
       isIncludedInTotal: args.isIncludedInTotal,

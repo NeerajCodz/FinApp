@@ -63,6 +63,10 @@ export function accumulateTransactionBalanceDelta(
 
 /**
  * Patches only `accounts.balanceMinor` for each account with a non-zero delta.
+ * Must be called after the transaction write has been persisted in `ctx.db`: when an
+ * existing account has not yet been backfilled (`balanceMinor === undefined`), it lazily
+ * materializes the full balance from `computeAccountBalanceMinor` so historical
+ * transactions are never dropped.
  * Deliberately avoids touching `updatedAt` or emitting `accounts` syncChanges so
  * transaction-only writes do not trigger offline account edit conflicts.
  */
@@ -74,9 +78,11 @@ export async function applyAccountBalanceDeltas(
     if (delta === 0n) continue;
     const account = await ctx.db.get(accountId);
     if (!account) continue;
-    await ctx.db.patch(accountId, {
-      balanceMinor: nextAccountBalance(account, delta),
-    });
+    const balanceMinor =
+      account.balanceMinor !== undefined
+        ? account.balanceMinor + delta
+        : await computeAccountBalanceMinor(ctx, account);
+    await ctx.db.patch(accountId, { balanceMinor });
   }
 }
 

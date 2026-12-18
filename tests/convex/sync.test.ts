@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
+import { computeAccountBalanceMinor } from '../../convex/accounts/balance';
 import { detail as accountDetail, list as accountList } from '../../convex/accounts/queries';
 import { bootstrapSection } from '../../convex/sync/queries';
 import schema from '../../convex/schema';
@@ -680,16 +681,32 @@ describe('authenticated local-first sync contract', () => {
     );
 
     const assertParity = async () => {
-      const [legacyList, synced] = await Promise.all([
+      const [legacyList, synced, recomputed] = await Promise.all([
         authenticated.query(api.accounts.queries.list, {}),
         authenticated.query(api.sync.queries.bootstrapSection, {
           section: 'accounts',
           paginationOpts: { numItems: 50, cursor: null },
         }),
+        t.run(async (ctx) => {
+          const allAccounts = await ctx.db
+            .query('accounts')
+            .withIndex('by_owner', (q) => q.eq('ownerId', userId))
+            .collect();
+          return Promise.all(
+            allAccounts.map(async (account) => ({
+              id: account._id,
+              balanceMinor: await computeAccountBalanceMinor(ctx, account),
+            })),
+          );
+        }),
       ]);
+      const recomputedById = new Map(recomputed.map((a) => [a.id, a.balanceMinor]));
       const legacyById = new Map(legacyList.map((a) => [a.id, a.balanceMinor]));
       const activeSynced = synced.page.filter((a) => a.archivedAt === undefined);
       expect(activeSynced).toHaveLength(legacyList.length);
+      for (const account of synced.page) {
+        expect(account.balanceMinor).toBe(recomputedById.get(account._id));
+      }
       for (const account of activeSynced) {
         expect(account.balanceMinor).toBe(legacyById.get(account._id));
       }
@@ -1172,6 +1189,194 @@ describe('authenticated local-first sync contract', () => {
     expect(rerun.updated).toBe(0);
     expect(rerun.skipped).toBe(2);
     expect(rerun.done).toBe(true);
+  });
+
+  it('preserves historical balances when unbackfilled legacy accounts are read or mutated before backfill', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+    const { accTx, accOpening, accTransferTarget, accArchivedSource } = await t.run(async (ctx) => {
+      const txAccount = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy Tx Account',
+        type: 'bank',
+        currency: 'INR',
+        openingBalanceMinor: 10_000n,
+        isIncludedInTotal: true,
+        createdAt: 100,
+        updatedAt: 100,
+      });
+      const openingAccount = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy Opening Account',
+        type: 'cash',
+        currency: 'INR',
+        openingBalanceMinor: 5_000n,
+        isIncludedInTotal: true,
+        createdAt: 101,
+        updatedAt: 101,
+      });
+      const transferTarget = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy Transfer Target',
+        type: 'bank',
+        currency: 'INR',
+        openingBalanceMinor: 4_000n,
+        isIncludedInTotal: true,
+        createdAt: 102,
+        updatedAt: 102,
+      });
+      const archivedSource = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Legacy Archived Source',
+        type: 'bank',
+        currency: 'INR',
+        openingBalanceMinor: 8_000n,
+        isIncludedInTotal: true,
+        archivedAt: 500,
+        trashedAt: 500,
+        createdAt: 103,
+        updatedAt: 500,
+      });
+      // Historical posted expense on txAccount: 10_000 - 2_000 = 8_000
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: txAccount,
+        type: 'expense',
+        amountMinor: 2_000n,
+        currency: 'INR',
+        title: 'Historical Expense',
+        occurredAt: 200,
+        status: 'posted',
+        createdAt: 200,
+        updatedAt: 200,
+      });
+      // Historical posted expense on openingAccount: 5_000 - 1_200 = 3_800
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: openingAccount,
+        type: 'expense',
+        amountMinor: 1_200n,
+        currency: 'INR',
+        title: 'Historical Opening Expense',
+        occurredAt: 210,
+        status: 'posted',
+        createdAt: 210,
+        updatedAt: 210,
+      });
+      // Historical posted transfer from archivedSource -> transferTarget:
+      // transferTarget = 4_000 + 1_500 = 5_500
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: archivedSource,
+        transferAccountId: String(transferTarget),
+        type: 'transfer',
+        amountMinor: 1_500n,
+        currency: 'INR',
+        title: 'Historical Incoming Transfer',
+        occurredAt: 220,
+        status: 'posted',
+        createdAt: 220,
+        updatedAt: 220,
+      });
+      return {
+        accTx: txAccount,
+        accOpening: openingAccount,
+        accTransferTarget: transferTarget,
+        accArchivedSource: archivedSource,
+      };
+    });
+
+    // 1. Before any mutation or backfill, list, detail, and sync bootstrap all agree on true balances
+    const [initialList, initialSynced, initialTxDetail] = await Promise.all([
+      authenticated.query(api.accounts.queries.list, {}),
+      authenticated.query(api.sync.queries.bootstrapSection, {
+        section: 'accounts',
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+      authenticated.query(api.accounts.queries.detail, { accountId: accTx }),
+    ]);
+    expect(new Map(initialList.map((a) => [a.id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accTx, 8_000n],
+        [accOpening, 3_800n],
+        [accTransferTarget, 5_500n],
+      ]),
+    );
+    expect(new Map(initialSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accTx, 8_000n],
+        [accOpening, 3_800n],
+        [accTransferTarget, 5_500n],
+        [accArchivedSource, 6_500n],
+      ]),
+    );
+    expect(initialTxDetail?.balanceMinor).toBe(8_000n);
+
+    // 2. Creating a new expense on unbackfilled accTx preserves the historical -2_000 expense:
+    // 10_000 - 2_000 - 1_000 = 7_000 (not 10_000 - 1_000 = 9_000)
+    await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: accTx,
+      type: 'expense',
+      amountMinor: 1_000n,
+      currency: 'INR',
+      title: 'New Expense Before Backfill',
+      occurredAt: 300,
+      clientMutationId: 'legacy-tx-before-backfill',
+    });
+    const txDocAfter = await t.run((ctx) => ctx.db.get(accTx));
+    expect(txDocAfter?.balanceMinor).toBe(7_000n);
+    expect(txDocAfter?.updatedAt).toBe(100);
+
+    // 3. Updating openingBalanceMinor on unbackfilled accOpening preserves the historical -1_200 expense:
+    // 7_000 - 1_200 = 5_800 (not 7_000)
+    await authenticated.mutation(api.accounts.mutations.updateDetails, {
+      accountId: accOpening,
+      name: 'Legacy Opening Account',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 7_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'legacy-opening-before-backfill',
+    });
+    const openingDocAfter = await t.run((ctx) => ctx.db.get(accOpening));
+    expect(openingDocAfter?.balanceMinor).toBe(5_800n);
+
+    // 4. Purging archivedSource deletes its live transfer into unbackfilled accTransferTarget:
+    // accTransferTarget must drop from 5_500 to 4_000 (not double-count the deleted transfer)
+    vi.useFakeTimers();
+    await authenticated.mutation(api.trash.purge, {
+      kind: 'account',
+      id: String(accArchivedSource),
+    });
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+    const targetDocAfter = await t.run((ctx) => ctx.db.get(accTransferTarget));
+    expect(targetDocAfter?.balanceMinor).toBe(4_000n);
+
+    // 5. All read surfaces agree and backfillAccountBalances sees 0 drift
+    const [finalList, finalSynced, backfillResult] = await Promise.all([
+      authenticated.query(api.accounts.queries.list, {}),
+      authenticated.query(api.sync.queries.bootstrapSection, {
+        section: 'accounts',
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+      t.mutation(internal.migrations.backfillAccountBalances, { cursor: null }),
+    ]);
+    expect(new Map(finalList.map((a) => [a.id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accTx, 7_000n],
+        [accOpening, 5_800n],
+        [accTransferTarget, 4_000n],
+      ]),
+    );
+    expect(new Map(finalSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accTx, 7_000n],
+        [accOpening, 5_800n],
+        [accTransferTarget, 4_000n],
+      ]),
+    );
+    expect(backfillResult.updated).toBe(0);
+    expect(backfillResult.skipped).toBe(3);
+    expect(backfillResult.done).toBe(true);
   });
 
   it('keeps bootstrapSection(accounts) document reads O(page_size + accountMembers) regardless of transaction count', async () => {
