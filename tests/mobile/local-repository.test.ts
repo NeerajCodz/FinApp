@@ -2050,6 +2050,177 @@ describe('local financial repository', () => {
     expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
   });
 
+  it('emits syncStatus from recoverInterruptedSync only when syncing rows transition to pending', async () => {
+    const userId = 'user-mobile-recover-guard';
+    let notifications = 0;
+    const unsubscribe = repo.subscribeLocalData(userId, () => {
+      notifications += 1;
+    }, ['syncStatus']);
+    try {
+      await repo.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'account',
+        { id: 'acc-recover-1', name: 'Checking' },
+        createOutboxEntry('account.create', { name: 'Checking' }, 'mobile-recover-1', {
+          entityType: 'account',
+          recordId: 'acc-recover-1',
+        }),
+      );
+      notifications = 0;
+      await repo.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      const [entry] = await repo.listOutbox(userId);
+      const db = await getLocalDatabase();
+      db.runSync(
+        "UPDATE outbox SET status = 'syncing' WHERE userId = ? AND localId = ?",
+        userId,
+        entry!.localId,
+      );
+      notifications = 0;
+
+      await repo.recoverInterruptedSync(userId);
+      expect(notifications).toBe(1);
+      expect((await repo.listOutbox(userId))[0]?.status).toBe('pending');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('filters open conflicts in SQLite and skips decoding resolved payloads during a 25-mutation flush', async () => {
+    const userId = 'user-mobile-open-conflicts-bench';
+    const { createSyncStatusRefreshCoalescer } =
+      await import('../../packages/ui/src/finance/syncRefreshCoalescer');
+
+    // Seed 20 resolved conflicts in SQLite.
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    for (let index = 0; index < 20; index += 1) {
+      db.runSync(
+        `INSERT INTO conflicts (
+          id, userId, entityType, recordId, localPayload, cloudPayload,
+          localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `resolved-conflict-${index}`,
+        userId,
+        'transaction',
+        `tx-resolved-${index}`,
+        JSON.stringify({ id: `tx-resolved-${index}`, title: `Local ${index}` }),
+        JSON.stringify({ id: `tx-resolved-${index}`, title: `Cloud ${index}` }),
+        100 + index,
+        200 + index,
+        300 + index,
+        400 + index,
+      );
+    }
+    // Seed 1 open conflict.
+    db.runSync(
+      `INSERT INTO conflicts (
+        id, userId, entityType, recordId, localPayload, cloudPayload,
+        localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      'open-conflict-1',
+      userId,
+      'transaction',
+      'tx-open-1',
+      JSON.stringify({ id: 'tx-open-1', title: 'Open local' }),
+      JSON.stringify({ id: 'tx-open-1', title: 'Open cloud' }),
+      500,
+      600,
+      700,
+      null,
+    );
+
+    // Default readConflicts still returns all 21 conflicts (backward compatible).
+    expect((await repo.readConflicts(userId)).length).toBe(21);
+
+    // Seed 25 pending mutations.
+    for (let index = 0; index < 25; index += 1) {
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'category',
+        { id: `cat-flush-${index}`, name: `Category ${index}` },
+        createOutboxEntry(
+          'category.create',
+          { name: `Category ${index}` },
+          `mobile-flush-${index}`,
+          {
+            entityType: 'category',
+            recordId: `cat-flush-${index}`,
+          },
+        ),
+      );
+    }
+
+    const parseSpy = vi.spyOn(JSON, 'parse');
+    let refreshCount = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let latestStatus: repo.LocalSyncStatus | null = null;
+    let latestOpenConflicts: repo.LocalConflict[] = [];
+
+    const refresh = async () => {
+      refreshCount += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        const [nextStatus, _nextWindow, _entries, openConflicts] = await Promise.all([
+          repo.getLocalSyncStatus(userId),
+          repo.getSyncWindow(userId),
+          repo.listOutbox(userId),
+          repo.readConflicts(userId, { includeResolved: false }),
+        ]);
+        latestStatus = nextStatus;
+        latestOpenConflicts = openConflicts;
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    const coalescer = createSyncStatusRefreshCoalescer(refresh);
+    coalescer.runNow();
+    const unsubscribe = repo.subscribeLocalData(userId, coalescer.schedule, ['syncStatus']);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      parseSpy.mockClear();
+      refreshCount = 0;
+
+      await syncOutbox(userId, await repo.listOutbox(userId), async (entry) => ({
+        serverId: `cloud-${entry.recordId ?? entry.localId}`,
+        revision: '1',
+        updatedAt: Date.now(),
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 120));
+
+      // Verify coalescing (>80% reduction from 28 unthrottled refreshes) and single-flight execution.
+      expect(refreshCount).toBeGreaterThanOrEqual(1);
+      expect(refreshCount).toBeLessThanOrEqual(5);
+      expect(maxInFlight).toBe(1);
+
+      // Verify 0 resolved conflict payloads were decoded by JSON.parse.
+      const resolvedDecodes = parseSpy.mock.calls.filter(
+        ([text]) => typeof text === 'string' && text.includes('tx-resolved-'),
+      );
+      expect(resolvedDecodes).toHaveLength(0);
+
+      // Verify exact final status and open conflict list.
+      expect(latestStatus).toMatchObject({
+        pending: 0,
+        syncing: 0,
+        failed: 0,
+        conflicts: 0,
+      });
+      expect(latestOpenConflicts).toHaveLength(1);
+      expect(latestOpenConflicts[0]?.recordId).toBe('tx-open-1');
+    } finally {
+      coalescer.dispose();
+      unsubscribe();
+    }
+  });
+
   it('leaves synced outbox rows untouched on conflict and replays only unsynced rows when keeping local', async () => {
     const userId = 'user-mobile-synced-exclusion';
     const createEntry = createOutboxEntry(
