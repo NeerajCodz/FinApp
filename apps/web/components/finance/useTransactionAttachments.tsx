@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import type { QuickAttachment } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import {
   pendingAttachments,
   pickAttachments,
@@ -103,9 +104,7 @@ export function useTransactionAttachments(
           ].slice(0, 10),
         );
     } catch (error) {
-      toast.error(
-        error instanceof Error && error.message ? error.message : 'Could not add this file.',
-      );
+      toast.error(describeSyncError(error, 'Could not add this file.'));
     }
   }, []);
 
