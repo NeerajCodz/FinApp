@@ -22,6 +22,39 @@ export type LocalEntity =
   | 'notification'
   | 'receiptMetadata';
 
+const LOCAL_ENTITIES: readonly LocalEntity[] = [
+  'profile',
+  'settings',
+  'account',
+  'accountMember',
+  'category',
+  'transaction',
+  'transactionTag',
+  'group',
+  'groupMember',
+  'groupInvite',
+  'expensePayer',
+  'expenseParticipant',
+  'settlement',
+  'budget',
+  'goal',
+  'goalContribution',
+  'recurringRule',
+  'notification',
+  'receiptMetadata',
+];
+
+export const ACTIVE_OUTBOX_STATUSES = ['pending', 'syncing', 'failed', 'conflict'] as const;
+const REWRITABLE_OUTBOX_STATUSES = ['pending', 'failed', 'syncing'] as const;
+export const SYNCED_OUTBOX_RETENTION_MS = 5 * 60 * 1000;
+export const SYNCED_OUTBOX_MAX_RETAINED = 100;
+
+export type PruneSyncedOutboxOptions = {
+  olderThanMs?: number;
+  maxRetained?: number;
+  now?: number;
+};
+
 export type LocalChangeScope = LocalEntity | 'syncStatus' | 'rangeCoverage' | '*';
 export type CloudPageBatchItem = {
   entityType: LocalEntity;
@@ -604,6 +637,13 @@ export async function upsertCloudPage(
   return upsertCloudPages(userId, [{ entityType, records: incoming, options }]);
 }
 
+function compareOutboxOrder(left: OutboxEntry, right: OutboxEntry): number {
+  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+  if (left.localId < right.localId) return -1;
+  if (left.localId > right.localId) return 1;
+  return 0;
+}
+
 export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
   requireUser(userId);
   const db = await openWebDatabase();
@@ -617,6 +657,79 @@ export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
   )) as OutboxEntry[];
   await done;
   return entries;
+}
+
+export async function listActiveOutbox(
+  userId: string,
+  statuses: readonly OutboxStatus[] = ACTIVE_OUTBOX_STATUSES,
+): Promise<OutboxEntry[]> {
+  requireUser(userId);
+  if (statuses.length === 0) return [];
+  const db = await openWebDatabase();
+  const transaction = db.transaction('outbox', 'readonly');
+  const done = transactionComplete(transaction);
+  const index = transaction.objectStore('outbox').index('by-user-status');
+  const groups = await Promise.all(
+    statuses.map(
+      (status) =>
+        requestResultFor(index.getAll(IDBKeyRange.only([userId, status]))) as Promise<
+          OutboxEntry[]
+        >,
+    ),
+  );
+  await done;
+  return groups.flat().sort(compareOutboxOrder);
+}
+
+export async function getOutboxEntry(userId: string, localId: string): Promise<OutboxEntry | null> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('outbox', 'readonly');
+  const done = transactionComplete(transaction);
+  const entry = (await requestResultFor(transaction.objectStore('outbox').get(localId))) as
+    OutboxEntry | undefined;
+  await done;
+  return entry?.userId === userId ? entry : null;
+}
+
+export async function pruneSyncedOutbox(
+  userId: string,
+  options: PruneSyncedOutboxOptions = {},
+): Promise<number> {
+  requireUser(userId);
+  const olderThanMs = Math.max(0, options.olderThanMs ?? SYNCED_OUTBOX_RETENTION_MS);
+  const maxRetained = Math.max(0, Math.floor(options.maxRetained ?? SYNCED_OUTBOX_MAX_RETAINED));
+  const now = options.now ?? Date.now();
+  const cutoff = now - olderThanMs;
+  const db = await openWebDatabase();
+  const transaction = db.transaction('outbox', 'readwrite');
+  const done = transactionComplete(transaction);
+  const store = transaction.objectStore('outbox');
+  let deleted = 0;
+  const request = store.index('by-user-status').getAll(IDBKeyRange.only([userId, 'synced']));
+  request.onsuccess = () => {
+    const entries = request.result as OutboxEntry[];
+    if (entries.length === 0) return;
+    const retained: OutboxEntry[] = [];
+    for (const entry of entries) {
+      if (entry.createdAt < cutoff) {
+        store.delete(entry.localId);
+        deleted += 1;
+      } else {
+        retained.push(entry);
+      }
+    }
+    if (retained.length > maxRetained) {
+      retained.sort(compareOutboxOrder);
+      const excess = retained.length - maxRetained;
+      for (let i = 0; i < excess; i += 1) {
+        store.delete(retained[i]!.localId);
+        deleted += 1;
+      }
+    }
+  };
+  await done;
+  return deleted;
 }
 
 export async function updateOutboxStatus(
@@ -685,8 +798,29 @@ export async function areDependenciesMapped(
 ): Promise<boolean> {
   requireUser(userId);
   if (dependencies.length === 0) return true;
-  const mapped = await getMappedLocalIds(userId);
-  return dependencies.every((dependency) => mapped.has(dependency));
+  const db = await openWebDatabase();
+  const transaction = db.transaction('idMappings', 'readonly');
+  const done = transactionComplete(transaction);
+  const index = transaction.objectStore('idMappings').index('by-user-entity-local');
+  const checks = await Promise.all(
+    dependencies.map(async (dependency) => {
+      const separator = dependency.indexOf(':');
+      if (separator >= 1) {
+        const entityType = dependency.slice(0, separator);
+        const localId = dependency.slice(separator + 1);
+        const key = await requestResultFor(index.getKey([userId, entityType, localId]));
+        return key !== undefined;
+      }
+      const keys = await Promise.all(
+        LOCAL_ENTITIES.map((entityType) =>
+          requestResultFor(index.getKey([userId, entityType, dependency])),
+        ),
+      );
+      return keys.some((key) => key !== undefined);
+    }),
+  );
+  await done;
+  return checks.every(Boolean);
 }
 
 function rewriteForeignIds(value: unknown, localId: string, cloudId: string): unknown {
@@ -754,28 +888,28 @@ export async function markSynced(
     if (entry?.userId === userId)
       outbox.put({ ...entry, status: 'synced', lastError: undefined, nextRetryAt: undefined });
   };
-  const allEntriesRequest = outbox
-    .index('by-user-created')
-    .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '\uffff']));
-  allEntriesRequest.onsuccess = () => {
-    for (const entry of allEntriesRequest.result as OutboxEntry[]) {
-      if (entry.status !== 'pending' && entry.status !== 'failed' && entry.status !== 'syncing')
-        continue;
-      const dependencyKeys = new Set([recordId, `${entityType}:${recordId}`]);
-      const dependencies = entry.dependencies.filter(
-        (dependency) => !dependencyKeys.has(dependency),
-      );
-      if (dependencies.length === entry.dependencies.length) continue;
-      outbox.put({
-        ...entry,
-        payload: rewriteForeignIds(entry.payload, recordId, receipt.serverId) as Record<
-          string,
-          unknown
-        >,
-        dependencies,
-      });
-    }
-  };
+  const dependencyKeys = new Set([recordId, `${entityType}:${recordId}`]);
+  for (const status of REWRITABLE_OUTBOX_STATUSES) {
+    const statusEntriesRequest = outbox
+      .index('by-user-status')
+      .getAll(IDBKeyRange.only([userId, status]));
+    statusEntriesRequest.onsuccess = () => {
+      for (const entry of statusEntriesRequest.result as OutboxEntry[]) {
+        const dependencies = entry.dependencies.filter(
+          (dependency) => !dependencyKeys.has(dependency),
+        );
+        if (dependencies.length === entry.dependencies.length) continue;
+        outbox.put({
+          ...entry,
+          payload: rewriteForeignIds(entry.payload, recordId, receipt.serverId) as Record<
+            string,
+            unknown
+          >,
+          dependencies,
+        });
+      }
+    };
+  }
   const stateStore = transaction.objectStore('syncState');
   const stateRequest = stateStore.get(userId);
   stateRequest.onsuccess = () => {
@@ -859,9 +993,9 @@ export async function dropRejectedDefault(
     // Requests in one transaction complete in order, so these results are ready for the row.
     const byCloud = mappings.index('by-user-entity-cloud').get([userId, target, rejectedId]);
     const byLocal = mappings.get(mappingKey(userId, target, rejectedId));
-    const queued = outbox
-      .index('by-user-created')
-      .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '￿']));
+    const queuedRequests = ACTIVE_OUTBOX_STATUSES.map((status) =>
+      outbox.index('by-user-status').getAll(IDBKeyRange.only([userId, status])),
+    );
     const rowRequest = records.get(recordKey(userId, entityType, recordId));
     rowRequest.onsuccess = () => {
       const row = rowRequest.result as RecordRow | undefined;
@@ -878,14 +1012,10 @@ export async function dropRejectedDefault(
         delete record[field];
         changed = true;
       }
-      const stillQueued = (queued.result as OutboxEntry[]).some(
-        (other) =>
-          other.entityType === entityType &&
-          other.recordId === recordId &&
-          (other.status === 'pending' ||
-            other.status === 'failed' ||
-            other.status === 'syncing' ||
-            other.status === 'conflict'),
+      const stillQueued = queuedRequests.some((queuedRequest) =>
+        ((queuedRequest.result as OutboxEntry[] | undefined) ?? []).some(
+          (other) => other.entityType === entityType && other.recordId === recordId,
+        ),
       );
       // With nothing else queued for the profile, cloud changes apply to it again directly.
       if (!stillQueued && row.clientUpdatedAt !== undefined) {
@@ -1477,8 +1607,28 @@ export function summarizeLocalSyncStatus(
 }
 
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
-  const [entries, cursorState] = await Promise.all([listOutbox(userId), getSyncState(userId)]);
-  return summarizeLocalSyncStatus(entries, cursorState.lastSyncedAt);
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['outbox', 'syncState'], 'readonly');
+  const done = transactionComplete(transaction);
+  const index = transaction.objectStore('outbox').index('by-user-status');
+  const [pending, syncing, failed, conflicts, state] = await Promise.all([
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'pending']))),
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'syncing']))),
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'failed']))),
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'conflict']))),
+    requestResultFor(transaction.objectStore('syncState').get(userId)) as Promise<
+      SyncState | undefined
+    >,
+  ]);
+  await done;
+  return {
+    pending,
+    syncing,
+    failed,
+    conflicts,
+    lastSyncedAt: state?.lastSyncedAt ?? null,
+  };
 }
 
 export async function getSyncState(
@@ -1650,12 +1800,17 @@ export async function discardFailedEntry(
   const recordsStore = transaction.objectStore('records');
   const mutatedScopes = new Set<LocalChangeScope>(['syncStatus']);
 
-  const allEntriesRequest = outboxStore
-    .index('by-user-created')
-    .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '\uffff']));
-  allEntriesRequest.onsuccess = () => {
-    const allEntries = (allEntriesRequest.result as OutboxEntry[] | undefined) ?? [];
-    const root = allEntries.find((entry) => entry.localId === localId);
+  const activeRequests = ACTIVE_OUTBOX_STATUSES.map((status) =>
+    outboxStore.index('by-user-status').getAll(IDBKeyRange.only([userId, status])),
+  );
+  let loaded = 0;
+  const onActiveLoaded = () => {
+    loaded += 1;
+    if (loaded < activeRequests.length) return;
+    const activeEntries = activeRequests.flatMap(
+      (request) => (request.result as OutboxEntry[] | undefined) ?? [],
+    );
+    const root = activeEntries.find((entry) => entry.localId === localId);
     if (!root || root.status !== 'failed') return;
 
     const discardedIds = new Set<string>([root.localId]);
@@ -1668,8 +1823,8 @@ export async function discardFailedEntry(
     let changed = true;
     while (changed) {
       changed = false;
-      for (const entry of allEntries) {
-        if (discardedIds.has(entry.localId) || entry.status === 'synced') continue;
+      for (const entry of activeEntries) {
+        if (discardedIds.has(entry.localId)) continue;
         if (entry.dependencies.some((dependency) => discardedKeys.has(dependency))) {
           discardedIds.add(entry.localId);
           changed = true;
@@ -1685,20 +1840,13 @@ export async function discardFailedEntry(
       outboxStore.delete(id);
     }
 
-    const remainingActive = allEntries.filter(
-      (entry) =>
-        !discardedIds.has(entry.localId) &&
-        (entry.status === 'pending' ||
-          entry.status === 'failed' ||
-          entry.status === 'syncing' ||
-          entry.status === 'conflict'),
-    );
+    const remainingActive = activeEntries.filter((entry) => !discardedIds.has(entry.localId));
 
     const affectedRecords = new Map<
       string,
       { entityType: LocalEntity; recordId: string; isRoot: boolean }
     >();
-    for (const entry of allEntries) {
+    for (const entry of activeEntries) {
       if (!discardedIds.has(entry.localId) || !entry.entityType || !entry.recordId) continue;
       const targetKey = `${entry.entityType}:${entry.recordId}`;
       const existing = affectedRecords.get(targetKey);
@@ -1759,6 +1907,9 @@ export async function discardFailedEntry(
       };
     }
   };
+  for (const request of activeRequests) {
+    request.onsuccess = onActiveLoaded;
+  }
 
   await done;
   notify(userId, mutatedScopes);
