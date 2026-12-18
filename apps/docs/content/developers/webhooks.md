@@ -29,9 +29,9 @@ To protect FinApp's infrastructure, endpoint URLs must be public HTTPS addresses
 - `https://` only, no user name or password in the URL;
 - not `localhost`, `*.localhost`, `*.local`, `*.internal`, `*.lan`, `*.home.arpa`, `*.corp` or single-label host names;
 - not IP addresses in private, loopback, link-local (including cloud metadata `169.254.169.254`), carrier-grade NAT, multicast or reserved ranges, in IPv4 or IPv6 form;
-- ports below 1024 other than 443 are refused.
+- new and updated endpoints must use HTTPS port `443` (default) or `8443`; existing endpoints registered on ports `1024–65535` remain grandfathered for delivery (still subject to connection-time public IP validation) until their URL is updated.
 
-Deliveries never follow redirects: a `3xx` response counts as a failure. For local development, expose your server through a public HTTPS tunnel.
+Deliveries never follow redirects (`3xx` responses count as failures) and validate every DNS-resolved IP address at connection time. For local development, expose your server through a public HTTPS tunnel.
 
 ## Events
 
