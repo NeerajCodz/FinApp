@@ -22,6 +22,7 @@ vi.mock('expo-file-system', () => ({
 import * as Crypto from 'expo-crypto';
 import { performance } from 'node:perf_hooks';
 import * as repo from '../../apps/mobile/local/repository';
+import * as sqliteDb from '../../apps/mobile/local/sqlite/database';
 import { getLocalDatabase, initializeLocalDatabase } from '../../apps/mobile/local/sqlite/database';
 import { commitLocalWrite } from '../../apps/mobile/local/commands';
 import { createOutboxEntry } from '../../apps/mobile/local/outbox/queue';
@@ -31,7 +32,10 @@ import {
   syncOutbox,
 } from '../../apps/mobile/local/sync/engine';
 import { pullStart, revisionCursor } from '../../apps/mobile/local/sync/pull';
-import { repairAccountSnapshots } from '../../apps/mobile/local/sync/accounts';
+import {
+  refreshAccountSnapshots,
+  repairAccountSnapshots,
+} from '../../apps/mobile/local/sync/accounts';
 import { transactionRelatedRecords } from '../../apps/mobile/local/sync/transaction-page';
 import { deserializeLocalValue } from '../../apps/mobile/local/serialization';
 import { projectGroupBalances } from '../../convex/splits/domain';
@@ -2956,6 +2960,300 @@ describe('local financial repository', () => {
           ?.status,
       ).toBe('pending');
     } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('commits 7-slice transaction pages and 9-slice group pages in one SQLite transaction and one persistLocalDatabase call', async () => {
+    const userId = 'user-batched-pages-count';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const txSpy = vi.spyOn(db, 'withTransactionSync');
+    const persistSpy = vi.spyOn(sqliteDb, 'persistLocalDatabase');
+    try {
+      const txPageApplied = await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'transaction',
+          records: [
+            {
+              _id: 'batch-tx-1',
+              title: 'Coffee',
+              amountMinor: 450n,
+              occurredAt: 1000,
+              updatedAt: 1000,
+            },
+          ],
+        },
+        {
+          entityType: 'category',
+          records: [{ _id: 'batch-cat-1', ownerId: userId, name: 'Drinks', updatedAt: 1000 }],
+        },
+        {
+          entityType: 'group',
+          records: [{ _id: 'batch-grp-1', name: 'Office', updatedAt: 1000 }],
+        },
+        {
+          entityType: 'expensePayer',
+          records: [{ transactionId: 'batch-tx-1', memberId: userId, amountMinor: 450n }],
+        },
+        {
+          entityType: 'expenseParticipant',
+          records: [{ transactionId: 'batch-tx-1', memberId: userId, shareMinor: 450n }],
+        },
+        {
+          entityType: 'transactionTag',
+          records: [{ transactionId: 'batch-tx-1', tag: 'coffee' }],
+        },
+        {
+          entityType: 'receiptMetadata',
+          records: [{ _id: 'batch-rec-1', transactionId: 'batch-tx-1', updatedAt: 1000 }],
+        },
+      ]);
+
+      expect(txPageApplied).toBe(true);
+      expect(txSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+
+      expect((await repo.readLocal(userId, 'transaction')).map((r) => r._id)).toContain(
+        'batch-tx-1',
+      );
+      expect((await repo.readLocal(userId, 'category')).map((r) => r._id)).toContain('batch-cat-1');
+      expect((await repo.readLocal(userId, 'group')).map((r) => r._id)).toContain('batch-grp-1');
+      expect(await repo.readLocal(userId, 'expensePayer')).toHaveLength(1);
+      expect(await repo.readLocal(userId, 'expenseParticipant')).toHaveLength(1);
+      expect(await repo.readLocal(userId, 'transactionTag')).toHaveLength(1);
+      expect((await repo.readLocal(userId, 'receiptMetadata')).map((r) => r._id)).toContain(
+        'batch-rec-1',
+      );
+
+      txSpy.mockClear();
+      persistSpy.mockClear();
+
+      const groupPageApplied = await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'group',
+          records: [{ _id: 'batch-grp-2', name: 'Trip', updatedAt: 2000 }],
+        },
+        {
+          entityType: 'groupMember',
+          records: [{ groupId: 'batch-grp-2', memberId: userId, role: 'owner' }],
+        },
+        {
+          entityType: 'transaction',
+          records: [
+            {
+              _id: 'batch-tx-2',
+              groupId: 'batch-grp-2',
+              title: 'Hotel',
+              amountMinor: 12000n,
+              occurredAt: 2000,
+              updatedAt: 2000,
+            },
+          ],
+        },
+        {
+          entityType: 'category',
+          records: [{ _id: 'batch-cat-2', ownerId: userId, name: 'Travel', updatedAt: 2000 }],
+        },
+        {
+          entityType: 'group',
+          records: [{ _id: 'batch-grp-2', name: 'Trip Updated', updatedAt: 2001 }],
+        },
+        {
+          entityType: 'expensePayer',
+          records: [{ transactionId: 'batch-tx-2', memberId: userId, amountMinor: 12000n }],
+        },
+        {
+          entityType: 'expenseParticipant',
+          records: [{ transactionId: 'batch-tx-2', memberId: userId, shareMinor: 12000n }],
+        },
+        {
+          entityType: 'transactionTag',
+          records: [{ transactionId: 'batch-tx-2', tag: 'trip' }],
+        },
+        {
+          entityType: 'receiptMetadata',
+          records: [{ _id: 'batch-rec-2', transactionId: 'batch-tx-2', updatedAt: 2000 }],
+        },
+      ]);
+
+      expect(groupPageApplied).toBe(true);
+      expect(txSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+      expect(
+        (await repo.readLocal(userId, 'group')).find((r) => r._id === 'batch-grp-2')?.name,
+      ).toBe('Trip Updated');
+      expect(await repo.readLocal(userId, 'groupMember')).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('treats empty batches and all-empty slices in upsertCloudPages as a no-op', async () => {
+    const userId = 'user-batched-empty-noop';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const txSpy = vi.spyOn(db, 'withTransactionSync');
+    const persistSpy = vi.spyOn(sqliteDb, 'persistLocalDatabase');
+    const onAccount = vi.fn();
+    const unsubscribe = repo.subscribeLocalData(userId, onAccount, ['account']);
+    try {
+      expect(await repo.upsertCloudPages(userId, [])).toBe(true);
+      expect(
+        await repo.upsertCloudPages(userId, [
+          { entityType: 'account', records: [] },
+          { entityType: 'transaction', records: [] },
+        ]),
+      ).toBe(true);
+      expect(txSpy).not.toHaveBeenCalled();
+      expect(persistSpy).not.toHaveBeenCalled();
+      expect(onAccount).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('preserves outbox and conflict skip guards across slices in upsertCloudPages', async () => {
+    const userId = 'user-batched-skip-guards';
+    const outboxEntry = createOutboxEntry(
+      'account.rename',
+      { id: 'acc-pending', name: 'Local Pending Name' },
+      'mut-acc-pending',
+      { entityType: 'account', recordId: 'acc-pending' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-pending', name: 'Local Pending Name', balanceMinor: 500n, updatedAt: 100 },
+      outboxEntry,
+    );
+
+    await repo.upsertCloudPage(userId, 'transaction', [
+      {
+        _id: 'tx-conflict',
+        title: 'Local Conflicted Title',
+        amountMinor: 300n,
+        occurredAt: 100,
+        updatedAt: 100,
+      },
+    ]);
+    const db = await getLocalDatabase();
+    db.runSync(
+      `INSERT INTO conflicts (id, userId, entityType, recordId, localPayload, cloudPayload, localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      'conflict-tx-1',
+      userId,
+      'transaction',
+      'tx-conflict',
+      '{}',
+      '{}',
+      100,
+      200,
+      200,
+    );
+
+    const applied = await repo.upsertCloudPages(userId, [
+      {
+        entityType: 'account',
+        records: [
+          { _id: 'acc-pending', name: 'Cloud Overwrite', balanceMinor: 999n, updatedAt: 200 },
+          { _id: 'acc-clean', name: 'Clean Account', balanceMinor: 1000n, updatedAt: 200 },
+        ],
+      },
+      {
+        entityType: 'transaction',
+        records: [
+          {
+            _id: 'tx-conflict',
+            title: 'Cloud Conflicted Overwrite',
+            amountMinor: 999n,
+            occurredAt: 100,
+            updatedAt: 200,
+          },
+          {
+            _id: 'tx-clean',
+            title: 'Clean Transaction',
+            amountMinor: 250n,
+            occurredAt: 200,
+            updatedAt: 200,
+          },
+        ],
+      },
+      {
+        entityType: 'category',
+        records: [{ _id: 'cat-clean', ownerId: userId, name: 'Groceries', updatedAt: 200 }],
+      },
+    ]);
+
+    expect(applied).toBe(false);
+    const accounts = await repo.readLocal(userId, 'account');
+    expect(accounts.find((a) => a.id === 'acc-pending')?.name).toBe('Local Pending Name');
+    expect(accounts.find((a) => a.id === 'acc-clean')?.name).toBe('Clean Account');
+
+    const transactions = await repo.readLocal(userId, 'transaction');
+    expect(transactions.find((t) => t.id === 'tx-conflict')?.title).toBe('Local Conflicted Title');
+    expect(transactions.find((t) => t.id === 'tx-clean')?.title).toBe('Clean Transaction');
+
+    const categories = await repo.readLocal(userId, 'category');
+    expect(categories.find((c) => c.id === 'cat-clean')?.name).toBe('Groceries');
+  });
+
+  it('notifies account subscribers once per batch containing non-empty accounts and batches refreshAccountSnapshots', async () => {
+    const userId = 'user-batched-account-notify';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const onAccount = vi.fn();
+    const onTransaction = vi.fn();
+    const unsubAccount = repo.subscribeLocalData(userId, onAccount, ['account']);
+    const unsubTransaction = repo.subscribeLocalData(userId, onTransaction, ['transaction']);
+    const txSpy = vi.spyOn(db, 'withTransactionSync');
+    const persistSpy = vi.spyOn(sqliteDb, 'persistLocalDatabase');
+    try {
+      await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'transaction',
+          records: [
+            { _id: 'tx-no-acc', title: 'Only Tx', amountMinor: 100n, occurredAt: 1, updatedAt: 1 },
+          ],
+        },
+        { entityType: 'account', records: [] },
+      ]);
+      expect(onAccount).not.toHaveBeenCalled();
+      expect(onTransaction).not.toHaveBeenCalled();
+
+      await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'account',
+          records: [{ _id: 'acc-n1', name: 'A1', balanceMinor: 10n, updatedAt: 1 }],
+        },
+        {
+          entityType: 'account',
+          records: [{ _id: 'acc-n2', name: 'A2', balanceMinor: 20n, updatedAt: 1 }],
+        },
+      ]);
+      expect(onAccount).toHaveBeenCalledTimes(1);
+      expect(onTransaction).not.toHaveBeenCalled();
+
+      txSpy.mockClear();
+      persistSpy.mockClear();
+      onAccount.mockClear();
+
+      const completed = await refreshAccountSnapshots(userId, async () => ({
+        page: [{ _id: 'acc-snap-1', name: 'Snap', balanceMinor: 50n, updatedAt: 2 }],
+        related: [{ accountId: 'acc-snap-1', memberId: userId, role: 'owner' }],
+        isDone: true,
+        continueCursor: '',
+      }));
+
+      expect(completed).toBe(true);
+      expect(txSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+      expect(onAccount).toHaveBeenCalledTimes(1);
+      expect((await repo.readLocal(userId, 'accountMember')).length).toBeGreaterThanOrEqual(1);
+    } finally {
+      unsubAccount();
+      unsubTransaction();
       vi.restoreAllMocks();
     }
   });
