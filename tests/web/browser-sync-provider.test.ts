@@ -1128,13 +1128,17 @@ describe('BrowserSyncProvider range coverage cache', () => {
       now += 10_000;
       const navNow = Date.now();
 
-      // 1. /activity (last 7d) -> covered by 30d bootstrap
-      await sync.fetchTransactionRange(navNow - 7 * day, navNow + 1);
-      // 2. /categories (month start .. future monthEndAt) -> covered by 30d bootstrap + live-tail clamping
+      // 1. /categories (month start .. future monthEndAt) extends past bootstrap's downloaded
+      // window (< baseTime), so it fetches once (verifying future horizon) and caches thereafter.
       const monthStartAt = Date.UTC(2026, 2, 1, 0, 0, 0);
       const monthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
       await sync.fetchTransactionRange(monthStartAt, monthEndAt);
-      // 3. /analytics Week (14d transactions + 7d groups) -> covered by 30d bootstrap
+      expect(queries).toEqual(['sync/queries:transactionRange']);
+      queries.length = 0;
+
+      // 2. /activity (last 7d) and /analytics Week (14d transactions + 7d groups) are now covered.
+      await sync.fetchTransactionRange(navNow - 7 * day, navNow + 1);
+      await sync.fetchTransactionRange(monthStartAt, monthEndAt);
       await sync.fetchTransactionRange(navNow - 14 * day, navNow + 1);
       await sync.fetchGroupRange('group-1', navNow - 7 * day, navNow + 1);
       await sync.fetchGroupRange('group-2', navNow - 7 * day, navNow + 1);
@@ -1287,6 +1291,112 @@ describe('BrowserSyncProvider range coverage cache', () => {
     }
   });
 
+  it('fetches a future-dated transaction already present at bootstrap outside the downloaded window even when incremental replay is caught up', async () => {
+    let now = Date.UTC(2026, 2, 15, 12, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const baseTime = now;
+      const day = 86_400_000;
+      const futureOccurredAt = baseTime + 5 * day; // March 20, outside bootstrap's < March 15 window
+      const serverTransactions = [
+        {
+          _id: 'tx-past',
+          ownerId: userId,
+          title: 'Past coffee',
+          occurredAt: baseTime - 2 * day,
+          updatedAt: baseTime - 2 * day,
+        },
+        {
+          _id: 'tx-future-preexisting',
+          ownerId: userId,
+          title: 'Scheduled rent',
+          occurredAt: futureOccurredAt,
+          updatedAt: baseTime - 5 * day, // Already existed before bootstrap; not in incremental replay
+        },
+      ];
+      const queries: string[] = [];
+      const baseHandler = makeBootstrapHandler(queries, ['group-1']);
+      const handler = (name: string, args: Record<string, unknown>) => {
+        if (name === 'sync/queries:bootstrapTransactions') {
+          queries.push(name);
+          const windowDays = Number(args.windowDays);
+          const bootEndAt = Date.now();
+          const bootStartAt = windowDays === -1 ? 0 : bootEndAt - windowDays * day;
+          return {
+            page: serverTransactions.filter(
+              (tx) => tx.occurredAt >= bootStartAt && tx.occurredAt < bootEndAt,
+            ),
+            related: emptyRelated,
+            isDone: true,
+            continueCursor: '',
+          };
+        }
+        if (name === 'sync/queries:transactionRange') {
+          queries.push(name);
+          const startAt = Number(args.startAt);
+          const endAt = Number(args.endAt);
+          return {
+            page: serverTransactions.filter(
+              (tx) => tx.occurredAt >= startAt && tx.occurredAt < endAt,
+            ),
+            related: emptyRelated,
+            isDone: true,
+            continueCursor: '',
+          };
+        }
+        return baseHandler(name, args);
+      };
+
+      const sync = renderProvider(true, handler, 1n);
+      await sync.retryNow();
+      queries.length = 0;
+
+      // Bootstrap downloaded tx-past only; incremental replay from bootstrap cursor did not
+      // include tx-future-preexisting because it already existed prior to bootstrap.
+      expect((await sync.read('transaction')).map((row) => row.id)).toEqual(['tx-past']);
+
+      // Requesting a range covering the future-dated row MUST NOT be skipped by caught-up live-tail.
+      now = baseTime + 10_000;
+      const monthStartAt = Date.UTC(2026, 2, 1, 0, 0, 0);
+      const monthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
+      await sync.fetchTransactionRange(monthStartAt, monthEndAt);
+      expect(queries).toEqual(['sync/queries:transactionRange']);
+      expect((await sync.read('transaction')).map((row) => row.id).sort()).toEqual([
+        'tx-future-preexisting',
+        'tx-past',
+      ]);
+
+      // Subsequent visit to the same range is now covered by the verified horizon.
+      queries.length = 0;
+      now = baseTime + 20_000;
+      await sync.fetchTransactionRange(monthStartAt, monthEndAt);
+      expect(queries).toEqual([]);
+
+      // Even if a client stays on bootstrap-only coverage and time + pulls advance past the
+      // future-dated row's occurredAt, requesting a range covering it STILL fetches it because
+      // the bootstrap row's verified horizon was bounded to baseTime + 1.
+      await repository.clearLocalData(userId);
+      now = baseTime;
+      queries.length = 0;
+      const secondSync = renderProvider(true, handler, 1n);
+      await secondSync.retryNow();
+      queries.length = 0;
+      expect((await secondSync.read('transaction')).map((row) => row.id)).toEqual(['tx-past']);
+
+      now = baseTime + 6 * day; // March 21, after futureOccurredAt (March 20)
+      await secondSync.retryNow(); // Pull advances scopeWatermark to March 21 without replaying tx-future
+      queries.length = 0;
+      await secondSync.fetchTransactionRange(now - 7 * day, now + 1);
+      expect(queries).toEqual(['sync/queries:transactionRange']);
+      expect((await secondSync.read('transaction')).map((row) => row.id).sort()).toEqual([
+        'tx-future-preexisting',
+        'tx-past',
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('bypasses coverage cache when { force: true } is passed', async () => {
     const queries: string[] = [];
     const sync = renderProvider(true, makeBootstrapHandler(queries, ['group-1']));
@@ -1337,7 +1447,7 @@ describe('BrowserSyncProvider range coverage cache', () => {
     );
   });
 
-  it('reduces post-bootstrap navigation Convex queries and UI reload notifications by >90%', async () => {
+  it('reduces post-bootstrap navigation Convex queries by >90% and UI reload notifications by >85%', async () => {
     let now = Date.UTC(2026, 2, 15, 12, 0, 0);
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
     const day = 86_400_000;
@@ -1428,11 +1538,12 @@ describe('BrowserSyncProvider range coverage cache', () => {
       const uncachedNotifications = await runNavigationSteps(sync, true);
       const uncachedQueries = queries.length;
 
-      expect(cachedQueries).toBe(1);
+      expect(cachedQueries).toBe(3);
       expect(uncachedQueries).toBe(40);
       expect(cachedQueries / uncachedQueries).toBeLessThan(0.1);
-      expect(cachedNotifications).toBe(1);
-      expect(uncachedNotifications).toBeGreaterThan(cachedNotifications * 10);
+      expect(cachedNotifications).toBe(3);
+      expect(uncachedNotifications).toBe(24);
+      expect(cachedNotifications / uncachedNotifications).toBeLessThan(0.15);
     } finally {
       nowSpy.mockRestore();
     }

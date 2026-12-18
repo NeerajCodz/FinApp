@@ -168,8 +168,9 @@ export type RangeCoverageOptions = {
 export type RangeCoverageCheckOptions = {
   /**
    * When true, allows live-tail coverage rows to cover requests extending past the verified
-   * per-scope pull watermark while live sync is active and caught up. Defaults to false so
-   * offline and direct callers distinguish incomplete results beyond the verified watermark.
+   * per-scope pull watermark while live sync is active and caught up, bounded by each row's
+   * verified downloaded upper horizon (`row.endAt`). Defaults to false so offline and direct
+   * callers distinguish incomplete results beyond the verified watermark.
    */
   allowLiveTail?: boolean;
   /**
@@ -1300,10 +1301,13 @@ export async function isRangeCovered(
   return rows.some((row) => {
     if (row.startAt > startAt) return false;
     if (row.liveTail === true) {
-      if (allowLiveTail) return true;
-      const verifiedEndAt = Math.max(
-        row.verifiedThrough ?? Math.min(row.endAt, row.completedAt + 1),
-        scopeWatermark != null ? scopeWatermark + 1 : 0,
+      if (allowLiveTail) return row.endAt >= endAt;
+      const verifiedEndAt = Math.min(
+        row.endAt,
+        Math.max(
+          row.verifiedThrough ?? Math.min(row.endAt, row.completedAt + 1),
+          scopeWatermark != null ? scopeWatermark + 1 : 0,
+        ),
       );
       return verifiedEndAt >= endAt;
     }

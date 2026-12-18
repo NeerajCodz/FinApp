@@ -713,18 +713,55 @@ describe('browser offline repository', () => {
       now = baseTime + 5_000;
       await repository.applyCloudChanges(userA, [], 'revision:1');
 
-      // Strict/offline default bounds coverage to the verified per-scope pull watermark.
+      // Strict/offline default bounds coverage to min(row.endAt, verified pull watermark).
       const futureMonthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
       await expect(
-        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 5_001),
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 1),
       ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 5_001),
+      ).resolves.toBe(false);
       await expect(
         repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 60_000),
       ).resolves.toBe(false);
 
-      // With live sync active (allowLiveTail: true), advancing Date.now() and future monthEndAt match.
+      // Even with live sync active (allowLiveTail: true), a row downloaded only through baseTime+1
+      // MUST NOT treat later ends as covered (a future-dated row already present at bootstrap may
+      // not appear in incremental replay).
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 1, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(true);
       await expect(
         repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 60_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // A subsequent pull advancing scopeWatermark does NOT extend coverage beyond row.endAt.
+      now = baseTime + 600_000;
+      await repository.applyCloudChanges(userA, [], 'revision:2');
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 600_001),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 605_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // Once a range with a verified future horizon (futureMonthEndAt) is downloaded, caught-up
+      // live-tail covers requests up to that horizon, but never beyond it.
+      now = baseTime + 5_000;
+      await repository.recordRangeCoverage(userA, 'transactions', startAt, futureMonthEndAt);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 605_000, {
           allowLiveTail: true,
         }),
       ).resolves.toBe(true);
@@ -733,24 +770,24 @@ describe('browser offline repository', () => {
           allowLiveTail: true,
         }),
       ).resolves.toBe(true);
-      // Earlier start still misses coverage even with live-tail active.
       await expect(
-        repository.isRangeCovered(userA, 'transactions', startAt - 1, baseTime + 60_000, {
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt + 1, {
           allowLiveTail: true,
         }),
       ).resolves.toBe(false);
-
-      // Subsequent completed incremental pull advances the per-scope pull watermark.
-      now = baseTime + 600_000;
-      await repository.applyCloudChanges(userA, [], 'revision:2');
+      // Offline/strict check on the future-horizon row still bounds to the verified pull watermark.
       await expect(
         repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 600_001),
       ).resolves.toBe(true);
       await expect(
-        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 605_000, {
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt),
+      ).resolves.toBe(false);
+      // Earlier start still misses coverage even with live-tail active.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt - 1, baseTime + 605_000, {
           allowLiveTail: true,
         }),
-      ).resolves.toBe(true);
+      ).resolves.toBe(false);
 
       // Strictly historical range does NOT falsely match live-tail or extended bounds.
       const janStart = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -778,8 +815,8 @@ describe('browser offline repository', () => {
         }),
       ).resolves.toBe(false);
 
-      // Group wrapper parity with generic scope.
-      await repository.recordGroupRangeCoverage(userA, 'grp-parity', startAt, now + 1);
+      // Group wrapper parity with generic scope (bounded to its verified horizon futureMonthEndAt).
+      await repository.recordGroupRangeCoverage(userA, 'grp-parity', startAt, futureMonthEndAt);
       await expect(
         repository.isRangeCovered(userA, 'group:grp-parity', startAt + 1_000, futureMonthEndAt, {
           allowLiveTail: true,
@@ -790,6 +827,11 @@ describe('browser offline repository', () => {
           allowLiveTail: true,
         }),
       ).resolves.toBe(true);
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-parity', startAt + 1_000, futureMonthEndAt + 1, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
       // Offline/strict check on group wrapper rejects ranges beyond its verified watermark.
       await expect(
         repository.isGroupRangeCovered(userA, 'grp-parity', startAt + 1_000, futureMonthEndAt),
@@ -817,9 +859,9 @@ describe('browser offline repository', () => {
     try {
       const baseTime = now;
       const startAt = baseTime - 30 * 86_400_000;
-      const endAt = baseTime + 1;
+      const horizonEndAt = baseTime + 600_000;
 
-      await repository.recordRangeCoverage(userA, 'transactions', startAt, endAt);
+      await repository.recordRangeCoverage(userA, 'transactions', startAt, horizonEndAt);
       await repository.markBootstrapCompleted(userA);
 
       // 1. Receipt-only progress via markOperationSynced advances lastSyncedAt, NOT pull watermark.

@@ -693,12 +693,14 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         )
           return;
         if (!validatedOnline) throw new Error('ONLINE_RANGE_SYNC_REQUIRED');
+        const isLiveTail = endAt >= startedAt;
+        const queryEndAt = isLiveTail ? Math.max(endAt, Number.MAX_SAFE_INTEGER) : endAt;
         let cursor: string | null = null;
         while (true) {
           if (signingOut.current) throw new Error(SYNC_ABORTED_ERROR);
           const page: TransactionRangePage = await convex.query(api.sync.queries.transactionRange, {
             startAt,
-            endAt,
+            endAt: queryEndAt,
             paginationOpts: { numItems: 100, cursor },
           });
           await persistTransactionPage(userId, page);
@@ -707,8 +709,8 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
             throw new Error('INVALID_SYNC_CURSOR');
           cursor = page.continueCursor;
         }
-        await recordRangeCoverage(userId, 'transactions', startAt, endAt, {
-          liveTail: endAt >= startedAt ? true : undefined,
+        await recordRangeCoverage(userId, 'transactions', startAt, queryEndAt, {
+          liveTail: isLiveTail ? true : undefined,
           verifiedAt: startedAt,
         });
       })();
@@ -779,6 +781,8 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           ]);
         };
 
+        const isLiveTail = endAt >= startedAt;
+        const queryEndAt = isLiveTail ? Math.max(endAt, Number.MAX_SAFE_INTEGER) : endAt;
         const fetchTransactions = async () => {
           let cursor: string | null = null;
           while (true) {
@@ -788,7 +792,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
               {
                 groupId: cloudGroupId as never,
                 startAt,
-                endAt,
+                endAt: queryEndAt,
                 paginationOpts: { numItems: 100, cursor },
               },
             );
@@ -808,7 +812,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
               {
                 groupId: cloudGroupId as never,
                 startAt,
-                endAt,
+                endAt: queryEndAt,
                 paginationOpts: { numItems: 100, cursor },
               },
             );
@@ -826,8 +830,8 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         );
         await Promise.all(
           [groupId, ...(cloudGroupId === groupId ? [] : [cloudGroupId])].map((coveredGroupId) =>
-            recordGroupRangeCoverage(userId, coveredGroupId, startAt, endAt, {
-              liveTail: endAt >= startedAt ? true : undefined,
+            recordGroupRangeCoverage(userId, coveredGroupId, startAt, queryEndAt, {
+              liveTail: isLiveTail ? true : undefined,
               verifiedAt: startedAt,
             }),
           ),
