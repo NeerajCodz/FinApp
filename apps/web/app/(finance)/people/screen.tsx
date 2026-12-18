@@ -6,8 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { ArrowRight, Bell, MessageCircle, Search, UsersRound, UserPlus, X } from 'lucide-react';
-import { Button, Input } from '@finapp/ui/web';
+import { ArrowRight, Bell, MessageCircle, Search, UsersRound, UserPlus } from 'lucide-react';
+import { Button, Dialog, Input } from '@finapp/ui/web';
 import {
   FinanceEmptyState,
   OfflineStateNotice,
@@ -124,15 +124,6 @@ export default function PeoplePage() {
     isEmpty: (value) => value.incoming.length === 0 && value.outgoing.length === 0,
   });
   const invitationsState = resolveOnlineQueryState({ isConnected, data: invitations });
-
-  React.useEffect(() => {
-    if (!requestsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setRequestsOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [requestsOpen]);
 
   async function respondToGroupInvitation(inviteId: string, response: 'accept' | 'decline') {
     if (!isConnected) {
@@ -784,43 +775,24 @@ export default function PeoplePage() {
           </section>
         </aside>
       </div>
-      {requestsOpen && (
-        <div
-          className="people-requests-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setRequestsOpen(false);
-          }}
-        >
-          <section
-            className="people-requests-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="people-requests-title"
-          >
-            <header className="people-requests-dialog-heading">
-              <h2 id="people-requests-title">Requests</h2>
-              <button
-                type="button"
-                onClick={() => setRequestsOpen(false)}
-                aria-label="Close requests"
-              >
-                <X size={20} aria-hidden="true" />
-              </button>
-            </header>
-            {!isConnected && (
-              <p className="finance-form-note" role="status">
-                You’re offline. Reconnect to manage requests and invitations.
-              </p>
-            )}
-            {actionError && (
-              <p className="finance-form-error" role="alert">
-                {actionError}
-              </p>
-            )}
-            {renderRequestsSections()}
-          </section>
-        </div>
-      )}
+      <Dialog
+        visible={requestsOpen}
+        onClose={() => setRequestsOpen(false)}
+        title="Requests"
+        className="people-requests-dialog"
+      >
+        {!isConnected && (
+          <p className="finance-form-note" role="status">
+            You’re offline. Reconnect to manage requests and invitations.
+          </p>
+        )}
+        {actionError && (
+          <p className="finance-form-error" role="alert">
+            {actionError}
+          </p>
+        )}
+        {renderRequestsSections()}
+      </Dialog>
     </div>
   );
 }
