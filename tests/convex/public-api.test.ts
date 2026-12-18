@@ -751,13 +751,14 @@ describe('webhooks', () => {
 
   it('grandfathers delivery for pre-existing endpoints on legacy HTTPS ports while blocking private IPs and rejecting high-port URL updates', async () => {
     const { t, userId, pat, call } = await setup();
-    const { token } = await pat(ALL);
+    const { token, id: tokenId } = await pat(ALL);
     const now = Date.now();
 
     // Seed an endpoint registered under the prior policy (HTTPS port >= 1024).
     const endpointId = await t.run((ctx) =>
       ctx.db.insert('webhookEndpoints', {
         userId,
+        tokenId: tokenId as never,
         url: 'https://hooks.example.com:8080/legacy-port',
         events: ['account.created'],
         enabled: true,
@@ -839,10 +840,12 @@ describe('webhooks', () => {
   it('aborts delivery when DNS resolves to loopback, RFC 1918, IPv4-mapped IPv6, or mixed dual-stack addresses without opening a socket', async () => {
     const { t, user, pat, call } = await setup();
     const { token } = await pat(ALL);
-    const created = await user.mutation(api.publicApi.webhooks.create, {
+    const createdRes = await call(token, 'POST', '/webhooks', {
       url: 'https://private-target.example.test:8443/hook',
       events: ['transaction.created'],
     });
+    expect(createdRes.status).toBe(201);
+    const created = createdRes.json.data as { id: string };
 
     let tcpConnections = 0;
     const server = net.createServer((socket) => {
@@ -1121,14 +1124,9 @@ describe('webhooks', () => {
     expect(stored.every((ep) => ep.tokenId === txPat.id)).toBe(true);
 
     const deliveries: { url: string; type: string }[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init: RequestInit) => {
-        const headers = init.headers as Record<string, string>;
-        deliveries.push({ url, type: headers['FinApp-Event-Type']! });
-        return new Response(null, { status: 204 });
-      }),
-    );
+    mockWebhookHttps(204, ({ url, headers }) => {
+      deliveries.push({ url, type: headers['FinApp-Event-Type']! });
+    });
 
     const account = await call(writerPat.token, 'POST', '/accounts', {
       name: 'Checking',
