@@ -33,16 +33,16 @@ export type SyncOutboxOptions = {
 };
 
 const webSyncRepository: OfflineSyncRepositoryAdapter<OutboxEntry, LocalRecord, LocalEntity> = {
-  listOutbox,
-  getMappedLocalIds,
-  updateOutboxStatus,
-  markSynced,
-  markOperationSynced,
-  dropRejectedDefault,
-  getLocalRecord,
-  recordOutboxConflict,
-  getMappedCloudId,
-  readConflicts,
+  listOutbox: (...args) => listOutbox(...args),
+  getMappedLocalIds: (...args) => getMappedLocalIds(...args),
+  updateOutboxStatus: (...args) => updateOutboxStatus(...args),
+  markSynced: (...args) => markSynced(...args),
+  markOperationSynced: (...args) => markOperationSynced(...args),
+  dropRejectedDefault: (...args) => dropRejectedDefault(...args),
+  getLocalRecord: (...args) => getLocalRecord(...args),
+  recordOutboxConflict: (...args) => recordOutboxConflict(...args),
+  getMappedCloudId: (...args) => getMappedCloudId(...args),
+  readConflicts: (...args) => readConflicts(...args),
 };
 
 const outboxEngine = createSyncOutbox({
