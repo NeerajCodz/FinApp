@@ -460,11 +460,11 @@ describe('web transactions pipeline', () => {
     expect(formatSpy).toHaveBeenCalled();
   });
 
-  it('preserves selectableIds Set identity and skips pruning effect when toggling selectedIds', () => {
-    const stableTxRecords = transactions;
+  it('keeps selection memoized but refreshes dates when the device timezone changes', () => {
+    let stableTxRecords = transactions;
     const stableAccountRecords = accounts;
     const stableCategoryRecords = categories;
-    const stableProfileRecords = [{ id: 'p-1', ownerId: userId, ...profile }];
+    let stableProfileRecords: WebEntityRecord[] = [{ id: 'p-1', ownerId: userId, ...profile }];
     const fetchTransactionRange = vi.fn(() => Promise.resolve());
 
     mockUseBrowserSync.mockReturnValue({
@@ -586,7 +586,32 @@ describe('web transactions pipeline', () => {
       // Next render reflects pruned selectedIds
       const afterPruneRender = renderPage();
       expect(afterPruneRender.selectedIds).toEqual([]);
+
+      // The October range boundaries are identical in these zones, but their
+      // DST transitions differ inside the range. Records and range stay stable.
+      const timestamp = Date.UTC(2026, 9, 23, 23, 30);
+      stableTxRecords = [{ ...transactions[0]!, occurredAt: timestamp }];
+      stableProfileRecords = [{ id: 'p-1', ownerId: userId, defaultCurrency: 'INR' }];
+      (afterPruneRender.onMonthChange as (m: string) => void)('2026-10');
+      (afterPruneRender.onQueryChange as (q: string) => void)('');
+      const expectedDate = (timeZone: string) =>
+        new Intl.DateTimeFormat(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone,
+        }).format(timestamp);
+
+      vi.stubEnv('TZ', 'Asia/Gaza');
+      expect(renderPage().items).toContainEqual(
+        expect.objectContaining({ id: 'tx-1', date: expectedDate('Asia/Gaza') }),
+      );
+
+      vi.stubEnv('TZ', 'Asia/Jerusalem');
+      expect(renderPage().items).toContainEqual(
+        expect.objectContaining({ id: 'tx-1', date: expectedDate('Asia/Jerusalem') }),
+      );
     } finally {
+      vi.unstubAllEnvs();
       useStateSpy.mockRestore();
       useMemoSpy.mockRestore();
       useEffectSpy.mockRestore();

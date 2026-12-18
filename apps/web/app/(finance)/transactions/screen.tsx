@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { TransactionsScreen } from '@finapp/ui/finance';
+import { resolveTransactionTimeZone, TransactionsScreen } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, readLocal, type LocalRecord } from '@/lib/offline/repository';
@@ -100,7 +100,7 @@ export default function TransactionsPage() {
   );
   const profile = profileState.records[0];
   const defaultCurrency = profile?.defaultCurrency;
-  const timeZone = profile?.timezone;
+  const timeZone = resolveTransactionTimeZone(profile?.timezone);
   const preparedRows = React.useMemo(
     () =>
       prepareWebTransactionRows(

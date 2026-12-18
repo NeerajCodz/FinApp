@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert, View } from 'react-native';
 import { router } from 'expo-router';
-import { TransactionsScreen } from '@finapp/ui/finance';
+import { resolveTransactionTimeZone, TransactionsScreen } from '@finapp/ui/finance';
 import { Typography } from '@finapp/ui/native';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
@@ -52,8 +52,10 @@ export default function TransactionsRoute() {
     [transactions.data],
   );
   const defaultCurrency = profiles.data?.[0]?.defaultCurrency;
-  const timeZone =
-    typeof profiles.data?.[0]?.timezone === 'string' ? profiles.data[0].timezone : undefined;
+  const profileTimeZone = profiles.data?.[0]?.timezone;
+  const timeZone = resolveTransactionTimeZone(
+    typeof profileTimeZone === 'string' ? profileTimeZone : undefined,
+  );
   const currency = String(defaultCurrency ?? records[0]?.currency ?? 'INR');
   const currentSummary = React.useMemo(
     () => summarizeMobileTransactions(records, currency),

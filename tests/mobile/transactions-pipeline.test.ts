@@ -318,7 +318,8 @@ describe('mobile transactions pipeline', () => {
     }
   });
 
-  it('preserves selectableIds Set identity and skips pruning effect when toggling selectedIds', () => {
+  it('keeps selection memoized but refreshes dates when the device timezone changes', () => {
+    let profileRecords = profiles;
     const fetchTransactionRange = vi.fn(() => Promise.resolve());
     mockUseLocalSync.mockReturnValue({ userId, fetchTransactionRange });
     mockUseLocalTransactionRange.mockImplementation((_uid: string, start: number) => {
@@ -331,7 +332,7 @@ describe('mobile transactions pipeline', () => {
     mockUseLocalRecords.mockImplementation((_uid: string, entity: string) => {
       if (entity === 'account') return { data: accounts, loading: false, error: null };
       if (entity === 'category') return { data: categories, loading: false, error: null };
-      return { data: profiles, loading: false, error: null };
+      return { data: profileRecords, loading: false, error: null };
     });
 
     const stateSlots: unknown[] = [];
@@ -430,7 +431,27 @@ describe('mobile transactions pipeline', () => {
 
       const afterPruneProps = renderRoute();
       expect(afterPruneProps.selectedIds).toEqual([]);
+
+      profileRecords = [{ id: 'prof-1', ownerId: userId, defaultCurrency: 'INR' }];
+      (afterPruneProps.onQueryChange as (q: string) => void)('');
+      const expectedDate = (timeZone: string) =>
+        new Intl.DateTimeFormat(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone,
+        }).format(Date.UTC(2026, 3, 12, 9));
+
+      vi.stubEnv('TZ', 'UTC');
+      expect(renderRoute().items).toContainEqual(
+        expect.objectContaining({ id: 'tx-1', date: expectedDate('UTC') }),
+      );
+
+      vi.stubEnv('TZ', 'America/Los_Angeles');
+      expect(renderRoute().items).toContainEqual(
+        expect.objectContaining({ id: 'tx-1', date: expectedDate('America/Los_Angeles') }),
+      );
     } finally {
+      vi.unstubAllEnvs();
       useStateSpy.mockRestore();
       useMemoSpy.mockRestore();
       useEffectSpy.mockRestore();

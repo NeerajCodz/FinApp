@@ -1,6 +1,16 @@
 const MAX_DATE_FORMATTERS = 64;
 const transactionDateFormatters = new Map<string, Intl.DateTimeFormat>();
 
+// Resolve during rendering so memoized rows follow device timezone changes.
+export function resolveTransactionTimeZone(timeZone?: string): string | undefined {
+  if (timeZone) return timeZone;
+  try {
+    return new Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function formatTransactionDate(
   occurredAt: number,
   hasTime?: boolean,
