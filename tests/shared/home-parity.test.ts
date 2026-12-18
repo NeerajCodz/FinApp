@@ -122,9 +122,19 @@ describe('home dashboard web/native parity', () => {
       'Goals',
       'Recurring',
       'Lists',
+      'People',
+      'Groups',
       'Analytics',
       'Trash',
     ]);
+    expect(financeDestinations.people.description).toBeTruthy();
+    expect(financeDestinations.groups).toMatchObject({
+      id: 'groups',
+      label: 'Groups',
+      href: '/groups',
+      icon: 'users',
+    });
+    expect(financeDestinations.groups.description).toBeTruthy();
     expect(readFromRoot('apps/web/components/finance/FinanceShell.tsx')).not.toContain('ListMusic');
     expect(readFromRoot('apps/web/app/(finance)/profile/screen.tsx')).toContain(
       'profileWorkspaceItems',

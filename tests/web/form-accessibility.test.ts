@@ -8,8 +8,13 @@ import {
   InputOTP,
   Label,
   PasswordField,
+  SearchField,
   Textarea,
+  ThemeProvider,
 } from '../../packages/ui/src/web/index';
+import { AmountRow, FieldChip, InlineError } from '../../packages/ui/src/finance/web/QuickForm';
+import { GroupExpenseFormScreen } from '../../packages/ui/src/finance/web/GroupExpenseFormScreen';
+import * as groupExpenseVm from '../../packages/ui/src/finance/useGroupExpenseFormViewModel';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -27,7 +32,20 @@ vi.mock('@convex-dev/auth/react', () => ({
 vi.mock('convex/react', () => ({
   useQuery: () => undefined,
   useMutation: () => vi.fn(),
+  useAction: () => vi.fn(),
 }));
+
+vi.mock('@finapp/ui/finance', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@finapp/ui/finance')>();
+  return {
+    ...actual,
+    FinappLogo: () => React.createElement('span', { 'aria-hidden': true }),
+  };
+});
+
+import VerifyPage from '@/app/verify/page';
+import ForgotPasswordPage from '@/app/forgot-password/page';
+import TwoFactorPage from '@/app/two-factor/page';
 
 import { ScopePicker } from '@/app/(finance)/settings/developer/shared';
 import { TokensSection } from '@/app/(finance)/settings/developer/TokensSection';
@@ -158,6 +176,254 @@ describe('Field and FormMessage primitives', () => {
       React.createElement(FormMessage, { variant: 'error' }, ''),
     );
     expect(emptyHtml).toMatch(/<p[^>]*role="alert"[^>]*><\/p>/);
+  });
+
+  it('wires SearchField to Field context and preserves standalone compatibility', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        Field,
+        {
+          id: 'search-items',
+          label: 'Search',
+          helperText: 'Filter items',
+          error: 'No match',
+        },
+        React.createElement(SearchField, {
+          value: 'coffee',
+          onChangeText: () => {},
+          'aria-describedby': 'extra-hint',
+        }),
+      ),
+    );
+
+    expect(html).toContain('<label for="search-items" class="finapp-label">Search</label>');
+    expect(html).toContain('class="finapp-search-field is-error"');
+    expect(html).toContain('data-error="true"');
+    expect(html).toContain('id="search-items"');
+    expect(html).toContain('type="search"');
+    expect(html).toContain(
+      'aria-describedby="search-items-description search-items-error extra-hint"',
+    );
+    expect(html).toContain('aria-invalid="true"');
+
+    const standaloneHtml = renderToStaticMarkup(
+      React.createElement(SearchField, { value: '', onChangeText: () => {}, id: 'plain-search' }),
+    );
+    expect(standaloneHtml).toContain('id="plain-search"');
+    expect(standaloneHtml).not.toContain('is-error');
+    expect(standaloneHtml).not.toContain('data-error');
+    expect(standaloneHtml).not.toContain('aria-invalid');
+    expect(standaloneHtml).not.toContain('aria-describedby');
+  });
+});
+
+describe('QuickForm and GroupExpenseFormScreen accessibility', () => {
+  it('links AmountRow input to its InlineError ID via aria-invalid and aria-describedby', () => {
+    const errorHtml = renderToStaticMarkup(
+      React.createElement(AmountRow, {
+        currency: 'USD',
+        value: '',
+        onChangeText: () => {},
+        error: 'Enter an amount.',
+      }),
+    );
+
+    const errorIdMatch = errorHtml.match(/<p id="([^"]+)" role="alert"/);
+    expect(errorIdMatch).not.toBeNull();
+    const errorId = errorIdMatch![1]!;
+    expect(errorHtml).toContain('aria-invalid="true"');
+    expect(errorHtml).toContain(`aria-describedby="${errorId}"`);
+    expect(errorHtml).toContain('Enter an amount.');
+
+    const cleanHtml = renderToStaticMarkup(
+      React.createElement(AmountRow, {
+        currency: 'USD',
+        value: '25',
+        onChangeText: () => {},
+      }),
+    );
+    expect(cleanHtml).not.toContain('aria-invalid');
+    expect(cleanHtml).not.toContain('aria-describedby');
+    expect(cleanHtml).not.toContain('role="alert"');
+  });
+
+  it('supports id on InlineError and describedBy/aria-describedby on FieldChip without aria-invalid on button', () => {
+    const errHtml = renderToStaticMarkup(
+      React.createElement(InlineError, { id: 'custom-err', text: 'Required' }),
+    );
+    expect(errHtml).toContain('id="custom-err"');
+    expect(errHtml).toContain('role="alert"');
+
+    const chipHtml = renderToStaticMarkup(
+      React.createElement(FieldChip, {
+        icon: null,
+        placeholder: 'Account',
+        label: 'Account',
+        invalid: true,
+        describedBy: 'account-err',
+        onPress: () => {},
+      }),
+    );
+    expect(chipHtml).toContain('aria-describedby="account-err"');
+    expect(chipHtml).toContain('data-invalid="true"');
+    expect(chipHtml).not.toContain('aria-invalid');
+  });
+
+  it('links GroupExpenseFormScreen title input and invalid chips to their InlineError IDs', () => {
+    const composer = {
+      amount: '',
+      title: '',
+      merchant: '',
+      note: '',
+      categoryId: '',
+      accountId: '',
+      occurredAt: Date.UTC(2026, 0, 1),
+      method: 'equal' as const,
+      payerIds: ['u1'],
+      payerAmounts: {},
+      participantIds: ['u1'],
+      basis: {},
+      itemize: false,
+      items: [],
+      itemErrors: {},
+      draft: {
+        totalMinor: 1000n,
+        preview: [{ userId: 'u1', amountMinor: 1000n }],
+        allocation: { tone: 'positive' as const, label: 'Balanced' },
+      },
+      payerDraft: {
+        allocation: { tone: 'positive' as const, label: 'Balanced' },
+      },
+      stepErrors: {
+        amount: 'Enter an amount.',
+        details: 'Add a title.',
+        paid: 'Pick who paid.',
+        split: 'Split must match total.',
+      },
+      validation: 'Fix errors.',
+      set: vi.fn(),
+      setMethod: vi.fn(),
+      toggleParticipant: vi.fn(),
+      setAllParticipants: vi.fn(),
+      setBasis: vi.fn(),
+      togglePayer: vi.fn(),
+      setPayerAmount: vi.fn(),
+      setItemize: vi.fn(),
+      setItems: vi.fn(),
+    } as unknown as groupExpenseVm.GroupExpenseFormScreenProps['composer'];
+
+    const props: groupExpenseVm.GroupExpenseFormScreenProps = {
+      signedIn: true,
+      groups: [{ id: 'g1', name: 'Trip', currency: 'USD' }],
+      selectedGroupId: 'g1',
+      currency: 'USD',
+      accounts: [],
+      members: [{ userId: 'u1', name: 'Alice' }],
+      currentUserId: 'u1',
+      composer,
+      onSubmit: vi.fn(),
+      onBack: vi.fn(),
+    };
+
+    const spy = vi
+      .spyOn(groupExpenseVm, 'useGroupExpenseFormViewModel')
+      .mockImplementation((p) => ({
+        ...groupExpenseVm.deriveGroupExpenseFormViewModel(p, {
+          tried: true,
+          extras: { note: false, merchant: false },
+        }),
+        sheet: null,
+        setSheet: vi.fn(),
+        tried: true,
+        toggleExtra: vi.fn(),
+        submit: vi.fn(),
+      }));
+
+    try {
+      const html = renderToStaticMarkup(
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(GroupExpenseFormScreen, props),
+        ),
+      );
+
+      // Title input linked to its InlineError
+      const titleErrMatch = html.match(/<p id="([^"]+)" role="alert"[^>]*>Add a title\.<\/p>/);
+      expect(titleErrMatch).not.toBeNull();
+      const titleErrId = titleErrMatch![1]!;
+      expect(html).toMatch(
+        new RegExp(
+          `<input[^>]*aria-label="Title"[^>]*aria-invalid="true"[^>]*aria-describedby="${titleErrId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`,
+        ),
+      );
+
+      // Account chip linked to No USD account. InlineError
+      const accountErrMatch = html.match(/<p id="([^"]+)" role="alert"[^>]*>No USD account\.<\/p>/);
+      expect(accountErrMatch).not.toBeNull();
+      const accountErrId = accountErrMatch![1]!;
+      expect(html).toMatch(
+        new RegExp(
+          `<button[^>]*aria-label="Account: Account"[^>]*aria-describedby="${accountErrId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`,
+        ),
+      );
+
+      // Paid by and Split chips linked to their shared InlineError
+      const splitErrMatch = html.match(
+        /<p id="([^"]+)" role="alert"[^>]*>Split must match total\.<\/p>/,
+      );
+      expect(splitErrMatch).not.toBeNull();
+      const splitErrId = splitErrMatch![1]!;
+      const escapedSplitErrId = splitErrId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(html).toMatch(
+        new RegExp(
+          `<button[^>]*aria-label="Paid by:[^"]*"[^>]*aria-describedby="${escapedSplitErrId}"`,
+        ),
+      );
+      expect(html).toMatch(
+        new RegExp(
+          `<button[^>]*aria-label="Split:[^"]*"[^>]*aria-describedby="${escapedSplitErrId}"`,
+        ),
+      );
+
+      // Native buttons must never carry aria-invalid
+      const buttons = html.match(/<button\b[^>]*>/g) ?? [];
+      for (const button of buttons) {
+        expect(button).not.toContain('aria-invalid');
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('Auth pages Field accessibility', () => {
+  it('renders verify page with programmatic label for InputOTP and mounted alert without aria-live="polite"', () => {
+    const html = renderToStaticMarkup(React.createElement(VerifyPage));
+    expect(html).toContain('<label for="verify-code" class="finapp-label">Six-digit code</label>');
+    expect(html).toContain('id="verify-code"');
+    expect(html).toContain('id="verify-code-error"');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('aria-live="polite"');
+    // No aria-describedby when error is empty
+    expect(html).not.toContain('aria-describedby="verify-code-error"');
+  });
+
+  it('renders forgot-password page with Field-bound email label and mounted alert without aria-live="polite"', () => {
+    const html = renderToStaticMarkup(React.createElement(ForgotPasswordPage));
+    expect(html).toContain('<label for="email" class="finapp-label">Email</label>');
+    expect(html).toContain('id="email"');
+    expect(html).toContain('id="email-error"');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('aria-live="polite"');
+    expect(html).not.toContain('aria-describedby="email-error"');
+  });
+
+  it('renders two-factor page with mounted FormMessage alert and without aria-live="polite"', () => {
+    const html = renderToStaticMarkup(React.createElement(TwoFactorPage));
+    expect(html).toContain('finapp-form-message--error');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('aria-live="polite"');
   });
 });
 
