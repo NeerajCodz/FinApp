@@ -265,25 +265,42 @@ export function Tabs({
     </div>
   );
 
-  if (!hasInlinePanel) return tablist;
+  if (!hasInlinePanel || tabs.length === 0) return tablist;
 
-  const activeTab = tabs[fallbackIndex];
-  const activeTabId = activeTab ? getTabId(activeTab, fallbackIndex) : `${prefix}-tab-0`;
-  const activePanelId = activeTab
-    ? (getPanelId(activeTab, fallbackIndex) ?? `${prefix}-panel-0`)
-    : `${prefix}-panel-0`;
+  const activeTab = tabs[fallbackIndex]!;
+  const activeTabId = getTabId(activeTab, fallbackIndex);
+  const activePanelId = getPanelId(activeTab, fallbackIndex) ?? `${prefix}-panel-${fallbackIndex}`;
+  const panelContent = renderPanel ? renderPanel(value) : children;
+
+  const panels: Array<{ id: string; labelledBy: string; active: boolean }> = [];
+  const seenPanelIds = new Set<string>();
+  tabs.forEach((tab, index) => {
+    const resolvedPanelId = getPanelId(tab, index) ?? `${prefix}-panel-${index}`;
+    if (seenPanelIds.has(resolvedPanelId)) return;
+    seenPanelIds.add(resolvedPanelId);
+    const active = resolvedPanelId === activePanelId;
+    panels.push({
+      id: resolvedPanelId,
+      labelledBy: active ? activeTabId : getTabId(tab, index),
+      active,
+    });
+  });
 
   return (
     <>
       {tablist}
-      <TabPanel
-        id={activePanelId}
-        labelledBy={activeTabId}
-        className={panelClassName}
-        style={panelStyle}
-      >
-        {renderPanel ? renderPanel(value) : children}
-      </TabPanel>
+      {panels.map((panel) => (
+        <TabPanel
+          key={panel.id}
+          id={panel.id}
+          labelledBy={panel.labelledBy}
+          hidden={!panel.active}
+          className={panel.active ? panelClassName : undefined}
+          style={panel.active ? panelStyle : undefined}
+        >
+          {panel.active ? panelContent : null}
+        </TabPanel>
+      ))}
     </>
   );
 }

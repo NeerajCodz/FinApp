@@ -47,8 +47,100 @@ describe('Tabs and TabPanel ARIA linkage', () => {
     expect(markup).toContain('role="tabpanel"');
     expect(markup).toContain('id="mfa-panel"');
     expect(markup).toContain('aria-labelledby="mfa-tab-email"');
+    expect(markup.match(/role="tabpanel"/g)).toHaveLength(1);
     const tabIndices = Array.from(markup.matchAll(/tabindex="(-?\d+)"/gi), (m) => m[1]);
     expect(tabIndices).toEqual(['-1', '0']);
+  });
+
+  it('mounts hidden TabPanels for inactive tabs in inline renderPanel mode so every aria-controls resolves', () => {
+    const renderedValues: string[] = [];
+    const markup = renderToStaticMarkup(
+      React.createElement(Tabs, {
+        label: 'Account sections',
+        idPrefix: 'acct',
+        value: 'activity',
+        onChange: () => {},
+        panelClassName: 'active-panel',
+        panelStyle: { display: 'flex' },
+        tabs: [
+          { value: 'overview', label: 'Overview' },
+          { value: 'activity', label: 'Activity' },
+          { value: 'settings', label: 'Settings' },
+        ],
+        renderPanel: (activeValue) => {
+          renderedValues.push(activeValue);
+          return React.createElement('p', null, `Panel for ${activeValue}`);
+        },
+      }),
+    );
+
+    expect(renderedValues).toEqual(['activity']);
+
+    const controls = Array.from(markup.matchAll(/aria-controls="([^"]+)"/g), (m) => m[1]);
+    expect(controls).toEqual(['acct-panel-0', 'acct-panel-1', 'acct-panel-2']);
+
+    const panelTags = Array.from(markup.matchAll(/<div[^>]*role="tabpanel"[^>]*>/g), (m) => m[0]);
+    expect(panelTags).toHaveLength(3);
+
+    const panelIds = panelTags.map((tag) => tag.match(/id="([^"]+)"/)?.[1]);
+    expect(panelIds).toEqual(controls);
+
+    expect(panelTags[0]).toContain('aria-labelledby="acct-tab-0"');
+    expect(panelTags[0]).toContain('hidden=""');
+    expect(panelTags[0]).not.toContain('active-panel');
+    expect(panelTags[0]).not.toContain('display:flex');
+
+    expect(panelTags[1]).toContain('aria-labelledby="acct-tab-1"');
+    expect(panelTags[1]).not.toContain('hidden');
+    expect(panelTags[1]).toContain('class="active-panel"');
+
+    expect(panelTags[2]).toContain('aria-labelledby="acct-tab-2"');
+    expect(panelTags[2]).toContain('hidden=""');
+
+    expect(markup).toContain('Panel for activity');
+    expect(markup).not.toContain('Panel for overview');
+    expect(markup).not.toContain('Panel for settings');
+  });
+
+  it('mounts per-tab panelId panels in inline children mode and skips panels when tabs is empty', () => {
+    const markup = renderToStaticMarkup(
+      React.createElement(
+        Tabs,
+        {
+          label: 'Custom panels',
+          idPrefix: 'cust',
+          value: 'first',
+          onChange: () => {},
+          tabs: [
+            { value: 'first', label: 'First', id: 'tab-first', panelId: 'panel-first' },
+            { value: 'second', label: 'Second', id: 'tab-second', panelId: 'panel-second' },
+          ],
+        },
+        React.createElement('span', null, 'First body'),
+      ),
+    );
+
+    const panelTags = Array.from(markup.matchAll(/<div[^>]*role="tabpanel"[^>]*>/g), (m) => m[0]);
+    expect(panelTags).toHaveLength(2);
+    expect(panelTags[0]).toContain('id="panel-first"');
+    expect(panelTags[0]).toContain('aria-labelledby="tab-first"');
+    expect(panelTags[0]).not.toContain('hidden');
+    expect(panelTags[1]).toContain('id="panel-second"');
+    expect(panelTags[1]).toContain('aria-labelledby="tab-second"');
+    expect(panelTags[1]).toContain('hidden=""');
+    expect(markup).toContain('First body');
+
+    const emptyMarkup = renderToStaticMarkup(
+      React.createElement(Tabs, {
+        label: 'Empty',
+        idPrefix: 'empty',
+        value: '',
+        onChange: () => {},
+        tabs: [],
+        renderPanel: () => React.createElement('p', null, 'Should not render'),
+      }),
+    );
+    expect(emptyMarkup).not.toContain('role="tabpanel"');
   });
 
   it('supports standalone TabPanel paired with Tabs', () => {
