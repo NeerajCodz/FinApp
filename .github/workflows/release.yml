@@ -55,7 +55,26 @@ jobs:
         id: guard
         env:
           EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Do not tag or publish a superseded prod commit.
+          latest=$(git ls-remote origin refs/heads/prod | cut -f1)
+          if [ -z "$latest" ]; then
+            echo "::error::Unable to verify the current prod branch."
+            exit 1
+          fi
+          if [ "$TARGET_SHA" != "$latest" ]; then
+            echo "::notice::Skipping superseded commit; release the latest prod instead."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "should_release=true" >> "$GITHUB_OUTPUT"
             exit 0

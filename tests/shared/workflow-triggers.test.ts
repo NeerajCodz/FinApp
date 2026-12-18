@@ -346,6 +346,8 @@ describe('workflow trigger and chaining contracts', () => {
     );
     expect(guardIndex).toBeGreaterThan(0);
     expect(setupIndex).toBeGreaterThan(guardIndex);
+    expect(tagSteps[guardIndex]?.env?.TARGET_SHA).toBe(expectedRefExpr);
+    expect(tagSteps[guardIndex]?.env?.INPUT_VERSION).toBe('${{ inputs.version }}');
 
     for (const step of tagSteps.slice(guardIndex + 1)) {
       expect(
@@ -660,15 +662,24 @@ describe('release.yml guard script behavior without node_modules', () => {
   const guardScript = guardStep?.run ?? '';
 
   function createIsolatedVersionRepo() {
-    const repoDir = createTempDir('finapp-release-guard-');
+    const baseDir = createTempDir('finapp-release-guard-');
+    const originDir = join(baseDir, 'origin.git');
+    const repoDir = join(baseDir, 'work');
+    mkdirSync(originDir, { recursive: true });
     mkdirSync(join(repoDir, 'scripts'), { recursive: true });
     copyFileSync(join(root, 'scripts', 'version.mjs'), join(repoDir, 'scripts', 'version.mjs'));
     copyFileSync(join(root, 'version.json'), join(repoDir, 'version.json'));
     writeFileSync(join(repoDir, 'README.md'), '# FinApp\n', 'utf8');
 
-    runGit(repoDir, ['init', '-b', 'prod']);
+    // Model the default-branch (`main`) + release-branch (`prod`) topology on `origin`.
+    runGit(originDir, ['init', '--bare', '-b', 'main']);
+    runGit(repoDir, ['init', '-b', 'main']);
+    runGit(repoDir, ['remote', 'add', 'origin', originDir]);
     runGit(repoDir, ['add', '.']);
     runGit(repoDir, ['commit', '-m', 'initial release']);
+    runGit(repoDir, ['push', 'origin', 'main']);
+    runGit(repoDir, ['checkout', '-b', 'prod']);
+    runGit(repoDir, ['push', 'origin', 'prod']);
 
     const tags = execFileSync(process.execPath, ['scripts/version.mjs', 'tags'], {
       cwd: repoDir,
@@ -678,10 +689,18 @@ describe('release.yml guard script behavior without node_modules', () => {
       .split(/\s+/)
       .filter(Boolean);
 
-    return { repoDir, tags };
+    return { repoDir, originDir, tags };
   }
 
-  function runGuard(repoDir: string, eventName: 'workflow_run' | 'workflow_dispatch') {
+  function runGuard(
+    repoDir: string,
+    eventName: 'workflow_run' | 'workflow_dispatch',
+    options?: { targetSha?: string; inputVersion?: string; pushProd?: boolean },
+  ) {
+    if (options?.pushProd !== false) {
+      runGit(repoDir, ['push', 'origin', 'prod']);
+    }
+    const targetSha = options?.targetSha ?? runGit(repoDir, ['rev-parse', 'HEAD']);
     const outputFile = join(repoDir, '.github-output');
     writeFileSync(outputFile, '', 'utf8');
 
@@ -691,6 +710,8 @@ describe('release.yml guard script behavior without node_modules', () => {
       env: {
         ...process.env,
         EVENT_NAME: eventName,
+        INPUT_VERSION: options?.inputVersion ?? '',
+        TARGET_SHA: targetSha,
         GITHUB_OUTPUT: outputFile,
       },
     });
@@ -806,6 +827,96 @@ describe('release.yml guard script behavior without node_modules', () => {
     expect(res.status).toBe(0);
     expect(res.output).toBe('should_release=true');
     expect(res.stdout).toContain(`Missing release tag ${tags.at(-1)}`);
+  });
+
+  it('skips a superseded prod release candidate on workflow_run and hands off release to the latest prod SHA', () => {
+    const { repoDir, tags } = createIsolatedVersionRepo();
+    for (const tag of tags) {
+      runGit(repoDir, ['tag', '-a', tag, '-m', tag]);
+    }
+
+    // Commit 1 (release candidate): bumps product version to 9.9.9
+    const versionPath = join(repoDir, 'version.json');
+    const manifest = JSON.parse(readFileSync(versionPath, 'utf8')) as {
+      version: string;
+    };
+    manifest.version = '9.9.9';
+    writeFileSync(versionPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    runGit(repoDir, ['add', 'version.json']);
+    runGit(repoDir, ['commit', '-m', 'chore: release 9.9.9 candidate']);
+    const supersededSha = runGit(repoDir, ['rev-parse', 'HEAD']);
+
+    // Commit 2 (latest prod): follow-up fix that does NOT modify version.json
+    writeFileSync(join(repoDir, 'README.md'), '# FinApp\nHotfix before release\n', 'utf8');
+    runGit(repoDir, ['add', 'README.md']);
+    runGit(repoDir, ['commit', '-m', 'fix: hotfix before 9.9.9 release']);
+    const latestSha = runGit(repoDir, ['rev-parse', 'HEAD']);
+    runGit(repoDir, ['push', 'origin', 'prod']);
+
+    // Simulate default-branch workflow_run checking out superseded candidate SHA (detached HEAD)
+    runGit(repoDir, ['checkout', '--detach', supersededSha]);
+    const supersededRes = runGuard(repoDir, 'workflow_run', {
+      targetSha: supersededSha,
+      pushProd: false,
+    });
+    expect(supersededRes.status).toBe(0);
+    expect(supersededRes.output).toBe('should_release=false');
+    expect(supersededRes.stdout).toContain('Skipping superseded commit');
+
+    // Simulate default-branch workflow_run checking out current prod SHA (detached HEAD)
+    runGit(repoDir, ['checkout', '--detach', latestSha]);
+    const latestRes = runGuard(repoDir, 'workflow_run', {
+      targetSha: latestSha,
+      pushProd: false,
+    });
+    expect(latestRes.status).toBe(0);
+    expect(latestRes.output).toBe('should_release=true');
+    expect(latestRes.stdout).toContain('Missing release tag finapp-v9.9.9');
+  });
+
+  it('skips a superseded workflow_dispatch with blank version, but allows explicit version republish', () => {
+    const { repoDir, tags } = createIsolatedVersionRepo();
+    for (const tag of tags) {
+      runGit(repoDir, ['tag', '-a', tag, '-m', tag]);
+    }
+
+    const firstSha = runGit(repoDir, ['rev-parse', 'HEAD']);
+    writeFileSync(join(repoDir, 'README.md'), '# FinApp\nNewer prod commit\n', 'utf8');
+    runGit(repoDir, ['add', 'README.md']);
+    runGit(repoDir, ['commit', '-m', 'docs: newer prod commit']);
+    runGit(repoDir, ['push', 'origin', 'prod']);
+
+    runGit(repoDir, ['checkout', '--detach', firstSha]);
+
+    const supersededDispatch = runGuard(repoDir, 'workflow_dispatch', {
+      targetSha: firstSha,
+      inputVersion: '',
+      pushProd: false,
+    });
+    expect(supersededDispatch.status).toBe(0);
+    expect(supersededDispatch.output).toBe('should_release=false');
+    expect(supersededDispatch.stdout).toContain('Skipping superseded commit');
+
+    const republishDispatch = runGuard(repoDir, 'workflow_dispatch', {
+      targetSha: firstSha,
+      inputVersion: '1.13.5',
+      pushProd: false,
+    });
+    expect(republishDispatch.status).toBe(0);
+    expect(republishDispatch.output).toBe('should_release=true');
+  });
+
+  it('fails closed when origin/prod cannot be resolved during release guard', () => {
+    const { repoDir } = createIsolatedVersionRepo();
+    const headSha = runGit(repoDir, ['rev-parse', 'HEAD']);
+    runGit(repoDir, ['push', 'origin', ':refs/heads/prod']);
+
+    const res = runGuard(repoDir, 'workflow_run', {
+      targetSha: headSha,
+      pushProd: false,
+    });
+    expect(res.status).toBe(1);
+    expect(res.stdout).toContain('Unable to verify the current prod branch');
   });
 });
 
