@@ -178,6 +178,17 @@ export {
 export { useProfileEditor } from './useProfileEditor';
 export * from './peopleHub';
 export {
+  DEFAULT_QUICK_ACCOUNT_COLOR,
+  DEFAULT_QUICK_ACCOUNT_TYPE,
+  QUICK_ACCOUNT_TYPES,
+  buildQuickAccountCreateWrite,
+  type QuickAccountCreateHandler,
+  type QuickAccountInput,
+  type QuickAccountType,
+  type QuickAccountWrite,
+  type QuickAccountWriteInput,
+} from './quickAccount';
+export {
   DEFAULT_LOCK_TIMEOUT,
   LOCK_TIMEOUT_OPTIONS,
   lockLastActiveKey,

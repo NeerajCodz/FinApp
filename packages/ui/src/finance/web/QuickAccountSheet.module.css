@@ -1,0 +1,124 @@
+.form {
+  display: grid;
+  gap: 16px;
+}
+
+.subtitle {
+  margin: -4px 0 0;
+  color: var(--finapp-foreground-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.currencyPill {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 999px;
+  color: var(--finapp-foreground-muted);
+  background: var(--finapp-surface-subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.label {
+  color: var(--finapp-foreground-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--finapp-border);
+  border-radius: 10px;
+  color: var(--finapp-foreground);
+  background: var(--finapp-surface-subtle);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.input::placeholder {
+  color: var(--finapp-foreground-muted);
+  opacity: 0.7;
+}
+
+.input:focus {
+  border-color: var(--finapp-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--finapp-primary) 28%, transparent);
+}
+
+.input[data-invalid] {
+  border-color: var(--finapp-destructive);
+}
+
+.typeGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.typeTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 68px;
+  padding: 10px 6px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 12px;
+  color: var(--finapp-foreground-muted);
+  background: var(--finapp-surface-subtle);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.typeTile:hover:not(:disabled) {
+  color: var(--finapp-foreground);
+  background: var(--finapp-surface-raised);
+}
+
+.typeTile[data-active] {
+  border-color: var(--finapp-primary);
+  color: var(--finapp-primary);
+  background: color-mix(in srgb, var(--finapp-primary) 12%, transparent);
+}
+
+.typeTile:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.helper {
+  margin: 0;
+  color: var(--finapp-foreground-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.error {
+  margin: 0;
+  color: var(--finapp-destructive);
+  font-size: 13px;
+}

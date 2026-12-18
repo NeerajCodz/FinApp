@@ -19,6 +19,7 @@ export function SettlementEditor({
   maxAmountMinor,
   suggestedMinor,
   disabledReason,
+  blockedAction,
   saving = false,
   error,
   onSave,
@@ -29,6 +30,7 @@ export function SettlementEditor({
   maxAmountMinor: bigint;
   suggestedMinor?: bigint;
   disabledReason?: string;
+  blockedAction?: React.ReactNode;
   saving?: boolean;
   error?: string;
   onSave: (amountMinor: bigint, note?: string) => void;
@@ -66,6 +68,8 @@ export function SettlementEditor({
     : invalidAmount
       ? `Enter a positive amount in ${currency}.`
       : (error ?? disabledReason);
+  const showBlockedAction =
+    !tooMuch && !invalidAmount && !error && Boolean(disabledReason) && Boolean(blockedAction);
   return (
     <form
       style={{ display: 'grid', gap: 16 }}
@@ -123,14 +127,17 @@ export function SettlementEditor({
         </button>
       )}
       {problem && (
-        <p
+        <div
           className={styles.notice}
           data-tone={tooMuch || invalidAmount || error ? 'error' : undefined}
           role={tooMuch || error ? 'alert' : 'status'}
         >
-          <TriangleAlert size={16} />
-          <span>{problem}</span>
-        </p>
+          <TriangleAlert size={16} aria-hidden="true" />
+          <div className={styles.noticeBody}>
+            <span>{problem}</span>
+            {showBlockedAction ? blockedAction : null}
+          </div>
+        </div>
       )}
       <Button
         type="submit"

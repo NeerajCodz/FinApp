@@ -2,7 +2,12 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { GroupExpenseFormScreen, useExpenseComposer } from '@finapp/ui/finance';
+import {
+  buildQuickAccountCreateWrite,
+  GroupExpenseFormScreen,
+  useExpenseComposer,
+  type QuickAccountInput,
+} from '@finapp/ui/finance';
 import { ownerPaidMinor, requiresPayerAccount } from '@finapp/ui/finance/expense-draft';
 import { planExpenseCreate } from '@finapp/ui/finance/expense-outbox';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -114,6 +119,26 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
     setError('');
   }
 
+  async function createAccount(input: QuickAccountInput): Promise<string> {
+    if (!userId || !currency) throw new Error('Choose a group with a currency first.');
+    const write = buildQuickAccountCreateWrite({
+      ownerId: userId,
+      name: input.name,
+      type: input.type,
+      currency,
+    });
+    const id = await commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      write.record,
+      write.payload,
+    );
+    composer.set('accountId', id);
+    setError('');
+    return id;
+  }
+
   async function saveExpense() {
     const totalMinor = composer.draft.totalMinor;
     const payers = composer.payerDraft.payers;
@@ -223,6 +248,7 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
         router.replace(`/transaction/new?${query.toString()}`);
       }}
       onCreateGroup={() => router.push('/groups/new')}
+      onCreateAccount={userId && currency ? createAccount : undefined}
       onSignIn={() => router.push('/sign-in')}
       receiptScan={receiptScanner.card}
       attachments={files.attachments}
