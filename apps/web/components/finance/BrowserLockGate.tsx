@@ -15,6 +15,7 @@ import {
   LockScreen,
   parseLockTimeout,
 } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -197,7 +198,7 @@ export function BrowserLockGate({ children }: { children: React.ReactNode }) {
       refreshPasscodeStatus();
     } catch (cause) {
       refreshPasscodeStatus();
-      setError(cause instanceof Error ? cause.message : 'Passkey verification failed.');
+      setError(describeSyncError(cause, 'Passkey verification failed.'));
     } finally {
       setPending(false);
     }
@@ -221,12 +222,11 @@ export function BrowserLockGate({ children }: { children: React.ReactNode }) {
     } catch (cause) {
       refreshPasscodeStatus();
       setPasscode('');
+      const lockedOut = cause instanceof Error && cause.message === 'PASSCODE_LOCKED_OUT';
       setError(
-        cause instanceof Error && cause.message === 'PASSCODE_LOCKED_OUT'
+        lockedOut
           ? 'Too many failed attempts. Wait 30 seconds, then try again.'
-          : cause instanceof Error
-            ? cause.message
-            : 'Passcode verification failed.',
+          : describeSyncError(cause, 'Passcode verification failed.'),
       );
     } finally {
       setPending(false);
