@@ -548,7 +548,6 @@ export async function applyLocalMutationAndEnqueue(
   if (!entry.clientMutationId) throw new Error('CLIENT_MUTATION_ID_REQUIRED');
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  let deduplicated = false;
   db.withTransactionSync(() => {
     const prior =
       db.getFirstSync<{ localId: string }>(
@@ -561,10 +560,7 @@ export async function applyLocalMutationAndEnqueue(
         userId,
         acknowledgedMutationKey(entry.clientMutationId),
       );
-    if (prior) {
-      deduplicated = true;
-      return;
-    }
+    if (prior) return;
     if (
       db.getFirstSync<{ localId: string }>(
         'SELECT localId FROM outbox WHERE localId = ?',
@@ -655,7 +651,7 @@ export async function applyLocalMutationAndEnqueue(
       entry.createdAt,
     );
   });
-  if (deduplicated) return;
+  // A retry may need to make a prior in-memory write durable and publish its status.
   await persistLocalDatabase();
   notify(userId, [
     type,
