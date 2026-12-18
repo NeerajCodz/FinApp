@@ -260,7 +260,7 @@ function AuthenticatedShell({
             <FinappLogo size={28} variant="admin" decorative />
             Finapp <span>Admin</span>
           </Link>
-          <nav className="admin-nav">
+          <nav className="admin-nav" aria-label="Admin sections">
             {sections.map((section) => (
               <div key={section.section} style={{ display: 'grid', gap: 2 }}>
                 <div className="admin-nav-section">{section.section}</div>

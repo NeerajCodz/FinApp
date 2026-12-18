@@ -384,6 +384,11 @@ form.auth-form {
 .auth-back-link:hover {
   color: #b7ff4a;
 }
+.auth-welcome-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
 .auth-welcome-hero {
   display: grid;
   flex: 1;
