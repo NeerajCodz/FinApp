@@ -250,6 +250,113 @@ export default function PeoplePage() {
     return { incoming, outgoing };
   }
 
+  function renderRequestsSections() {
+    return (
+      <>
+        <SocialSection
+          title="Friend requests"
+          count={
+            isConnected && requests
+              ? requests.incoming.length + requests.outgoing.length
+              : undefined
+          }
+        >
+          {requestsState === 'offline' ? (
+            <OfflineStateNotice
+              description="Connect to the internet to view friend requests."
+              onRetry={retryNow}
+              compact
+            />
+          ) : requestsState === 'loading' ? (
+            <p role="status" className="finance-muted">
+              Loading requests…
+            </p>
+          ) : requestsState === 'ready' && requests ? (
+            <div className="people-card-grid people-card-grid--requests">
+              {requests.incoming.map((row) => (
+                <SocialPersonCard
+                  key={row.requestId}
+                  profile={row.user}
+                  href={profileHref(row.user)}
+                  detail={`Requested ${timeAgo(row.createdAt)}`}
+                  action={relationshipAction(row.user, row, undefined, true)}
+                />
+              ))}
+              {requests.outgoing.map((row) => (
+                <SocialPersonCard
+                  key={row.requestId}
+                  profile={row.user}
+                  href={profileHref(row.user)}
+                  detail={`Sent ${timeAgo(row.createdAt)}`}
+                  action={relationshipAction(row.user, undefined, row, true)}
+                />
+              ))}
+            </div>
+          ) : (
+            <FinanceEmptyState
+              kind="people"
+              title="No friend requests."
+              description="Incoming and sent friend requests will appear here."
+              compact
+            />
+          )}
+        </SocialSection>
+        <SocialSection
+          title="Group invitations"
+          count={isConnected && invitations ? invitations.length : undefined}
+        >
+          {invitationsState === 'offline' ? (
+            <OfflineStateNotice
+              description="Connect to the internet to view group invitations."
+              onRetry={retryNow}
+              compact
+            />
+          ) : invitationsState === 'loading' ? (
+            <p role="status" className="finance-muted">
+              Loading invitations…
+            </p>
+          ) : invitationsState === 'ready' && invitations ? (
+            invitations.map((invite) => (
+              <article className="people-group-invitation" key={invite.id}>
+                <strong>
+                  {invite.groupName} · {invite.currency}
+                </strong>
+                <span>
+                  Invited by {invite.inviter.displayName}
+                  {invite.inviter.username ? ` (@${invite.inviter.username})` : ''}
+                </span>
+                <div className="people-actions-inline">
+                  <Button
+                    size="sm"
+                    disabled={busyId === invite.id || !isConnected}
+                    onPress={() => void respondToGroupInvitation(invite.id, 'accept')}
+                  >
+                    Accept
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId === invite.id || !isConnected}
+                    onPress={() => void respondToGroupInvitation(invite.id, 'decline')}
+                  >
+                    Decline
+                  </Button>
+                </div>
+              </article>
+            ))
+          ) : (
+            <FinanceEmptyState
+              kind="invitation"
+              title="No group invitations."
+              description="Group invitations will appear here when someone invites you."
+              compact
+            />
+          )}
+        </SocialSection>
+      </>
+    );
+  }
+
   if (!userId)
     return (
       <div className="finance-page finance-page--medium">
@@ -511,6 +618,8 @@ export default function PeoplePage() {
             </SocialSection>
           ) : null}
 
+          {filter === 'requests' ? renderRequestsSections() : null}
+
           {filter === 'all' || filter === 'messages' ? (
             <SocialSection
               title="Recent conversations"
@@ -682,106 +791,7 @@ export default function PeoplePage() {
             {actionError}
           </p>
         )}
-        <SocialSection
-          title="Friend requests"
-          count={
-            isConnected && requests
-              ? requests.incoming.length + requests.outgoing.length
-              : undefined
-          }
-        >
-          {requestsState === 'offline' ? (
-            <OfflineStateNotice
-              description="Connect to the internet to view friend requests."
-              onRetry={retryNow}
-              compact
-            />
-          ) : requestsState === 'loading' ? (
-            <p role="status" className="finance-muted">
-              Loading requests…
-            </p>
-          ) : requestsState === 'ready' && requests ? (
-            <div className="people-card-grid people-card-grid--requests">
-              {requests.incoming.map((row) => (
-                <SocialPersonCard
-                  key={row.requestId}
-                  profile={row.user}
-                  href={profileHref(row.user)}
-                  detail={`Requested ${timeAgo(row.createdAt)}`}
-                  action={relationshipAction(row.user, row, undefined, true)}
-                />
-              ))}
-              {requests.outgoing.map((row) => (
-                <SocialPersonCard
-                  key={row.requestId}
-                  profile={row.user}
-                  href={profileHref(row.user)}
-                  detail={`Sent ${timeAgo(row.createdAt)}`}
-                  action={relationshipAction(row.user, undefined, row, true)}
-                />
-              ))}
-            </div>
-          ) : (
-            <FinanceEmptyState
-              kind="people"
-              title="No friend requests."
-              description="Incoming and sent friend requests will appear here."
-              compact
-            />
-          )}
-        </SocialSection>
-        <SocialSection
-          title="Group invitations"
-          count={isConnected && invitations ? invitations.length : undefined}
-        >
-          {invitationsState === 'offline' ? (
-            <OfflineStateNotice
-              description="Connect to the internet to view group invitations."
-              onRetry={retryNow}
-              compact
-            />
-          ) : invitationsState === 'loading' ? (
-            <p role="status" className="finance-muted">
-              Loading invitations…
-            </p>
-          ) : invitationsState === 'ready' && invitations ? (
-            invitations.map((invite) => (
-              <article className="people-group-invitation" key={invite.id}>
-                <strong>
-                  {invite.groupName} · {invite.currency}
-                </strong>
-                <span>
-                  Invited by {invite.inviter.displayName}
-                  {invite.inviter.username ? ` (@${invite.inviter.username})` : ''}
-                </span>
-                <div className="people-actions-inline">
-                  <Button
-                    size="sm"
-                    disabled={busyId === invite.id || !isConnected}
-                    onPress={() => void respondToGroupInvitation(invite.id, 'accept')}
-                  >
-                    Accept
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === invite.id || !isConnected}
-                    onPress={() => void respondToGroupInvitation(invite.id, 'decline')}
-                  >
-                    Decline
-                  </Button>
-                </div>
-              </article>
-            ))
-          ) : (
-            <FinanceEmptyState
-              kind="invitation"
-              title="No group invitations."
-              description="Group invitations will appear here when someone invites you."
-              compact
-            />
-          )}
-        </SocialSection>
+        {renderRequestsSections()}
       </Dialog>
     </div>
   );
