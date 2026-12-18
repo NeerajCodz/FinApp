@@ -314,7 +314,7 @@ describe('people hub', () => {
     });
   });
 
-  it('counts unread totals accurately across multi-batch DMs, groups, legacy receipts, expired messages, deleted peers, and stale updatedAt', async () => {
+  it('counts unread totals accurately across multi-batch DMs, groups, legacy receipts, expired messages, and deleted peers', async () => {
     const { t, ids, me } = await seed();
     let expectedUnread = 2; // Seeded unread messages from Anna
     await t.run(async (ctx) => {
@@ -331,8 +331,7 @@ describe('people hub', () => {
           userLowId: userLowId!,
           userHighId: userHighId!,
           createdAt: now - 10_000,
-          // Deliberately stale updatedAt on index 0 to simulate AI mention replies
-          updatedAt: index === 0 ? now - 5_000 : now - index,
+          updatedAt: now - index,
         });
 
         const oldMsgId = await ctx.db.insert('directMessages', {
@@ -767,6 +766,336 @@ describe('people hub', () => {
     const elapsedMs = performance.now() - start;
     expect(result).toEqual({ count: 200, capped: false });
     expect(elapsedMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('prefilters read DMs and groups while still checking unset lastChatMessageAt and legacy receipts', async () => {
+    const { t, ids, me } = await seed();
+    const anna = t.withIdentity({ subject: `${ids.annaId}|session` });
+    const fixture = await t.run(async (ctx) => {
+      const now = Date.now();
+      // Mark seeded Anna conversation as read via pointer
+      await ctx.db.insert('chatReadPointers', {
+        scopeType: 'direct',
+        scopeId: ids.conversationId,
+        userId: ids.meId,
+        lastReadAt: now + 10,
+        updatedAt: now + 10,
+      });
+
+      // Read group with lastChatMessageAt <= lastReadAt (prefiltered out)
+      const readGroupId = await ctx.db.insert('groups', {
+        ownerId: ids.meId,
+        name: 'Read Group',
+        currency: 'USD',
+        lastChatMessageAt: now - 5_000,
+        createdAt: now - 10_000,
+        updatedAt: now - 5_000,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId: readGroupId,
+        userId: ids.meId,
+        role: 'owner',
+        joinedAt: now - 10_000,
+      });
+      await ctx.db.insert('chatReadPointers', {
+        scopeType: 'group',
+        scopeId: readGroupId,
+        userId: ids.meId,
+        lastReadAt: now - 1_000,
+        updatedAt: now - 1_000,
+      });
+      await ctx.db.insert('groupMessages', {
+        groupId: readGroupId,
+        senderId: ids.annaId,
+        kind: 'text',
+        text: 'already read',
+        createdAt: now - 5_000,
+      });
+
+      // Legacy group with unset lastChatMessageAt (must NOT be prefiltered out)
+      const legacyTimestampGroupId = await ctx.db.insert('groups', {
+        ownerId: ids.meId,
+        name: 'Legacy Group',
+        currency: 'USD',
+        createdAt: now - 10_000,
+        updatedAt: now - 5_000,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId: legacyTimestampGroupId,
+        userId: ids.meId,
+        role: 'owner',
+        joinedAt: now - 10_000,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId: legacyTimestampGroupId,
+        userId: ids.annaId,
+        role: 'member',
+        joinedAt: now - 10_000,
+      });
+      await ctx.db.insert('chatReadPointers', {
+        scopeType: 'group',
+        scopeId: legacyTimestampGroupId,
+        userId: ids.meId,
+        lastReadAt: now - 2_000,
+        updatedAt: now - 2_000,
+      });
+      await ctx.db.insert('groupMessages', {
+        groupId: legacyTimestampGroupId,
+        senderId: ids.annaId,
+        kind: 'text',
+        text: 'unread in legacy group',
+        createdAt: now - 1_000,
+      });
+
+      // Legacy groupMessageReads fallback without chatReadPointers row
+      const legacyReceiptGroupId = await ctx.db.insert('groups', {
+        ownerId: ids.meId,
+        name: 'Legacy Receipt Group',
+        currency: 'USD',
+        lastChatMessageAt: now - 500,
+        createdAt: now - 10_000,
+        updatedAt: now - 500,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId: legacyReceiptGroupId,
+        userId: ids.meId,
+        role: 'owner',
+        joinedAt: now - 10_000,
+      });
+      const oldGroupMsg = await ctx.db.insert('groupMessages', {
+        groupId: legacyReceiptGroupId,
+        senderId: ids.annaId,
+        kind: 'text',
+        text: 'seen via legacy receipt',
+        createdAt: now - 2_000,
+      });
+      await ctx.db.insert('groupMessageReads', {
+        messageId: oldGroupMsg,
+        groupId: legacyReceiptGroupId,
+        userId: ids.meId,
+        seenAt: now - 1_500,
+      });
+      await ctx.db.insert('groupMessages', {
+        groupId: legacyReceiptGroupId,
+        senderId: ids.annaId,
+        kind: 'text',
+        text: 'unread after legacy receipt',
+        createdAt: now - 500,
+      });
+
+      // Group whose only unread message has already expired (must count 0)
+      const expiredGroupId = await ctx.db.insert('groups', {
+        ownerId: ids.meId,
+        name: 'Expired Group',
+        currency: 'USD',
+        lastChatMessageAt: now - 500,
+        createdAt: now - 10_000,
+        updatedAt: now - 500,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId: expiredGroupId,
+        userId: ids.meId,
+        role: 'owner',
+        joinedAt: now - 10_000,
+      });
+      await ctx.db.insert('chatReadPointers', {
+        scopeType: 'group',
+        scopeId: expiredGroupId,
+        userId: ids.meId,
+        lastReadAt: now - 2_000,
+        updatedAt: now - 2_000,
+      });
+      await ctx.db.insert('groupMessages', {
+        groupId: expiredGroupId,
+        senderId: ids.annaId,
+        kind: 'text',
+        text: 'expired',
+        createdAt: now - 500,
+        expiresAt: now - 100,
+      });
+
+      return { legacyTimestampGroupId };
+    });
+
+    // 1 unread from legacyTimestampGroup + 1 unread from legacyReceiptGroup = 2
+    expect(await me.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: 2,
+      capped: false,
+    });
+    const annaRow = (await me.query(api.social.queries.peopleHub, {})).people.find(
+      (person) => person.id === ids.annaId,
+    );
+    expect(annaRow).toMatchObject({ unreadCount: 0, unreadCapped: false });
+
+    // Sending a group chat message patches groups.lastChatMessageAt and increments unread for others
+    await anna.mutation(api.groups.mutations.sendChatText, {
+      groupId: fixture.legacyTimestampGroupId,
+      text: 'fresh group message',
+    });
+    const updatedGroup = await t.run((ctx) => ctx.db.get(fixture.legacyTimestampGroupId));
+    expect(updatedGroup?.lastChatMessageAt).toBeTypeOf('number');
+    expect(await me.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: 3,
+      capped: false,
+    });
+  });
+
+  it('patches conversation and group timestamps on @finai mention replies so replyAt = createdAt + 1 is detected as unread', async () => {
+    const { t, ids, me } = await seed();
+    const anna = t.withIdentity({ subject: `${ids.annaId}|session` });
+    const groupId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const id = await ctx.db.insert('groups', {
+        ownerId: ids.meId,
+        name: 'FinAI Group',
+        currency: 'USD',
+        createdAt: now - 10_000,
+        updatedAt: now - 10_000,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId: id,
+        userId: ids.meId,
+        role: 'owner',
+        joinedAt: now - 10_000,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId: id,
+        userId: ids.annaId,
+        role: 'member',
+        joinedAt: now - 10_000,
+      });
+      return id;
+    });
+
+    const dmPromptId = await anna.mutation(api.directMessages.mutations.sendText, {
+      conversationId: ids.conversationId,
+      text: 'Hey @finai what is our balance?',
+    });
+    const groupPromptId = await anna.mutation(api.groups.mutations.sendChatText, {
+      groupId,
+      text: 'Hey @finai summarize this group',
+    });
+
+    const state = await t.run(async (ctx) => {
+      const dmPrompt = await ctx.db.get(dmPromptId);
+      const groupPrompt = await ctx.db.get(groupPromptId);
+      const conv = await ctx.db.get(ids.conversationId);
+      const group = await ctx.db.get(groupId);
+      // Set me's read pointers exactly to the prompt createdAt (1ms before replyAt = createdAt + 1)
+      await ctx.db.insert('chatReadPointers', {
+        scopeType: 'direct',
+        scopeId: ids.conversationId,
+        userId: ids.meId,
+        lastReadAt: dmPrompt!.createdAt,
+        updatedAt: dmPrompt!.createdAt,
+      });
+      await ctx.db.insert('chatReadPointers', {
+        scopeType: 'group',
+        scopeId: groupId,
+        userId: ids.meId,
+        lastReadAt: groupPrompt!.createdAt,
+        updatedAt: groupPrompt!.createdAt,
+      });
+      return {
+        dmPromptCreatedAt: dmPrompt!.createdAt,
+        groupPromptCreatedAt: groupPrompt!.createdAt,
+        convUpdatedAt: conv!.updatedAt,
+        groupLastChatMessageAt: group!.lastChatMessageAt,
+      };
+    });
+
+    expect(state.convUpdatedAt).toBeGreaterThanOrEqual(state.dmPromptCreatedAt + 1);
+    expect(state.groupLastChatMessageAt).toBeGreaterThanOrEqual(state.groupPromptCreatedAt + 1);
+
+    const hub = await me.query(api.social.queries.peopleHub, {});
+    const annaRow = hub.people.find((person) => person.id === ids.annaId);
+    expect(annaRow?.unreadCount).toBe(1);
+    // 1 unread AI reply in DM + 1 unread AI reply in group = 2
+    expect(await me.query(api.social.queries.peopleHubUnreadTotal, {})).toEqual({
+      count: 2,
+      capped: false,
+    });
+  });
+
+  it('refills peopleHub to 60 active contacts when top-ranked peers are soft-deleted', async () => {
+    const t = convexTest(schema, modules);
+    const meId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const userId = await ctx.db.insert('users', {
+        email: 'refill-me@example.com',
+        name: 'Refill Me',
+      });
+
+      // 5 soft-deleted peers with the highest unread timestamps
+      for (let index = 0; index < 5; index += 1) {
+        const deletedPeerId = await ctx.db.insert('users', {
+          email: `deleted-${index}@example.com`,
+          displayName: `Deleted ${index}`,
+          deletedAt: now - 10,
+        });
+        const [userLowId, userHighId] = [userId, deletedPeerId].sort();
+        const convId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          updatedAt: now + 1_000 - index,
+        });
+        await ctx.db.insert('directMessages', {
+          conversationId: convId,
+          senderId: deletedPeerId,
+          kind: 'text',
+          text: 'from deleted peer',
+          createdAt: now + 1_000 - index,
+        });
+      }
+
+      // 65 active peers (first 3 unread, remaining 62 read)
+      for (let index = 0; index < 65; index += 1) {
+        const peerId = await ctx.db.insert('users', {
+          email: `active-${index}@example.com`,
+          displayName: `Active ${String(index).padStart(2, '0')}`,
+        });
+        const [userLowId, userHighId] = [userId, peerId].sort();
+        const updatedAt = now - index * 10;
+        const convId = await ctx.db.insert('directConversations', {
+          userLowId: userLowId!,
+          userHighId: userHighId!,
+          createdAt: now - 10_000,
+          updatedAt,
+        });
+        if (index < 3) {
+          await ctx.db.insert('directMessages', {
+            conversationId: convId,
+            senderId: peerId,
+            kind: 'text',
+            text: `unread ${index}`,
+            createdAt: updatedAt,
+          });
+        } else {
+          await ctx.db.insert('chatReadPointers', {
+            scopeType: 'direct',
+            scopeId: convId,
+            userId,
+            lastReadAt: updatedAt,
+            updatedAt,
+          });
+        }
+      }
+      return userId;
+    });
+
+    const me = t.withIdentity({ subject: `${meId}|session` });
+    const result = await me.query(api.social.queries.peopleHub, {});
+    expect(result.people).toHaveLength(60);
+    expect(result.truncated).toBe(true);
+    expect(result.people.every((person) => !person.displayName.startsWith('Deleted'))).toBe(true);
+    expect(result.people.slice(0, 3).map((person) => person.displayName)).toEqual([
+      'Active 00',
+      'Active 01',
+      'Active 02',
+    ]);
+    expect(result.people.slice(0, 3).every((person) => person.unreadCount === 1)).toBe(true);
+    expect(result.people[59]?.displayName).toBe('Active 59');
   });
 
   it('builds 30-day person analytics only for connected people', async () => {

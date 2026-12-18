@@ -320,6 +320,7 @@ export default defineSchema({
     startAt: optionalTime,
     endAt: optionalTime,
     messageRetentionMs: optionalTime,
+    lastChatMessageAt: optionalTime,
     /** Materialized group balance state; absent on unbackfilled groups until migrated. */
     balancesStatus: v.optional(v.union(v.literal('ready'), v.literal('incomplete'))),
     archivedAt: optionalTime,
@@ -633,7 +634,8 @@ export default defineSchema({
     updatedAt: timestamp,
   })
     .index('by_scope_user', ['scopeType', 'scopeId', 'userId'])
-    .index('by_scope', ['scopeType', 'scopeId']),
+    .index('by_scope', ['scopeType', 'scopeId'])
+    .index('by_user', ['userId']),
   expensePayers: defineTable({
     transactionId: v.id('transactions'),
     userId: v.id('users'),
