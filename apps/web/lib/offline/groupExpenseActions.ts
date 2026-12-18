@@ -6,7 +6,7 @@ import {
   type GroupExpenseUpdateRequest,
   type GroupWriteResult,
 } from '@finapp/ui/finance/group-expense-actions';
-import { commitLocalWrite, getMappedCloudId, listOutbox, readLocal } from './repository';
+import { commitLocalWrite, getMappedCloudId, listActiveOutbox, readLocal } from './repository';
 
 export type { GroupExpenseUpdateRequest, GroupWriteResult };
 
@@ -16,7 +16,7 @@ type Context = GroupExpenseActionContext & {
 
 const actions = createGroupExpenseActions<Context>({
   getMappedCloudId,
-  listOutbox,
+  listOutbox: listActiveOutbox,
   readLocal,
   commitLocalWrite,
   randomUUID: () => crypto.randomUUID(),
