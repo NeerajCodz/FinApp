@@ -34,10 +34,11 @@ async function authorization(
     }),
   );
   const owner = t.withIdentity({ subject, email: `${subject}@example.com`, name: subject });
-  const registration = await t.mutation(api.mcpOAuth.registerClient, {
+  const registration = await t.mutation(internal.mcpOAuth.registerClient, {
     clientName: 'OAuth regression client',
     redirectUris: [redirectUri],
     tokenEndpointAuthMethod,
+    callerKey: 'test-oauth-caller',
   });
   const codeArgs = {
     clientId: registration.client_id,
