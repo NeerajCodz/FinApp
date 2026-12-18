@@ -54,6 +54,7 @@ import { pullStart, revisionCursor } from '@/local/sync/pull';
 import { refreshAccountSnapshots, repairAccountSnapshots } from '@/local/sync/accounts';
 import { transactionRelatedRecords } from '@/local/sync/transaction-page';
 import { nextPushReadRetryDelay, retryPushRead } from '@/local/push-read-retry';
+import { createSyncStatusRefreshCoalescer } from '@finapp/ui/finance/sync-refresh-coalescer';
 import {
   deleteGroupExpense,
   removeSettlement,
@@ -617,30 +618,35 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let active = true;
-    const refresh = () => {
-      void Promise.all([
+    const refresh = () =>
+      Promise.all([
         getLocalSyncStatus(userId),
         getSyncWindow(userId),
         listOutbox(userId),
-        readConflicts(userId),
-      ]).then(([nextStatus, nextWindow, entries, conflictRecords]) => {
-        if (active) {
-          setStatusUserId(userId);
-          setStatus(nextStatus);
-          setSyncWindowState(nextWindow);
-          setFailedEntries(entries.filter((entry) => entry.status === 'failed'));
-          setConflicts(conflictRecords.filter((conflict) => conflict.resolvedAt === null));
-          const retryTimes = entries
-            .filter((entry) => entry.status === 'pending' && entry.nextRetryAt !== undefined)
-            .map((entry) => entry.nextRetryAt as number);
-          setNextRetryAt(retryTimes.length > 0 ? Math.min(...retryTimes) : null);
-        }
-      });
-    };
-    const unsubscribe = subscribeLocalData(userId, refresh, ['syncStatus']);
-    refresh();
+        readConflicts(userId, { includeResolved: false }),
+      ])
+        .then(([nextStatus, nextWindow, entries, conflictRecords]) => {
+          if (active) {
+            setStatusUserId(userId);
+            setStatus(nextStatus);
+            setSyncWindowState(nextWindow);
+            setFailedEntries(entries.filter((entry) => entry.status === 'failed'));
+            setConflicts(conflictRecords.filter((conflict) => conflict.resolvedAt === null));
+            const retryTimes = entries
+              .filter((entry) => entry.status === 'pending' && entry.nextRetryAt !== undefined)
+              .map((entry) => entry.nextRetryAt as number);
+            setNextRetryAt(retryTimes.length > 0 ? Math.min(...retryTimes) : null);
+          }
+        })
+        .catch((error: unknown) => {
+          console.warn('[sync] local status refresh failed', error);
+        });
+    const coalescer = createSyncStatusRefreshCoalescer(refresh);
+    coalescer.runNow();
+    const unsubscribe = subscribeLocalData(userId, coalescer.schedule, ['syncStatus']);
     return () => {
       active = false;
+      coalescer.dispose();
       unsubscribe();
     };
   }, [userId]);
@@ -992,7 +998,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
           } catch {
             /* Fall back to local snapshot if pulling latest cloud record fails. */
           }
-          const openConflicts = (await readConflicts(userId)).filter(
+          const openConflicts = (await readConflicts(userId, { includeResolved: false })).filter(
             (conflict) => conflict.resolvedAt === null,
           );
           const matched = openConflicts.find(
