@@ -572,6 +572,161 @@ describe('webhooks', () => {
     expect(endpoint.json.data).toMatchObject({ enabled: false, disabledReason: 'endpoint_gone' });
   });
 
+  it('delivers already-scheduled retries queued under the legacy publicApi/webhooks:deliver action path', async () => {
+    const { t, userId, pat, call } = await setup();
+    const { token } = await pat(ALL);
+    const created = await call(token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/legacy-retry',
+      events: ['transaction.created'],
+    });
+    expect(created.status).toBe(201);
+    const endpointId = created.json.data.id as never;
+    const secret: string = created.json.data.secret;
+
+    const now = Date.now();
+    const payload = JSON.stringify({
+      id: 'evt_legacy_retry',
+      type: 'transaction.created',
+      apiVersion: 'v1',
+      createdAt: now,
+      data: { id: 'tx_1' },
+    });
+
+    // Simulate a retry delivery already queued in Convex's scheduler referencing the legacy
+    // `publicApi/webhooks:deliver` path before this deployment.
+    await t.run(async (ctx) => {
+      const eventId = await ctx.db.insert('webhookEvents', {
+        userId,
+        type: 'transaction.created',
+        payload,
+        createdAt: now,
+      });
+      const deliveryId = await ctx.db.insert('webhookDeliveries', {
+        endpointId,
+        eventId,
+        userId,
+        eventType: 'transaction.created',
+        attempt: 2,
+        status: 'pending',
+        createdAt: now + 1_000,
+        updatedAt: now,
+      });
+      await ctx.scheduler.runAfter(1_000, internal.publicApi.webhooks.deliver, { deliveryId });
+    });
+
+    let attemptIndex = 0;
+    const attempts: { attempt: string | undefined; signature: string | undefined; body: string }[] =
+      [];
+    mockDnsLookup([{ address: '93.184.216.34', family: 4 }]);
+    vi.spyOn(https, 'request').mockImplementation(((
+      urlOrOpts: string | URL | https.RequestOptions,
+      optionsOrCb?: https.RequestOptions | ((res: IncomingMessage) => void),
+      maybeCb?: (res: IncomingMessage) => void,
+    ) => {
+      const opts = (
+        typeof optionsOrCb === 'function' ? {} : (optionsOrCb ?? {})
+      ) as https.RequestOptions;
+      const cb = (typeof optionsOrCb === 'function' ? optionsOrCb : maybeCb) as
+        ((res: IncomingMessage) => void) | undefined;
+      const target = typeof urlOrOpts === 'string' ? new URL(urlOrOpts) : (urlOrOpts as URL);
+      const req = new EventEmitter() as ClientRequest;
+      let body = '';
+      req.end = ((chunk?: unknown) => {
+        if (chunk !== undefined && typeof chunk !== 'function') body += String(chunk);
+        const finish = () => {
+          const headers = (opts.headers ?? {}) as Record<string, string>;
+          attempts.push({
+            attempt: headers['FinApp-Delivery-Attempt'],
+            signature: headers['FinApp-Signature'],
+            body,
+          });
+          // First retry attempt (attempt 2 via legacy path) returns 500; subsequent attempt 3
+          // scheduled via webhookDeliveryNode.deliver returns 204.
+          const status = attemptIndex === 0 ? 500 : 204;
+          attemptIndex += 1;
+          cb?.({ statusCode: status, destroy: vi.fn() } as unknown as IncomingMessage);
+        };
+        if (typeof opts.lookup === 'function') {
+          opts.lookup(target.hostname, { all: true }, (err) => {
+            if (err) {
+              req.emit('error', err);
+              return;
+            }
+            finish();
+          });
+        } else {
+          finish();
+        }
+        return req;
+      }) as ClientRequest['end'];
+      return req;
+    }) as typeof https.request);
+
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+    expect(attempts).toHaveLength(2);
+    expect(attempts.map((entry) => entry.attempt)).toEqual(['2', '3']);
+    const [timestamp, signature] = attempts[0]!.signature!.split(',');
+    const t0 = timestamp!.slice(2);
+    expect(signature).toBe(
+      `v1=${createHmac('sha256', secret).update(`${t0}.${attempts[0]!.body}`).digest('hex')}`,
+    );
+
+    const log = await call(token, 'GET', `/webhooks/${created.json.data.id}/deliveries`);
+    expect(log.json.data).toHaveLength(2);
+    expect(log.json.data[0]).toMatchObject({
+      attempt: 3,
+      status: 'succeeded',
+      responseStatus: 204,
+    });
+    expect(log.json.data[1]).toMatchObject({
+      attempt: 2,
+      status: 'retrying',
+      responseStatus: 500,
+    });
+
+    // Also verify an already-scheduled retry targeting a private IP via DNS is still blocked.
+    vi.restoreAllMocks();
+    const blockedRequests = vi.fn();
+    mockWebhookHttps(204, blockedRequests, [{ address: '127.0.0.1', family: 4 }]);
+    const blockedNow = Date.now();
+    await t.run(async (ctx) => {
+      const eventId = await ctx.db.insert('webhookEvents', {
+        userId,
+        type: 'transaction.created',
+        payload,
+        createdAt: blockedNow,
+      });
+      const deliveryId = await ctx.db.insert('webhookDeliveries', {
+        endpointId,
+        eventId,
+        userId,
+        eventType: 'transaction.created',
+        attempt: 2,
+        status: 'pending',
+        createdAt: blockedNow + 1_000,
+        updatedAt: blockedNow,
+      });
+      await ctx.scheduler.runAfter(1_000, internal.publicApi.webhooks.deliver, { deliveryId });
+    });
+
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+    expect(blockedRequests).not.toHaveBeenCalled();
+    const logAfterBlock = await call(token, 'GET', `/webhooks/${created.json.data.id}/deliveries`);
+    expect(logAfterBlock.json.data[0]).toMatchObject({
+      attempt: 2,
+      status: 'failed',
+      errorCode: 'blocked_url',
+    });
+    expect(logAfterBlock.json.data[0].responseStatus).toBeUndefined();
+    const endpointAfterBlock = await call(token, 'GET', `/webhooks/${created.json.data.id}`);
+    expect(endpointAfterBlock.json.data).toMatchObject({
+      enabled: false,
+      disabledReason: 'blocked_url',
+    });
+  });
+
   it('rejects arbitrary high-port webhook URLs at registration and never issues outbound delivery', async () => {
     const { user, pat, call } = await setup();
     const { token } = await pat(ALL);

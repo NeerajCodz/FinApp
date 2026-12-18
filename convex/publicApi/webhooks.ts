@@ -4,6 +4,7 @@
  */
 import { ConvexError, v } from 'convex/values';
 import {
+  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -468,6 +469,17 @@ export const recordDelivery = internalMutation({
         appId: endpoint.appId,
         label: new URL(endpoint.url).host,
       });
+  },
+});
+
+/**
+ * Compatibility shim for webhook deliveries and retries already scheduled under
+ * `publicApi/webhooks:deliver` prior to moving outbound delivery into the Node action runtime.
+ */
+export const deliver = internalAction({
+  args: { deliveryId: v.id('webhookDeliveries') },
+  handler: async (ctx, { deliveryId }) => {
+    await ctx.runAction(internal.publicApi.webhookDeliveryNode.deliver, { deliveryId });
   },
 });
 
