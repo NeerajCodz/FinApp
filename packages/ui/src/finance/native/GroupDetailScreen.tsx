@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { ScrollView, View } from 'react-native';
 import { Pressable } from '../../native/Pressable';
 import {
@@ -22,9 +22,15 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatMinor } from '@convex/shared/money';
 import { layoutTokens, space } from '../../tokens';
-import { simplifyDebts } from '@convex/splits/domain';
 import type { BalanceMap, TimelineJoin } from '../groupSettle';
 import type { GroupChatItem } from './GroupChatScreen';
+import {
+  useGroupDetailViewModel,
+  type GroupDetailActivity,
+  type GroupDetailFormerMember,
+  type GroupDetailMember,
+  type GroupDetailSettlement,
+} from '../useGroupDetailViewModel';
 import { GroupAvatar, GroupTile, type GroupMetadata } from './GroupPrimitives';
 import {
   GroupExpenseTimeline,
@@ -36,44 +42,14 @@ import {
   SettleCard,
   SettlementHistoryRow,
   SuggestedTransfers,
-  type SettlePerson,
 } from './GroupSettleParts';
 
-export type GroupDetailMember = {
-  id: string;
-  name: string;
-  username?: string;
-  avatarId?: string;
-  avatarUrl?: string | null;
-  role?: string;
-  joinedAt?: number;
-};
-export type GroupDetailFormerMember = {
-  id: string;
-  name: string;
-  avatarId?: string;
-  leftAt: number;
-};
-export type GroupDetailActivity = {
-  id: string;
-  title: string;
-  amountMinor: bigint;
-  currency: string;
-  date: string;
-  occurredAt?: number;
-  category?: string;
-  account?: string;
-  icon?: string;
-  color?: string;
-};
-export type GroupDetailSettlement = {
-  id: string;
-  description: string;
-  amountMinor: bigint;
-  currency: string;
-  date?: string;
-  note?: string;
-};
+export type {
+  GroupDetailActivity,
+  GroupDetailFormerMember,
+  GroupDetailMember,
+  GroupDetailSettlement,
+} from '../useGroupDetailViewModel';
 export type GroupChatPreview = {
   items: readonly GroupChatItem[];
   loading: boolean;
@@ -130,54 +106,22 @@ export type GroupDetailScreenProps = {
 export function GroupDetailScreen(p: GroupDetailScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const ready = p.balanceStatus === 'ready' && !p.balanceError;
-  const people: SettlePerson[] = useMemo(
-    () => [
-      ...p.members.map((member) => ({
-        id: member.id,
-        name: member.name,
-        avatarUrl: member.avatarUrl,
-        avatarId: member.avatarId,
-      })),
-      ...(p.formerMembers ?? [])
-        .filter((former) => !p.members.some((member) => member.id === former.id))
-        .map((former) => ({ ...former })),
-    ],
-    [p.formerMembers, p.members],
-  );
-  const transfers = useMemo(() => (p.balances ? simplifyDebts(p.balances) : []), [p.balances]);
-  const allSettled =
-    ready && !!p.balances && Object.values(p.balances).every((value) => value === 0n);
-  const insights = useMemo(() => {
-    const totals = new Map<string, bigint>();
-    const categories = new Map<
-      string,
-      { category: string; currency: string; amount: bigint; icon?: string; color?: string }
-    >();
-    for (const item of p.activities) {
-      const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
-      const category = item.category ?? 'Uncategorized';
-      const key = `${item.currency}:${category}`;
-      totals.set(item.currency, (totals.get(item.currency) ?? 0n) + amount);
-      const previous = categories.get(key);
-      if (previous) previous.amount += amount;
-      else
-        categories.set(key, {
-          category,
-          currency: item.currency,
-          amount,
-          icon: item.icon,
-          color: item.color,
-        });
-    }
-    return Array.from(categories.values()).map((category) => ({
-      ...category,
-      percentage: totals.get(category.currency)
-        ? Number((category.amount * 100n) / totals.get(category.currency)!)
-        : 0,
-    }));
-  }, [p.activities]);
-  const pending = p.balanceStatus === 'loading' ? 'Loading…' : '—';
+  const {
+    ready,
+    pendingLabel: pending,
+    people,
+    transfers,
+    allSettled,
+    insights,
+  } = useGroupDetailViewModel({
+    balanceStatus: p.balanceStatus,
+    balanceError: p.balanceError,
+    balances: p.balances,
+    members: p.members,
+    formerMembers: p.formerMembers,
+    activities: p.activities,
+    groupCurrency: p.group?.currency,
+  });
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}

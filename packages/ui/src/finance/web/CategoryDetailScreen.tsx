@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { ArrowLeft, CalendarDays, Clock3, ReceiptText, TrendingUp } from 'lucide-react';
 import { Button, Empty, Input, Label, Sheet, Typography, useTheme } from '@finapp/ui/web';
 import { formatMinor } from '../money';
@@ -12,102 +12,17 @@ import { TransactionRow } from './TransactionRow';
 import { formatTransactionDate } from '../datetime';
 import styles from './CategoryDetailScreen.module.css';
 import { FinanceEmptyState } from './FinanceEmptyState';
+import {
+  useCategoryDetailViewModel,
+  type CategoryDetailScreenProps,
+} from '../useCategoryDetailViewModel';
 
-export type CategoryDetailRecord = {
-  id: string;
-  name: string;
-  icon?: string;
-  kind: 'expense' | 'income';
-  isSystem?: boolean;
-  archivedAt?: number;
-  monthlyLimitMinor?: bigint;
-  limitCurrency?: string;
-  /** Spending alert level for the limit, in percent (default 80). */
-  limitAlertPercent?: number;
-  updatedAt?: number;
-};
-export type CategoryDetailTransaction = {
-  id: string;
-  type: string;
-  title: string;
-  merchant?: string;
-  account?: string;
-  amountMinor: bigint;
-  currency: string;
-  occurredAt: number;
-  hasTime?: boolean;
-  status: string;
-  deletedAt?: number;
-  groupId?: string;
-};
-export type CategoryDetailProfile = {
-  timezone?: string;
-  defaultExpenseCategoryId?: string;
-  defaultIncomeCategoryId?: string;
-};
-export type CategoryDetailScreenProps = {
-  category: CategoryDetailRecord | null;
-  profile?: CategoryDetailProfile | null;
-  transactions: readonly CategoryDetailTransaction[];
-  currency: string;
-  loading?: boolean;
-  error?: string;
-  pending?: boolean;
-  formError?: string | null;
-  limitValue: string;
-  /** Alert level input (percent); shown with the limit form when `onAlertChange` is given. */
-  alertValue?: string;
-  isDefaultExpense: boolean;
-  isDefaultIncome: boolean;
-  confirmingArchive: boolean;
-  onBack: () => void;
-  onAddTransaction: () => void;
-  onOpenTransaction: (id: string) => void;
-  onEditName: () => void;
-  onIconChange: (value?: string) => void;
-  onLimitChange: (value: string) => void;
-  onAlertChange?: (value: string) => void;
-  onSaveLimit: () => void;
-  onClearLimit: () => void;
-  onToggleDefault: (type: 'expense' | 'income') => void;
-  onRequestArchive: () => void;
-  /** `deleteTransactions`: also move the category's transactions to Trash. */
-  onConfirmArchive: (deleteTransactions: boolean) => void;
-  onCancelArchive: () => void;
-};
-
-type DetailPeriod = 'week' | 'month' | 'year';
-const dayMs = 86_400_000;
-function selectedRange(period: DetailPeriod, now: Date): [number, number] {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  if (period === 'week')
-    return [Date.UTC(y, m, now.getUTCDate() - 6), Date.UTC(y, m, now.getUTCDate() + 1)];
-  if (period === 'month') return [Date.UTC(y, m, 1), Date.UTC(y, m + 1, 1)];
-  return [Date.UTC(y, 0, 1), Date.UTC(y, m, now.getUTCDate() + 1)];
-}
-function amountTotal(
-  rows: readonly CategoryDetailTransaction[],
-  type: 'expense' | 'income',
-  currency: string,
-) {
-  return rows
-    .filter(
-      (row) =>
-        (row.type === type || (type === 'expense' && row.type === 'refund')) &&
-        row.currency === currency,
-    )
-    .reduce((sum, row) => sum + (row.type === 'refund' ? -row.amountMinor : row.amountMinor), 0n);
-}
-function dateText(value?: number) {
-  return value
-    ? new Intl.DateTimeFormat(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }).format(value)
-    : 'Not available';
-}
+export type {
+  CategoryDetailProfile,
+  CategoryDetailRecord,
+  CategoryDetailScreenProps,
+  CategoryDetailTransaction,
+} from '../useCategoryDetailViewModel';
 
 export function CategoryDetailScreen({
   category,
@@ -138,111 +53,34 @@ export function CategoryDetailScreen({
   onCancelArchive,
 }: CategoryDetailScreenProps) {
   const { tokens } = useTheme();
-  const [deleteWithTransactions, setDeleteWithTransactions] = React.useState(false);
-  const [period, setPeriod] = useState<DetailPeriod>('month');
-  const [chartType, setChartType] = useState<'expense' | 'income'>('expense');
-  const now = new Date();
-  const [startAt, endAt] = selectedRange(period, now);
-  const validTransactions = transactions
-    .filter((row) => row.status === 'posted' && row.deletedAt === undefined)
-    .sort((a, b) => b.occurredAt - a.occurredAt);
-  const inPeriod = validTransactions.filter(
-    (row) => row.occurredAt >= startAt && row.occurredAt < endAt && row.currency === currency,
-  );
-  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
-  const monthEnd = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-  const thisMonth = validTransactions.filter(
-    (row) => row.occurredAt >= monthStart && row.occurredAt < monthEnd && row.currency === currency,
-  );
-  const spent = amountTotal(inPeriod, 'expense', currency);
-  const received = amountTotal(inPeriod, 'income', currency);
-  const monthlySpent = amountTotal(thisMonth, 'expense', currency);
-  const monthlyIncome = amountTotal(thisMonth, 'income', currency);
-  const monthlyLimit = category?.monthlyLimitMinor;
-  const monthlyExpenseTransactions = thisMonth.filter(
-    (row) => row.type === 'expense' || row.type === 'refund',
-  );
-  const averageExpense = monthlyExpenseTransactions.length
-    ? monthlySpent / BigInt(monthlyExpenseTransactions.length)
-    : 0n;
-  const biggestExpense = monthlyExpenseTransactions.reduce(
-    (max, row) => (row.type === 'expense' && row.amountMinor > max ? row.amountMinor : max),
-    0n,
-  );
-  const remaining = monthlyLimit === undefined ? undefined : monthlyLimit - monthlySpent;
-  const remainingNote =
-    remaining === undefined
-      ? 'Set a monthly limit'
-      : remaining < 0n
-        ? 'Over monthly limit'
-        : remaining === 0n
-          ? 'Limit reached'
-          : monthlyLimit! > 0n
-            ? `${Number((remaining * 100n) / monthlyLimit!)}% left`
-            : 'No limit available';
-  const limitUsed =
-    monthlyLimit && monthlyLimit > 0n
-      ? Math.min(100, Number((monthlySpent * 100n) / monthlyLimit))
-      : 0;
-  const alertPercent = category?.limitAlertPercent ?? 80;
-  const limitTone =
-    monthlyLimit !== undefined && monthlySpent > monthlyLimit
-      ? tokens.expense
-      : limitUsed >= alertPercent
-        ? tokens.warning
-        : tokens.income;
-  const buckets = Array.from({ length: period === 'week' ? 7 : 12 }, (_, index) => {
-    if (period === 'year') {
-      const start = Date.UTC(now.getUTCFullYear(), index, 1);
-      const end = Date.UTC(now.getUTCFullYear(), index + 1, 1);
-      const rows = inPeriod.filter((row) => row.occurredAt >= start && row.occurredAt < end);
-      const value = amountTotal(rows, chartType, currency);
-      return {
-        label: new Intl.DateTimeFormat(undefined, { month: 'short' }).format(start),
-        value,
-        key: start,
-      };
-    }
-    if (period === 'week') {
-      const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6 + index);
-      const end = start + dayMs;
-      const rows = inPeriod.filter((row) => row.occurredAt >= start && row.occurredAt < end);
-      const value = amountTotal(rows, chartType, currency);
-      return {
-        label: new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(start),
-        value,
-        key: start,
-      };
-    }
-    const totalDays = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0),
-    ).getUTCDate();
-    const fromDay = Math.floor((index * totalDays) / 12) + 1;
-    const toDay = Math.floor(((index + 1) * totalDays) / 12) + 1;
-    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), fromDay);
-    const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), toDay);
-    const rows = inPeriod.filter(
-      (row) => row.occurredAt >= start && row.occurredAt < Math.max(end, start + dayMs),
-    );
-    const value = amountTotal(rows, chartType, currency);
-    return { label: String(fromDay), value, key: start };
-  });
-  const merchants = new Map<string, { total: bigint; count: number }>();
-  for (const row of inPeriod) {
-    if (row.type !== 'expense' && row.type !== 'refund') continue;
-    const label = row.merchant?.trim() || row.title;
-    const aggregate = merchants.get(label) ?? { total: 0n, count: 0 };
-    aggregate.total += row.type === 'refund' ? -row.amountMinor : row.amountMinor;
-    aggregate.count += 1;
-    merchants.set(label, aggregate);
-  }
-  const topMerchants = [...merchants]
-    .sort((a, b) =>
-      a[1].total === b[1].total ? a[0].localeCompare(b[0]) : a[1].total > b[1].total ? -1 : 1,
-    )
-    .slice(0, 6);
-  const periodLabel =
-    period === 'week' ? 'This week' : period === 'year' ? 'This year' : 'This month';
+  const {
+    period,
+    setPeriod,
+    chartType,
+    setChartType,
+    deleteWithTransactions,
+    setDeleteWithTransactions,
+    validTransactions,
+    inPeriod,
+    spent,
+    received,
+    monthlySpent,
+    monthlyIncome,
+    monthlyLimit,
+    monthlySpendingTransactions: monthlyExpenseTransactions,
+    averageExpense,
+    biggestExpense,
+    remaining,
+    remainingNote,
+    limitUsed,
+    alertPercent,
+    limitToneKey,
+    buckets,
+    topMerchants,
+    periodLabel,
+    dateUpdated,
+  } = useCategoryDetailViewModel({ category, transactions, currency });
+  const limitTone = tokens[limitToneKey];
 
   return (
     <div className={styles.page}>
@@ -558,7 +396,7 @@ export function CategoryDetailScreen({
                   value={profile ? (isDefaultIncome ? 'Yes' : 'No') : 'Unavailable'}
                 />
                 <Detail label="Emoji" value={category.icon ?? 'No emoji'} />
-                <Detail label="Last updated" value={dateText(category.updatedAt)} />
+                <Detail label="Last updated" value={dateUpdated} />
               </dl>
               {profile ? (
                 <div className={styles.defaults}>
@@ -595,18 +433,18 @@ export function CategoryDetailScreen({
               </div>
               {topMerchants.length ? (
                 <div className={styles.merchants}>
-                  {topMerchants.map(([name, value], index) => (
-                    <div className={styles.merchant} key={name}>
+                  {topMerchants.map((merchant, index) => (
+                    <div className={styles.merchant} key={merchant.name}>
                       <span className={styles.merchantIndex}>
                         {String(index + 1).padStart(2, '0')}
                       </span>
                       <span>
-                        <strong>{name}</strong>
+                        <strong>{merchant.name}</strong>
                         <small>
-                          {value.count} {value.count === 1 ? 'transaction' : 'transactions'}
+                          {merchant.count} {merchant.count === 1 ? 'transaction' : 'transactions'}
                         </small>
                       </span>
-                      <b>{formatMinor(value.total, currency)}</b>
+                      <b>{formatMinor(merchant.amount, currency)}</b>
                     </div>
                   ))}
                 </div>
