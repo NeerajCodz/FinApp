@@ -149,7 +149,7 @@ function UserDetail({ userId }: { userId: Id<'users'> }) {
           </div>
         </div>
         <div className="admin-actions">
-          {user.permissions.manage ? (
+          {user.permissions.manage && user.permissions.canActOn ? (
             <Button
               variant="outline"
               onPress={run(() => revoke({ userId }), 'Signed out everywhere')}
@@ -157,7 +157,7 @@ function UserDetail({ userId }: { userId: Id<'users'> }) {
               Force sign-out
             </Button>
           ) : null}
-          {user.permissions.moderate ? (
+          {user.permissions.moderate && user.permissions.canActOn ? (
             user.state === 'suspended' || user.state === 'banned' ? (
               <Button variant="outline" onPress={run(() => lift({ userId }), 'Restriction lifted')}>
                 Lift {user.state === 'banned' ? 'ban' : 'suspension'}
@@ -277,7 +277,7 @@ function UserDetail({ userId }: { userId: Id<'users'> }) {
                 ))}
               </div>
             )}
-            {user.permissions.moderate ? (
+            {user.permissions.moderate && user.permissions.canActOn ? (
               <div className="admin-form" style={{ marginTop: 14 }}>
                 <textarea
                   className="admin-textarea"
