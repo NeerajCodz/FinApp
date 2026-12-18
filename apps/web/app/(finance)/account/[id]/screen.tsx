@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Empty, Typography } from '@finapp/ui/web';
+import { CardListSkeleton, Empty } from '@finapp/ui/web';
 import { AccountDetailView } from '@finapp/ui/finance';
 import type { AccountActivityEntry } from '@finapp/ui/finance';
 import { formatTransactionDate } from '@finapp/ui/finance';
@@ -300,7 +300,7 @@ export default function PersonalAccountDetailPage() {
   if (loading || transactionLoading) {
     return (
       <div className="finance-page finance-page--wide" style={{ gap: 28 }}>
-        <Typography variant="small">Loading account…</Typography>
+        <CardListSkeleton cards={2} rows={4} label="Loading account" />
       </div>
     );
   }

@@ -18,8 +18,9 @@ import {
   type NotificationType,
 } from '@convex/notifications/domain';
 import { resolveDefaultCurrency } from '@finapp/ui/finance';
+import { Alert, Button, DashboardSkeleton, Spinner } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
-import { useLocalRecords } from '@/lib/offline/hooks';
+import { useLocalRecords, useWebTransactionRange } from '@/lib/offline/hooks';
 import { SpendingPeriodSheet } from '@/components/finance/dashboard/SpendingPeriodSheet';
 
 type HomeNotification = HomeRecord & { type?: string; readAt?: number };
@@ -27,18 +28,78 @@ type HomeNotification = HomeRecord & { type?: string; readAt?: number };
 export default function DashboardPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
-  const { identityReady, userId } = useBrowserSync();
-  const { records: accounts } = useLocalRecords<HomeRecord>('account');
-  const { records: transactions } = useLocalRecords<HomeRecord>('transaction');
-  const { records: categories } = useLocalRecords<HomeRecord>('category');
-  const { records: groups } = useLocalRecords<HomeRecord>('group');
-  const { records: groupMembers } = useLocalRecords<HomeRecord>('groupMember');
-  const { records: profiles } = useLocalRecords<HomeRecord>('profile');
-  const { records: recurringRules } = useLocalRecords<HomeRecord>('recurringRule');
-  const { records: goals } = useLocalRecords<HomeRecord>('goal');
-  const { records: goalContributions } = useLocalRecords<HomeRecord>('goalContribution');
-  const { records: notifications } = useLocalRecords<HomeNotification>('notification');
-  const { records: userSettings } = useLocalRecords<HomeRecord>('settings');
+  const { identityReady, userId, syncWindow } = useBrowserSync();
+  const accountsState = useLocalRecords<HomeRecord>('account');
+  const transactionsState = useLocalRecords<HomeRecord>('transaction');
+  const categoriesState = useLocalRecords<HomeRecord>('category');
+  const groupsState = useLocalRecords<HomeRecord>('group');
+  const groupMembersState = useLocalRecords<HomeRecord>('groupMember');
+  const profilesState = useLocalRecords<HomeRecord>('profile');
+  const recurringRulesState = useLocalRecords<HomeRecord>('recurringRule');
+  const goalsState = useLocalRecords<HomeRecord>('goal');
+  const goalContributionsState = useLocalRecords<HomeRecord>('goalContribution');
+  const notificationsState = useLocalRecords<HomeNotification>('notification');
+  const userSettingsState = useLocalRecords<HomeRecord>('settings');
+  const accounts = accountsState.records;
+  const transactions = transactionsState.records;
+  const categories = categoriesState.records;
+  const groups = groupsState.records;
+  const groupMembers = groupMembersState.records;
+  const profiles = profilesState.records;
+  const recurringRules = recurringRulesState.records;
+  const goals = goalsState.records;
+  const goalContributions = goalContributionsState.records;
+  const notifications = notificationsState.records;
+  const userSettings = userSettingsState.records;
+  const localLoading =
+    accountsState.loading ||
+    transactionsState.loading ||
+    categoriesState.loading ||
+    groupsState.loading ||
+    groupMembersState.loading ||
+    profilesState.loading ||
+    recurringRulesState.loading ||
+    goalsState.loading ||
+    goalContributionsState.loading ||
+    notificationsState.loading ||
+    userSettingsState.loading;
+  const localError =
+    accountsState.error ??
+    transactionsState.error ??
+    categoriesState.error ??
+    groupsState.error ??
+    groupMembersState.error ??
+    profilesState.error ??
+    recurringRulesState.error ??
+    goalsState.error ??
+    goalContributionsState.error ??
+    notificationsState.error ??
+    userSettingsState.error;
+  const retryLocalReads = React.useCallback(() => {
+    accountsState.retry();
+    transactionsState.retry();
+    categoriesState.retry();
+    groupsState.retry();
+    groupMembersState.retry();
+    profilesState.retry();
+    recurringRulesState.retry();
+    goalsState.retry();
+    goalContributionsState.retry();
+    notificationsState.retry();
+    userSettingsState.retry();
+  }, [
+    accountsState,
+    categoriesState,
+    goalContributionsState,
+    goalsState,
+    groupMembersState,
+    groupsState,
+    notificationsState,
+    profilesState,
+    recurringRulesState,
+    transactionsState,
+    userSettingsState,
+  ]);
   const [now] = React.useState(() => Date.now());
   const [period, setPeriod] = React.useState('This month');
   const [periodOpen, setPeriodOpen] = React.useState(false);
@@ -51,6 +112,7 @@ export default function DashboardPage() {
     () => homePeriodRange(period, now, appliedDate),
     [appliedDate, now, period],
   );
+  const rangeSync = useWebTransactionRange(range.startAt, range.endAt, { now });
   React.useEffect(() => {
     if (identityReady && !userId && !authLoading && !isAuthenticated) router.replace('/welcome');
   }, [authLoading, identityReady, isAuthenticated, router, userId]);
@@ -128,8 +190,68 @@ export default function DashboardPage() {
   const dateLabel = formatHomeDateLabel(range.startAt, range.endAt);
   if (!userId) return null;
 
+  const syncStatusPill = rangeSync.refreshing ? (
+    <div className="finance-home-status-strip" role="status" aria-live="polite">
+      <Spinner size={14} label={`Syncing transactions for ${dateLabel}`} />
+      <span>Syncing transactions for {dateLabel}…</span>
+    </div>
+  ) : null;
+
+  if (localLoading) {
+    return (
+      <div className="finance-home-page">
+        <DashboardSkeleton status={syncStatusPill} />
+      </div>
+    );
+  }
+
   return (
     <div className="finance-home-page">
+      {(localError || syncStatusPill || rangeSync.offlineTruncated || rangeSync.error) && (
+        <div className="finance-home-banners">
+          {localError && (
+            <Alert
+              variant="destructive"
+              title="Some local finance data could not be loaded"
+              description={localError}
+              action={
+                <Button size="sm" variant="outline" onPress={retryLocalReads}>
+                  Retry
+                </Button>
+              }
+            />
+          )}
+          {syncStatusPill}
+          {rangeSync.offlineTruncated && (
+            <Alert
+              variant="warning"
+              title="Showing cached transactions"
+              description={
+                syncWindow === 'all'
+                  ? `You are offline. Results for ${dateLabel} reflect your local cache.`
+                  : `You are offline. Results reflect your local ${syncWindow}-day cache and may be incomplete for ${dateLabel}.`
+              }
+              action={
+                <Button size="sm" variant="outline" onPress={rangeSync.retry}>
+                  Retry
+                </Button>
+              }
+            />
+          )}
+          {rangeSync.error && (
+            <Alert
+              variant="destructive"
+              title={`Could not sync transactions for ${dateLabel}`}
+              description={rangeSync.error}
+              action={
+                <Button size="sm" variant="outline" onPress={rangeSync.retry}>
+                  Retry
+                </Button>
+              }
+            />
+          )}
+        </div>
+      )}
       <HomeDashboard
         data={data}
         accounts={accountOptions}
