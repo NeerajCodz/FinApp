@@ -34,6 +34,11 @@ type WorkflowJob = {
   uses?: string;
   secrets?: string;
   'runs-on'?: string;
+  strategy?: {
+    matrix?: {
+      workspace?: string[];
+    };
+  };
   permissions?: Record<string, string>;
   concurrency?: { group: string; 'cancel-in-progress': boolean };
   steps?: WorkflowStep[];
@@ -78,10 +83,14 @@ type ActionsEvalContext = {
   github: {
     event_name: string;
     ref?: string;
+    repository?: string;
     event?: {
       workflow_run?: {
         event?: string;
         head_branch?: string;
+        head_repository?: {
+          full_name?: string;
+        };
         conclusion?: string;
       };
     };
@@ -340,8 +349,14 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
         github: {
           event_name: 'workflow_run',
           ref: 'refs/heads/main',
+          repository: 'NeerajCodz/FinApp',
           event: {
-            workflow_run: { event: 'push', head_branch: 'prod', conclusion: 'success' },
+            workflow_run: {
+              event: 'push',
+              head_branch: 'prod',
+              head_repository: { full_name: 'NeerajCodz/FinApp' },
+              conclusion: 'success',
+            },
           },
         },
         needs: { validate: { result: 'skipped' } },
@@ -354,8 +369,34 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
         github: {
           event_name: 'workflow_run',
           ref: 'refs/heads/main',
+          repository: 'NeerajCodz/FinApp',
           event: {
-            workflow_run: { event: 'push', head_branch: 'main', conclusion: 'success' },
+            workflow_run: {
+              event: 'push',
+              head_branch: 'main',
+              head_repository: { full_name: 'NeerajCodz/FinApp' },
+              conclusion: 'success',
+            },
+          },
+        },
+        needs: { validate: { result: 'skipped' } },
+      },
+      expected: false,
+    },
+    {
+      label: 'skips on workflow_run originating from a fork repository',
+      ctx: {
+        github: {
+          event_name: 'workflow_run',
+          ref: 'refs/heads/main',
+          repository: 'NeerajCodz/FinApp',
+          event: {
+            workflow_run: {
+              event: 'push',
+              head_branch: 'prod',
+              head_repository: { full_name: 'fork-owner/FinApp' },
+              conclusion: 'success',
+            },
           },
         },
         needs: { validate: { result: 'skipped' } },
@@ -368,8 +409,14 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
         github: {
           event_name: 'workflow_run',
           ref: 'refs/heads/main',
+          repository: 'NeerajCodz/FinApp',
           event: {
-            workflow_run: { event: 'pull_request', head_branch: 'prod', conclusion: 'success' },
+            workflow_run: {
+              event: 'pull_request',
+              head_branch: 'prod',
+              head_repository: { full_name: 'NeerajCodz/FinApp' },
+              conclusion: 'success',
+            },
           },
         },
         needs: { validate: { result: 'skipped' } },
@@ -382,8 +429,14 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
         github: {
           event_name: 'workflow_run',
           ref: 'refs/heads/main',
+          repository: 'NeerajCodz/FinApp',
           event: {
-            workflow_run: { event: 'push', head_branch: 'prod', conclusion: 'failure' },
+            workflow_run: {
+              event: 'push',
+              head_branch: 'prod',
+              head_repository: { full_name: 'NeerajCodz/FinApp' },
+              conclusion: 'failure',
+            },
           },
         },
         needs: { validate: { result: 'skipped' } },
@@ -397,8 +450,14 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
         github: {
           event_name: 'workflow_run',
           ref: 'refs/heads/main',
+          repository: 'NeerajCodz/FinApp',
           event: {
-            workflow_run: { event: 'push', head_branch: 'prod', conclusion: 'success' },
+            workflow_run: {
+              event: 'push',
+              head_branch: 'prod',
+              head_repository: { full_name: 'NeerajCodz/FinApp' },
+              conclusion: 'success',
+            },
           },
         },
         needs: { validate: { result: 'skipped' } },
@@ -455,6 +514,84 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
         false,
       );
     }
+  });
+});
+
+describe('pre-deploy check parity between unchanged ci.yml and removed verify job', () => {
+  const ci = loadWorkflow('ci.yml');
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+
+  it('enforces version:check, typecheck:mobile, test:convex, and Convex codegen in ci.yml', () => {
+    const checksSteps = ci.jobs.checks?.steps ?? [];
+    expect(checksSteps.some((step) => step.run?.trim() === 'bun run version:check')).toBe(true);
+
+    const convexValidationStep = checksSteps.find((step) => step.name === 'Convex validation');
+    expect(convexValidationStep?.run).toContain(
+      'bunx convex codegen --system-udfs --dry-run --typecheck disable',
+    );
+    expect(convexValidationStep?.run).toContain('bunx convex codegen');
+
+    const typecheckSteps = ci.jobs.typecheck?.steps ?? [];
+    expect(typecheckSteps.some((step) => step.run?.trim() === 'bun run typecheck')).toBe(true);
+    expect(pkg.scripts.typecheck).toContain('bun run typecheck:mobile');
+
+    expect(ci.jobs.test?.strategy?.matrix?.workspace).toContain('apps/mobile');
+    expect(
+      ci.jobs.test?.steps?.some(
+        (step) => step.run?.trim() === 'bun run --cwd ${{ matrix.workspace }} test',
+      ),
+    ).toBe(true);
+    expect(pkg.scripts['test:convex']).toBe('bun run --cwd apps/mobile test -- ../../tests/convex');
+
+    const mobileVitestConfig = readFileSync(
+      join(root, 'apps', 'mobile', 'vitest.config.ts'),
+      'utf8',
+    );
+    expect(mobileVitestConfig).toContain('../../tests/**/*.test.ts');
+    expect(mobileVitestConfig).not.toContain('tests/convex');
+
+    expect(ci.jobs.validate?.needs).toEqual(['checks', 'typecheck', 'lint', 'test', 'build']);
+    expect(ci.jobs.validate?.steps?.[0]?.run).toContain('CHECKS_RESULT');
+    expect(ci.jobs.validate?.steps?.[0]?.run).toContain('TYPECHECK_RESULT');
+    expect(ci.jobs.validate?.steps?.[0]?.run).toContain('TEST_RESULT');
+  });
+
+  it('executes ci.yml Convex validation step in both dry-run and deployment-configured modes', () => {
+    const convexStep = ci.jobs.checks?.steps?.find((step) => step.name === 'Convex validation');
+    const script = convexStep?.run ?? '';
+
+    const runWithEnv = (convexDeployment: string) => {
+      const baseDir = createTempDir('finapp-ci-convex-');
+      const binDir = join(baseDir, 'bin');
+      const logFile = join(baseDir, 'bunx.log');
+      mkdirSync(binDir, { recursive: true });
+
+      const stubBunx = join(binDir, 'bunx');
+      writeFileSync(stubBunx, `#!/usr/bin/env bash\necho "$@" >> "${logFile}"\n`, 'utf8');
+      chmodSync(stubBunx, 0o755);
+
+      const res = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
+        cwd: baseDir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${binDir}:${process.env.PATH ?? ''}`,
+          CONVEX_DEPLOYMENT: convexDeployment,
+        },
+      });
+      const logged = existsSync(logFile) ? readFileSync(logFile, 'utf8').trim() : '';
+      return { ...res, logged };
+    };
+
+    const dryRun = runWithEnv('');
+    expect(dryRun.status).toBe(0);
+    expect(dryRun.logged).toBe('convex codegen --system-udfs --dry-run --typecheck disable');
+
+    const configured = runWithEnv('dev:example');
+    expect(configured.status).toBe(0);
+    expect(configured.logged).toBe('convex codegen');
   });
 });
 
