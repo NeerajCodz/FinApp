@@ -26,6 +26,11 @@ import {
 import { Typography, useTheme } from '@finapp/ui/native';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import {
+  formatTokenEndpointAuthMethod,
+  getMcpDashboardUrl,
+  getMcpServerUrl,
+} from '../../../../../packages/mcp/src/appOrigin';
+import {
   MOBILE_MCP_DESTRUCTIVE_TOOL_NAMES,
   MOBILE_MCP_TOOL_CATALOG,
 } from '../../../../../packages/mcp/src/mobileCatalog';
@@ -46,7 +51,6 @@ const SCOPES: Record<string, string> = {
 };
 const when = (at: number) =>
   new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-const DASHBOARD = 'https://fin.neeraj.fyi/mcp/dashboard';
 const DOMAIN_LABEL: Record<string, string> = {
   finance: 'Money',
   groups: 'Groups',
@@ -70,8 +74,12 @@ export default function McpConnectionsScreen() {
   const [settings, setSettings] = React.useState(stored);
   const [open, setOpen] = React.useState<string | null>(null);
   const [toolSearch, setToolSearch] = React.useState('');
+  const [showToolDetails, setShowToolDetails] = React.useState(false);
+  const [showCredentialDetails, setShowCredentialDetails] = React.useState(false);
   const [message, setMessage] = React.useState('');
   const [savingSettings, setSavingSettings] = React.useState(false);
+  const mcpServerUrl = getMcpServerUrl(process.env.EXPO_PUBLIC_APP_URL);
+  const mcpDashboardUrl = getMcpDashboardUrl(process.env.EXPO_PUBLIC_APP_URL);
   React.useEffect(() => {
     if (stored) setSettings(stored);
   }, [stored]);
@@ -123,7 +131,7 @@ export default function McpConnectionsScreen() {
       <SettingsHero
         icon={<PlugZap size={22} color={tokens.primary} />}
         title={`${active.length} active ${active.length === 1 ? 'connection' : 'connections'}`}
-        description="Connect ChatGPT, Claude or any MCP client to https://fin.neeraj.fyi/mcp. Changes here apply on the app’s next request."
+        description={`Connect ChatGPT, Claude or any MCP client to ${mcpServerUrl}. Changes here apply on the app’s next request.`}
       />
       <SettingsGroup title="Access control">
         <SettingsSwitch
@@ -201,12 +209,22 @@ export default function McpConnectionsScreen() {
                   })
           }
         />
+        <SettingsSwitch
+          title="Technical details"
+          description="Show raw MCP tool identifiers"
+          checked={showToolDetails}
+          onChange={setShowToolDetails}
+        />
         {visibleTools.length === 0 ? <SettingsLink title="No tools match your search" /> : null}
         {visibleTools.map((tool) => (
           <SettingsSwitch
             key={tool.name}
             title={tool.title}
-            description={`${DOMAIN_LABEL[tool.domain] ?? tool.domain} · ${tool.name}${tool.destructive ? ' · Delete' : ''}`}
+            description={
+              showToolDetails
+                ? `${DOMAIN_LABEL[tool.domain] ?? tool.domain} · ${tool.name}${tool.destructive ? ' · Delete' : ''}`
+                : `${DOMAIN_LABEL[tool.domain] ?? tool.domain}${tool.destructive ? ' · Delete' : ''}`
+            }
             checked={!blocked.has(tool.name)}
             disabled={!live || !settings || savingSettings}
             onChange={(allowed) => toggleTool(tool.name, allowed)}
@@ -313,37 +331,49 @@ export default function McpConnectionsScreen() {
           tone="primary"
           title="MCP dashboard"
           description="Server URL, tool catalogue, widgets, activity log and OAuth setup"
-          onPress={() => void Linking.openURL(DASHBOARD)}
+          onPress={() => void Linking.openURL(mcpDashboardUrl)}
         />
       </SettingsGroup>
       <SettingsGroup title="Your client credentials">
         {clients?.length ? (
-          clients.map((client) => (
-            <SettingsLink
-              key={client.clientId}
-              icon={<KeySquare size={19} color={tone('warning')} />}
-              tone="warning"
-              title={client.clientName}
-              description={`${client.clientId.slice(0, 12)}… · ${client.tokenEndpointAuthMethod}`}
-              value="Delete"
-              onPress={() =>
-                Alert.alert(`Delete ${client.clientName}?`, 'Apps using it are disconnected.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: () => void removeClient({ clientId: client.clientId }),
-                  },
-                ])
-              }
+          <>
+            <SettingsSwitch
+              title="Technical details"
+              description="Show client ID prefixes and OAuth auth methods"
+              checked={showCredentialDetails}
+              onChange={setShowCredentialDetails}
             />
-          ))
+            {clients.map((client) => (
+              <SettingsLink
+                key={client.clientId}
+                icon={<KeySquare size={19} color={tone('warning')} />}
+                tone="warning"
+                title={client.clientName}
+                description={
+                  showCredentialDetails
+                    ? `${formatTokenEndpointAuthMethod(client.tokenEndpointAuthMethod)} · ${client.clientId.slice(0, 12)}… · ${client.tokenEndpointAuthMethod}`
+                    : formatTokenEndpointAuthMethod(client.tokenEndpointAuthMethod)
+                }
+                value="Delete"
+                onPress={() =>
+                  Alert.alert(`Delete ${client.clientName}?`, 'Apps using it are disconnected.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: () => void removeClient({ clientId: client.clientId }),
+                    },
+                  ])
+                }
+              />
+            ))}
+          </>
         ) : (
           <SettingsLink
             icon={<KeySquare size={19} color={tone()} />}
             title="Create client credentials"
             description="On the MCP dashboard, for ChatGPT’s “your own credentials”"
-            onPress={() => void Linking.openURL(DASHBOARD)}
+            onPress={() => void Linking.openURL(mcpDashboardUrl)}
           />
         )}
       </SettingsGroup>

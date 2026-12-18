@@ -225,11 +225,54 @@
   color: var(--finapp-expense);
 }
 
+.credential {
+  display: grid;
+}
+
+.techDetails {
+  padding: 0 12px 10px 64px;
+}
+
+.techDetails summary {
+  color: var(--finapp-foreground-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.techList {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.techList > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.techList dt {
+  color: var(--finapp-foreground-muted);
+  font-size: 0.76rem;
+}
+
+.techList dd {
+  margin: 0;
+}
+
+.techList code {
+  color: var(--finapp-foreground);
+  font-size: 0.76rem;
+}
+
 .primary:focus-visible,
 .secondary:focus-visible,
 .danger:focus-visible,
 .grantHead:focus-visible,
-.domain summary:focus-visible {
+.domain summary:focus-visible,
+.techDetails summary:focus-visible {
   outline: 2px solid var(--finapp-ring);
   outline-offset: 2px;
 }
