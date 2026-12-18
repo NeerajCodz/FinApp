@@ -96,7 +96,7 @@ function rangeFromDay(at: number, timeZone: string): Range {
 
 function formatRange(range: Range, timeZone: string) {
   if (range.label) return range.label;
-  const formatter = new Intl.DateTimeFormat('en-US', {
+  const formatter = new Intl.DateTimeFormat(undefined, {
     timeZone,
     month: 'short',
     day: 'numeric',
