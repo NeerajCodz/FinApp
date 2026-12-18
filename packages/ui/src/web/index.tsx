@@ -95,6 +95,19 @@ export { MessageScroller, type MessageScrollerProps } from './MessageScroller';
 export { NativeSelect, type NativeSelectOption, type NativeSelectProps } from './NativeSelect';
 export { Chart, type ChartDataPoint, type ChartProps } from './Chart';
 export { DataTable, type DataTableColumn, type DataTableProps } from './DataTable';
+export {
+  InteractiveTableRow,
+  InteractiveTableRowAction,
+  type InteractiveTableRowActionProps,
+  type InteractiveTableRowProps,
+} from './InteractiveTableRow';
+export {
+  ReorderableList,
+  type ReorderDirection,
+  type ReorderMeta,
+  type ReorderableListItemContext,
+  type ReorderableListProps,
+} from './ReorderableList';
 export { Direction, type DirectionProps } from './Direction';
 export { HoverCard, type HoverCardProps } from './HoverCard';
 export { InputGroup, type InputGroupProps } from './InputGroup';
