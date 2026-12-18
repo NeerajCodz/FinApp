@@ -134,11 +134,13 @@ vi.mock('@/local/repository', () => ({
   hasCompletedBootstrap: vi.fn(
     async (userId: string) => repoMocks.bootstrapDone.get(userId) ?? false,
   ),
+  listActiveOutbox: vi.fn(async () => []),
   listOutbox: vi.fn(async () => []),
   markBootstrapCompleted: vi.fn(async (userId: string) => {
     repoMocks.bootstrapDone.set(userId, true);
     repoMocks.markBootstrapCalls.push(userId);
   }),
+  pruneSyncedOutbox: vi.fn(async () => 0),
   putLocalNotification: vi.fn(async () => {}),
   readConflicts: vi.fn(async () => []),
   readLocal: vi.fn(async (userId: string, entity: string) => {
@@ -477,8 +479,8 @@ describe('LocalSyncProvider bounded parallel sync', () => {
         updatedAt: 1,
       })),
     );
-    const { listOutbox } = await import('@/local/repository');
-    vi.mocked(listOutbox).mockResolvedValueOnce([
+    const { listActiveOutbox } = await import('@/local/repository');
+    vi.mocked(listActiveOutbox).mockResolvedValueOnce([
       {
         localId: 'outbox-sync-window',
         operation: 'sync.bootstrap',

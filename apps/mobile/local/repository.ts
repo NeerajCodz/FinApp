@@ -337,6 +337,12 @@ function lastCloudKey(entityType: LocalEntity, recordId: string): string {
   return `lastCloudRecord:${entityType}:${recordId}`;
 }
 
+const ACKNOWLEDGED_MUTATION_PREFIX = 'acknowledgedMutation:';
+
+function acknowledgedMutationKey(clientMutationId: string): string {
+  return `${ACKNOWLEDGED_MUTATION_PREFIX}${clientMutationId}`;
+}
+
 function readRecordPayload(
   db: SQLiteDatabase,
   userId: string,
@@ -547,11 +553,17 @@ export async function applyLocalMutationAndEnqueue(
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
   db.withTransactionSync(() => {
-    const prior = db.getFirstSync<{ localId: string }>(
-      'SELECT localId FROM outbox WHERE userId = ? AND clientMutationId = ?',
-      userId,
-      entry.clientMutationId,
-    );
+    const prior =
+      db.getFirstSync<{ localId: string }>(
+        'SELECT localId FROM outbox WHERE userId = ? AND clientMutationId = ?',
+        userId,
+        entry.clientMutationId,
+      ) ??
+      db.getFirstSync<{ value: string }>(
+        'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
+        userId,
+        acknowledgedMutationKey(entry.clientMutationId),
+      );
     if (prior) return;
     if (
       db.getFirstSync<{ localId: string }>(
@@ -643,6 +655,7 @@ export async function applyLocalMutationAndEnqueue(
       entry.createdAt,
     );
   });
+  // A retry may need to make a prior in-memory write durable and publish its status.
   await persistLocalDatabase();
   notify(userId, [
     type,
@@ -868,13 +881,20 @@ export async function applyCloudChanges(
       );
       const bulkReadEcho =
         change.entityType === 'notification' && change.clientMutationId
-          ? db.getFirstSync<{ localId: string }>(
+          ? (db.getFirstSync<{ localId: string }>(
               `SELECT localId FROM outbox
                WHERE userId = ? AND clientMutationId = ? AND operation = 'notification.markAllRead'
                LIMIT 1`,
               userId,
               change.clientMutationId,
-            )
+            ) ??
+            db.getFirstSync<{ value: string }>(
+              `SELECT value FROM localMetadata
+               WHERE userId = ? AND key = ? AND value = 'notification.markAllRead'
+               LIMIT 1`,
+              userId,
+              acknowledgedMutationKey(change.clientMutationId),
+            ))
           : null;
       const separatelyDirty =
         bulkReadEcho &&
@@ -1507,7 +1527,7 @@ export async function discardFailedEntry(
   const db = await getLocalDatabase();
   const mutatedScopes = new Set<LocalChangeScope>(['syncStatus']);
   db.withTransactionSync(() => {
-    const allEntries = db.getAllSync<{
+    const activeEntries = db.getAllSync<{
       localId: string;
       entityType: string | null;
       recordId: string | null;
@@ -1515,10 +1535,11 @@ export async function discardFailedEntry(
       status: string;
       dependencies: string;
     }>(
-      'SELECT localId, entityType, recordId, operation, status, dependencies FROM outbox WHERE userId = ?',
+      `SELECT localId, entityType, recordId, operation, status, dependencies FROM outbox
+       WHERE userId = ? AND status IN ('pending', 'syncing', 'failed', 'conflict')`,
       userId,
     );
-    const root = allEntries.find((entry) => entry.localId === localId);
+    const root = activeEntries.find((entry) => entry.localId === localId);
     if (!root || root.status !== 'failed') return;
 
     const discardedIds = new Set<string>([root.localId]);
@@ -1529,14 +1550,14 @@ export async function discardFailedEntry(
     }
 
     const parsedDeps = new Map<string, string[]>(
-      allEntries.map((entry) => [entry.localId, parseOutboxDependencies(entry.dependencies)]),
+      activeEntries.map((entry) => [entry.localId, parseOutboxDependencies(entry.dependencies)]),
     );
 
     let changed = true;
     while (changed) {
       changed = false;
-      for (const entry of allEntries) {
-        if (discardedIds.has(entry.localId) || entry.status === 'synced') continue;
+      for (const entry of activeEntries) {
+        if (discardedIds.has(entry.localId)) continue;
         const deps = parsedDeps.get(entry.localId) ?? [];
         if (deps.some((dependency) => discardedKeys.has(dependency))) {
           discardedIds.add(entry.localId);
@@ -1557,7 +1578,7 @@ export async function discardFailedEntry(
       string,
       { entityType: LocalEntity; recordId: string; isRoot: boolean }
     >();
-    for (const entry of allEntries) {
+    for (const entry of activeEntries) {
       if (!discardedIds.has(entry.localId) || !entry.entityType || !entry.recordId) continue;
       const entityType = entry.entityType as LocalEntity;
       const targetKey = `${entityType}:${entry.recordId}`;
@@ -1794,6 +1815,47 @@ export async function setSyncWindow(userId: string, days: LocalSyncWindow): Prom
   notify(userId, ['syncStatus']);
 }
 
+export const ACTIVE_OUTBOX_STATUSES = ['pending', 'syncing', 'failed', 'conflict'] as const;
+export const SYNCED_OUTBOX_RETENTION_MS = 5 * 60 * 1000;
+export const SYNCED_OUTBOX_MAX_RETAINED = 100;
+
+export type PruneSyncedOutboxOptions = {
+  olderThanMs?: number;
+  maxRetained?: number;
+  now?: number;
+};
+
+type OutboxRow = {
+  localId: string;
+  operation: string;
+  payload: string;
+  clientMutationId: string;
+  entityType: string | null;
+  recordId: string | null;
+  createdAt: number;
+  clientUpdatedAt: number;
+  baseUpdatedAt: number | null;
+  deviceId: string | null;
+  dependencies: string;
+  retryCount: number;
+  nextRetryAt: number | null;
+  lastError: string | null;
+  status: OutboxEntry['status'];
+};
+
+function mapOutboxRow(row: OutboxRow): OutboxEntry {
+  return {
+    ...row,
+    nextRetryAt: row.nextRetryAt ?? undefined,
+    entityType: row.entityType ?? undefined,
+    recordId: row.recordId ?? undefined,
+    dependencies: JSON.parse(row.dependencies) as string[],
+    baseUpdatedAt: row.baseUpdatedAt ?? undefined,
+    deviceId: row.deviceId ?? undefined,
+    lastError: row.lastError ?? undefined,
+  };
+}
+
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
   requireUser(userId);
   await initializeLocalDatabase();
@@ -1809,7 +1871,8 @@ export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatu
        SUM(CASE WHEN status = 'syncing' THEN 1 ELSE 0 END) AS syncing,
        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
        SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
-     FROM outbox WHERE userId = ?`,
+     FROM outbox
+     WHERE userId = ? AND status IN ('pending', 'syncing', 'failed', 'conflict')`,
     userId,
   );
   const state = db.getFirstSync<{ lastSyncedAt: number | null }>(
@@ -1829,33 +1892,106 @@ export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  const rows = db.getAllSync<{
-    localId: string;
-    operation: string;
-    payload: string;
-    clientMutationId: string;
-    entityType: string | null;
-    recordId: string | null;
-    createdAt: number;
-    clientUpdatedAt: number;
-    baseUpdatedAt: number | null;
-    deviceId: string | null;
-    dependencies: string;
-    retryCount: number;
-    nextRetryAt: number | null;
-    lastError: string | null;
-    status: OutboxEntry['status'];
-  }>('SELECT * FROM outbox WHERE userId = ? ORDER BY createdAt, localId', userId);
-  return rows.map((row) => ({
-    ...row,
-    nextRetryAt: row.nextRetryAt ?? undefined,
-    entityType: row.entityType ?? undefined,
-    recordId: row.recordId ?? undefined,
-    dependencies: JSON.parse(row.dependencies) as string[],
-    baseUpdatedAt: row.baseUpdatedAt ?? undefined,
-    deviceId: row.deviceId ?? undefined,
-    lastError: row.lastError ?? undefined,
-  }));
+  const rows = db.getAllSync<OutboxRow>(
+    'SELECT * FROM outbox WHERE userId = ? ORDER BY createdAt, localId',
+    userId,
+  );
+  return rows.map(mapOutboxRow);
+}
+
+export async function listActiveOutbox(
+  userId: string,
+  statuses: readonly OutboxEntry['status'][] = ACTIVE_OUTBOX_STATUSES,
+): Promise<OutboxEntry[]> {
+  requireUser(userId);
+  if (statuses.length === 0) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const placeholders = statuses.map(() => '?').join(', ');
+  const rows = db.getAllSync<OutboxRow>(
+    `SELECT * FROM outbox
+     WHERE userId = ? AND status IN (${placeholders})
+     ORDER BY createdAt, localId`,
+    userId,
+    ...statuses,
+  );
+  return rows.map(mapOutboxRow);
+}
+
+export async function getOutboxEntry(userId: string, localId: string): Promise<OutboxEntry | null> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const row = db.getFirstSync<OutboxRow>(
+    'SELECT * FROM outbox WHERE userId = ? AND localId = ?',
+    userId,
+    localId,
+  );
+  return row ? mapOutboxRow(row) : null;
+}
+
+export async function pruneSyncedOutbox(
+  userId: string,
+  options: PruneSyncedOutboxOptions = {},
+): Promise<number> {
+  requireUser(userId);
+  const olderThanMs = Math.max(0, options.olderThanMs ?? SYNCED_OUTBOX_RETENTION_MS);
+  const maxRetained = Math.max(0, Math.floor(options.maxRetained ?? SYNCED_OUTBOX_MAX_RETAINED));
+  const now = options.now ?? Date.now();
+  const cutoff = now - olderThanMs;
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  let deleted = 0;
+  db.withTransactionSync(() => {
+    db.runSync(
+      `INSERT OR IGNORE INTO localMetadata (userId, key, value)
+       SELECT userId, ? || clientMutationId, operation
+       FROM outbox
+       WHERE userId = ? AND status = 'synced' AND clientMutationId <> '' AND createdAt < ?`,
+      ACKNOWLEDGED_MUTATION_PREFIX,
+      userId,
+      cutoff,
+    );
+    const expired = db.runSync(
+      `DELETE FROM outbox
+       WHERE userId = ? AND status = 'synced' AND createdAt < ?`,
+      userId,
+      cutoff,
+    );
+    deleted += Number(expired.changes ?? 0);
+    db.runSync(
+      `INSERT OR IGNORE INTO localMetadata (userId, key, value)
+       SELECT userId, ? || clientMutationId, operation
+       FROM outbox
+       WHERE userId = ? AND status = 'synced' AND clientMutationId <> ''
+         AND localId NOT IN (
+           SELECT localId FROM outbox
+           WHERE userId = ? AND status = 'synced'
+           ORDER BY createdAt DESC, localId DESC
+           LIMIT ?
+         )`,
+      ACKNOWLEDGED_MUTATION_PREFIX,
+      userId,
+      userId,
+      maxRetained,
+    );
+    const excess = db.runSync(
+      `DELETE FROM outbox
+       WHERE userId = ? AND status = 'synced'
+         AND localId NOT IN (
+           SELECT localId FROM outbox
+           WHERE userId = ? AND status = 'synced'
+           ORDER BY createdAt DESC, localId DESC
+           LIMIT ?
+         )`,
+      userId,
+      userId,
+      maxRetained,
+    );
+    deleted += Number(excess.changes ?? 0);
+  });
+  if (deleted > 0) await persistLocalDatabase();
+  return deleted;
 }
 
 export async function getMappedCloudId(
