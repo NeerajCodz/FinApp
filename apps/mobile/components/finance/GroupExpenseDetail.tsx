@@ -139,7 +139,11 @@ export function GroupExpenseDetail({ record }: { record: LocalRecord }) {
       deleteImpact={deleteImpact}
       loading={data.loading}
       unavailable={
-        record.deletedAt !== undefined ? 'This expense was deleted.' : data.error?.message
+        record.deletedAt !== undefined
+          ? 'This expense was deleted.'
+          : data.error
+            ? describeSyncError(data.error, 'Could not load this expense.')
+            : undefined
       }
       onBack={() => router.back()}
       onEdit={() =>

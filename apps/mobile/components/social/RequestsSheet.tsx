@@ -5,6 +5,7 @@ import {
   type IncomingInvitation,
   type SocialProfileSummary,
 } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { Button, Sheet, Text, Typography, useTheme } from '@finapp/ui/native';
 
 type RequestRow = { requestId: string; user: SocialProfileSummary; createdAt: number };
@@ -49,7 +50,7 @@ export function RequestsSheet({
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'That action could not be completed.');
+      setError(describeSyncError(cause, 'That action could not be completed.'));
     } finally {
       setBusy(null);
     }
