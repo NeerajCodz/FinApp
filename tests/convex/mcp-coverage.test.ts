@@ -245,6 +245,9 @@ describe('mcp guard helpers', () => {
         }),
       ).rejects.toThrow('AUTH_REQUIRED');
       await expect(
+        caller.query(api.mcp.listFriends, { side: 'low', paginationOpts: validPage }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
         caller.query(api.mcp.listFriendRequests, {
           direction: 'incoming',
           paginationOpts: validPage,
@@ -267,6 +270,14 @@ describe('mcp guard helpers', () => {
       await expect(caller.query(api.mcp.searchPeople, { query: 'first' })).rejects.toThrow(
         'AUTH_REQUIRED',
       );
+      await expect(
+        caller.query(api.mcp.analyticsPreview, {
+          startAt,
+          endAt,
+          previousStartAt: startAt - 7 * DAY,
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
       await expect(
         caller.query(api.mcp.listGroupMembers, { groupId, paginationOpts: validPage }),
       ).rejects.toThrow('AUTH_REQUIRED');
@@ -315,6 +326,9 @@ describe('mcp guard helpers', () => {
         'INVALID_PAGE_SIZE',
       );
       await expect(
+        first.query(api.mcp.listFriends, { side: 'low', paginationOpts }),
+      ).rejects.toThrow('INVALID_PAGE_SIZE');
+      await expect(
         first.query(api.mcp.listFriendRequests, { direction: 'incoming', paginationOpts }),
       ).rejects.toThrow('INVALID_PAGE_SIZE');
       await expect(
@@ -353,7 +367,7 @@ describe('mcp guard helpers', () => {
     ).rejects.toThrow('INVALID_DATE_RANGE');
   });
 
-  it('throws INVALID_FILTERS for invalid page size and date windows', async () => {
+  it('throws INVALID_FILTERS for invalid page size, date windows, and analytics bounds', async () => {
     const { first, groupId, conversationId, now } = await guardFixture();
     const validStart = now - 7 * DAY;
     const validEnd = now;
@@ -429,6 +443,30 @@ describe('mcp guard helpers', () => {
       }),
     ).rejects.toThrow('INVALID_FILTERS');
     await expect(
+      first.query(api.mcp.analyticsPreview, {
+        startAt: validStart,
+        endAt: validEnd,
+        previousStartAt: validStart,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.analyticsPreview, {
+        startAt: now - 300 * DAY,
+        endAt: validEnd,
+        previousStartAt: now - 733 * DAY,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.analyticsPreview, {
+        startAt: validStart,
+        endAt: validEnd,
+        previousStartAt: validStart - 7 * DAY,
+        paginationOpts: badPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
       first.query(api.mcp.listDirectMessages, {
         conversationId,
         startAt: tooWideStart,
@@ -489,5 +527,71 @@ describe('mcp guard helpers', () => {
     await expect(
       first.query(api.mcp.getTransaction, { transactionId: deletedPersonalTxId }),
     ).rejects.toThrow('TRANSACTION_UNAVAILABLE');
+  });
+
+  it('keeps deprecated listFriends and analyticsPreview compatibility aliases in parity with canonical queries', async () => {
+    const {
+      t,
+      first,
+      second,
+      ids: { firstId, secondId },
+      now,
+    } = await guardFixture();
+    const [userLowId, userHighId] =
+      String(firstId) < String(secondId) ? [firstId, secondId] : [secondId, firstId];
+    const firstSide = userLowId === firstId ? 'low' : 'high';
+    const otherSide = firstSide === 'low' ? 'high' : 'low';
+    await t.run(async (ctx) => {
+      await ctx.db.insert('friendships', {
+        userLowId,
+        userHighId,
+        createdAt: now,
+      });
+    });
+
+    const canonicalFriends = await first.query(api.social.queries.friends, {});
+    const deprecatedFriends = await first.query(api.mcp.listFriends, {
+      side: firstSide,
+      paginationOpts: validPage,
+    });
+    const emptyOtherSide = await first.query(api.mcp.listFriends, {
+      side: otherSide,
+      paginationOpts: validPage,
+    });
+    expect(deprecatedFriends.items.map((item) => item.id)).toEqual(
+      canonicalFriends.map((friend) => friend.id),
+    );
+    expect(deprecatedFriends.isDone).toBe(true);
+    expect(emptyOtherSide.items).toEqual([]);
+
+    const secondSide = userLowId === secondId ? 'low' : 'high';
+    const reverseFriends = await second.query(api.mcp.listFriends, {
+      side: secondSide,
+      paginationOpts: validPage,
+    });
+    expect(reverseFriends.items.map((item) => item.id)).toEqual([firstId]);
+
+    const week = 7 * DAY;
+    const startAt = now - 3 * DAY;
+    const endAt = startAt + week;
+    const previousStartAt = startAt - week;
+    const canonicalAnalytics = await first.query(api.analytics.queries.summary, {
+      period: 'week',
+      startAt,
+      endAt,
+      previousStartAt,
+    });
+    const deprecatedAnalytics = await first.query(api.mcp.analyticsPreview, {
+      startAt,
+      endAt,
+      previousStartAt,
+      paginationOpts: validPage,
+    });
+    expect(deprecatedAnalytics).toMatchObject({
+      currency: canonicalAnalytics.currency,
+      currentIncomeMinor: canonicalAnalytics.incomeMinor,
+      currentSpentMinor: canonicalAnalytics.spentMinor,
+      isDone: true,
+    });
   });
 });

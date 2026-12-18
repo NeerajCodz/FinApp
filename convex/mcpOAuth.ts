@@ -1,5 +1,5 @@
 import { ConvexError, v } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import {
   internalMutation,
@@ -759,6 +759,29 @@ export const listGrants = query({
   },
 });
 
+async function findActiveGrant(ctx: QueryCtx, grantId: Id<'mcpOAuthGrants'>) {
+  const user = await getOptionalUser(ctx);
+  if (!user || user.deletedAt !== undefined) return null;
+  const grant = await ctx.db.get(grantId);
+  if (
+    !grant ||
+    grant.userId !== user._id ||
+    grant.revokedAt !== undefined ||
+    !(await findClient(ctx, grant.clientId))
+  )
+    return null;
+  return { user, grant };
+}
+
+/**
+ * @deprecated Use `api.mcpOAuth.accessPolicy` instead. Retained as a compatibility alias
+ * until deployed-client rollout is verified.
+ */
+export const activeGrant = query({
+  args: { grantId: v.id('mcpOAuthGrants') },
+  handler: async (ctx, { grantId }) => Boolean(await findActiveGrant(ctx, grantId)),
+});
+
 export const revokeGrant = mutation({
   args: { grantId: v.id('mcpOAuthGrants') },
   handler: async (ctx, { grantId }) => {
@@ -963,16 +986,11 @@ export const updateGrantScopes = mutation({
 export const accessPolicy = query({
   args: { grantId: v.id('mcpOAuthGrants') },
   handler: async (ctx, { grantId }) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) return null;
-    const grant = await ctx.db.get(grantId);
-    if (
-      !grant ||
-      grant.userId !== user._id ||
-      grant.revokedAt !== undefined ||
-      !(await findClient(ctx, grant.clientId))
-    )
-      return null;
-    return { scopes: grant.scopes, settings: await mcpSettingsFor(ctx, user._id) };
+    const active = await findActiveGrant(ctx, grantId);
+    if (!active) return null;
+    return {
+      scopes: active.grant.scopes,
+      settings: await mcpSettingsFor(ctx, active.user._id),
+    };
   },
 });

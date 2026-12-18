@@ -97,6 +97,9 @@ describe('MCP OAuth authorization code exchange', () => {
       expect.objectContaining({ _id: grant.grantId, revokedAt: expect.any(Number) }),
     ]);
     await expect(
+      fixture.owner.query(api.mcpOAuth.activeGrant, { grantId: grant.grantId }),
+    ).resolves.toBe(false);
+    await expect(
       fixture.owner.query(api.mcpOAuth.accessPolicy, { grantId: grant.grantId }),
     ).resolves.toBeNull();
   });
@@ -316,6 +319,9 @@ describe('MCP OAuth authorization code exchange', () => {
       await fixture.owner.query(api.mcpOAuth.client, { clientId: client.clientId }),
     ).toBeNull();
     expect(await fixture.owner.query(api.mcpOAuth.listMyClients, {})).toEqual([]);
+    expect(await fixture.owner.query(api.mcpOAuth.activeGrant, { grantId: targetGrantId })).toBe(
+      false,
+    );
     await expect(
       fixture.t.mutation(internal.mcpOAuth.refreshAccessGrant, {
         refreshToken,
@@ -350,5 +356,56 @@ describe('MCP OAuth authorization code exchange', () => {
     );
     expect(grants).toHaveLength(501);
     expect(grants.every((grant) => grant.revokedAt !== undefined)).toBe(true);
+  });
+
+  it('keeps deprecated activeGrant compatibility alias in parity with accessPolicy', async () => {
+    const fixture = await authorization();
+    const grant = await fixture.t.mutation(
+      internal.mcpOAuth.exchangeAuthorizationCode,
+      fixture.exchange,
+    );
+    const otherSubject = 'mcp-oauth-other';
+    await fixture.t.run((ctx) =>
+      ctx.db.insert('users', {
+        identityId: otherSubject,
+        email: `${otherSubject}@example.com`,
+        emailVerificationTime: 1,
+        displayName: otherSubject,
+      }),
+    );
+    const otherUser = fixture.t.withIdentity({
+      subject: otherSubject,
+      email: `${otherSubject}@example.com`,
+      name: otherSubject,
+    });
+
+    await expect(
+      fixture.owner.query(api.mcpOAuth.activeGrant, { grantId: grant.grantId }),
+    ).resolves.toBe(true);
+    await expect(
+      fixture.owner.query(api.mcpOAuth.accessPolicy, { grantId: grant.grantId }),
+    ).resolves.not.toBeNull();
+
+    await expect(
+      fixture.t.query(api.mcpOAuth.activeGrant, { grantId: grant.grantId }),
+    ).resolves.toBe(false);
+    await expect(
+      fixture.t.query(api.mcpOAuth.accessPolicy, { grantId: grant.grantId }),
+    ).resolves.toBeNull();
+
+    await expect(
+      otherUser.query(api.mcpOAuth.activeGrant, { grantId: grant.grantId }),
+    ).resolves.toBe(false);
+    await expect(
+      otherUser.query(api.mcpOAuth.accessPolicy, { grantId: grant.grantId }),
+    ).resolves.toBeNull();
+
+    await fixture.owner.mutation(api.mcpOAuth.revokeGrant, { grantId: grant.grantId });
+    await expect(
+      fixture.owner.query(api.mcpOAuth.activeGrant, { grantId: grant.grantId }),
+    ).resolves.toBe(false);
+    await expect(
+      fixture.owner.query(api.mcpOAuth.accessPolicy, { grantId: grant.grantId }),
+    ).resolves.toBeNull();
   });
 });
