@@ -47,6 +47,14 @@ vi.mock('@finapp/ui/finance', async (importOriginal) => {
   };
 });
 
+vi.mock('@finapp/ui/web', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@finapp/ui/web')>();
+  return {
+    ...actual,
+    useConfirm: () => vi.fn(() => Promise.resolve(false)),
+  };
+});
+
 import TransactionsPage from '../../apps/web/app/(finance)/transactions/screen';
 
 const validTypes: Record<TransactionType, true> = {

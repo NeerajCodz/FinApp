@@ -34,6 +34,7 @@ import {
   SettingsSwitch,
   SettingsTextArea,
 } from '@finapp/ui/finance';
+import { useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
@@ -44,6 +45,7 @@ type Patch = Partial<Omit<FinaiSettings, 'dataScopes'>> & {
 /** Every FinAI preference: personality, language, what it can read, actions, chats, history. */
 export default function FinaiSettingsPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const stored = useQuery(api.ai.settings.get, live ? {} : 'skip');
@@ -75,7 +77,14 @@ export default function FinaiSettingsPage() {
   };
 
   const wipe = async () => {
-    if (!window.confirm('Delete every FinAI conversation? This cannot be undone.')) return;
+    const confirmed = await confirm({
+      title: 'Delete every FinAI conversation?',
+      description:
+        'All FinAI conversation history will be permanently deleted. This cannot be undone.',
+      confirmLabel: 'Delete all',
+      destructive: true,
+    });
+    if (!confirmed) return;
     let total = 0;
     for (let round = 0; round < 20; round += 1) {
       const result = await clearHistory({});

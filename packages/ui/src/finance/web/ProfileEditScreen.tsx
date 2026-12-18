@@ -19,7 +19,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { Avatar } from '@finapp/ui/web';
+import { Avatar, useConfirm } from '@finapp/ui/web';
 import styles from './ProfileEditScreen.module.css';
 import {
   BIO_MAX_LENGTH,
@@ -259,6 +259,7 @@ export function ProfileEditScreen({
   const [saving, setSaving] = React.useState(false);
   const [toast, setToast] = React.useState<ProfileSaveResult | null>(null);
   const [saveError, setSaveError] = React.useState('');
+  const confirm = useConfirm();
   const [photoError, setPhotoError] = React.useState('');
   const [gender, setGender] = React.useState<AvatarGender>('neutral');
   const fileInput = React.useRef<HTMLInputElement | null>(null);
@@ -281,8 +282,18 @@ export function ProfileEditScreen({
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const leave = () => {
-    if (dirty && !window.confirm('Discard your unsaved profile changes?')) return;
+  const leave = async () => {
+    if (
+      dirty &&
+      !(await confirm({
+        title: 'Discard unsaved changes?',
+        description: 'Your unsaved profile changes will be lost.',
+        confirmLabel: 'Discard changes',
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
     onBack();
   };
 

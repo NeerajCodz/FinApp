@@ -5,13 +5,14 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { ApiScope } from '@convex/publicApi/scopes';
 import { SettingsGroup, SettingsLink } from '@finapp/ui/finance';
-import { FormMessage } from '@finapp/ui/web';
+import { FormMessage, useConfirm } from '@finapp/ui/web';
 import { errorText, ScopeChips, ScopePicker, SecretReveal, when } from './shared';
 import styles from './developer.module.css';
 
 type Expiry = 'never' | '7d' | '30d' | '90d' | 'custom';
 
 export function TokensSection({ live }: { live: boolean }) {
+  const confirm = useConfirm();
   const list = useQuery(api.pats.queries.list, live ? {} : 'skip');
   const create = useMutation(api.pats.mutations.create);
   const revoke = useMutation(api.pats.mutations.revoke);
@@ -152,10 +153,14 @@ export function TokensSection({ live }: { live: boolean }) {
                 type="button"
                 className={styles.ghost}
                 onClick={async () => {
-                  if (
-                    !window.confirm(`Regenerate "${token.name}"? The current value stops working.`)
-                  )
-                    return;
+                  const confirmed = await confirm({
+                    title: `Regenerate "${token.name}"?`,
+                    description:
+                      'The current token value stops working immediately. This cannot be undone.',
+                    confirmLabel: 'Regenerate token',
+                    destructive: true,
+                  });
+                  if (!confirmed) return;
                   try {
                     setRevealed((await regenerate({ tokenId: token.id })).token);
                   } catch (cause) {
@@ -168,9 +173,14 @@ export function TokensSection({ live }: { live: boolean }) {
               <button
                 type="button"
                 className={styles.danger}
-                onClick={() => {
-                  if (window.confirm(`Revoke "${token.name}"? Apps using it lose access now.`))
-                    void revoke({ tokenId: token.id });
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: `Revoke "${token.name}"?`,
+                    description: 'Apps using it lose access immediately. This cannot be undone.',
+                    confirmLabel: 'Revoke token',
+                    destructive: true,
+                  });
+                  if (confirmed) void revoke({ tokenId: token.id });
                 }}
               >
                 Revoke

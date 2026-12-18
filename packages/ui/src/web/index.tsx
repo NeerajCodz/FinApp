@@ -68,6 +68,13 @@ export {
   type UseResponsiveDrawerResult,
 } from './focus-hooks';
 export { Popover, Sheet, Dialog, AlertDialog, Drawer, type AlertDialogProps } from './overlay';
+export {
+  ConfirmDialogProvider,
+  useConfirm,
+  type ConfirmDialogProviderProps,
+  type ConfirmFn,
+  type ConfirmOptions,
+} from './ConfirmDialogProvider';
 export { FilterOptionPopover, type FilterOptionPopoverOption } from './FilterOptionPopover';
 export { Textarea, InputOTP, type TextareaProps, type InputOTPProps } from './text-entry';
 export { DropdownMenu, Calendar, Skeleton, Empty, ScrollArea, Slider } from './display';

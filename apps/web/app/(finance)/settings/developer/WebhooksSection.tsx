@@ -5,11 +5,12 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { WEBHOOK_EVENT_TYPES } from '@convex/publicApi/webhookEvents';
 import { SettingsGroup, SettingsLink, SettingsSwitch } from '@finapp/ui/finance';
-import { FormMessage } from '@finapp/ui/web';
+import { FormMessage, useConfirm } from '@finapp/ui/web';
 import { errorText, ScopeChips, SecretReveal, when } from './shared';
 import styles from './developer.module.css';
 
 export function WebhooksSection({ live }: { live: boolean }) {
+  const confirm = useConfirm();
   const endpoints = useQuery(api.publicApi.webhooks.listMine, live ? {} : 'skip');
   const create = useMutation(api.publicApi.webhooks.create);
   const update = useMutation(api.publicApi.webhooks.update);
@@ -149,12 +150,14 @@ export function WebhooksSection({ live }: { live: boolean }) {
                 type="button"
                 className={styles.ghost}
                 onClick={async () => {
-                  if (
-                    !window.confirm(
-                      'Rotate the signing secret? The old secret keeps working for 24 hours.',
-                    )
-                  )
-                    return;
+                  const confirmed = await confirm({
+                    title: 'Rotate signing secret?',
+                    description:
+                      'The old secret keeps working for 24 hours before expiring permanently.',
+                    confirmLabel: 'Rotate secret',
+                    destructive: true,
+                  });
+                  if (!confirmed) return;
                   try {
                     setRevealed((await rotate({ endpointId: endpoint.id })).secret);
                   } catch (cause) {
@@ -167,9 +170,15 @@ export function WebhooksSection({ live }: { live: boolean }) {
               <button
                 type="button"
                 className={styles.danger}
-                onClick={() => {
-                  if (window.confirm('Delete this endpoint?'))
-                    void remove({ endpointId: endpoint.id });
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: 'Delete this endpoint?',
+                    description:
+                      'Webhook deliveries to this endpoint will stop permanently. This cannot be undone.',
+                    confirmLabel: 'Delete endpoint',
+                    destructive: true,
+                  });
+                  if (confirmed) void remove({ endpointId: endpoint.id });
                 }}
               >
                 Delete

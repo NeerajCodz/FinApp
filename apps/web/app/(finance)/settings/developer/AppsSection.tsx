@@ -5,12 +5,13 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { ApiScope } from '@convex/publicApi/scopes';
 import { SettingsGroup, SettingsLink } from '@finapp/ui/finance';
-import { FormMessage } from '@finapp/ui/web';
+import { FormMessage, useConfirm } from '@finapp/ui/web';
 import { errorText, ScopeChips, ScopePicker, SecretReveal, when } from './shared';
 import styles from './developer.module.css';
 
 /** OAuth apps you build (developer side). */
 export function AppsSection({ live }: { live: boolean }) {
+  const confirm = useConfirm();
   const apps = useQuery(api.publicApi.oauthApps.listMyApps, live ? {} : 'skip');
   const createApp = useMutation(api.publicApi.oauthApps.createApp);
   const rotate = useMutation(api.publicApi.oauthApps.rotateAppSecret);
@@ -154,8 +155,14 @@ export function AppsSection({ live }: { live: boolean }) {
                   type="button"
                   className={styles.ghost}
                   onClick={async () => {
-                    if (!window.confirm('Rotate the client secret? The old one stops working.'))
-                      return;
+                    const confirmed = await confirm({
+                      title: 'Rotate client secret?',
+                      description:
+                        'The old secret stops working immediately. This cannot be undone.',
+                      confirmLabel: 'Rotate secret',
+                      destructive: true,
+                    });
+                    if (!confirmed) return;
                     try {
                       const result = await rotate({ appId: app.id });
                       setRevealed({ label: 'New client secret', value: result.clientSecret });
@@ -170,13 +177,15 @@ export function AppsSection({ live }: { live: boolean }) {
               <button
                 type="button"
                 className={styles.danger}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Delete ${app.name}? Every user's connection and token for it stops working.`,
-                    )
-                  )
-                    void remove({ appId: app.id });
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: `Delete ${app.name}?`,
+                    description:
+                      "Every user's connection and token for it stops working. This cannot be undone.",
+                    confirmLabel: 'Delete app',
+                    destructive: true,
+                  });
+                  if (confirmed) void remove({ appId: app.id });
                 }}
               >
                 Delete app
@@ -193,6 +202,7 @@ export function AppsSection({ live }: { live: boolean }) {
 
 /** Apps you've authorized to use your account. */
 export function ConnectedAppsSection({ live }: { live: boolean }) {
+  const confirm = useConfirm();
   const connected = useQuery(api.publicApi.oauthApps.listConnectedApps, live ? {} : 'skip');
   const revoke = useMutation(api.publicApi.oauthApps.revokeConnectedApp);
   return (
@@ -210,9 +220,14 @@ export function ConnectedAppsSection({ live }: { live: boolean }) {
               <button
                 type="button"
                 className={styles.danger}
-                onClick={() => {
-                  if (window.confirm(`Disconnect ${grant.appName}? It loses access right away.`))
-                    void revoke({ grantId: grant.grantId });
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: `Disconnect ${grant.appName}?`,
+                    description: 'It loses access right away.',
+                    confirmLabel: 'Disconnect',
+                    destructive: true,
+                  });
+                  if (confirmed) void revoke({ grantId: grant.grantId });
                 }}
               >
                 Disconnect
