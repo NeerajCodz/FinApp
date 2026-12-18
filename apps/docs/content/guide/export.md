@@ -1,6 +1,6 @@
 ---
 title: Export your data
-description: Download your accounts, transactions, categories, groups and settlements as CSV files from web or mobile.
+description: Download your accounts, transactions, categories, groups, settlements, budgets, goals, goal contributions and recurring rules as nine CSV files in one ZIP archive from web or mobile.
 order: 15
 ---
 
@@ -8,34 +8,38 @@ You can export a copy of your Finapp data as CSV files at any time, for a backup
 
 ## What's included
 
-An export contains one CSV file per kind of record:
+An export contains nine CSV files packaged in a single ZIP archive:
 
-| File               | Contents                   |
-| ------------------ | -------------------------- |
-| `accounts.csv`     | Your accounts              |
-| `transactions.csv` | Your transactions          |
-| `categories.csv`   | Your categories            |
-| `groups.csv`       | Groups you belong to       |
-| `settlements.csv`  | Settlements in your groups |
+| File                     | Contents                   |
+| ------------------------ | -------------------------- |
+| `accounts.csv`           | Your accounts              |
+| `transactions.csv`       | Your transactions          |
+| `categories.csv`         | Your categories            |
+| `groups.csv`             | Groups you belong to       |
+| `settlements.csv`        | Settlements in your groups |
+| `budgets.csv`            | Your category budgets      |
+| `goals.csv`              | Your savings goals         |
+| `goal_contributions.csv` | Contributions toward goals |
+| `recurring_rules.csv`    | Your recurring schedules   |
 
 Fields that hold sign-in secrets, such as tokens and session data, are always removed before the files are written.
 
-Goals, recurring rules, notifications, chat messages, FinAI conversations and attachments are not part of the export.
+Notifications, chat messages, FinAI conversations and receipt attachments are not part of the export.
 
 ## Export on the web
 
 1. Go to **Settings → Privacy**.
-2. Under **Your data**, **Export your data** shows how many records will be included.
-3. Choose **Export**.
+2. Under **Your data**, **Export your data** shows how many records will be included across all nine tables.
+3. Choose **Export backup**.
 
-Your browser downloads a single ZIP file named `finapp-backup-YYYY-MM-DD.zip` containing the five CSV files.
+Your browser downloads a single ZIP file named `finapp-backup-YYYY-MM-DD.zip` containing the nine CSV files.
 
 ## Export on mobile
 
 1. Go to **Settings → Privacy**.
-2. Under **Your data**, choose **Export**.
+2. Under **Your data**, review the record counts across all nine tables and tap **Export backup**.
 
-The app writes the five CSV files into a `finapp-export` folder in the app's documents storage and shows _Export ready_ when it's done.
+The app creates `finapp-backup-YYYY-MM-DD.zip` in local cache storage and opens your device's share sheet so you can save it to Files, iCloud Drive, or another destination.
 
 ## The export comes from your device
 
@@ -47,9 +51,9 @@ For a complete export, open **Settings → Sync** and set the history window to 
 
 ## Reading the files
 
-- Each file starts with a header row; columns are the record's fields.
+- Each file starts with a header row; columns are the union of every field present across rows in that table.
 - Values containing commas, quotes or line breaks are quoted.
-- Money amounts are stored in **minor units** (the smallest unit of the currency), so `12550` in a rupee account means ₹125.50. Some large integer values may carry a trailing `n` (for example `12550n`); remove it before doing arithmetic.
+- Money amounts are stored in **minor units** (the smallest unit of the currency) as plain integers, so `12550` in a rupee account means ₹125.50.
 - Dates are stored as Unix timestamps in milliseconds.
 - A file with no records is empty.
 

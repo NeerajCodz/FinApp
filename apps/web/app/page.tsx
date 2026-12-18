@@ -51,7 +51,7 @@ const questions = [
   {
     question: 'Can I take my data with me?',
     answer:
-      'Yes. Export your accounts, transactions, categories, groups, and settlements as portable CSV files from the privacy page.',
+      'Yes. Export your accounts, transactions, categories, groups, settlements, budgets, goals, goal contributions, and recurring rules as nine portable CSV files in one ZIP archive from the privacy page.',
   },
 ];
 
