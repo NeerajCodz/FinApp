@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useDocumentTitle } from '@finapp/ui/web';
 import {
   CategoryDetailScreen,
   type CategoryDetailRecord,
@@ -81,6 +82,7 @@ export default function PersonalCategoryDetailPage() {
   const category = records.find(
     (record) => userId && belongsToUser(record, userId) && matchesId(record, routeId),
   );
+  useDocumentTitle(category?.name, 'Finapp', '—');
   const profile = profiles.find((record) => userId && belongsToUser(record, userId));
   const accounts = accountRecords.filter((record) => userId && belongsToUser(record, userId));
   const accountByAlias = new Map<string, Account>();

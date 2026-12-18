@@ -28,6 +28,8 @@ const WEB_HELPERS = new Set([
   'usePopoverDismiss',
   'useRovingMenu',
   'useResponsiveDrawer',
+  'formatDocumentTitle',
+  'useDocumentTitle',
 ]);
 const CHART_COMPONENTS = [...chartExports].filter((name) => /^[A-Z]/.test(name));
 

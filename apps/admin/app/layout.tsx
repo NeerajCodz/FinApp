@@ -9,7 +9,10 @@ import { Providers } from './providers';
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
 export const metadata: Metadata = {
-  title: 'Finapp Admin',
+  title: {
+    default: 'Finapp Admin',
+    template: '%s · Finapp Admin',
+  },
   description: 'Finapp staff console.',
   applicationName: 'Finapp Admin',
   icons: { icon: '/brand/finapp-logo-admin.svg' },

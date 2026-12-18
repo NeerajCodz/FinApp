@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
@@ -10,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatDocumentTitle } from '@finapp/ui/web';
 
 const queryMock = vi.fn();
 
@@ -36,12 +38,18 @@ import {
 
 const repoRoot = resolve(process.cwd(), '../..');
 const webAppDir = join(repoRoot, 'apps/web/app');
+const adminAppDir = join(repoRoot, 'apps/admin/app');
 
 const REDIRECT_ONLY_ROUTES = new Set([
   '(finance)/add/page.tsx',
   '(finance)/settle/[userId]/page.tsx',
   'lists/shared/[token]/page.tsx',
   'shared-list/[token]/page.tsx',
+]);
+
+const SHARED_ADMIN_LAYOUTS = new Set([
+  'apps/admin/app/layout.tsx',
+  'apps/admin/app/(console)/layout.tsx',
 ]);
 
 function collectPages(dir: string): string[] {
@@ -79,7 +87,9 @@ function hasMetadataTitleExport(source: string): boolean {
   return /\btitle\s*:/.test(metadataMatch[1] ?? '');
 }
 
-function extractStaticTitle(source: string): { value: string; isAbsolute: boolean } | null {
+function extractStaticTitle(
+  source: string,
+): { value: string; isAbsolute: boolean; hasTemplate: boolean } | null {
   const metadataMatch = source.match(
     /\bexport\s+const\s+metadata(?:\s*:\s*Metadata)?\s*=\s*\{([\s\S]*?)\n\};/,
   );
@@ -88,12 +98,20 @@ function extractStaticTitle(source: string): { value: string; isAbsolute: boolea
 
   const absoluteMatch = body.match(/\btitle\s*:\s*\{\s*absolute\s*:\s*(['"`])((?:\\.|(?!\1).)+)\1/);
   if (absoluteMatch?.[2]) {
-    return { value: absoluteMatch[2], isAbsolute: true };
+    return { value: absoluteMatch[2], isAbsolute: true, hasTemplate: false };
+  }
+
+  const defaultMatch = body.match(
+    /\btitle\s*:\s*\{[\s\S]*?\bdefault\s*:\s*(['"`])((?:\\.|(?!\1).)+)\1[\s\S]*?\}/,
+  );
+  if (defaultMatch?.[2]) {
+    const hasTemplate = /\btemplate\s*:\s*['"`]%s\s*[·—]\s*Finapp(?:\s+Admin)?['"`]/.test(body);
+    return { value: defaultMatch[2], isAbsolute: false, hasTemplate };
   }
 
   const stringMatch = body.match(/\btitle\s*:\s*(['"`])((?:\\.|(?!\1).)+)\1/);
   if (stringMatch?.[2]) {
-    return { value: stringMatch[2], isAbsolute: false };
+    return { value: stringMatch[2], isAbsolute: false, hasTemplate: false };
   }
 
   return null;
@@ -163,7 +181,7 @@ function auditRouteMetadata(appRoot: string, redirectExemptions: ReadonlySet<str
 
     const staticTitle = extractStaticTitle(source);
     if (staticTitle) {
-      if (!staticTitle.isAbsolute && /—\s*Finapp\s*$/i.test(staticTitle.value)) {
+      if (!staticTitle.isAbsolute && /[—·]\s*Finapp\s*$/i.test(staticTitle.value)) {
         duplicateSuffixes.push(`${rel} (${staticTitle.value})`);
       }
       const existing = titleToRoutes.get(staticTitle.value) ?? [];
@@ -183,6 +201,70 @@ function auditRouteMetadata(appRoot: string, redirectExemptions: ReadonlySet<str
     duplicateTitles,
     invalidRedirectExemptions,
   };
+}
+
+function auditAdminRoutes() {
+  const pages = collectPages(adminAppDir);
+  const missing: string[] = [];
+  const clientWithMetadata: string[] = [];
+  const duplicatedBrand: string[] = [];
+  const nonLeafLayoutMissingTemplate: string[] = [];
+
+  for (const pagePath of pages) {
+    const pageRel = toPosix(relative(repoRoot, pagePath));
+    const pageSource = readFileSync(pagePath, 'utf8');
+    const pageIsClient = isUseClientFile(pageSource);
+    const pageHasMeta = hasMetadataTitleExport(pageSource);
+    const pageStaticTitle = extractStaticTitle(pageSource);
+
+    if (pageIsClient && pageHasMeta) {
+      clientWithMetadata.push(pageRel);
+    }
+
+    let resolvedTitle = !pageIsClient ? pageStaticTitle : null;
+    let covered = !pageIsClient && pageHasMeta;
+
+    if (!covered) {
+      const pageDir = dirname(pagePath);
+      const siblingLayoutPath = join(pageDir, 'layout.tsx');
+      const siblingLayoutRel = toPosix(relative(repoRoot, siblingLayoutPath));
+      if (existsSync(siblingLayoutPath) && !SHARED_ADMIN_LAYOUTS.has(siblingLayoutRel)) {
+        const layoutSource = readFileSync(siblingLayoutPath, 'utf8');
+        const layoutIsClient = isUseClientFile(layoutSource);
+        const layoutHasMeta = hasMetadataTitleExport(layoutSource);
+        const layoutStaticTitle = extractStaticTitle(layoutSource);
+
+        if (layoutIsClient && layoutHasMeta) {
+          clientWithMetadata.push(siblingLayoutRel);
+        }
+
+        if (!layoutIsClient && layoutHasMeta) {
+          covered = true;
+          resolvedTitle = layoutStaticTitle;
+          const hasChildRoutes = pages.some(
+            (candidate) => candidate !== pagePath && candidate.startsWith(`${pageDir}${sep}`),
+          );
+          if (hasChildRoutes && !layoutStaticTitle?.hasTemplate) {
+            nonLeafLayoutMissingTemplate.push(siblingLayoutRel);
+          }
+        }
+      }
+    }
+
+    if (!covered) {
+      missing.push(pageRel);
+    }
+
+    if (
+      resolvedTitle &&
+      !resolvedTitle.isAbsolute &&
+      /\bfinapp(?:\s+admin)?\b/i.test(resolvedTitle.value)
+    ) {
+      duplicatedBrand.push(`${pageRel} ("${resolvedTitle.value}")`);
+    }
+  }
+
+  return { pages, missing, clientWithMetadata, duplicatedBrand, nonLeafLayoutMissingTemplate };
 }
 
 describe('web route metadata coverage', () => {
@@ -238,6 +320,39 @@ describe('web route metadata coverage', () => {
     } finally {
       rmSync(tempApp, { recursive: true, force: true });
     }
+  });
+});
+
+describe('admin route metadata coverage', () => {
+  it('configures root layout metadata.title with default and %s · Finapp Admin template', () => {
+    const rootLayout = readFileSync(join(adminAppDir, 'layout.tsx'), 'utf8');
+    expect(rootLayout).toMatch(/\btitle\s*:\s*\{[\s\S]*?\bdefault\s*:\s*['"]Finapp Admin['"]/);
+    expect(rootLayout).toMatch(/\btemplate\s*:\s*['"]%s · Finapp Admin['"]/);
+  });
+
+  it('ensures every page.tsx under apps/admin/app exports a server-rendered title without brand duplication', () => {
+    const result = auditAdminRoutes();
+    expect(result.pages.length).toBeGreaterThan(0);
+    expect(result.missing, 'Admin routes missing server metadata title').toEqual([]);
+    expect(result.clientWithMetadata, 'Admin client modules exporting Next.js metadata').toEqual(
+      [],
+    );
+    expect(result.duplicatedBrand, 'Admin routes duplicating the brand suffix').toEqual([]);
+    expect(
+      result.nonLeafLayoutMissingTemplate,
+      'Admin non-leaf segment layouts resetting title.template',
+    ).toEqual([]);
+  });
+});
+
+describe('formatDocumentTitle', () => {
+  it('formats dynamic titles with the app suffix and ignores blank values', () => {
+    expect(formatDocumentTitle('Weekend trip', 'Finapp', '—')).toBe('Weekend trip — Finapp');
+    expect(formatDocumentTitle('  Ticket #42  ', 'Finapp Admin')).toBe('Ticket #42 · Finapp Admin');
+    expect(formatDocumentTitle('', 'Finapp')).toBeNull();
+    expect(formatDocumentTitle('   ', 'Finapp')).toBeNull();
+    expect(formatDocumentTitle(null, 'Finapp')).toBeNull();
+    expect(formatDocumentTitle(undefined, 'Finapp')).toBeNull();
   });
 });
 

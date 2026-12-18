@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from 'convex/react';
 import { ArrowLeft } from 'lucide-react';
+import { useDocumentTitle } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { TimeChart } from '@/components/charts';
@@ -13,6 +14,7 @@ import { dayStart, DAY_MS } from '@convex/admin/usageMetrics';
 
 function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
   const group = useQuery(api.admin.activity.groupDetail, { groupId });
+  useDocumentTitle(group?.name, 'Finapp Admin');
   if (group === undefined) return <Loading />;
   if (group === null) return <Empty>Group not found.</Empty>;
   const start = dayStart(Date.now()) - 89 * DAY_MS;

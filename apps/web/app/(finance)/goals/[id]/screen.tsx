@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useDocumentTitle } from '@finapp/ui/web';
 import {
   GoalDetailScreen,
   type GoalDetailScreenProps,
@@ -66,6 +67,7 @@ export default function GoalDetailPage() {
   const [iconSaving, setIconSaving] = React.useState(false);
   const [actionError, setActionError] = React.useState('');
   const goal = goals.find((entry) => [entry.id, entry._id, entry.cloudId].includes(routeId));
+  useDocumentTitle(goal?.name, 'Finapp', '—');
   const goalAliases = goal
     ? [goal.id, goal._id, goal.cloudId].filter(
         (value): value is string => typeof value === 'string',
