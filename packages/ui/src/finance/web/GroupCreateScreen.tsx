@@ -206,14 +206,18 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
                           className={s.searchResult}
                           disabled={!person.username || selected}
                           onClick={() => person.username && p.onAddUsername(person.username)}
-                          aria-label={`${selected ? 'Added' : 'Add'} ${name}${person.username ? `, @${person.username}` : ''}`}
                         >
-                          <PersonAvatar
-                            name={name}
-                            avatarId={person.avatarId}
-                            url={person.avatarUrl}
-                            size={42}
-                          />
+                          <span
+                            aria-hidden="true"
+                            style={{ display: 'inline-flex', flexShrink: 0 }}
+                          >
+                            <PersonAvatar
+                              name={name}
+                              avatarId={person.avatarId}
+                              url={person.avatarUrl}
+                              size={42}
+                            />
+                          </span>
                           <span className={s.searchResultCopy}>
                             <strong>{name}</strong>
                             <small>
@@ -266,11 +270,11 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
                     key={x}
                     type="button"
                     className={s.chip}
-                    aria-label={`Remove @${x}`}
                     onClick={() => p.onRemoveUsername(x)}
                   >
                     @{x}
-                    <X size={13} />
+                    <span className="finapp-sr-only"> remove</span>
+                    <X size={13} aria-hidden="true" />
                   </button>
                 ))}
                 {p.phones.map((x) => (
@@ -278,11 +282,11 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
                     key={x}
                     type="button"
                     className={s.chip}
-                    aria-label={`Remove ${x}`}
                     onClick={() => p.onRemovePhone(x)}
                   >
                     {x}
-                    <X size={13} />
+                    <span className="finapp-sr-only"> remove</span>
+                    <X size={13} aria-hidden="true" />
                   </button>
                 ))}
               </div>
