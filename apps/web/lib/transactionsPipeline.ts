@@ -91,6 +91,7 @@ export function prepareWebTransactionRows(
   categoryByAlias: ReadonlyMap<string, WebEntityRecord>,
   defaultCurrency?: string,
   timeZone?: string,
+  locale?: string,
 ): PreparedWebTransactionRow[] {
   const prepared: PreparedWebTransactionRow[] = [];
   for (const record of transactions) {
@@ -128,7 +129,7 @@ export function prepareWebTransactionRows(
         account: account?.name,
         merchant: typeof record.merchant === 'string' ? record.merchant : undefined,
         note: typeof record.note === 'string' ? record.note : undefined,
-        date: formatTransactionDate(Number(record.occurredAt), record.hasTime, timeZone),
+        date: formatTransactionDate(Number(record.occurredAt), record.hasTime, timeZone, locale),
         amountMinor,
         currency,
         type,

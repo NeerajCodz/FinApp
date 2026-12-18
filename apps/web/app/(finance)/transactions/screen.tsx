@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { resolveTransactionTimeZone, TransactionsScreen } from '@finapp/ui/finance';
+import { resolveTransactionDateOptions, TransactionsScreen } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, readLocal, type LocalRecord } from '@/lib/offline/repository';
@@ -100,18 +100,32 @@ export default function TransactionsPage() {
   );
   const profile = profileState.records[0];
   const defaultCurrency = profile?.defaultCurrency;
-  const timeZone = resolveTransactionTimeZone(profile?.timezone);
-  const preparedRows = React.useMemo(
+  const { locale, timeZone } = resolveTransactionDateOptions(profile?.timezone);
+  const memoizedRows = React.useMemo(
     () =>
-      prepareWebTransactionRows(
-        transactions,
-        accountByAlias,
-        categoryByAlias,
-        defaultCurrency,
-        timeZone,
-      ),
-    [transactions, accountByAlias, categoryByAlias, defaultCurrency, timeZone],
+      locale && timeZone
+        ? prepareWebTransactionRows(
+            transactions,
+            accountByAlias,
+            categoryByAlias,
+            defaultCurrency,
+            timeZone,
+            locale,
+          )
+        : undefined,
+    [transactions, accountByAlias, categoryByAlias, defaultCurrency, timeZone, locale],
   );
+  // If a default cannot be observed, don't retain labels across renders.
+  const preparedRows =
+    memoizedRows ??
+    prepareWebTransactionRows(
+      transactions,
+      accountByAlias,
+      categoryByAlias,
+      defaultCurrency,
+      timeZone,
+      locale,
+    );
   const items = React.useMemo(
     () => filterWebTransactionRows(preparedRows, query, typeFilter),
     [preparedRows, query, typeFilter],

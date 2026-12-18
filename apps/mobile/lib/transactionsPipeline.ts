@@ -35,9 +35,10 @@ export function prepareMobileTransactionRows(
   accounts: readonly LocalRecord[] | undefined,
   categories: readonly LocalRecord[] | undefined,
   timeZone?: string,
+  locale?: string,
 ): PreparedMobileTransactionRow[] {
   const sorted = records.slice().sort((a, b) => Number(b.occurredAt) - Number(a.occurredAt));
-  const views = transactionViews(sorted, accounts ?? [], categories ?? [], timeZone);
+  const views = transactionViews(sorted, accounts ?? [], categories ?? [], timeZone, locale);
   return views.map((item) => ({
     item,
     searchText:

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert, View } from 'react-native';
 import { router } from 'expo-router';
-import { resolveTransactionTimeZone, TransactionsScreen } from '@finapp/ui/finance';
+import { resolveTransactionDateOptions, TransactionsScreen } from '@finapp/ui/finance';
 import { Typography } from '@finapp/ui/native';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
@@ -53,7 +53,7 @@ export default function TransactionsRoute() {
   );
   const defaultCurrency = profiles.data?.[0]?.defaultCurrency;
   const profileTimeZone = profiles.data?.[0]?.timezone;
-  const timeZone = resolveTransactionTimeZone(
+  const { locale, timeZone } = resolveTransactionDateOptions(
     typeof profileTimeZone === 'string' ? profileTimeZone : undefined,
   );
   const currency = String(defaultCurrency ?? records[0]?.currency ?? 'INR');
@@ -71,10 +71,17 @@ export default function TransactionsRoute() {
       ),
     [previousRange.data, previousRange.covered, currency, defaultCurrency],
   );
-  const preparedRows = React.useMemo(
-    () => prepareMobileTransactionRows(records, accounts.data, categories.data, timeZone),
-    [records, accounts.data, categories.data, timeZone],
+  const memoizedRows = React.useMemo(
+    () =>
+      locale && timeZone
+        ? prepareMobileTransactionRows(records, accounts.data, categories.data, timeZone, locale)
+        : undefined,
+    [records, accounts.data, categories.data, timeZone, locale],
   );
+  // If a default cannot be observed, don't retain labels across renders.
+  const preparedRows =
+    memoizedRows ??
+    prepareMobileTransactionRows(records, accounts.data, categories.data, timeZone, locale);
   const items = React.useMemo(
     () => filterMobileTransactionRows(preparedRows, query, typeFilter),
     [preparedRows, query, typeFilter],

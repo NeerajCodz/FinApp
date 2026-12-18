@@ -58,19 +58,24 @@ describe('formatTransactionDate', () => {
     const ts2 = Date.UTC(2026, 2, 11, 16, 45, 0);
 
     // Use a timezone unlikely to be populated by earlier tests
-    const first = formatTransactionDate(ts1, true, 'Pacific/Chatham');
-    const second = formatTransactionDate(ts2, true, 'Pacific/Chatham');
+    const first = formatTransactionDate(ts1, true, 'Pacific/Chatham', 'en-US');
+    const second = formatTransactionDate(ts2, true, 'Pacific/Chatham', 'en-US');
     expect(instantiations).toBe(1);
     expect(first).not.toBe(second);
 
     // Different hasTime creates a separate formatter
-    formatTransactionDate(ts1, false, 'Pacific/Chatham');
+    formatTransactionDate(ts1, false, 'Pacific/Chatham', 'en-US');
     expect(instantiations).toBe(2);
 
-    // Subsequent calls reuse both formatters
-    formatTransactionDate(ts2, false, 'Pacific/Chatham');
-    formatTransactionDate(ts1, true, 'Pacific/Chatham');
-    expect(instantiations).toBe(2);
+    // The locale is part of the key; opening a different locale can't reuse English.
+    expect(formatTransactionDate(ts1, true, 'Pacific/Chatham', 'fr-FR')).not.toBe(first);
+    expect(instantiations).toBe(3);
+
+    // Subsequent calls reuse all three formatters
+    formatTransactionDate(ts2, false, 'Pacific/Chatham', 'en-US');
+    formatTransactionDate(ts1, true, 'Pacific/Chatham', 'en-US');
+    formatTransactionDate(ts1, true, 'Pacific/Chatham', 'fr-FR');
+    expect(instantiations).toBe(3);
   });
 
   it('bounds the formatter cache at 64 entries and evicts oldest entries', () => {
@@ -159,14 +164,28 @@ describe('formatTransactionDate', () => {
 
     // Fill 65 distinct keys (exceeding the 64-entry cap)
     for (const tz of timeZones) {
-      formatTransactionDate(ts, false, tz);
+      formatTransactionDate(ts, false, tz, 'en-US');
     }
     const afterFill = instantiations;
     expect(afterFill).toBe(65);
 
     // Re-requesting the very first timezone must miss because it was evicted
-    formatTransactionDate(ts, false, timeZones[0]);
+    formatTransactionDate(ts, false, timeZones[0], 'en-US');
     expect(instantiations).toBe(afterFill + 1);
+  });
+
+  it('does not freeze the runtime locale when the profile timezone is fixed', () => {
+    const original = Intl.DateTimeFormat;
+    let locale = 'en-US';
+    vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locales, options) {
+      return new original(locales ?? locale, options);
+    });
+
+    const timestamp = Date.UTC(2026, 0, 15, 12);
+    expect(formatTransactionDate(timestamp, false, 'UTC')).toBe('Jan 15, 2026');
+
+    locale = 'fr-FR';
+    expect(formatTransactionDate(timestamp, false, 'UTC')).toBe('15 janv. 2026');
   });
 
   it('reflects default time zone changes when timeZone is unspecified', () => {

@@ -450,6 +450,50 @@ describe('mobile transactions pipeline', () => {
       expect(renderRoute().items).toContainEqual(
         expect.objectContaining({ id: 'tx-1', date: expectedDate('America/Los_Angeles') }),
       );
+
+      const resolveOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
+      const unresolvedZone = vi
+        .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+        .mockImplementation(function (this: Intl.DateTimeFormat) {
+          return { ...resolveOptions.call(this), timeZone: '' };
+        });
+      try {
+        expect(renderRoute().items).toContainEqual(
+          expect.objectContaining({ id: 'tx-1', date: expectedDate('America/Los_Angeles') }),
+        );
+        vi.stubEnv('TZ', 'UTC');
+        expect(renderRoute().items).toContainEqual(
+          expect.objectContaining({ id: 'tx-1', date: expectedDate('UTC') }),
+        );
+      } finally {
+        unresolvedZone.mockRestore();
+      }
+
+      profileRecords = [{ id: 'prof-1', ownerId: userId, defaultCurrency: 'INR', timezone: 'UTC' }];
+      const originalFormatter = Intl.DateTimeFormat;
+      let deviceLocale = 'en-US';
+      const localeSpy = vi
+        .spyOn(Intl, 'DateTimeFormat')
+        .mockImplementation(function (locales, options) {
+          return new originalFormatter(locales ?? deviceLocale, options);
+        });
+      const localizedDate = (locale: string) =>
+        new originalFormatter(locale, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: 'UTC',
+        }).format(Date.UTC(2026, 3, 12, 9));
+      try {
+        expect(renderRoute().items).toContainEqual(
+          expect.objectContaining({ id: 'tx-1', date: localizedDate('en-US') }),
+        );
+        deviceLocale = 'fr-FR';
+        expect(renderRoute().items).toContainEqual(
+          expect.objectContaining({ id: 'tx-1', date: localizedDate('fr-FR') }),
+        );
+      } finally {
+        localeSpy.mockRestore();
+      }
     } finally {
       vi.unstubAllEnvs();
       useStateSpy.mockRestore();
