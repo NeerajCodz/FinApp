@@ -353,12 +353,11 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
                     type="button"
                     role="checkbox"
                     aria-checked={included}
-                    aria-label={`${member.name}${included ? `, ${formatMinorSafe(share, p.currency)}` : ''}`}
                     className={s.member}
                     disabled={p.saving}
                     onClick={() => c.toggleParticipant(member.userId, !included)}
                   >
-                    <span className={s.memberRing}>
+                    <span className={s.memberRing} aria-hidden="true">
                       <PersonAvatar
                         name={member.name}
                         url={member.avatarUrl}
@@ -640,19 +639,20 @@ function SplitEditor({ p }: { p: GroupExpenseFormScreenProps }) {
               <label className={s.row} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
-                  aria-label={`Include ${name}`}
                   checked={included}
                   disabled={p.saving}
                   onChange={(event) =>
                     c.toggleParticipant(member.userId, event.currentTarget.checked)
                   }
                 />
-                <PersonAvatar
-                  name={name}
-                  url={member.avatarUrl}
-                  avatarId={member.avatarId}
-                  size={28}
-                />
+                <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0 }}>
+                  <PersonAvatar
+                    name={name}
+                    url={member.avatarUrl}
+                    avatarId={member.avatarId}
+                    size={28}
+                  />
+                </span>
                 <span className={s.rowName}>{name}</span>
               </label>
               {included && c.method !== 'equal' && c.method !== 'itemized' ? (
