@@ -45,6 +45,7 @@ import {
   type UsernameStatus,
 } from '../profileForm';
 import { useProfileEditor } from '../useProfileEditor';
+import { describeSyncError } from '../syncErrors';
 
 export type ProfileSaveResult = { message: string; tone?: 'success' | 'warning' };
 
@@ -498,7 +499,7 @@ export function ProfileEditScreen({
         onSaved?.();
       }
     } catch (cause) {
-      setSaveError(cause instanceof Error ? cause.message : 'Could not save your profile.');
+      setSaveError(describeSyncError(cause, 'Could not save your profile.'));
     } finally {
       setSaving(false);
     }
@@ -510,7 +511,7 @@ export function ProfileEditScreen({
       const picked = await onPickPhoto();
       if (picked) editor.update('avatar', { kind: 'newPhoto', ...picked });
     } catch (cause) {
-      setPhotoError(cause instanceof Error ? cause.message : 'Could not open your photos.');
+      setPhotoError(describeSyncError(cause, 'Could not open your photos.'));
     }
   };
 

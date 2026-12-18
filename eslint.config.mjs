@@ -5,7 +5,62 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 const ERROR_OBJECT_NAME = /^(error|cause|err|dataError)$/i;
-const SAFE_TRANSLATOR_NAMES = new Set(['describeSyncError', 'outboxErrorText', 'syncErrorCode']);
+const SAFE_TRANSLATOR_NAMES = new Set([
+  'describeSyncError',
+  'errorText',
+  'outboxErrorText',
+  'syncErrorCode',
+]);
+
+function isDevGuardTest(node) {
+  if (!node) return false;
+  if (node.type === 'Identifier' && node.name === '__DEV__') return true;
+  if (node.type === 'LogicalExpression' && node.operator === '&&') {
+    return isDevGuardTest(node.left) || isDevGuardTest(node.right);
+  }
+  return false;
+}
+
+function isInsideDevGuard(node) {
+  let current = node;
+  while (current && current.parent) {
+    const parent = current.parent;
+    if (
+      parent.type === 'ConditionalExpression' &&
+      parent.consequent === current &&
+      isDevGuardTest(parent.test)
+    ) {
+      return true;
+    }
+    if (
+      parent.type === 'LogicalExpression' &&
+      parent.operator === '&&' &&
+      parent.right === current &&
+      isDevGuardTest(parent.left)
+    ) {
+      return true;
+    }
+    if (
+      parent.type === 'IfStatement' &&
+      parent.consequent === current &&
+      isDevGuardTest(parent.test)
+    ) {
+      return true;
+    }
+    current = parent;
+  }
+  return false;
+}
+
+function isStaticStringNode(node) {
+  if (!node) return false;
+  if (node.type === 'Literal' && typeof node.value === 'string') return true;
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) return true;
+  if (node.type === 'ConditionalExpression') {
+    return isStaticStringNode(node.consequent) && isStaticStringNode(node.alternate);
+  }
+  return false;
+}
 
 function isRawErrorMessageAccess(node) {
   if (!node) return false;
@@ -51,6 +106,17 @@ function findRawErrorMessageNode(node) {
   ) {
     return null;
   }
+  if (node.type === 'LogicalExpression' && node.operator === '&&' && isDevGuardTest(node.left)) {
+    return null;
+  }
+  if (node.type === 'ConditionalExpression') {
+    if (isDevGuardTest(node.test)) {
+      return findRawErrorMessageNode(node.alternate);
+    }
+    if (isStaticStringNode(node.consequent) && isStaticStringNode(node.alternate)) {
+      return null;
+    }
+  }
   for (const key of Object.keys(node)) {
     if (
       key === 'parent' ||
@@ -85,7 +151,7 @@ const finappPlugin = {
         },
         messages: {
           rawErrorMessage:
-            'Do not pass raw error.message or cause.message directly to UI. Use describeSyncError(cause, fallback) from @finapp/ui/finance/sync-errors instead.',
+            'Do not pass raw error.message or cause.message directly to UI. Use describeSyncError(cause, fallback) from @finapp/ui/finance/sync-errors (or errorText(cause) in admin) instead.',
         },
       },
       create(context) {
@@ -110,6 +176,7 @@ const finappPlugin = {
             for (const arg of node.arguments) check(arg);
           },
           JSXExpressionContainer(node) {
+            if (isInsideDevGuard(node)) return;
             check(node.expression);
           },
         };
@@ -210,8 +277,13 @@ export default defineConfig(
     },
   },
   {
-    // Guard against leaking raw backend error.message / cause.message into web or mobile UI.
-    files: ['apps/web/app/**/*.{ts,tsx}', 'apps/mobile/app/**/*.{ts,tsx}'],
+    // Guard against leaking raw backend error.message / cause.message into web, mobile, admin, or shared UI.
+    files: [
+      'apps/web/**/*.{ts,tsx}',
+      'apps/mobile/**/*.{ts,tsx}',
+      'apps/admin/**/*.{ts,tsx}',
+      'packages/ui/src/**/*.{ts,tsx}',
+    ],
     plugins: { finapp: finappPlugin },
     rules: {
       'finapp/no-raw-error-message': 'error',
