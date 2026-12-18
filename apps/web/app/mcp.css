@@ -601,6 +601,18 @@
 .mcp-search:focus-within {
   border-color: var(--mcp-accent);
 }
+.mcp-search:has(input:focus-visible) {
+  border-color: var(--finapp-ring, var(--mcp-accent));
+  outline: 2px solid var(--finapp-ring, var(--mcp-accent));
+  outline-offset: 2px;
+}
+@supports not selector(:has(*)) {
+  .mcp-search:focus-within {
+    border-color: var(--finapp-ring, var(--mcp-accent));
+    outline: 2px solid var(--finapp-ring, var(--mcp-accent));
+    outline-offset: 2px;
+  }
+}
 .mcp-search input {
   width: 100%;
   min-width: 0;
@@ -609,6 +621,9 @@
   background: transparent;
   color: var(--mcp-text);
   font-size: 0.84rem;
+}
+.mcp-workspace .mcp-search input:focus-visible {
+  outline: 0;
 }
 .mcp-search input::placeholder {
   color: var(--mcp-dim);
@@ -1545,5 +1560,19 @@
   }
   .mcp-status-stats {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (forced-colors: active) {
+  .mcp-search:has(input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  @supports not selector(:has(*)) {
+    .mcp-search:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 }
