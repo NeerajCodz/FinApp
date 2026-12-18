@@ -130,6 +130,8 @@ describe('design tokens', () => {
           ['card', tokens.card],
           ['surfaceRaised', tokens.surfaceRaised],
           ['popover', tokens.popover],
+          ['input', tokens.input],
+          ['surfaceSubtle', tokens.surfaceSubtle],
         ] as const) {
           expect(
             contrastRatio(tokens.borderControl, surfaceValue, tokens.background),
