@@ -24,6 +24,10 @@ const WEB_HELPERS = new Set([
   'useRovingFocus',
   'useGridNavigation',
   'useDialogFocus',
+  'useModalFocusTrap',
+  'usePopoverDismiss',
+  'useRovingMenu',
+  'useResponsiveDrawer',
   'formatDocumentTitle',
   'useDocumentTitle',
 ]);

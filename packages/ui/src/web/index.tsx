@@ -59,6 +59,14 @@ export {
   type UseGridNavigationResult,
 } from './useGridNavigation';
 export { useDialogFocus, type UseDialogFocusOptions } from './useDialogFocus';
+export {
+  useModalFocusTrap,
+  usePopoverDismiss,
+  useResponsiveDrawer,
+  useRovingMenu,
+  type UseResponsiveDrawerOptions,
+  type UseResponsiveDrawerResult,
+} from './focus-hooks';
 export { formatDocumentTitle, useDocumentTitle } from './useDocumentTitle';
 export { Popover, Sheet, Dialog, AlertDialog, Drawer, type AlertDialogProps } from './overlay';
 export { FilterOptionPopover, type FilterOptionPopoverOption } from './FilterOptionPopover';
