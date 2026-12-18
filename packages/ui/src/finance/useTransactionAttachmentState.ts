@@ -1,4 +1,5 @@
 import React from 'react';
+import { describeSyncError } from './syncErrors';
 import type { QuickAttachment } from './types';
 import type { AttachmentTarget, BasePickedAttachment } from './transactionAttachmentQueue';
 
@@ -206,9 +207,7 @@ export function useTransactionAttachments<TFile extends BasePickedAttachment, TS
     } catch (error) {
       const message = formatPickErrorRef.current
         ? formatPickErrorRef.current(error)
-        : error instanceof Error && error.message
-          ? error.message
-          : 'Could not add this file.';
+        : describeSyncError(error, 'Could not add this file.');
       onErrorRef.current(message);
     }
   }, []);

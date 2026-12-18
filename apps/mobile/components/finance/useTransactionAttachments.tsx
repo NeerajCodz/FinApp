@@ -8,6 +8,7 @@ import {
   useTransactionFiles as useSharedTransactionFiles,
   type QuickAttachment,
 } from '@finapp/ui/finance';
+import { describeSyncError, syncErrorCode } from '@finapp/ui/finance/sync-errors';
 import { toast } from '@/lib/toast';
 import {
   pendingAttachments,
@@ -60,12 +61,10 @@ export function useTransactionAttachments(
     queue: (activeUserId, target, files) => queueAttachments(client, activeUserId, target, files),
     openAttachment,
     onError: (message) => toast.error(message),
-    formatPickError: (error) => {
-      const message = error instanceof Error ? error.message : '';
-      return message === 'CAMERA_PERMISSION'
+    formatPickError: (error) =>
+      syncErrorCode(error) === 'CAMERA_PERMISSION'
         ? 'Allow camera access in Settings.'
-        : message || 'Could not add this file.';
-    },
+        : describeSyncError(error, 'Could not add this file.'),
     getPreviewUrl: (file) => file.uri,
   });
 }
