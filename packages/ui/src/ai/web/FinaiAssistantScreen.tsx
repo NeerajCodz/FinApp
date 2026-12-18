@@ -138,6 +138,9 @@ function relativeTime(timestamp: number, now = Date.now()) {
 export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
   const scroller = React.useRef<HTMLDivElement>(null);
   const input = React.useRef<HTMLTextAreaElement>(null);
+  const historyButtonRef = React.useRef<HTMLButtonElement>(null);
+  const backButtonRef = React.useRef<HTMLButtonElement>(null);
+  const pendingFocusRef = React.useRef<'history-back' | 'history-toggle' | null>(null);
   const nearBottom = React.useRef(true);
   const [showJump, setShowJump] = React.useState(false);
   const [view, setView] = React.useState<'chat' | 'history'>('chat');
@@ -145,7 +148,12 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
   const savedScroll = React.useRef<number | null>(null);
   const openHistory = () => {
     savedScroll.current = scroller.current?.scrollTop ?? null;
+    pendingFocusRef.current = 'history-back';
     setView('history');
+  };
+  const closeHistory = () => {
+    pendingFocusRef.current = 'history-toggle';
+    setView('chat');
   };
   const busy = p.sending || p.messages.some((message) => isFinaiBusy(message));
   const last = p.messages[p.messages.length - 1];
@@ -178,6 +186,16 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
       node.scrollTop = node.scrollHeight;
     }
     savedScroll.current = null;
+  }, [view]);
+  React.useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    if (view === 'history' && target === 'history-back') {
+      backButtonRef.current?.focus();
+    } else if (view === 'chat' && target === 'history-toggle') {
+      historyButtonRef.current?.focus();
+    }
   }, [view]);
   // Grow the composer with its text, up to a few lines.
   React.useLayoutEffect(() => {
@@ -214,10 +232,11 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
       <header className={styles.header}>
         {view === 'history' ? (
           <button
+            ref={backButtonRef}
             type="button"
             className={styles.iconButton}
             aria-label="Back to chat"
-            onClick={() => setView('chat')}
+            onClick={closeHistory}
           >
             <ArrowLeft size={18} />
           </button>
@@ -239,6 +258,7 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
         </div>
         {view === 'chat' && (
           <button
+            ref={historyButtonRef}
             type="button"
             className={styles.iconButton}
             aria-label={otherUnread ? `Chat history, ${otherUnread} unread` : 'Chat history'}
