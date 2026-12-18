@@ -87,7 +87,8 @@ export interface OfflineSyncRepositoryAdapter<
   TRecord extends OfflineSyncRecord = OfflineSyncRecord,
   TEntity extends string = OfflineSyncEntity,
 > {
-  listOutbox(userId: string): Promise<readonly TEntry[]>;
+  listActiveOutbox(userId: string, statuses?: readonly OutboxStatus[]): Promise<readonly TEntry[]>;
+  getOutboxEntry(userId: string, localId: string): Promise<TEntry | null>;
   getMappedLocalIds(userId: string): Promise<Set<string>>;
   updateOutboxStatus(
     userId: string,
@@ -197,7 +198,8 @@ export type SyncOutboxAdapter<
   TEntity extends string = OfflineSyncEntity,
 > = Pick<
   OfflineSyncRepositoryAdapter<TEntry, TRecord, TEntity>,
-  | 'listOutbox'
+  | 'listActiveOutbox'
+  | 'getOutboxEntry'
   | 'getMappedLocalIds'
   | 'updateOutboxStatus'
   | 'markSynced'
@@ -210,6 +212,69 @@ export type SyncOutboxAdapter<
 };
 
 const OUTBOX_BATCH_LIMIT = 25;
+
+function orderBatchCandidates<TEntry extends OutboxEntryBase>(
+  candidates: readonly TEntry[],
+): TEntry[] {
+  const count = candidates.length;
+  if (count <= 1) return [...candidates];
+  const producers = new Map<string, number>();
+  const lastByRecord = new Map<string, number>();
+  const dependents = Array.from({ length: count }, () => new Set<number>());
+  const inDegree = new Array<number>(count).fill(0);
+
+  const addEdge = (from: number, to: number) => {
+    if (from === to || dependents[from]!.has(to)) return;
+    dependents[from]!.add(to);
+    inDegree[to] = inDegree[to]! + 1;
+  };
+
+  for (let i = 0; i < count; i += 1) {
+    const entry = candidates[i]!;
+    if (entry.entityType && entry.recordId) {
+      const typedKey = `${entry.entityType}:${entry.recordId}`;
+      const previous = lastByRecord.get(typedKey);
+      if (previous !== undefined) addEdge(previous, i);
+      lastByRecord.set(typedKey, i);
+      if (!BULK_OPERATIONS.has(entry.operation)) {
+        if (!producers.has(typedKey)) producers.set(typedKey, i);
+        if (!producers.has(entry.recordId)) producers.set(entry.recordId, i);
+      }
+    }
+  }
+
+  for (let i = 0; i < count; i += 1) {
+    for (const dependency of candidates[i]!.dependencies ?? []) {
+      const producer = producers.get(dependency);
+      if (producer !== undefined) addEdge(producer, i);
+    }
+  }
+
+  const ordered: TEntry[] = [];
+  const emitted = new Array<boolean>(count).fill(false);
+  while (ordered.length < count) {
+    let nextIndex = -1;
+    for (let i = 0; i < count; i += 1) {
+      if (!emitted[i] && inDegree[i] === 0) {
+        nextIndex = i;
+        break;
+      }
+    }
+    if (nextIndex === -1) break;
+    emitted[nextIndex] = true;
+    ordered.push(candidates[nextIndex]!);
+    for (const dependent of dependents[nextIndex]!) {
+      inDegree[dependent] = inDegree[dependent]! - 1;
+    }
+  }
+
+  if (ordered.length < count) {
+    for (let i = 0; i < count; i += 1) {
+      if (!emitted[i]) ordered.push(candidates[i]!);
+    }
+  }
+  return ordered;
+}
 
 function areDependenciesSatisfied(
   mappedIds: ReadonlySet<string>,
@@ -228,8 +293,10 @@ export function createSyncOutbox<
     send: (entry: TEntry) => Promise<SyncReceipt>,
     options: SyncOutboxRunOptions<TEntry, TRecord> = {},
   ): Promise<SharedSyncResult[]> {
-    const sourceEntries = options.entries ?? (await adapter.listOutbox(userId));
-    const candidates = sourceEntries.filter((entry) => entry.status === 'pending');
+    const sourceEntries = options.entries ?? (await adapter.listActiveOutbox(userId, ['pending']));
+    const candidates = orderBatchCandidates(
+      sourceEntries.filter((entry) => entry.status === 'pending'),
+    );
     const mappedIds = await adapter.getMappedLocalIds(userId);
     const results: SharedSyncResult[] = [];
     const attempted = new Set<string>();
@@ -262,9 +329,7 @@ export function createSyncOutbox<
           if (recordKey) iterationBlockedRecords.add(recordKey);
           continue;
         }
-        const current = (await adapter.listOutbox(userId)).find(
-          (entry) => entry.localId === candidate.localId,
-        );
+        const current = await adapter.getOutboxEntry(userId, candidate.localId);
         if (!current || current.status !== 'pending') {
           attempted.add(candidate.localId);
           continue;

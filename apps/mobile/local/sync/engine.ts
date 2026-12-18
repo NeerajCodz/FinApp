@@ -4,7 +4,8 @@ import {
   getLocalRecord,
   getMappedCloudId,
   getMappedLocalIds,
-  listOutbox,
+  getOutboxEntry,
+  listActiveOutbox,
   markOperationSynced,
   markSynced,
   readConflicts,
@@ -51,9 +52,9 @@ export type SyncResult = {
   retryAfter?: number;
   conflict?: ConflictReview;
 };
-
 const mobileSyncRepository: OfflineSyncRepositoryAdapter<OutboxEntry, LocalRecord, LocalEntity> = {
-  listOutbox: (...args) => listOutbox(...args),
+  listActiveOutbox: (...args) => listActiveOutbox(...args),
+  getOutboxEntry: (...args) => getOutboxEntry(...args),
   getMappedLocalIds: (...args) => getMappedLocalIds(...args),
   updateOutboxStatus: (...args) => updateOutboxStatus(...args),
   markSynced: (...args) => markSynced(...args),

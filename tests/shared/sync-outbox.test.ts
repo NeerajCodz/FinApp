@@ -46,7 +46,12 @@ function createHarness(initialEntries: TestEntry[], mappedDeps = new Set<string>
 
   const adapter: SyncOutboxAdapter<TestEntry, OfflineSyncRecord, OfflineSyncEntity> = {
     decodePayload: (payload) => payload,
-    listOutbox: vi.fn(async () => [...entries.values()]),
+    listActiveOutbox: vi.fn(async (_userId, statuses) =>
+      [...entries.values()].filter((entry) =>
+        statuses ? statuses.includes(entry.status) : entry.status !== 'synced',
+      ),
+    ),
+    getOutboxEntry: vi.fn(async (_userId, localId) => entries.get(localId) ?? null),
     getMappedLocalIds: vi.fn(async () => new Set(mappedDeps)),
     updateOutboxStatus: vi.fn(
       async (_userId, localId, status, retryCount, nextRetryAt, lastError) => {
@@ -154,11 +159,11 @@ describe('shared syncOutbox engine', () => {
       return { serverId: `cloud-${entry.localId}`, revision: '10', updatedAt: 1000 };
     });
 
-    expect(sentOrder).toEqual(['parent-1', 'bulk-1', 'child-1']);
+    expect(sentOrder).toEqual(['parent-1', 'child-1', 'bulk-1']);
     expect(results).toEqual([
       { localId: 'parent-1', status: 'synced', serverId: 'cloud-parent-1' },
-      { localId: 'bulk-1', status: 'synced', serverId: 'cloud-bulk-1' },
       { localId: 'child-1', status: 'synced', serverId: 'cloud-child-1' },
+      { localId: 'bulk-1', status: 'synced', serverId: 'cloud-bulk-1' },
     ]);
     expect(synced.map((item) => item.localId)).toEqual(['parent-1', 'child-1']);
     expect(operationSynced.map((item) => item.localId)).toEqual(['bulk-1']);

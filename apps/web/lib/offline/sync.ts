@@ -3,7 +3,8 @@ import {
   getLocalRecord,
   getMappedCloudId,
   getMappedLocalIds,
-  listOutbox,
+  getOutboxEntry,
+  listActiveOutbox,
   markOperationSynced,
   markSynced,
   readConflicts,
@@ -33,7 +34,8 @@ export type SyncOutboxOptions = {
 };
 
 const webSyncRepository: OfflineSyncRepositoryAdapter<OutboxEntry, LocalRecord, LocalEntity> = {
-  listOutbox: (...args) => listOutbox(...args),
+  listActiveOutbox: (...args) => listActiveOutbox(...args),
+  getOutboxEntry: (...args) => getOutboxEntry(...args),
   getMappedLocalIds: (...args) => getMappedLocalIds(...args),
   updateOutboxStatus: (...args) => updateOutboxStatus(...args),
   markSynced: (...args) => markSynced(...args),
