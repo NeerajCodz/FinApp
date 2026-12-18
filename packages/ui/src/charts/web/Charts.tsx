@@ -8,6 +8,7 @@
 import * as React from 'react';
 import { contrastForeground } from '../../tokens';
 import { useTheme } from '../../web/ThemeProvider';
+import { DEFAULT_HOVER_CLOSE_DELAY_MS, useHoverFocusPopup } from '../../web/useHoverFocusPopup';
 import {
   areaPath,
   arcPath,
@@ -140,15 +141,25 @@ function Tooltip({
   width,
   title,
   rows,
+  onPointerEnter,
+  onPointerLeave,
 }: {
   x: number;
   width: number;
   title: string;
   rows: readonly { label: string; value: string; color: string }[];
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
 }) {
   const left = Math.min(Math.max(x, 80), Math.max(80, width - 80));
   return (
-    <div className={styles.tooltip} style={{ left }} role="status">
+    <div
+      className={styles.tooltip}
+      style={{ left }}
+      role="status"
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
       <strong>{title}</strong>
       {rows.map((row) => (
         <span key={row.label} className={styles.tooltipRow}>
@@ -163,25 +174,153 @@ function Tooltip({
 
 const PAD = { top: 12, right: 12, bottom: 26, left: 52 };
 
+const isSameIndex = (a: number, b: number) => a === b;
+const isSameCell = (a: { r: number; c: number }, b: { r: number; c: number }) =>
+  a.r === b.r && a.c === b.c;
+
+function useChartTooltip<T>(isSameTarget: (a: T, b: T) => boolean) {
+  const [target, setTarget] = React.useState<T | null>(null);
+  const activeTargetRef = React.useRef<T | null>(null);
+  const dismissedTargetRef = React.useRef<T | null>(null);
+  const closingFromLeaveRef = React.useRef(false);
+  const pointerOverTooltipRef = React.useRef(false);
+
+  React.useEffect(() => {
+    activeTargetRef.current = target;
+  }, [target]);
+
+  const { openNow, close, setOpen, containerProps } = useHoverFocusPopup({
+    open: target !== null,
+    closeDelayMs: DEFAULT_HOVER_CLOSE_DELAY_MS,
+    onOpenChange: (next) => {
+      if (!next) {
+        if (!closingFromLeaveRef.current && activeTargetRef.current !== null) {
+          dismissedTargetRef.current = activeTargetRef.current;
+        }
+        closingFromLeaveRef.current = false;
+        pointerOverTooltipRef.current = false;
+        activeTargetRef.current = null;
+        setTarget(null);
+      }
+    },
+  });
+  const { onPointerEnter, onPointerLeave } = containerProps;
+
+  const hoverTarget = React.useCallback(
+    (next: T) => {
+      if (dismissedTargetRef.current !== null) {
+        if (isSameTarget(dismissedTargetRef.current, next)) {
+          return;
+        }
+        dismissedTargetRef.current = null;
+      }
+      closingFromLeaveRef.current = false;
+      activeTargetRef.current = next;
+      setTarget(next);
+      onPointerEnter();
+    },
+    [isSameTarget, onPointerEnter],
+  );
+
+  const leaveTarget = React.useCallback(() => {
+    dismissedTargetRef.current = null;
+    closingFromLeaveRef.current = true;
+    onPointerLeave();
+  }, [onPointerLeave]);
+
+  const setFromKeyboard = React.useCallback(
+    (updater: (current: T | null) => T) => {
+      dismissedTargetRef.current = null;
+      closingFromLeaveRef.current = false;
+      setTarget((current) => {
+        const next = updater(current);
+        activeTargetRef.current = next;
+        return next;
+      });
+      openNow();
+    },
+    [openNow],
+  );
+
+  const dismiss = React.useCallback(() => {
+    if (activeTargetRef.current === null) return;
+    closingFromLeaveRef.current = false;
+    dismissedTargetRef.current = activeTargetRef.current;
+    pointerOverTooltipRef.current = false;
+    close();
+  }, [close]);
+
+  const clearOnBlur = React.useCallback(() => {
+    if (pointerOverTooltipRef.current) return;
+    dismissedTargetRef.current = null;
+    closingFromLeaveRef.current = true;
+    activeTargetRef.current = null;
+    setTarget(null);
+    setOpen(false);
+  }, [setOpen]);
+
+  const onTooltipPointerEnter = React.useCallback(() => {
+    pointerOverTooltipRef.current = true;
+    closingFromLeaveRef.current = false;
+    onPointerEnter();
+  }, [onPointerEnter]);
+
+  const onTooltipPointerLeave = React.useCallback(() => {
+    pointerOverTooltipRef.current = false;
+    closingFromLeaveRef.current = true;
+    onPointerLeave();
+  }, [onPointerLeave]);
+
+  return {
+    target,
+    hoverTarget,
+    leaveTarget,
+    setFromKeyboard,
+    dismiss,
+    clearOnBlur,
+    tooltipProps: {
+      onPointerEnter: onTooltipPointerEnter,
+      onPointerLeave: onTooltipPointerLeave,
+    },
+  };
+}
+
 function useHover(count: number, plotWidth: number, onSelect?: (index: number) => void) {
-  const [index, setIndex] = React.useState<number | null>(null);
+  const tooltip = useChartTooltip<number>(isSameIndex);
+  const index = tooltip.target;
   const onMove = (event: React.PointerEvent<SVGRectElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    setIndex(nearestIndex(event.clientX - rect.left, count, plotWidth));
+    tooltip.hoverTarget(nearestIndex(event.clientX - rect.left, count, plotWidth));
   };
   const onKey = (event: React.KeyboardEvent<SVGSVGElement>) => {
     if (count <= 0) return;
-    if (event.key === 'ArrowRight') setIndex((i) => Math.min(count - 1, (i ?? -1) + 1));
-    else if (event.key === 'ArrowLeft') setIndex((i) => Math.max(0, (i ?? count) - 1));
-    else if (event.key === 'Home') setIndex(0);
-    else if (event.key === 'End') setIndex(count - 1);
-    else if (event.key === 'Escape') setIndex(null);
-    else if ((event.key === 'Enter' || event.key === ' ') && index !== null && onSelect) {
+    if (event.key === 'ArrowRight') {
+      tooltip.setFromKeyboard((i) => Math.min(count - 1, (i ?? -1) + 1));
+    } else if (event.key === 'ArrowLeft') {
+      tooltip.setFromKeyboard((i) => Math.max(0, (i ?? count) - 1));
+    } else if (event.key === 'Home') {
+      tooltip.setFromKeyboard(() => 0);
+    } else if (event.key === 'End') {
+      tooltip.setFromKeyboard(() => count - 1);
+    } else if (event.key === 'Escape') {
+      if (index === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      tooltip.dismiss();
+      return;
+    } else if ((event.key === 'Enter' || event.key === ' ') && index !== null && onSelect) {
       onSelect(index);
     } else return;
     event.preventDefault();
   };
-  return { index, setIndex, onMove, onKey };
+  return {
+    index,
+    onMove,
+    onLeave: tooltip.leaveTarget,
+    onBlur: tooltip.clearOnBlur,
+    onKey,
+    tooltipProps: tooltip.tooltipProps,
+  };
 }
 
 function Axes({
@@ -300,7 +439,7 @@ export function LineChart({
           aria-label={caption}
           tabIndex={0}
           onKeyDown={hover.onKey}
-          onBlur={() => hover.setIndex(null)}
+          onBlur={hover.onBlur}
           className={styles.svg}
         >
           <defs>
@@ -381,7 +520,7 @@ export function LineChart({
               height={plotH}
               fill="transparent"
               onPointerMove={hover.onMove}
-              onPointerLeave={() => hover.setIndex(null)}
+              onPointerLeave={hover.onLeave}
               onClick={() => hover.index !== null && onSelect?.(hover.index)}
               style={{ cursor: onSelect ? 'pointer' : 'crosshair' }}
             />
@@ -397,6 +536,7 @@ export function LineChart({
               value: format(s.values[hover.index!] ?? 0, hover.index!),
               color: s.color,
             }))}
+            {...hover.tooltipProps}
           />
         ) : null}
       </div>
@@ -490,7 +630,7 @@ export function ColumnChart({
           aria-label={caption}
           tabIndex={0}
           onKeyDown={hover.onKey}
-          onBlur={() => hover.setIndex(null)}
+          onBlur={hover.onBlur}
           className={styles.svg}
         >
           <g transform={`translate(${PAD.left},${PAD.top})`}>
@@ -607,7 +747,7 @@ export function ColumnChart({
               height={plotH}
               fill="transparent"
               onPointerMove={hover.onMove}
-              onPointerLeave={() => hover.setIndex(null)}
+              onPointerLeave={hover.onLeave}
               onClick={() => hover.index !== null && onSelect?.(hover.index)}
               style={{ cursor: onSelect ? 'pointer' : 'default' }}
             />
@@ -634,6 +774,7 @@ export function ColumnChart({
                   ]
                 : []),
             ]}
+            {...hover.tooltipProps}
           />
         ) : null}
       </div>
@@ -1174,7 +1315,8 @@ export function Heatmap({
   onSelect?: (row: number, column: number) => void;
 }) {
   const colors = useColors();
-  const [hover, setHover] = React.useState<{ r: number; c: number } | null>(null);
+  const tooltip = useChartTooltip<{ r: number; c: number }>(isSameCell);
+  const hover = tooltip.target;
   const max = Math.max(0, ...rows.flatMap((row) => row.values));
   const labelW = Math.max(28, ...rows.map((row) => row.label.length * 7));
   const gap = 3;
@@ -1187,19 +1329,31 @@ export function Heatmap({
   const onKeyDown = (event: React.KeyboardEvent<SVGSVGElement>) => {
     if (!hasCells) return;
     if (event.key === 'ArrowRight') {
-      setHover((h) => (h ? { r: h.r, c: Math.min(colCount - 1, h.c + 1) } : { r: 0, c: 0 }));
+      tooltip.setFromKeyboard((h) =>
+        h ? { r: h.r, c: Math.min(colCount - 1, h.c + 1) } : { r: 0, c: 0 },
+      );
     } else if (event.key === 'ArrowLeft') {
-      setHover((h) => (h ? { r: h.r, c: Math.max(0, h.c - 1) } : { r: 0, c: colCount - 1 }));
+      tooltip.setFromKeyboard((h) =>
+        h ? { r: h.r, c: Math.max(0, h.c - 1) } : { r: 0, c: colCount - 1 },
+      );
     } else if (event.key === 'ArrowDown') {
-      setHover((h) => (h ? { r: Math.min(rowCount - 1, h.r + 1), c: h.c } : { r: 0, c: 0 }));
+      tooltip.setFromKeyboard((h) =>
+        h ? { r: Math.min(rowCount - 1, h.r + 1), c: h.c } : { r: 0, c: 0 },
+      );
     } else if (event.key === 'ArrowUp') {
-      setHover((h) => (h ? { r: Math.max(0, h.r - 1), c: h.c } : { r: rowCount - 1, c: 0 }));
+      tooltip.setFromKeyboard((h) =>
+        h ? { r: Math.max(0, h.r - 1), c: h.c } : { r: rowCount - 1, c: 0 },
+      );
     } else if (event.key === 'Home') {
-      setHover((h) => ({ r: h?.r ?? 0, c: 0 }));
+      tooltip.setFromKeyboard((h) => ({ r: h?.r ?? 0, c: 0 }));
     } else if (event.key === 'End') {
-      setHover((h) => ({ r: h?.r ?? 0, c: colCount - 1 }));
+      tooltip.setFromKeyboard((h) => ({ r: h?.r ?? 0, c: colCount - 1 }));
     } else if (event.key === 'Escape') {
-      setHover(null);
+      if (hover === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      tooltip.dismiss();
+      return;
     } else if ((event.key === 'Enter' || event.key === ' ') && hover !== null && onSelect) {
       onSelect(hover.r, hover.c);
     } else {
@@ -1218,7 +1372,7 @@ export function Heatmap({
           aria-label={caption}
           tabIndex={hasCells ? 0 : undefined}
           onKeyDown={hasCells ? onKeyDown : undefined}
-          onBlur={() => setHover(null)}
+          onBlur={tooltip.clearOnBlur}
           className={styles.svg}
         >
           {columns.map((column, c) =>
@@ -1265,8 +1419,8 @@ export function Heatmap({
                     stroke={isActive ? colors.primary : 'none'}
                     strokeWidth={isActive ? 2 : 0}
                     style={{ cursor: onSelect ? 'pointer' : 'default' }}
-                    onPointerEnter={() => setHover({ r, c })}
-                    onPointerLeave={() => setHover(null)}
+                    onPointerEnter={() => tooltip.hoverTarget({ r, c })}
+                    onPointerLeave={tooltip.leaveTarget}
                     onClick={onSelect ? () => onSelect(r, c) : undefined}
                   >
                     <title>{`${row.label}, ${columns[c]}: ${format(value)}`}</title>
@@ -1294,6 +1448,7 @@ export function Heatmap({
             ),
           }}
           role="status"
+          {...tooltip.tooltipProps}
         >
           <span
             className={styles.keyDot}

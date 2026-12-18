@@ -6,6 +6,7 @@ import { allWidgets } from './widgets';
 
 export { createKit, WIDGET_MIME_TYPE, widgetForTool };
 export { widgetCss } from './styles';
+export { WIDGET_TOOLTIP_CLOSE_DELAY_MS, widgetTooltipScript } from './tooltip';
 export { functionSource, widgetScript } from './shell';
 export { defineWidget } from './types';
 export type { Kit, DocumentOptions, WidgetDefinition, WidgetDomain };

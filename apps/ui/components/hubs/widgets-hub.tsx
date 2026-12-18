@@ -7,6 +7,7 @@ import {
   renderWidget,
   widgetForTool,
   widgetHtml,
+  widgetTooltipScript,
   type WidgetDefinition,
   type WidgetDomain,
 } from '@finapp/widgets';
@@ -14,18 +15,6 @@ import { useTheme } from '@finapp/ui/web';
 import { widgetAnchor } from '@/lib/search';
 import { CopyButton } from '@/components/docs/code-block';
 import { Section } from '@/components/docs/section';
-
-/** Static snapshots don't load the widget runtime; this restores hover tooltips (as the preview script does). */
-const TOOLTIP_SCRIPT = `(function () {
-  var tip = document.createElement('div'); tip.id = 'fa-tip'; tip.style.display = 'none'; document.body.appendChild(tip);
-  document.addEventListener('pointermove', function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
-    if (!t) { tip.style.display = 'none'; return; }
-    tip.textContent = t.getAttribute('data-tip'); tip.style.display = 'block';
-    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 6, e.clientX + 12) + 'px';
-    tip.style.top = (e.clientY - tip.offsetHeight - 10 < 4 ? e.clientY + 16 : e.clientY - tip.offsetHeight - 10) + 'px';
-  });
-})();`;
 
 const WIDGETS = listWidgets();
 const TOOLS_BY_WIDGET = Object.entries(widgetForTool).reduce<Record<string, string[]>>(
@@ -70,7 +59,7 @@ function WidgetFrame({
     return widgetHtml(widget.id, {
       theme,
       body: renderWidget(widget.id, data),
-      staticScript: TOOLTIP_SCRIPT,
+      staticScript: widgetTooltipScript,
     });
   }, [visible, widget, theme, state]);
 

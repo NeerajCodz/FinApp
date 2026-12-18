@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TransactionRow } from '@finapp/ui/finance';
 import { Button, HoverCard, IconButton, ThemeProvider, Tooltip } from '@finapp/ui/web';
+import { WIDGET_TOOLTIP_CLOSE_DELAY_MS, widgetTooltipScript } from '@finapp/widgets';
 import {
   createHoverFocusPopupController,
   DEFAULT_HOVER_CLOSE_DELAY_MS,
@@ -406,5 +407,157 @@ describe('TransactionRow category tooltip', () => {
 
     expect(markup).not.toContain('role="tooltip"');
     expect(markup).not.toContain('aria-describedby=');
+  });
+});
+
+describe('Shared web chart tooltips (SC 1.4.13)', () => {
+  it('enables pointer-events: auto on .tooltip and .heatTooltip in Charts.module.css', () => {
+    const css = readPackageFile('packages/ui/src/charts/web/Charts.module.css');
+    expect(css).toMatch(/\.tooltip\s*\{[^}]*pointer-events:\s*auto;/);
+    expect(css).toMatch(/\.heatTooltip\s*\{[^}]*pointer-events:\s*auto;/);
+  });
+
+  it('reuses useHoverFocusPopup and preserves role="status" across LineChart, ColumnChart, and Heatmap', () => {
+    const source = readPackageFile('packages/ui/src/charts/web/Charts.tsx');
+    expect(source).toContain('useHoverFocusPopup');
+    expect(source).toContain('DEFAULT_HOVER_CLOSE_DELAY_MS');
+    expect(source).toContain('role="status"');
+    expect(source).toContain('onPointerEnter={onPointerEnter}');
+    expect(source).toContain('onPointerLeave={onPointerLeave}');
+    expect(source).toContain('{...tooltip.tooltipProps}');
+  });
+});
+
+describe('Shared widget tooltip script (SC 1.4.13)', () => {
+  it('enables pointer-events: auto on #fa-tip and deduplicates tooltip scripts across runtime, showcase, and preview', () => {
+    const stylesSource = readPackageFile('packages/widgets/src/styles.ts');
+    const runtimeSource = readPackageFile('packages/widgets/src/runtime.ts');
+    const hubSource = readPackageFile('apps/ui/components/hubs/widgets-hub.tsx');
+    const previewSource = readPackageFile('packages/widgets/scripts/preview.ts');
+
+    expect(stylesSource).toMatch(/#fa-tip\s*\{[^}]*pointer-events:\s*auto;/);
+    expect(runtimeSource).toContain('widgetTooltipScript');
+    expect(runtimeSource).not.toContain("tip.id = 'fa-tip'");
+    expect(hubSource).toContain('widgetTooltipScript');
+    expect(hubSource).not.toContain('TOOLTIP_SCRIPT');
+    expect(previewSource).toContain('widgetTooltipScript');
+    expect(previewSource).not.toContain('const tooltipScript =');
+  });
+
+  it('supports role="tooltip", hover persistence over #fa-tip, pointerleave cleanup, and Escape dismissal', () => {
+    vi.useFakeTimers();
+
+    type Listener = (event: Record<string, unknown>) => void;
+    const docListeners: Record<string, Listener[]> = {};
+    const tipListeners: Record<string, Listener[]> = {};
+
+    const createMockTip = () => {
+      const attrs: Record<string, string> = {};
+      return {
+        id: '',
+        textContent: '',
+        offsetWidth: 100,
+        offsetHeight: 32,
+        style: { display: '', left: '', top: '' },
+        setAttribute: (k: string, v: string) => {
+          attrs[k] = v;
+        },
+        getAttribute: (k: string) => attrs[k] ?? null,
+        addEventListener: (type: string, fn: Listener) => {
+          (tipListeners[type] ??= []).push(fn);
+        },
+        contains: (node: unknown) => node === createdTip,
+      };
+    };
+
+    let createdTip: ReturnType<typeof createMockTip> | null = null;
+    const mockDocument = {
+      body: {
+        appendChild: (node: unknown) => node,
+      },
+      createElement: () => {
+        createdTip = createMockTip();
+        return createdTip;
+      },
+      addEventListener: (type: string, fn: Listener) => {
+        (docListeners[type] ??= []).push(fn);
+      },
+    };
+    const mockWindow: Record<string, unknown> = {
+      innerWidth: 600,
+    };
+
+    const runScript = new Function('document', 'window', widgetTooltipScript);
+    runScript(mockDocument, mockWindow);
+
+    const makeTarget = (label: string) => {
+      const target = {
+        getAttribute: (name: string) => (name === 'data-tip' ? label : null),
+        closest: (selector: string) => (selector === '[data-tip]' ? target : null),
+      };
+      return target;
+    };
+    const background = { closest: () => null };
+    const targetA = makeTarget('Groceries · $42');
+    const targetB = makeTarget('Coffee · $8');
+
+    const emitDoc = (type: string, event: Record<string, unknown> = {}) => {
+      for (const fn of docListeners[type] ?? []) fn(event);
+    };
+    const emitTip = (type: string, event: Record<string, unknown> = {}) => {
+      for (const fn of tipListeners[type] ?? []) fn(event);
+    };
+
+    // Hovering a [data-tip] target shows #fa-tip with role="tooltip".
+    emitDoc('pointermove', { target: targetA, clientX: 100, clientY: 120 });
+    expect(createdTip).not.toBeNull();
+    expect(createdTip!.id).toBe('fa-tip');
+    expect(createdTip!.getAttribute('role')).toBe('tooltip');
+    expect(createdTip!.style.display).toBe('block');
+    expect(createdTip!.textContent).toBe('Groceries · $42');
+
+    // Moving across the gap starts the 120ms close delay; entering #fa-tip cancels closing.
+    emitDoc('pointermove', { target: background, clientX: 110, clientY: 100 });
+    vi.advanceTimersByTime(WIDGET_TOOLTIP_CLOSE_DELAY_MS - 20);
+    expect(createdTip!.style.display).toBe('block');
+
+    emitTip('pointerenter');
+    vi.advanceTimersByTime(WIDGET_TOOLTIP_CLOSE_DELAY_MS + 50);
+    expect(createdTip!.style.display).toBe('block');
+
+    // Pressing Escape while visible stops propagation, hides #fa-tip, and suppresses same-target reopen.
+    const stopPropagation = vi.fn();
+    emitDoc('keydown', { key: 'Escape', stopPropagation });
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(createdTip!.style.display).toBe('none');
+
+    // Escape when already hidden does not call stopPropagation.
+    const stopPropagationClosed = vi.fn();
+    emitDoc('keydown', { key: 'Escape', stopPropagation: stopPropagationClosed });
+    expect(stopPropagationClosed).not.toHaveBeenCalled();
+
+    // Moving within the same dismissed target keeps #fa-tip hidden.
+    emitDoc('pointermove', { target: targetA, clientX: 105, clientY: 122 });
+    expect(createdTip!.style.display).toBe('none');
+
+    // Moving to a different target opens #fa-tip with the new label.
+    emitDoc('pointermove', { target: targetB, clientX: 200, clientY: 120 });
+    expect(createdTip!.style.display).toBe('block');
+    expect(createdTip!.textContent).toBe('Coffee · $8');
+
+    // Leaving the document cleans up immediately.
+    emitDoc('pointerleave');
+    expect(createdTip!.style.display).toBe('none');
+  });
+});
+
+describe('Admin Recharts accessible tooltips (SC 1.4.13)', () => {
+  it('wraps TimeChart and SplitChart Tooltip with shared hover-focus controller and pointerEvents: auto', () => {
+    const source = readPackageFile('apps/admin/components/charts.tsx');
+    expect(source).toContain('useHoverFocusPopup');
+    expect(source).toContain('DEFAULT_HOVER_CLOSE_DELAY_MS');
+    expect(source).toContain("pointerEvents: 'auto'");
+    expect(source).toContain('useAccessibleRechartsTooltip');
+    expect(source).toContain('DefaultTooltipContent');
   });
 });
