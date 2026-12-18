@@ -2,7 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import type { InputProps } from './fields';
+import { mergeIds, useFieldContext, type InputProps } from './fields';
 
 export type SearchFieldProps = Omit<InputProps, 'type' | 'className' | 'style'> & {
   /** Class name applied to the outer search field container. */
@@ -24,6 +24,7 @@ export type SearchFieldProps = Omit<InputProps, 'type' | 'className' | 'style'> 
 };
 
 export function SearchField({
+  id,
   error = false,
   className,
   inputClassName,
@@ -43,10 +44,14 @@ export function SearchField({
   'aria-label': ariaLabel,
   role,
   'aria-description': ariaDescription,
+  'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
   disabled,
   ...props
 }: SearchFieldProps) {
+  const field = useFieldContext();
+  const isError = Boolean(error || field?.invalid);
+  const resolvedAriaDescribedBy = mergeIds(field?.describedBy, ariaDescribedBy);
   const inputRef = useRef<HTMLInputElement>(null);
   const isControlled = value !== undefined;
   const [uncontrolledValue, setUncontrolledValue] = useState(() =>
@@ -80,9 +85,11 @@ export function SearchField({
 
   return (
     <div
-      className={['finapp-search-field', error && 'is-error', className].filter(Boolean).join(' ')}
+      className={['finapp-search-field', isError && 'is-error', className]
+        .filter(Boolean)
+        .join(' ')}
       style={style}
-      data-error={error ? 'true' : undefined}
+      data-error={isError ? 'true' : undefined}
       data-disabled={disabled ? 'true' : undefined}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -96,6 +103,7 @@ export function SearchField({
       <input
         {...props}
         ref={inputRef}
+        id={id ?? field?.id}
         type="search"
         value={isControlled ? value : uncontrolledValue}
         onChange={handleChange}
@@ -103,7 +111,8 @@ export function SearchField({
         role={accessibilityRole ?? role}
         aria-label={accessibilityLabel ?? ariaLabel}
         aria-description={accessibilityHint ?? ariaDescription}
-        aria-invalid={ariaInvalid ?? (error || undefined)}
+        aria-describedby={resolvedAriaDescribedBy}
+        aria-invalid={ariaInvalid ?? (isError || undefined)}
         className={['finapp-search-field__input', inputClassName].filter(Boolean).join(' ')}
       />
       {showClear ? (
