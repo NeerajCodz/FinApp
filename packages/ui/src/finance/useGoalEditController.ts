@@ -54,6 +54,7 @@ export function useGoalEditController({
         values,
         goal,
         accounts,
+        savedMinor: saved,
       });
     } catch (cause) {
       setError(

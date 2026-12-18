@@ -395,6 +395,24 @@ async function sendMutation(
       await convex.mutation(api.goals.mutations.contribute, {
         ...payload,
         goalId: await mapId('goal', payload.goalId),
+        ...(typeof payload.accountId === 'string'
+          ? { accountId: await mapId('account', payload.accountId) }
+          : {}),
+      } as never);
+      return;
+    case 'goal.updateContribution':
+      await convex.mutation(api.goals.mutations.updateContribution, {
+        ...payload,
+        contributionId: await mapId('goalContribution', payload.contributionId),
+        ...(typeof payload.accountId === 'string'
+          ? { accountId: await mapId('account', payload.accountId) }
+          : {}),
+      } as never);
+      return;
+    case 'goal.removeContribution':
+      await convex.mutation(api.goals.mutations.removeContribution, {
+        ...payload,
+        contributionId: await mapId('goalContribution', payload.contributionId),
       } as never);
       return;
     case 'goal.setIcon':

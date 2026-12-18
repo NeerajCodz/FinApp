@@ -13,11 +13,15 @@ import {
 import {
   activeGoalAccounts,
   buildGoalArchiveWrite,
+  buildGoalContributionCreateWrite,
+  buildGoalContributionRemoveWrite,
+  buildGoalContributionUpdateWrite,
   buildGoalCreateWrite,
   buildGoalEditorInitial,
   buildGoalInitialContributionWrite,
   buildGoalUpdateWrite,
   deriveGoalHistory,
+  formatGoalReminderLabel,
   type GoalAccountRecord,
   type GoalRecord,
 } from '../../packages/ui/src/finance/goalForm';
@@ -436,6 +440,112 @@ describe('goalForm domain logic', () => {
       dependencies: ['goal:local-goal-1'],
       baseUpdatedAt: 2000,
     });
+  });
+
+  it('preserves unchanged past targetDate, formats reminder labels, and builds contribution lifecycle writes', () => {
+    const pastDate = new Date('2026-01-15T23:59:59.000Z').getTime();
+    const overdueGoal: GoalRecord = {
+      id: 'local-goal-overdue',
+      name: 'Overdue Goal',
+      targetAmountMinor: 50000n,
+      currency: 'INR',
+      targetDate: pastDate,
+      completedAt: now - 1000,
+      updatedAt: 2000,
+    };
+
+    // Unchanged past targetDate is preserved and raising target clears completedAt locally.
+    const updated = buildGoalUpdateWrite({
+      goal: overdueGoal,
+      accounts,
+      savedMinor: 50000n,
+      now,
+      values: {
+        name: 'Overdue Goal Edited',
+        target: '800',
+        targetDate: '2026-01-15',
+        notes: 'Keep saving',
+      },
+    });
+    expect(updated.payload.targetDate).toBe(pastDate);
+    expect(updated.record.completedAt).toBeUndefined();
+
+    // Entering a new past targetDate is rejected.
+    expect(() =>
+      buildGoalUpdateWrite({
+        goal: overdueGoal,
+        accounts,
+        now,
+        values: {
+          name: 'Overdue Goal Edited',
+          target: '800',
+          targetDate: '2026-01-10',
+        },
+      }),
+    ).toThrow('Choose a future target date.');
+
+    // Reminder label formatting.
+    expect(formatGoalReminderLabel('weekly')).toBe('Weekly reminder');
+    expect(formatGoalReminderLabel('monthly')).toBe('Monthly reminder');
+    expect(formatGoalReminderLabel('none')).toBe('No reminder');
+    expect(formatGoalReminderLabel(undefined)).toBe('No reminder');
+
+    // Contribution create, update, remove write builders & tombstone filtering.
+    const createContrib = buildGoalContributionCreateWrite({
+      userId: 'u1',
+      goal: overdueGoal,
+      amount: '150',
+      accountId: 'acc-local',
+      accounts,
+      now,
+    });
+    expect(createContrib.payload).toEqual({
+      goalId: 'local-goal-overdue',
+      amountMinor: 15000n,
+      accountId: 'acc-local',
+    });
+    expect(createContrib.options.dependencies).toEqual([
+      'goal:local-goal-overdue',
+      'account:acc-local',
+    ]);
+
+    const updateContrib = buildGoalContributionUpdateWrite({
+      goal: overdueGoal,
+      contribution: { id: 'c-local', goalId: 'local-goal-overdue', amountMinor: 15000n },
+      amount: '200',
+      accountId: undefined,
+      accounts,
+      now,
+    });
+    expect(updateContrib.payload).toEqual({
+      contributionId: 'c-local',
+      amountMinor: 20000n,
+      accountId: null,
+    });
+    expect(updateContrib.options.dependencies).toEqual(['goalContribution:c-local']);
+
+    const removeContrib = buildGoalContributionRemoveWrite(
+      { id: 'c-local', goalId: 'local-goal-overdue', amountMinor: 20000n },
+      now,
+    );
+    expect(removeContrib.record.deletedAt).toBe(now);
+    expect(removeContrib.payload).toEqual({ contributionId: 'c-local' });
+
+    const { history, saved } = deriveGoalHistory(
+      [
+        { id: 'c1', goalId: 'local-goal-overdue', amountMinor: 10000n, occurredAt: 100 },
+        {
+          id: 'c2',
+          goalId: 'local-goal-overdue',
+          amountMinor: 20000n,
+          occurredAt: 200,
+          deletedAt: now,
+        },
+      ],
+      overdueGoal,
+    );
+    expect(history.map((h) => h.id)).toEqual(['c1']);
+    expect(saved).toBe(10000n);
   });
 });
 
