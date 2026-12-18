@@ -7,7 +7,7 @@ import { avatarUrlForUser } from '../avatars/helpers';
 import {
   createInlineReconciliationBudget,
   hasTrustedAccountBalance,
-  resolveAccountBalanceMinor,
+  resolveAccountBalance,
 } from '../accounts/balance';
 
 const MAX_PAGE_SIZE = 100;
@@ -81,12 +81,13 @@ export const bootstrapSection = query({
       const budget = createInlineReconciliationBudget();
       const accountPage = [];
       for (const account of page.page) {
-        const balanceMinor = hasTrustedAccountBalance(account)
-          ? account.balanceMinor
-          : await resolveAccountBalanceMinor(ctx, account, budget);
+        const resolved = hasTrustedAccountBalance(account)
+          ? ({ balanceStatus: 'ready', balanceMinor: account.balanceMinor } as const)
+          : await resolveAccountBalance(ctx, account, budget);
         accountPage.push({
           ...account,
-          balanceMinor,
+          balanceMinor: resolved.balanceMinor,
+          balanceStatus: resolved.balanceStatus,
         });
       }
       return { section, ...page, page: accountPage, related: accountMembers };

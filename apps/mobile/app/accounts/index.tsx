@@ -16,6 +16,7 @@ type AccountRecord = LocalRecord & {
   customType?: string;
   currency: string;
   balanceMinor?: bigint;
+  balanceStatus?: 'ready' | 'pending_migration';
   openingBalanceMinor?: bigint;
   archivedAt?: number;
   icon?: string;
@@ -86,6 +87,7 @@ export default function AccountsScreen() {
         customType: account.customType,
         currency: account.currency,
         balanceMinor: (account.balanceMinor ?? account.openingBalanceMinor ?? 0n) + optimisticDelta,
+        balanceStatus: account.balanceStatus ?? 'ready',
         icon: account.icon,
         color: account.color,
         isIncludedInTotal: account.isIncludedInTotal === true,
@@ -93,7 +95,7 @@ export default function AccountsScreen() {
     });
   const totalsByCurrency = new Map<string, bigint>();
   for (const account of accounts) {
-    if (!account.isIncludedInTotal) continue;
+    if (!account.isIncludedInTotal || account.balanceStatus === 'pending_migration') continue;
     totalsByCurrency.set(
       account.currency,
       (totalsByCurrency.get(account.currency) ?? 0n) + account.balanceMinor,

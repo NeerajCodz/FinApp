@@ -149,7 +149,11 @@ export const assistantTools: FinaiTool[] = [
       const spent = summary?.spentMinor ?? 0n;
       const totals = new Map<string, bigint>();
       for (const account of accountRows)
-        if (account.isIncludedInTotal)
+        if (
+          account.isIncludedInTotal &&
+          account.balanceStatus === 'ready' &&
+          account.balanceMinor !== undefined
+        )
           totals.set(account.currency, (totals.get(account.currency) ?? 0n) + account.balanceMinor);
       const views: FinView[] = [
         {
@@ -194,6 +198,7 @@ export const assistantTools: FinaiTool[] = [
             type: account.type,
             currency: account.currency,
             balanceMinor: account.balanceMinor,
+            balanceStatus: account.balanceStatus,
           })),
           categoryLimits: limits.map((limit) => ({
             categoryId: limit.categoryId,
@@ -389,6 +394,7 @@ export const assistantTools: FinaiTool[] = [
             type: account.type,
             currency: account.currency,
             balanceMinor: account.balanceMinor,
+            balanceStatus: account.balanceStatus,
             includedInTotal: account.isIncludedInTotal,
           })),
         },
@@ -401,8 +407,16 @@ export const assistantTools: FinaiTool[] = [
               id: String(account.id),
               title: account.name,
               subtitle: account.type,
-              amount: formatMinor(account.balanceMinor, account.currency),
-              tone: account.balanceMinor < 0n ? 'negative' : 'neutral',
+              amount:
+                account.balanceStatus === 'ready' && account.balanceMinor !== undefined
+                  ? formatMinor(account.balanceMinor, account.currency)
+                  : 'Updating…',
+              tone:
+                account.balanceStatus === 'ready' &&
+                account.balanceMinor !== undefined &&
+                account.balanceMinor < 0n
+                  ? 'negative'
+                  : 'neutral',
             })),
           },
         ],

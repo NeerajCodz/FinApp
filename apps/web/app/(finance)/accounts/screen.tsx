@@ -13,6 +13,7 @@ type Account = LocalRecord & {
   customType?: string;
   currency?: string;
   balanceMinor?: bigint | number | string;
+  balanceStatus?: 'ready' | 'pending_migration';
   openingBalanceMinor?: bigint | number | string;
   archivedAt?: number;
   icon?: string;
@@ -87,6 +88,7 @@ export default function AccountsPage() {
         customType: record.customType,
         currency: record.currency ?? 'INR',
         balanceMinor: asMinor(record.balanceMinor ?? record.openingBalanceMinor) + optimisticDelta,
+        balanceStatus: record.balanceStatus ?? 'ready',
         icon: record.icon,
         color: record.color,
         isIncludedInTotal: record.isIncludedInTotal === true,
@@ -96,7 +98,7 @@ export default function AccountsPage() {
     .sort((left, right) => left.name.localeCompare(right.name));
   const totalsByCurrency = new Map<string, bigint>();
   for (const account of accounts) {
-    if (!account.isIncludedInTotal) continue;
+    if (!account.isIncludedInTotal || account.balanceStatus === 'pending_migration') continue;
     totalsByCurrency.set(
       account.currency,
       (totalsByCurrency.get(account.currency) ?? 0n) + account.balanceMinor,

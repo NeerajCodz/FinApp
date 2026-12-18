@@ -410,6 +410,7 @@ export const groupTools: ToolFactory = (client) => [
             name: account.name,
             currency: account.currency,
             balanceMinor: account.balanceMinor,
+            balanceStatus: account.balanceStatus,
           })),
       };
     },

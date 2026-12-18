@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import {
-  ACCOUNT_BALANCE_MIGRATION_REQUIRED,
   ACCOUNT_BALANCE_VERSION,
   INLINE_RECONCILIATION_TX_LIMIT,
   QUERY_INLINE_RECONCILIATION_BUDGET,
@@ -12,6 +11,10 @@ import { BACKFILL_TX_PAGE_SIZE, backfillAccountBalances } from '../../convex/mig
 import { detail as accountDetail, list as accountList } from '../../convex/accounts/queries';
 import { bootstrapSection } from '../../convex/sync/queries';
 import schema from '../../convex/schema';
+import {
+  parseBackfillPageOutput,
+  runAccountBalanceBackfill,
+} from '../../scripts/backfill-account-balances.mjs';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
 afterEach(() => vi.useRealTimers());
@@ -1917,116 +1920,151 @@ describe('authenticated local-first sync contract', () => {
     expect(detailMeasurement.totalReads).toBeLessThanOrEqual(102);
   });
 
-  it('bounds first-access reads and migrates large legacy accounts across paged backfillAccountBalances steps', async () => {
+  it('preserves unaffected reads with typed pending_migration state on actual pre-deploy oversized accounts and converges via rollout backfill', async () => {
     const { t, userId } = await makeAuthenticatedUser();
-    const { accLarge, accSmall, accReconciledSource } = await t.run(async (ctx) => {
-      const large = await ctx.db.insert('accounts', {
-        ownerId: userId,
-        name: 'Large Legacy Account',
-        type: 'bank',
-        currency: 'INR',
-        openingBalanceMinor: 500_000n,
-        isIncludedInTotal: true,
-        createdAt: 100,
-        updatedAt: 100,
-      });
-      const small = await ctx.db.insert('accounts', {
-        ownerId: userId,
-        name: 'Small Legacy Account',
-        type: 'cash',
-        currency: 'INR',
-        openingBalanceMinor: 10_000n,
-        balanceMinor: 5_000n,
-        isIncludedInTotal: true,
-        createdAt: 101,
-        updatedAt: 101,
-      });
-      const reconciledSource = await ctx.db.insert('accounts', {
-        ownerId: userId,
-        name: 'Reconciled Transfer Source',
-        type: 'bank',
-        currency: 'INR',
-        openingBalanceMinor: 1_000_000n,
-        balanceMinor: 985_000n,
-        balanceVersion: ACCOUNT_BALANCE_VERSION,
-        isIncludedInTotal: true,
-        createdAt: 102,
-        updatedAt: 102,
-      });
-      // 600 posted expenses on accLarge (-60_000n)
-      for (let i = 0; i < 600; i += 1) {
+    const { accLargeStale, accLargeUnset, accSmall, accReconciledSource } = await t.run(
+      async (ctx) => {
+        // Actual pre-deploy state A: oversized account with stale populated balanceMinor (from pre-deploy nextAccountBalance) and no balanceVersion
+        const largeStale = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Pre-Deploy Oversized Stale Account',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 500_000n,
+          balanceMinor: 499_900n,
+          isIncludedInTotal: true,
+          createdAt: 100,
+          updatedAt: 100,
+        });
+        // Actual pre-deploy state B: oversized account with unset balanceMinor and no balanceVersion
+        const largeUnset = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Pre-Deploy Oversized Unset Account',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 300_000n,
+          isIncludedInTotal: true,
+          createdAt: 101,
+          updatedAt: 101,
+        });
+        const small = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Small Legacy Account',
+          type: 'cash',
+          currency: 'INR',
+          openingBalanceMinor: 10_000n,
+          balanceMinor: 5_000n,
+          isIncludedInTotal: true,
+          createdAt: 102,
+          updatedAt: 102,
+        });
+        const reconciledSource = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Reconciled Transfer Source',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 1_000_000n,
+          balanceMinor: 985_000n,
+          balanceVersion: ACCOUNT_BALANCE_VERSION,
+          isIncludedInTotal: true,
+          createdAt: 103,
+          updatedAt: 103,
+        });
+        // 600 posted expenses on accLargeStale (-60_000n)
+        for (let i = 0; i < 600; i += 1) {
+          await ctx.db.insert('transactions', {
+            ownerId: userId,
+            accountId: largeStale,
+            type: 'expense',
+            amountMinor: 100n,
+            currency: 'INR',
+            title: `Large Stale Expense ${i}`,
+            occurredAt: 1_000 + i,
+            status: 'posted',
+            createdAt: 1_000 + i,
+            updatedAt: 1_000 + i,
+          });
+        }
+        // 300 posted incoming transfers into accLargeStale (+15_000n -> ground truth 455_000n)
+        for (let i = 0; i < 300; i += 1) {
+          await ctx.db.insert('transactions', {
+            ownerId: userId,
+            accountId: reconciledSource,
+            transferAccountId: String(largeStale),
+            type: 'transfer',
+            amountMinor: 50n,
+            currency: 'INR',
+            title: `Large Stale Transfer ${i}`,
+            occurredAt: 2_000 + i,
+            status: 'posted',
+            createdAt: 2_000 + i,
+            updatedAt: 2_000 + i,
+          });
+        }
+        // 550 posted expenses on accLargeUnset (-55_000n -> ground truth 245_000n)
+        for (let i = 0; i < 550; i += 1) {
+          await ctx.db.insert('transactions', {
+            ownerId: userId,
+            accountId: largeUnset,
+            type: 'expense',
+            amountMinor: 100n,
+            currency: 'INR',
+            title: `Large Unset Expense ${i}`,
+            occurredAt: 5_000 + i,
+            status: 'posted',
+            createdAt: 5_000 + i,
+            updatedAt: 5_000 + i,
+          });
+        }
+        // Pending and deleted rows on accLargeStale must be ignored
         await ctx.db.insert('transactions', {
           ownerId: userId,
-          accountId: large,
+          accountId: largeStale,
           type: 'expense',
-          amountMinor: 100n,
+          amountMinor: 9_999n,
           currency: 'INR',
-          title: `Large Expense ${i}`,
-          occurredAt: 1_000 + i,
-          status: 'posted',
-          createdAt: 1_000 + i,
-          updatedAt: 1_000 + i,
+          title: 'Pending Ignored',
+          occurredAt: 3_000,
+          status: 'pending',
+          createdAt: 3_000,
+          updatedAt: 3_000,
         });
-      }
-      // 300 posted incoming transfers into accLarge (+15_000n)
-      for (let i = 0; i < 300; i += 1) {
         await ctx.db.insert('transactions', {
           ownerId: userId,
-          accountId: reconciledSource,
-          transferAccountId: String(large),
-          type: 'transfer',
-          amountMinor: 50n,
-          currency: 'INR',
-          title: `Large Transfer ${i}`,
-          occurredAt: 2_000 + i,
-          status: 'posted',
-          createdAt: 2_000 + i,
-          updatedAt: 2_000 + i,
-        });
-      }
-      // Pending and deleted rows on accLarge must be ignored
-      await ctx.db.insert('transactions', {
-        ownerId: userId,
-        accountId: large,
-        type: 'expense',
-        amountMinor: 9_999n,
-        currency: 'INR',
-        title: 'Pending Ignored',
-        occurredAt: 3_000,
-        status: 'pending',
-        createdAt: 3_000,
-        updatedAt: 3_000,
-      });
-      await ctx.db.insert('transactions', {
-        ownerId: userId,
-        accountId: large,
-        type: 'expense',
-        amountMinor: 8_888n,
-        currency: 'INR',
-        title: 'Deleted Ignored',
-        occurredAt: 3_001,
-        status: 'posted',
-        deletedAt: 3_002,
-        createdAt: 3_001,
-        updatedAt: 3_002,
-      });
-      // 2 posted expenses on accSmall (-2_000n -> ground truth 8_000n)
-      for (let i = 0; i < 2; i += 1) {
-        await ctx.db.insert('transactions', {
-          ownerId: userId,
-          accountId: small,
+          accountId: largeStale,
           type: 'expense',
-          amountMinor: 1_000n,
+          amountMinor: 8_888n,
           currency: 'INR',
-          title: `Small Expense ${i}`,
-          occurredAt: 4_000 + i,
+          title: 'Deleted Ignored',
+          occurredAt: 3_001,
           status: 'posted',
-          createdAt: 4_000 + i,
-          updatedAt: 4_000 + i,
+          deletedAt: 3_002,
+          createdAt: 3_001,
+          updatedAt: 3_002,
         });
-      }
-      return { accLarge: large, accSmall: small, accReconciledSource: reconciledSource };
-    });
+        // 2 posted expenses on accSmall (-2_000n -> ground truth 8_000n)
+        for (let i = 0; i < 2; i += 1) {
+          await ctx.db.insert('transactions', {
+            ownerId: userId,
+            accountId: small,
+            type: 'expense',
+            amountMinor: 1_000n,
+            currency: 'INR',
+            title: `Small Expense ${i}`,
+            occurredAt: 4_000 + i,
+            status: 'posted',
+            createdAt: 4_000 + i,
+            updatedAt: 4_000 + i,
+          });
+        }
+        return {
+          accLargeStale: largeStale,
+          accLargeUnset: largeUnset,
+          accSmall: small,
+          accReconciledSource: reconciledSource,
+        };
+      },
+    );
 
     const measure = async <T>(
       runHandler: (instrumentedCtx: unknown) => Promise<T>,
@@ -2121,15 +2159,26 @@ describe('authenticated local-first sync contract', () => {
         _handler: (
           c: unknown,
           args: Record<string, never>,
-        ) => Promise<Array<{ id: string; balanceMinor: bigint }>>;
+        ) => Promise<
+          Array<{
+            id: string;
+            balanceMinor?: bigint;
+            balanceStatus: 'ready' | 'pending_migration';
+          }>
+        >;
       }
     )._handler;
     const detailHandler = (
       accountDetail as unknown as {
         _handler: (
           c: unknown,
-          args: { accountId: typeof accLarge },
-        ) => Promise<{ balanceMinor: bigint; transactions: Array<{ _id: string }> } | null>;
+          args: { accountId: typeof accLargeStale },
+        ) => Promise<{
+          account: { balanceMinor?: bigint };
+          balanceMinor?: bigint;
+          balanceStatus: 'ready' | 'pending_migration';
+          transactions: Array<{ _id: string }>;
+        } | null>;
       }
     )._handler;
     const bootstrapHandler = (
@@ -2140,7 +2189,13 @@ describe('authenticated local-first sync contract', () => {
             section: 'accounts';
             paginationOpts: { numItems: number; cursor: string | null };
           },
-        ) => Promise<{ page: Array<{ _id: string; balanceMinor: bigint }> }>;
+        ) => Promise<{
+          page: Array<{
+            _id: string;
+            balanceMinor?: bigint;
+            balanceStatus: 'ready' | 'pending_migration';
+          }>;
+        }>;
       }
     )._handler;
     const backfillHandler = (
@@ -2152,178 +2207,119 @@ describe('authenticated local-first sync contract', () => {
       }
     )._handler;
 
-    const measureError = async (runHandler: (ctx: unknown) => Promise<unknown>) => {
-      const readsByTable = new Map<string, number>();
-      const collectsByTable = new Map<string, number>();
-      let paginateCalls = 0;
-      const bump = (map: Map<string, number>, key: string, delta: number) => {
-        map.set(key, (map.get(key) ?? 0) + delta);
-      };
-
-      const error = await t.run(async (ctx) => {
-        const wrapQuery = (table: string, q: unknown): unknown =>
-          new Proxy(q as object, {
-            get(target, prop, receiver) {
-              const value = Reflect.get(target, prop, receiver);
-              if (typeof value !== 'function') return value;
-              if (prop === 'collect') {
-                return async (...args: unknown[]) => {
-                  const rows = (await value.apply(target, args)) as unknown[];
-                  bump(collectsByTable, table, 1);
-                  bump(readsByTable, table, rows.length);
-                  return rows;
-                };
-              }
-              if (prop === 'take') {
-                return async (...args: unknown[]) => {
-                  const rows = (await value.apply(target, args)) as unknown[];
-                  bump(readsByTable, table, rows.length);
-                  return rows;
-                };
-              }
-              if (prop === 'paginate') {
-                return async (...args: unknown[]) => {
-                  paginateCalls += 1;
-                  const pageResult = (await value.apply(target, args)) as { page: unknown[] };
-                  bump(readsByTable, table, pageResult.page.length);
-                  return pageResult;
-                };
-              }
-              if (prop === 'unique' || prop === 'first') {
-                return async (...args: unknown[]) => {
-                  const row = await value.apply(target, args);
-                  if (row !== null) bump(readsByTable, table, 1);
-                  return row;
-                };
-              }
-              return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
-            },
-          });
-
-        const instrumentedDb = new Proxy(ctx.db, {
-          get(target, prop, receiver) {
-            if (prop === 'query') {
-              return (table: string) => wrapQuery(table, target.query(table as never));
-            }
-            if (prop === 'get') {
-              return async (id: unknown) => {
-                const row = await target.get(id as never);
-                if (row !== null) bump(readsByTable, '_get', 1);
-                return row;
-              };
-            }
-            return Reflect.get(target, prop, receiver);
-          },
-        });
-
-        const instrumentedCtx = {
-          ...ctx,
-          db: instrumentedDb,
-          auth: {
-            getUserIdentity: async () => ({
-              subject: 'sync-contract-user',
-              email: 'sync@example.com',
-              name: 'Sync User',
-            }),
-          },
-        };
-
-        try {
-          await runHandler(instrumentedCtx);
-          return null;
-        } catch (err) {
-          return err instanceof Error ? err.message : String(err);
-        }
-      });
-
-      return { errorMessage: error, readsByTable, collectsByTable, paginateCalls };
-    };
-
-    // 1. First-access read-only paths fail closed with ACCOUNT_BALANCE_MIGRATION_REQUIRED
-    //    instead of silently returning stale/opening balances, while staying strictly bounded
-    //    (0 .collect() scans on transactions).
-    const preList = await measureError((c) => listHandler(c, {}));
-    expect(preList.errorMessage).toBe(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+    // 1. Before backfill runs, read-only paths NEVER block unaffected accounts and NEVER serve
+    //    stale/opening totals for oversized pre-deploy accounts: they surface typed
+    //    `balanceStatus: 'pending_migration'` with `balanceMinor: undefined` while staying strictly bounded.
+    const preList = await measure((c) => listHandler(c, {}));
     expect(preList.collectsByTable.get('transactions') ?? 0).toBe(0);
     expect(preList.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(
-      INLINE_RECONCILIATION_TX_LIMIT + 3,
+      QUERY_INLINE_RECONCILIATION_BUDGET + 2,
     );
+    const preListById = new Map(preList.result.map((a) => [a.id, a]));
+    expect(preListById.get(accLargeStale)?.balanceStatus).toBe('pending_migration');
+    expect(preListById.get(accLargeStale)?.balanceMinor).toBeUndefined();
+    expect(preListById.get(accLargeUnset)?.balanceStatus).toBe('pending_migration');
+    expect(preListById.get(accLargeUnset)?.balanceMinor).toBeUndefined();
+    expect(preListById.get(accSmall)?.balanceStatus).toBe('ready');
+    expect(preListById.get(accSmall)?.balanceMinor).toBe(8_000n);
+    expect(preListById.get(accReconciledSource)?.balanceStatus).toBe('ready');
+    expect(preListById.get(accReconciledSource)?.balanceMinor).toBe(985_000n);
 
-    const preDetail = await measureError((c) => detailHandler(c, { accountId: accLarge }));
-    expect(preDetail.errorMessage).toBe(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+    // Detail for oversized pre-deploy stale account strips stale DB balanceMinor, surfaces
+    // pending_migration, and still returns bounded 50 recent posted transactions.
+    const preDetail = await measure((c) => detailHandler(c, { accountId: accLargeStale }));
     expect(preDetail.collectsByTable.get('transactions') ?? 0).toBe(0);
     expect(preDetail.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(
-      INLINE_RECONCILIATION_TX_LIMIT + 1,
+      INLINE_RECONCILIATION_TX_LIMIT + 101,
     );
+    expect(preDetail.result?.balanceStatus).toBe('pending_migration');
+    expect(preDetail.result?.balanceMinor).toBeUndefined();
+    expect(preDetail.result?.account.balanceMinor).toBeUndefined();
+    expect(preDetail.result?.transactions).toHaveLength(50);
 
-    const preBootstrap = await measureError((c) =>
+    // Sync bootstrap succeeds, preserves unaffected accounts, and strips stale balanceMinor on pending accounts.
+    const preBootstrap = await measure((c) =>
       bootstrapHandler(c, {
         section: 'accounts',
         paginationOpts: { numItems: 20, cursor: null },
       }),
     );
-    expect(preBootstrap.errorMessage).toBe(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
     expect(preBootstrap.collectsByTable.get('transactions') ?? 0).toBe(0);
     expect(preBootstrap.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(
-      INLINE_RECONCILIATION_TX_LIMIT + 3,
+      QUERY_INLINE_RECONCILIATION_BUDGET + 2,
     );
+    const preBootstrapById = new Map(preBootstrap.result.page.map((a) => [a._id, a]));
+    expect(preBootstrapById.get(accLargeStale)?.balanceStatus).toBe('pending_migration');
+    expect(preBootstrapById.get(accLargeStale)?.balanceMinor).toBeUndefined();
+    expect(preBootstrapById.get(accLargeUnset)?.balanceStatus).toBe('pending_migration');
+    expect(preBootstrapById.get(accLargeUnset)?.balanceMinor).toBeUndefined();
+    expect(preBootstrapById.get(accSmall)?.balanceStatus).toBe('ready');
+    expect(preBootstrapById.get(accSmall)?.balanceMinor).toBe(8_000n);
+    expect(preBootstrapById.get(accReconciledSource)?.balanceStatus).toBe('ready');
+    expect(preBootstrapById.get(accReconciledSource)?.balanceMinor).toBe(985_000n);
 
     // Small unmigrated and reconciled accounts remain readable via accounts.queries.detail
     const smallDetail = await measure((c) => detailHandler(c, { accountId: accSmall }));
+    expect(smallDetail.result?.balanceStatus).toBe('ready');
     expect(smallDetail.result?.balanceMinor).toBe(8_000n);
     const reconciledDetail = await measure((c) =>
       detailHandler(c, { accountId: accReconciledSource }),
     );
+    expect(reconciledDetail.result?.balanceStatus).toBe('ready');
     expect(reconciledDetail.result?.balanceMinor).toBe(985_000n);
 
-    // 2. Bounded migration reconciles accLarge across multiple pages with <= BACKFILL_TX_PAGE_SIZE + 1 tx reads and <= 1 paginate() per step
-    let cursor: string | null = null;
-    let steps = 0;
-    let totalUpdated = 0;
-    let totalSkipped = 0;
-    do {
+    // 2. Rollout runner (`runAccountBalanceBackfill`) drives bounded `backfillAccountBalances`
+    //    across multiple pages with <= BACKFILL_TX_PAGE_SIZE + 1 tx reads and <= 1 paginate() per step.
+    const rolloutSummary = await runAccountBalanceBackfill(async ({ cursor }) => {
       const step = await measure((c) => backfillHandler(c, { cursor }));
-      steps += 1;
       expect(step.collectsByTable.get('transactions') ?? 0).toBe(0);
       expect(step.paginateCalls).toBeLessThanOrEqual(1);
       expect(step.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(
         BACKFILL_TX_PAGE_SIZE + 1,
       );
-      totalUpdated += step.result.updated;
-      totalSkipped += step.result.skipped;
-      cursor = step.result.done ? null : step.result.cursor;
-    } while (cursor !== null);
+      return step.result;
+    });
 
-    expect(steps).toBeGreaterThan(2);
-    expect(totalUpdated).toBe(2);
-    expect(totalSkipped).toBe(1);
+    expect(rolloutSummary.steps).toBeGreaterThan(4);
+    expect(rolloutSummary.updated).toBe(3);
+    expect(rolloutSummary.skipped).toBe(1);
 
     // 3. Verify exact reconciled balances, untouched updatedAt/syncChanges, and O(1) post-migration reads
-    const [largeDoc, smallDoc, syncChanges] = await Promise.all([
-      t.run((ctx) => ctx.db.get(accLarge)),
+    const [largeStaleDoc, largeUnsetDoc, smallDoc, syncChanges] = await Promise.all([
+      t.run((ctx) => ctx.db.get(accLargeStale)),
+      t.run((ctx) => ctx.db.get(accLargeUnset)),
       t.run((ctx) => ctx.db.get(accSmall)),
       t.run((ctx) => ctx.db.query('syncChanges').collect()),
     ]);
     // 500_000 - 600*100 + 300*50 = 455_000
-    expect(largeDoc?.balanceMinor).toBe(455_000n);
-    expect(largeDoc?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
-    expect(largeDoc?.balanceReconcileGeneration).toBeUndefined();
-    expect(largeDoc?.updatedAt).toBe(100);
+    expect(largeStaleDoc?.balanceMinor).toBe(455_000n);
+    expect(largeStaleDoc?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
+    expect(largeStaleDoc?.balanceReconcileGeneration).toBeUndefined();
+    expect(largeStaleDoc?.updatedAt).toBe(100);
+    // 300_000 - 550*100 = 245_000
+    expect(largeUnsetDoc?.balanceMinor).toBe(245_000n);
+    expect(largeUnsetDoc?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
+    expect(largeUnsetDoc?.balanceReconcileGeneration).toBeUndefined();
+    expect(largeUnsetDoc?.updatedAt).toBe(101);
     expect(smallDoc?.balanceMinor).toBe(8_000n);
     expect(smallDoc?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
     expect(syncChanges).toHaveLength(0);
 
     const postList = await measure((c) => listHandler(c, {}));
     expect(postList.readsByTable.get('transactions') ?? 0).toBe(0);
-    expect(new Map(postList.result.map((a) => [a.id, a.balanceMinor]))).toEqual(
+    expect(
+      new Map(postList.result.map((a) => [a.id, [a.balanceStatus, a.balanceMinor] as const])),
+    ).toEqual(
       new Map([
-        [accLarge, 455_000n],
-        [accSmall, 8_000n],
-        [accReconciledSource, 985_000n],
+        [accLargeStale, ['ready', 455_000n] as const],
+        [accLargeUnset, ['ready', 245_000n] as const],
+        [accSmall, ['ready', 8_000n] as const],
+        [accReconciledSource, ['ready', 985_000n] as const],
       ]),
     );
 
-    const postDetail = await measure((c) => detailHandler(c, { accountId: accLarge }));
+    const postDetail = await measure((c) => detailHandler(c, { accountId: accLargeStale }));
+    expect(postDetail.result?.balanceStatus).toBe('ready');
     expect(postDetail.result?.balanceMinor).toBe(455_000n);
     expect(postDetail.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(100);
 
@@ -2334,23 +2330,31 @@ describe('authenticated local-first sync contract', () => {
       }),
     );
     expect(postBootstrap.readsByTable.get('transactions') ?? 0).toBe(0);
-    expect(new Map(postBootstrap.result.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+    expect(
+      new Map(
+        postBootstrap.result.page.map((a) => [a._id, [a.balanceStatus, a.balanceMinor] as const]),
+      ),
+    ).toEqual(
       new Map([
-        [accLarge, 455_000n],
-        [accSmall, 8_000n],
-        [accReconciledSource, 985_000n],
+        [accLargeStale, ['ready', 455_000n] as const],
+        [accLargeUnset, ['ready', 245_000n] as const],
+        [accSmall, ['ready', 8_000n] as const],
+        [accReconciledSource, ['ready', 985_000n] as const],
       ]),
     );
 
-    // 4. Re-running backfillAccountBalances skips all accounts with 0 transaction reads
-    const rerun = await measure((c) => backfillHandler(c, { cursor: null }));
-    expect(rerun.result).toEqual({ cursor: null, done: true, updated: 0, skipped: 3 });
-    expect(rerun.readsByTable.get('transactions') ?? 0).toBe(0);
+    // 4. Re-running rollout backfill skips all accounts in 1 step with 0 transaction reads
+    const rerun = await runAccountBalanceBackfill(async ({ cursor }) => {
+      const step = await measure((c) => backfillHandler(c, { cursor }));
+      expect(step.readsByTable.get('transactions') ?? 0).toBe(0);
+      return step.result;
+    });
+    expect(rerun).toEqual({ steps: 1, updated: 0, skipped: 4 });
   });
 
-  it('fails closed when multiple unmigrated legacy accounts exhaust the shared read-only reconciliation budget', async () => {
+  it('preserves unaffected accounts and surfaces pending_migration when multiple legacy accounts exhaust the shared query budget', async () => {
     const { t, userId, authenticated } = await makeAuthenticatedUser();
-    const accountIds = await t.run(async (ctx) => {
+    const { accountIds, reconciledId } = await t.run(async (ctx) => {
       const ids = [];
       // 5 unmigrated accounts x 450 expenses = 2,250 (> QUERY_INLINE_RECONCILIATION_BUDGET = 2,000),
       // while each individual account is <= INLINE_RECONCILIATION_TX_LIMIT (500).
@@ -2361,6 +2365,7 @@ describe('authenticated local-first sync contract', () => {
           type: 'bank',
           currency: 'INR',
           openingBalanceMinor: 100_000n,
+          balanceMinor: 99_900n, // stale pre-deploy balanceMinor must never be returned
           isIncludedInTotal: true,
           createdAt: 100 + a,
           updatedAt: 100 + a,
@@ -2381,49 +2386,121 @@ describe('authenticated local-first sync contract', () => {
         }
         ids.push(id);
       }
-      return ids;
+      // Reconciled 6th account after the 5 legacy accounts still resolves in O(1) even after budget exhaustion
+      const reconciled = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Already Reconciled',
+        type: 'cash',
+        currency: 'INR',
+        openingBalanceMinor: 25_000n,
+        balanceMinor: 25_000n,
+        balanceVersion: ACCOUNT_BALANCE_VERSION,
+        isIncludedInTotal: true,
+        createdAt: 200,
+        updatedAt: 200,
+      });
+      return { accountIds: ids, reconciledId: reconciled };
     });
 
-    await expect(authenticated.query(api.accounts.queries.list, {})).rejects.toThrow(
-      ACCOUNT_BALANCE_MIGRATION_REQUIRED,
-    );
-    await expect(
-      authenticated.query(api.sync.queries.bootstrapSection, {
-        section: 'accounts',
-        paginationOpts: { numItems: 20, cursor: null },
-      }),
-    ).rejects.toThrow(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+    expect(QUERY_INLINE_RECONCILIATION_BUDGET).toBe(2_000);
+
+    const listBefore = await authenticated.query(api.accounts.queries.list, {});
+    expect(listBefore).toHaveLength(6);
+    const listBeforeById = new Map(listBefore.map((a) => [a.id, a]));
+    for (let a = 0; a < 4; a += 1) {
+      expect(listBeforeById.get(accountIds[a]!)?.balanceStatus).toBe('ready');
+      expect(listBeforeById.get(accountIds[a]!)?.balanceMinor).toBe(55_000n);
+    }
+    expect(listBeforeById.get(accountIds[4]!)?.balanceStatus).toBe('pending_migration');
+    expect(listBeforeById.get(accountIds[4]!)?.balanceMinor).toBeUndefined();
+    expect(listBeforeById.get(reconciledId)?.balanceStatus).toBe('ready');
+    expect(listBeforeById.get(reconciledId)?.balanceMinor).toBe(25_000n);
+
+    const bootstrapBefore = await authenticated.query(api.sync.queries.bootstrapSection, {
+      section: 'accounts',
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(bootstrapBefore.page).toHaveLength(6);
+    const bootstrapBeforeById = new Map(bootstrapBefore.page.map((a) => [a._id, a]));
+    for (let a = 0; a < 4; a += 1) {
+      expect(bootstrapBeforeById.get(accountIds[a]!)?.balanceStatus).toBe('ready');
+      expect(bootstrapBeforeById.get(accountIds[a]!)?.balanceMinor).toBe(55_000n);
+    }
+    expect(bootstrapBeforeById.get(accountIds[4]!)?.balanceStatus).toBe('pending_migration');
+    expect(bootstrapBeforeById.get(accountIds[4]!)?.balanceMinor).toBeUndefined();
+    expect(bootstrapBeforeById.get(reconciledId)?.balanceStatus).toBe('ready');
+    expect(bootstrapBeforeById.get(reconciledId)?.balanceMinor).toBe(25_000n);
 
     // Individual account detail still succeeds within INLINE_RECONCILIATION_TX_LIMIT (450 <= 500)
     const detail = await authenticated.query(api.accounts.queries.detail, {
       accountId: accountIds[4]!,
     });
+    expect(detail?.balanceStatus).toBe('ready');
     expect(detail?.balanceMinor).toBe(55_000n);
-    expect(QUERY_INLINE_RECONCILIATION_BUDGET).toBe(2_000);
 
-    // After bounded migration completes, multi-account queries succeed with exact balances
-    let cursor: string | null = null;
-    do {
-      const page: { cursor: string | null; done: boolean } = await t.mutation(
-        internal.migrations.backfillAccountBalances,
-        { cursor },
-      );
-      cursor = page.done ? null : page.cursor;
-    } while (cursor !== null);
+    // After bounded migration completes via rollout runner, all accounts report ready with exact balances
+    await runAccountBalanceBackfill(({ cursor }) =>
+      t.mutation(internal.migrations.backfillAccountBalances, { cursor }),
+    );
 
     const listAfter = await authenticated.query(api.accounts.queries.list, {});
-    expect(listAfter).toHaveLength(5);
-    for (const item of listAfter) {
-      expect(item.balanceMinor).toBe(55_000n);
+    expect(listAfter).toHaveLength(6);
+    for (const id of accountIds) {
+      const item = listAfter.find((a) => a.id === id);
+      expect(item?.balanceStatus).toBe('ready');
+      expect(item?.balanceMinor).toBe(55_000n);
     }
     const bootstrapAfter = await authenticated.query(api.sync.queries.bootstrapSection, {
       section: 'accounts',
       paginationOpts: { numItems: 20, cursor: null },
     });
-    expect(bootstrapAfter.page).toHaveLength(5);
-    for (const item of bootstrapAfter.page) {
-      expect(item.balanceMinor).toBe(55_000n);
+    expect(bootstrapAfter.page).toHaveLength(6);
+    for (const id of accountIds) {
+      const item = bootstrapAfter.page.find((a) => a._id === id);
+      expect(item?.balanceStatus).toBe('ready');
+      expect(item?.balanceMinor).toBe(55_000n);
     }
+  });
+
+  it('validates rollout runner parsing and safety guards in scripts/backfill-account-balances.mjs', async () => {
+    expect(
+      parseBackfillPageOutput('{"cursor":"c1","done":false,"updated":1,"skipped":0}\n'),
+    ).toEqual({ cursor: 'c1', done: false, updated: 1, skipped: 0 });
+    expect(
+      parseBackfillPageOutput(
+        'Convex log line\n{"cursor":null,"done":true,"updated":0,"skipped":2}\n',
+      ),
+    ).toEqual({ cursor: null, done: true, updated: 0, skipped: 2 });
+    expect(() => parseBackfillPageOutput('')).toThrow('EMPTY_BACKFILL_OUTPUT');
+
+    await expect(
+      runAccountBalanceBackfill(async () => ({
+        cursor: 'repeat-cursor',
+        done: false,
+        updated: 0,
+        skipped: 0,
+      })),
+    ).rejects.toThrow('BACKFILL_CURSOR_LOOP');
+
+    await expect(
+      runAccountBalanceBackfill(async () => ({
+        cursor: null,
+        done: false,
+        updated: 0,
+        skipped: 0,
+      })),
+    ).rejects.toThrow('BACKFILL_MISSING_CURSOR');
+
+    let counter = 0;
+    await expect(
+      runAccountBalanceBackfill(
+        async () => {
+          counter += 1;
+          return { cursor: `c-${counter}`, done: false, updated: 0, skipped: 0 };
+        },
+        { maxSteps: 2 },
+      ),
+    ).rejects.toThrow('BACKFILL_MAX_STEPS_EXCEEDED:2');
   });
 
   it('schedules bounded background reconciliation on writes to large legacy accounts and converges safely under concurrent edits', async () => {

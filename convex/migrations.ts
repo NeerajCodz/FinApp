@@ -223,8 +223,10 @@ export const reconcileAccountBalance = internalMutation({
 
 /**
  * Materializes and reconciles `balanceMinor` on existing `accounts` from `openingBalanceMinor`
- * plus all posted non-deleted transactions, stamping `balanceVersion`. Run until `done`:
- * `npx convex run migrations:backfillAccountBalances '{"cursor":null}'`.
+ * plus all posted non-deleted transactions, stamping `balanceVersion`. Run automatically after
+ * `bunx convex deploy` in `.github/workflows/convex-deploy.yml` via
+ * `bun run convex:backfill-account-balances` (or manually until `done`:
+ * `npx convex run migrations:backfillAccountBalances '{"cursor":null}'`).
  * Bounded per invocation: reads at most `BACKFILL_ACCOUNT_PAGE_SIZE` accounts and
  * `BACKFILL_TX_PAGE_SIZE` (+1) transactions per call, using at most one `.paginate()` call per
  * invocation so large accounts never exceed Convex read limits.

@@ -3,9 +3,10 @@ import { query } from '../_generated/server';
 import { v } from 'convex/values';
 import { getOptionalUser, requireIdentity } from '../shared/auth';
 import {
+  type AccountBalanceStatus,
   createInlineReconciliationBudget,
   hasTrustedAccountBalance,
-  resolveAccountBalanceMinor,
+  resolveAccountBalance,
 } from './balance';
 
 export type AccountSummary = {
@@ -14,7 +15,8 @@ export type AccountSummary = {
   type: 'cash' | 'bank' | 'card' | 'wallet' | 'loan' | 'other';
   customType?: string;
   currency: string;
-  balanceMinor: bigint;
+  balanceMinor?: bigint;
+  balanceStatus: AccountBalanceStatus;
   icon?: string;
   color?: string;
   isIncludedInTotal: boolean;
@@ -35,10 +37,13 @@ export const detail = query({
     if (!user) return null;
     const account = await ctx.db.get(accountId);
     if (!account || account.ownerId !== user._id || account.archivedAt !== undefined) return null;
-    const balanceMinor = hasTrustedAccountBalance(account)
-      ? account.balanceMinor
-      : await resolveAccountBalanceMinor(ctx, account);
-    const [sourceTransactions, transferTransactions] = await Promise.all([
+    const [resolved, sourceTransactions, transferTransactions] = await Promise.all([
+      hasTrustedAccountBalance(account)
+        ? Promise.resolve({
+            balanceStatus: 'ready' as const,
+            balanceMinor: account.balanceMinor,
+          })
+        : resolveAccountBalance(ctx, account),
       ctx.db
         .query('transactions')
         .withIndex('by_owner_account_deletedAt_status_occurredAt', (q) =>
@@ -73,8 +78,12 @@ export const detail = query({
       .sort((a, b) => b.occurredAt - a.occurredAt || b._creationTime - a._creationTime)
       .slice(0, DETAIL_TRANSACTION_LIMIT);
     return {
-      account,
-      balanceMinor,
+      account:
+        resolved.balanceStatus === 'ready'
+          ? { ...account, balanceMinor: resolved.balanceMinor }
+          : { ...account, balanceMinor: undefined },
+      balanceMinor: resolved.balanceMinor,
+      balanceStatus: resolved.balanceStatus,
       transactions: accountTransactions,
     };
   },
@@ -94,16 +103,17 @@ export const list = query({
     const budget = createInlineReconciliationBudget();
     const summaries: AccountSummary[] = [];
     for (const account of accounts) {
-      const balanceMinor = hasTrustedAccountBalance(account)
-        ? account.balanceMinor
-        : await resolveAccountBalanceMinor(ctx, account, budget);
+      const resolved = hasTrustedAccountBalance(account)
+        ? ({ balanceStatus: 'ready', balanceMinor: account.balanceMinor } as const)
+        : await resolveAccountBalance(ctx, account, budget);
       summaries.push({
         id: account._id,
         name: account.name,
         type: account.type,
         currency: account.currency,
         customType: account.customType,
-        balanceMinor,
+        balanceMinor: resolved.balanceMinor,
+        balanceStatus: resolved.balanceStatus,
         icon: account.icon,
         color: account.color,
         isIncludedInTotal: account.isIncludedInTotal,

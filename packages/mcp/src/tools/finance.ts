@@ -72,7 +72,12 @@ export const financeTools: ToolFactory = (client) => [
       ]);
       const totals = new Map<string, bigint>();
       for (const account of accounts) {
-        if (!account.isIncludedInTotal) continue;
+        if (
+          !account.isIncludedInTotal ||
+          account.balanceStatus !== 'ready' ||
+          account.balanceMinor === undefined
+        )
+          continue;
         totals.set(account.currency, (totals.get(account.currency) ?? 0n) + account.balanceMinor);
       }
       return {
@@ -89,6 +94,7 @@ export const financeTools: ToolFactory = (client) => [
           type: account.type,
           currency: account.currency,
           balanceMinor: account.balanceMinor,
+          balanceStatus: account.balanceStatus,
           isIncludedInTotal: account.isIncludedInTotal,
         })),
         categoryLimits: limits.slice(0, 6).map((limit) => ({
@@ -418,6 +424,7 @@ export const financeTools: ToolFactory = (client) => [
       return {
         account: { ...account, id: account._id },
         balanceMinor: detail.balanceMinor,
+        balanceStatus: detail.balanceStatus,
         currency: account.currency,
         transactions: detail.transactions.map((transaction) => ({
           id: transaction._id,

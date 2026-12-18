@@ -14,14 +14,19 @@ export type BalanceAffectingTransaction = {
 };
 
 export const ACCOUNT_BALANCE_VERSION = 1;
-export const ACCOUNT_BALANCE_MIGRATION_REQUIRED = 'ACCOUNT_BALANCE_MIGRATION_REQUIRED';
+
+export type AccountBalanceStatus = 'ready' | 'pending_migration';
+
+export type ResolvedAccountBalance =
+  | { balanceStatus: 'ready'; balanceMinor: bigint }
+  | { balanceStatus: 'pending_migration'; balanceMinor: undefined };
 
 /**
  * Maximum number of posted transactions scanned inline during a single-request legacy balance
  * reconciliation. Legacy accounts exceeding this bound avoid unbounded `.collect()` scans:
- * read-only queries fail closed with `ACCOUNT_BALANCE_MIGRATION_REQUIRED` until migrated
- * (never silently serving stale or opening balances), and writes schedule bounded background
- * reconciliation via `internal.migrations.reconcileAccountBalance`.
+ * read-only queries surface a typed `balanceStatus: 'pending_migration'` with `balanceMinor: undefined`
+ * (never silently serving stale or opening balances, and never blocking unaffected accounts),
+ * and writes schedule bounded background reconciliation via `internal.migrations.reconcileAccountBalance`.
  */
 export const INLINE_RECONCILIATION_TX_LIMIT = 500;
 
@@ -132,17 +137,19 @@ export async function tryComputeAccountBalanceMinorBounded(
   return { complete: true, balanceMinor: balance, scanned };
 }
 
-export async function resolveAccountBalanceMinor(
+export async function resolveAccountBalance(
   ctx: Pick<QueryCtx, 'db'>,
   account: Pick<
     Doc<'accounts'>,
     '_id' | 'ownerId' | 'openingBalanceMinor' | 'balanceMinor' | 'balanceVersion'
   >,
   budget?: InlineReconciliationBudget,
-): Promise<bigint> {
-  if (hasTrustedAccountBalance(account)) return account.balanceMinor;
+): Promise<ResolvedAccountBalance> {
+  if (hasTrustedAccountBalance(account)) {
+    return { balanceStatus: 'ready', balanceMinor: account.balanceMinor };
+  }
   if (budget && budget.remaining <= 0) {
-    throw new Error(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+    return { balanceStatus: 'pending_migration', balanceMinor: undefined };
   }
   const effectiveBudget = budget
     ? Math.min(INLINE_RECONCILIATION_TX_LIMIT, Math.max(0, budget.remaining))
@@ -152,9 +159,9 @@ export async function resolveAccountBalanceMinor(
     budget.remaining = Math.max(0, budget.remaining - result.scanned);
   }
   if (!result.complete) {
-    throw new Error(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+    return { balanceStatus: 'pending_migration', balanceMinor: undefined };
   }
-  return result.balanceMinor;
+  return { balanceStatus: 'ready', balanceMinor: result.balanceMinor };
 }
 
 function addDelta(

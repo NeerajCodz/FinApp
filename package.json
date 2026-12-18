@@ -47,6 +47,7 @@
     "validate": "bun run version:check && bun run workflows:check-timeouts && bun run typecheck && bun run test && bun run lint && bun run format:check && bun run expo:doctor",
     "generate:avatars": "bun scripts/generate-avatar-variants.ts",
     "cleanup:avatar-storage": "bun scripts/cleanup-avatar-storage.ts",
+    "convex:backfill-account-balances": "node scripts/backfill-account-balances.mjs",
     "version:show": "node scripts/version.mjs show",
     "version:sync": "node scripts/version.mjs sync",
     "version:check": "node scripts/version.mjs check",
