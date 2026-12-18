@@ -25,7 +25,7 @@ import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { Button, CustomSelect, Dialog, Input, InputGroup, useTheme } from '@finapp/ui/web';
 import { Illustration } from '@finapp/ui/illustrations';
-import { EntityIcon } from '@finapp/ui/finance';
+import { EntityIcon, formatTransactionDate } from '@finapp/ui/finance';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { clearPendingListLink, rememberPendingListLink } from '@/lib/authRoutes';
 import s from './ListScreens.module.css';
@@ -57,11 +57,6 @@ export function useListVars(): CSSProperties {
     '--list-danger': tokens.destructive,
   } as CSSProperties;
 }
-const transactionDateFormatter = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
 export function SearchField({
   value,
   onChangeText,
@@ -338,7 +333,7 @@ function TransactionRow({
             <small className={s.transactionMeta}>
               {showCategory && item.categoryName ? item.categoryName : item.type}
               {showDateTime && item.occurredAt !== undefined
-                ? ` · ${transactionDateFormatter.format(new Date(item.occurredAt))}`
+                ? ` · ${formatTransactionDate(item.occurredAt)}`
                 : ''}
             </small>
           </span>
@@ -621,7 +616,7 @@ export function ListTransactionSection({
                 {showDateTime && detail.occurredAt !== undefined ? (
                   <div>
                     <dt>Date and time</dt>
-                    <dd>{transactionDateFormatter.format(new Date(detail.occurredAt))}</dd>
+                    <dd>{formatTransactionDate(detail.occurredAt)}</dd>
                   </div>
                 ) : null}
                 {showCategory && detail.categoryName ? (

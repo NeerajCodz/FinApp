@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthActions } from '@convex-dev/auth/react';
@@ -27,7 +27,15 @@ import {
   UsersRound,
   type LucideIcon,
 } from 'lucide-react';
-import { Avatar, Button, MainLandmark, SkipLink, Spinner, useTheme } from '@finapp/ui/web';
+import {
+  Avatar,
+  Button,
+  MainLandmark,
+  SkipLink,
+  Spinner,
+  useResponsiveDrawer,
+  useTheme,
+} from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { api } from '@convex/_generated/api';
 import type { AdminPermission } from '@convex/admin/permissions';
@@ -192,6 +200,44 @@ export function Shell({ children }: { children: ReactNode }) {
       </Centered>
     );
 
+  return (
+    <AuthenticatedShell
+      me={me}
+      pathname={pathname}
+      open={open}
+      setOpen={setOpen}
+      openTicketCount={counts?.open ?? 0}
+    >
+      {children}
+    </AuthenticatedShell>
+  );
+}
+
+function AuthenticatedShell({
+  me,
+  pathname,
+  open,
+  setOpen,
+  openTicketCount,
+  children,
+}: {
+  me: StaffMe;
+  pathname: string;
+  open: boolean;
+  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  openTicketCount: number;
+  children: ReactNode;
+}) {
+  const drawerId = useId();
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeDrawer = useCallback(() => setOpen(false), [setOpen]);
+  const { isDrawerOpen } = useResponsiveDrawer({
+    open,
+    onClose: closeDrawer,
+    drawerRef,
+    mediaQuery: '(max-width: 900px)',
+  });
+
   const sections = navFor(me);
   const name = me.user?.displayName ?? 'Staff';
   const topRole = [...me.roles].sort((a, b) => b.position - a.position)[0];
@@ -200,7 +246,16 @@ export function Shell({ children }: { children: ReactNode }) {
     <AdminProvider me={me}>
       <SkipLink href="#main" />
       <div className="admin-shell">
-        <aside className="admin-sidebar" data-open={open} aria-label="Console navigation">
+        <aside
+          id={drawerId}
+          ref={drawerRef}
+          className="admin-sidebar"
+          data-open={open}
+          aria-label="Console navigation"
+          role={isDrawerOpen ? 'dialog' : undefined}
+          aria-modal={isDrawerOpen ? true : undefined}
+          tabIndex={isDrawerOpen ? -1 : undefined}
+        >
           <Link href="/" className="admin-brand">
             <FinappLogo size={28} variant="admin" decorative />
             Finapp <span>Admin</span>
@@ -217,8 +272,8 @@ export function Shell({ children }: { children: ReactNode }) {
                   >
                     <Icon size={17} aria-hidden />
                     {label}
-                    {href === '/tickets' && counts && counts.open > 0 ? (
-                      <span className="admin-nav-count">{counts.open}</span>
+                    {href === '/tickets' && openTicketCount > 0 ? (
+                      <span className="admin-nav-count">{openTicketCount}</span>
                     ) : null}
                   </Link>
                 ))}
@@ -249,7 +304,9 @@ export function Shell({ children }: { children: ReactNode }) {
             <Button
               variant="ghost"
               size="sm"
-              aria-label="Open navigation"
+              aria-label={open ? 'Close navigation' : 'Open navigation'}
+              aria-expanded={open}
+              aria-controls={drawerId}
               onPress={() => setOpen((value) => !value)}
             >
               <Menu size={18} aria-hidden />
