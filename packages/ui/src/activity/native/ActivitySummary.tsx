@@ -4,12 +4,16 @@ import { ArrowLeftRight, CreditCard, FileText, Wallet } from 'lucide-react-nativ
 import { Text } from '../../native/typography';
 import { useTheme } from '../../native/ThemeProvider';
 
+import type { TransactionComparison } from '../../finance/transactionComparison';
+
 export type ActivityMetric = {
   label: string;
   value: string;
   color: string;
   spark: readonly number[];
   icon?: 'spent' | 'income' | 'net' | 'transactions';
+  delta?: TransactionComparison | null;
+  subtitle?: string;
 };
 
 const icons = { spent: CreditCard, income: Wallet, net: ArrowLeftRight, transactions: FileText };
@@ -24,11 +28,22 @@ export function ActivitySummary({ metrics }: { metrics: readonly ActivityMetric[
     >
       {metrics.map((metric) => {
         const Icon = icons[metric.icon ?? 'transactions'];
+        const caption = metric.delta?.label ?? metric.subtitle;
+        const captionColor =
+          metric.delta?.tone === 'positive'
+            ? tokens.income
+            : metric.delta?.tone === 'negative'
+              ? tokens.expense
+              : tokens.foregroundMuted;
         return (
           <View
             key={metric.label}
             accessible
-            accessibilityLabel={`${metric.label}, ${metric.value}`}
+            accessibilityLabel={
+              caption
+                ? `${metric.label}, ${metric.value}, ${caption}`
+                : `${metric.label}, ${metric.value}`
+            }
             style={{
               flexGrow: 1,
               flexBasis: '45%',
@@ -65,7 +80,7 @@ export function ActivitySummary({ metrics }: { metrics: readonly ActivityMetric[
                 />
                 <Icon size={18} color={metric.color} strokeWidth={1.8} />
               </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <Text
                   numberOfLines={1}
                   style={{ color: tokens.foregroundMuted, fontSize: 11, lineHeight: 15 }}
@@ -86,6 +101,14 @@ export function ActivitySummary({ metrics }: { metrics: readonly ActivityMetric[
                 >
                   {metric.value}
                 </Text>
+                {!!caption && (
+                  <Text
+                    numberOfLines={2}
+                    style={{ color: captionColor, fontSize: 11, lineHeight: 15 }}
+                  >
+                    {caption}
+                  </Text>
+                )}
               </View>
             </View>
             <View
@@ -98,12 +121,12 @@ export function ActivitySummary({ metrics }: { metrics: readonly ActivityMetric[
                 gap: 3,
               }}
             >
-              {metric.spark.map((height, index) => (
+              {metric.spark.slice(-6).map((height, index) => (
                 <View
                   key={index}
                   style={{
                     width: 5,
-                    height: `${height}%`,
+                    height: `${Math.min(100, Math.max(0, height))}%`,
                     minHeight: 1,
                     borderTopLeftRadius: 2,
                     borderTopRightRadius: 2,

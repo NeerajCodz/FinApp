@@ -40,6 +40,7 @@ const webAppDir = join(repoRoot, 'apps/web/app');
 const REDIRECT_ONLY_ROUTES = new Set([
   '(finance)/add/page.tsx',
   '(finance)/settle/[userId]/page.tsx',
+  '(finance)/transactions/page.tsx',
   'lists/shared/[token]/page.tsx',
   'shared-list/[token]/page.tsx',
 ]);

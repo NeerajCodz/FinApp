@@ -321,7 +321,7 @@ export default function NewPersonalTransactionPage() {
         setOccurredAt(date.getTime());
       }}
       onSubmit={create}
-      onBack={() => router.push('/transactions')}
+      onBack={() => router.push('/activity')}
       onAddAccount={() => router.push('/accounts/new')}
       onManageCategories={() => router.push(categories.length ? '/categories' : '/categories/new')}
       onSplitExpense={() => router.push('/split/new')}

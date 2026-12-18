@@ -73,7 +73,7 @@ Only your own personal transactions can be edited here. Group expenses are edite
 
 ## Delete transactions
 
-Delete a single transaction from its detail page, or select several on the **Transactions** list and delete them together. Batch selection is available on web and mobile, and applies only to your personal transactions (group expenses can't be selected).
+Delete a single transaction from its detail page, or select several inline on **Activity** (`/activity`) and delete them together using the batch bar (**Clear selection** / **Delete selected**). Inline multi-select is available on web and mobile, and applies only to your own personal transactions (group split expenses can't be selected).
 
 Deleted transactions:
 
@@ -87,13 +87,14 @@ A transaction can't be restored while its account is in Trash. Restore the accou
 
 ## Search and filter
 
-The **Transactions** page (`/transactions`) has three controls:
+The **Activity** page (`/activity`) is the single transaction ledger on web and mobile (visiting `/transactions` redirects straight to `/activity`). It provides:
 
-- **Search**: matches the title, merchant, note, account name, category name and the formatted amount. Matching ignores case.
-- **Type filter**: All types, Expenses, Income, Transfers, Refunds or Adjustments.
-- **Month**: shows one calendar month at a time.
+- **Search**: matches the title, merchant, account name, category name and the formatted amount. Matching ignores case.
+- **Date range**: presets (**Week**, **Month**, **Year**, **Today**, **This week**, **This month**, **Last month**, **All time**) plus a custom calendar date range picker.
+- **Type filter**: All, Expenses, Income, Transfers or Groups.
+- **Account and category filters**: narrow the ledger to a specific account or category.
 
-Above the list, summary cards show **Total spending**, **Total income**, the number of **Transactions** and the **Average expense** for the month, each compared with the previous month.
+Above the list, summary cards show **Total Spent**, **Total Income**, **Net** and **Transactions** with sparklines. For standard periods (**Week**, **Month**, **Year**, and **Last month**), the cards also display prior-period percentage deltas when comparison data is available; custom ranges and **All time** hide deltas.
 
 Transactions without a category show as **Uncategorized**, transfers as **Transfer**, and group expenses as **Split expense**.
 

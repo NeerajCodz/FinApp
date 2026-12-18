@@ -79,7 +79,7 @@ Tap **+** (mobile) or **Add transaction** (web), then:
 3. Optionally add a merchant, a note, a date and time, or itemize the bill.
 4. Save.
 
-The transaction appears in Activity and Transactions and updates your account balance straight away, even offline. See [Transactions](/guide/transactions) for details.
+The transaction appears in **Activity** (`/activity`) and updates your account balance straight away, even offline. See [Transactions](/guide/transactions) for details.
 
 ## Where to go next
 

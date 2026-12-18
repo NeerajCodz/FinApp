@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -10,9 +10,12 @@ import {
   ActivitySummary,
   ActivityTopCategories,
   ActivityTransactionList,
+  getActivityComparisonRange,
   type ActivityCategoryItem,
   type ActivityTransactionItem,
 } from '@finapp/ui/activity';
+import { compareTransactionAmounts } from '@finapp/ui/finance';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { Empty, Text, useTheme } from '@finapp/ui/native';
 import { layoutTokens } from '@finapp/ui/tokens';
 
@@ -27,6 +30,7 @@ import { filterActivity, type ActivityFilter, type ActivityKind } from '@convex/
 import { formatMinor } from '@/lib/money';
 import { spendingContribution } from '@/lib/analytics-spending';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
+import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
 import {
   displayAccountName,
@@ -79,6 +83,9 @@ export default function ActivityScreen() {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [accountFilter, setAccountFilter] = useState('all');
   const [referenceAt] = useState(() => Date.now());
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletePending, setDeletePending] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const params = useLocalSearchParams<{
     period?: string | string[];
     startAt?: string | string[];
@@ -110,96 +117,115 @@ export default function ActivityScreen() {
     const selected = getAnalyticsRange(period, referenceAt, timeZone);
     return { startAt: selected.startAt, endAt: selected.endAt, label: '' };
   }, [customRange, period, referenceAt, timeZone]);
+  const comparisonRange = useMemo(
+    () => getActivityComparisonRange(period, customRange, referenceAt, timeZone),
+    [customRange, period, referenceAt, timeZone],
+  );
   const rangeState = useLocalTransactionRange<LocalRecord>(
     userId,
     range.startAt,
     range.endAt,
     fetchTransactionRange,
   );
+  const previousRangeState = useLocalTransactionRange<LocalRecord>(
+    comparisonRange ? userId : null,
+    comparisonRange?.startAt ?? 0,
+    comparisonRange?.endAt ?? 0,
+    fetchTransactionRange,
+  );
   const accounts = useMemo(() => recordIndex(accountState.data ?? []), [accountState.data]);
   const categories = useMemo(() => recordIndex(categoryState.data ?? []), [categoryState.data]);
 
-  const visible = useMemo(() => {
-    if (!rangeState.data) return [];
-    const records = new Map(rangeState.data.map((record) => [recordId(record), record]));
-    const rows = rangeState.data.flatMap((record) => {
-      const transaction = ledgerTransaction(record);
-      const id = recordId(record);
-      if (
-        !transaction ||
-        !id ||
-        transaction.deletedAt !== undefined ||
-        transaction.occurredAt < range.startAt ||
-        transaction.occurredAt >= range.endAt
-      )
-        return [];
-      const kind: ActivityKind =
-        record.groupId && transaction.type === 'expense' ? 'group' : transaction.type;
-      return [
-        {
-          id,
-          ownerId: userId ?? '',
-          kind,
-          occurredAt: transaction.occurredAt,
-          merchant: transaction.merchant,
-          amountMinor: transaction.amountMinor,
-        },
-      ];
-    });
-    const needle = query.trim().toLocaleLowerCase();
-    return filterActivity(rows, filter)
-      .filter((row) => {
-        const record = records.get(row.id);
-        const transaction = record ? ledgerTransaction(record) : null;
-        if (!record || !transaction) return false;
-        if (transaction.currency !== currency) return false;
-        const account = accounts.get(transaction.accountId ?? '');
-        const transferAccount =
-          transaction.type === 'transfer' && typeof record.transferAccountId === 'string'
-            ? accounts.get(record.transferAccountId)
-            : undefined;
-        if (accountFilter === 'all') {
-          if (account?.includeInAnalytics === false) return false;
-        } else if (
-          recordId(account ?? {}) !== accountFilter &&
-          recordId(transferAccount ?? {}) !== accountFilter
-        ) {
-          return false;
-        }
+  const filterRecordsForBounds = useCallback(
+    (source: readonly LocalRecord[] | undefined, startAt: number, endAt: number) => {
+      if (!source) return [];
+      const records = new Map(source.map((record) => [recordId(record), record]));
+      const rows = source.flatMap((record) => {
+        const transaction = ledgerTransaction(record);
+        const id = recordId(record);
         if (
-          categoryFilter !== 'all' &&
-          recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
+          !transaction ||
+          !id ||
+          transaction.deletedAt !== undefined ||
+          transaction.occurredAt < startAt ||
+          transaction.occurredAt >= endAt
         )
-          return false;
-        if (!needle) return true;
-        const accountName = accounts.get(transaction.accountId ?? '')?.name;
+          return [];
+        const kind: ActivityKind =
+          record.groupId && transaction.type === 'expense' ? 'group' : transaction.type;
         return [
-          transaction.title,
-          transaction.merchant,
-          categories.get(transaction.categoryId ?? '')?.name,
-          typeof accountName === 'string' ? displayAccountName(accountName) : undefined,
-          transaction.amountMinor.toString(),
-          formatMinor(transaction.amountMinor, transaction.currency),
-        ].some((value) =>
-          String(value ?? '')
-            .toLocaleLowerCase()
-            .includes(needle),
-        );
-      })
-      .sort((a, b) => b.occurredAt - a.occurredAt)
-      .map((row) => records.get(row.id)!);
+          {
+            id,
+            ownerId: userId ?? '',
+            kind,
+            occurredAt: transaction.occurredAt,
+            merchant: transaction.merchant,
+            amountMinor: transaction.amountMinor,
+          },
+        ];
+      });
+      const needle = query.trim().toLocaleLowerCase();
+      return filterActivity(rows, filter)
+        .filter((row) => {
+          const record = records.get(row.id);
+          const transaction = record ? ledgerTransaction(record) : null;
+          if (!record || !transaction) return false;
+          if (transaction.currency !== currency) return false;
+          const account = accounts.get(transaction.accountId ?? '');
+          const transferAccount =
+            transaction.type === 'transfer' && typeof record.transferAccountId === 'string'
+              ? accounts.get(record.transferAccountId)
+              : undefined;
+          if (accountFilter === 'all') {
+            if (account?.includeInAnalytics === false) return false;
+          } else if (
+            recordId(account ?? {}) !== accountFilter &&
+            recordId(transferAccount ?? {}) !== accountFilter
+          ) {
+            return false;
+          }
+          if (
+            categoryFilter !== 'all' &&
+            recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
+          )
+            return false;
+          if (!needle) return true;
+          const accountName = accounts.get(transaction.accountId ?? '')?.name;
+          return [
+            transaction.title,
+            transaction.merchant,
+            categories.get(transaction.categoryId ?? '')?.name,
+            typeof accountName === 'string' ? displayAccountName(accountName) : undefined,
+            transaction.amountMinor.toString(),
+            formatMinor(transaction.amountMinor, transaction.currency),
+          ].some((value) =>
+            String(value ?? '')
+              .toLocaleLowerCase()
+              .includes(needle),
+          );
+        })
+        .sort((a, b) => b.occurredAt - a.occurredAt)
+        .map((row) => records.get(row.id)!);
+    },
+    [accountFilter, accounts, categories, categoryFilter, currency, filter, query, userId],
+  );
+
+  const visible = useMemo(
+    () => filterRecordsForBounds(rangeState.data, range.startAt, range.endAt),
+    [filterRecordsForBounds, range.endAt, range.startAt, rangeState.data],
+  );
+  const previousVisible = useMemo(() => {
+    if (!comparisonRange || !previousRangeState.covered) return undefined;
+    return filterRecordsForBounds(
+      previousRangeState.data,
+      comparisonRange.startAt,
+      comparisonRange.endAt,
+    );
   }, [
-    rangeState.data,
-    range.startAt,
-    range.endAt,
-    currency,
-    userId,
-    query,
-    filter,
-    categoryFilter,
-    accountFilter,
-    accounts,
-    categories,
+    comparisonRange,
+    filterRecordsForBounds,
+    previousRangeState.covered,
+    previousRangeState.data,
   ]);
 
   // Posted (not pending or voided) rows drive the totals, exactly like the web page.
@@ -217,15 +243,83 @@ export default function ActivityScreen() {
     () =>
       posted.reduce(
         (sum, transaction) => {
-          if (transaction.type === 'income') sum.income += transaction.amountMinor;
+          if (transaction.type === 'income') {
+            sum.income += transaction.amountMinor;
+            sum.incomeCount += 1;
+          }
+          if (transaction.type === 'expense') sum.expenseCount += 1;
           sum.expenses += spendingContribution(transaction.type, transaction.amountMinor);
           sum.count += 1;
           return sum;
         },
-        { income: 0n, expenses: 0n, count: 0 },
+        { income: 0n, expenses: 0n, count: 0, expenseCount: 0, incomeCount: 0 },
       ),
     [posted],
   );
+  const previousTotals = useMemo(() => {
+    if (!previousVisible) return undefined;
+    return previousVisible.reduce<{ income: bigint; expenses: bigint }>(
+      (sum, record) => {
+        const transaction = ledgerTransaction(record);
+        if (!transaction || transaction.status === 'pending' || transaction.status === 'voided')
+          return sum;
+        if (transaction.type === 'income') sum.income += transaction.amountMinor;
+        sum.expenses += spendingContribution(transaction.type, transaction.amountMinor);
+        return sum;
+      },
+      { income: 0n, expenses: 0n },
+    );
+  }, [previousVisible]);
+  const selectableIds = useMemo(
+    () =>
+      new Set(
+        visible.flatMap((record) => {
+          const id = recordId(record);
+          return id && record.ownerId === userId && record.groupId === undefined ? [id] : [];
+        }),
+      ),
+    [userId, visible],
+  );
+  useEffect(() => {
+    setSelectedIds((current) => {
+      const next = current.filter((id) => selectableIds.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [selectableIds]);
+  const deleteSelected = () => {
+    if (!userId || deletePending || selectedIds.length === 0) return;
+    Alert.alert('Delete transactions?', `Delete ${selectedIds.length} selected transaction(s)?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          setDeletePending(true);
+          setActionError(null);
+          void Promise.all(
+            selectedIds.map(async (id) => {
+              if (!selectableIds.has(id)) throw new Error('Transaction is not deletable.');
+              const record = visible.find((candidate) => recordId(candidate) === id);
+              if (!record) throw new Error('Transaction is unavailable.');
+              await commitLocalWrite(
+                userId,
+                'transaction',
+                'transaction.delete',
+                { ...record, deletedAt: Date.now() },
+                { transactionId: id },
+                { recordId: id },
+              );
+            }),
+          )
+            .then(() => setSelectedIds([]))
+            .catch((cause: unknown) =>
+              setActionError(describeSyncError(cause, 'Could not delete transactions.')),
+            )
+            .finally(() => setDeletePending(false));
+        },
+      },
+    ]);
+  };
   const metricSparks = useMemo(() => {
     const recent = posted.slice(0, 5).reverse();
     const valuesFor = (kind: 'spent' | 'income' | 'net' | 'count') => {
@@ -456,6 +550,14 @@ export default function ActivityScreen() {
               value: formatMinor(totals.expenses, currency),
               color: tokens.expense,
               spark: metricSparks.spent,
+              delta: comparisonRange
+                ? compareTransactionAmounts(
+                    totals.expenses,
+                    previousTotals?.expenses,
+                    true,
+                    comparisonRange.periodLabel,
+                  )
+                : null,
             },
             {
               label: 'Total Income',
@@ -463,6 +565,14 @@ export default function ActivityScreen() {
               value: formatMinor(totals.income, currency),
               color: tokens.income,
               spark: metricSparks.income,
+              delta: comparisonRange
+                ? compareTransactionAmounts(
+                    totals.income,
+                    previousTotals?.income,
+                    false,
+                    comparisonRange.periodLabel,
+                  )
+                : null,
             },
             {
               label: 'Net',
@@ -470,6 +580,14 @@ export default function ActivityScreen() {
               value: formatMinor(net, currency),
               color: net >= 0n ? tokens.income : tokens.expense,
               spark: metricSparks.net,
+              delta: comparisonRange
+                ? compareTransactionAmounts(
+                    net,
+                    previousTotals ? previousTotals.income - previousTotals.expenses : undefined,
+                    false,
+                    comparisonRange.periodLabel,
+                  )
+                : null,
             },
             {
               label: 'Transactions',
@@ -477,6 +595,7 @@ export default function ActivityScreen() {
               value: String(totals.count),
               color: tokens.foreground,
               spark: metricSparks.count,
+              subtitle: `${totals.expenseCount} expenses · ${totals.incomeCount} income`,
             },
           ]}
         />
@@ -499,13 +618,21 @@ export default function ActivityScreen() {
         loading={!ready && !error}
         query={query}
         onSelect={(id) => router.push({ pathname: '/transaction/[id]', params: { id } })}
+        selectableIds={selectableIds}
+        selectedIds={selectedIds}
+        onToggleSelect={(id) =>
+          setSelectedIds((current) =>
+            current.includes(id) ? current.filter((selected) => selected !== id) : [...current, id],
+          )
+        }
+        onClearSelection={() => setSelectedIds([])}
+        onDeleteSelected={deleteSelected}
+        deletePending={deletePending}
+        actionError={actionError}
       />
       <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 8 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <ActivityActions
-            onOpenTransactions={() => router.push('/transactions' as never)}
-            onOpenAnalytics={() => router.push('/analytics' as never)}
-          />
+          <ActivityActions onOpenAnalytics={() => router.push('/analytics' as never)} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <ActivityTopCategories

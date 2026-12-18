@@ -147,9 +147,7 @@ export function GroupExpenseView({
         deleteImpact={deleteImpact}
         loading={data.loading}
         unavailable={transaction.deletedAt !== undefined ? 'This expense was deleted.' : data.error}
-        onBack={() =>
-          router.push(groupId ? `/group/${encodeURIComponent(groupId)}` : '/transactions')
-        }
+        onBack={() => router.push(groupId ? `/group/${encodeURIComponent(groupId)}` : '/activity')}
         onEdit={() => router.push(`/transaction/${encodeURIComponent(idOf(transaction))}/edit`)}
         onDelete={remove}
         items={readLineItems(transaction.items)}
