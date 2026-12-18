@@ -34,7 +34,7 @@ export default function TransactionDetailRoute() {
   const profileState = useLocalRecords<LocalRecord>(userId, 'profile');
   const settingsState = useLocalRecords<LocalRecord>(userId, 'settings');
   const tagState = useLocalRecords<LocalRecord>(userId, 'transactionTag');
-  const trashRetentionDays = resolveTrashRetentionDays(settingsState.data ?? []);
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [deletePending, setDeletePending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const record = transactionState.data?.find((item) => id && recordIds(item).includes(id));

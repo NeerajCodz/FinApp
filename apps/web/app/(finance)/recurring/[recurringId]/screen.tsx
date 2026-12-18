@@ -31,7 +31,7 @@ export default function RecurringDetailPage() {
   const rulesState = useLocalRecords<Rule>('recurringRule');
   const accountsState = useLocalRecords<Account>('account');
   const settingsState = useLocalRecords('settings');
-  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const requestedId = decodeURIComponent(String(recurringId ?? ''));

@@ -40,7 +40,7 @@ export default function TransactionsPage() {
   const categoryState = useLocalRecords<Entity>('category');
   const profileState = useLocalRecords<Profile>('profile');
   const settingsState = useLocalRecords('settings');
-  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [query, setQuery] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState('all');
   const [rangeError, setRangeError] = React.useState('');

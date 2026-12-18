@@ -44,6 +44,7 @@ import {
   EntityColorPicker,
   EntityIconPicker,
   OfflineStateNotice,
+  resolveListTrashRetentionDays,
   resolveOnlineQueryState,
   resolveTrashRetentionDays,
   trashMoveDescription,
@@ -214,7 +215,7 @@ export function ListsIndexScreen() {
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
   const settingsState = useLocalRecords('settings');
-  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const lists = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
   const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const trash = useMutation(api.lists.mutations.remove);
@@ -350,7 +351,13 @@ export function ListsIndexScreen() {
                             onSelect: async () => {
                               const confirmed = await confirm({
                                 title: `Move “${list.name}” to Trash?`,
-                                description: trashMoveDescription('list', trashRetentionDays),
+                                description: trashMoveDescription(
+                                  'list',
+                                  resolveListTrashRetentionDays({
+                                    isShared: shared,
+                                    actorRetentionDays: trashRetentionDays,
+                                  }),
+                                ),
                                 confirmLabel: 'Move to Trash',
                                 destructive: true,
                               });
@@ -1482,7 +1489,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
   const settingsState = useLocalRecords('settings');
-  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const id = listId as ListId;
   const list = useQuery(
     api.lists.queries.get,
@@ -1538,7 +1545,13 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
     if (pending) return;
     const confirmed = await confirm({
       title: `Move “${list?.name ?? 'this list'}” to Trash?`,
-      description: trashMoveDescription('list', trashRetentionDays),
+      description: trashMoveDescription(
+        'list',
+        resolveListTrashRetentionDays({
+          members: list?.members,
+          actorRetentionDays: trashRetentionDays,
+        }),
+      ),
       confirmLabel: 'Move to Trash',
       destructive: true,
     });

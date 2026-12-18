@@ -25,7 +25,7 @@ export default function EditGoalPage() {
   const { records: goals, loading, error: loadError } = useLocalRecords<GoalRecord>('goal');
   const accountState = useLocalRecords<GoalAccountRecord>('account');
   const settingsState = useLocalRecords('settings');
-  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const {
     records: contributionRecords,
     loading: contributionsLoading,

@@ -14,10 +14,14 @@ export { resolveDefaultCurrency, type CurrencyPreferenceRecord } from './default
 export {
   DEFAULT_TRASH_RETENTION_DAYS,
   formatTrashRetentionDuration,
+  resolveListTrashRetentionDays,
   resolveTrashRetentionDays,
   trashMoveDescription,
+  type ListTrashRetentionMember,
+  type ListTrashRetentionTarget,
   type TrashMoveSubject,
   type TrashRetentionRecord,
+  type TrashRetentionState,
 } from './trashRetention';
 export {
   useExpenseComposer,

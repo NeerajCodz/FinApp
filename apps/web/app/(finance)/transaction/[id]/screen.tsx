@@ -62,7 +62,7 @@ export default function PersonalTransactionDetailPage() {
   const profileState = useLocalRecords<Profile>('profile');
   const settingsState = useLocalRecords('settings');
   const tagState = useLocalRecords('transactionTag');
-  const trashRetentionDays = resolveTrashRetentionDays(settingsState.records);
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [deletePending, setDeletePending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const routeId = Array.isArray(params.id) ? params.id[0] : params.id;

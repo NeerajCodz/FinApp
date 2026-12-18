@@ -4,8 +4,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_TRASH_RETENTION_DAYS,
   formatTrashRetentionDuration,
+  resolveListTrashRetentionDays,
   resolveTrashRetentionDays,
   trashMoveDescription,
 } from '../../packages/ui/src/finance/trashRetention';
@@ -166,19 +166,60 @@ describe('ConfirmDialogProvider and useConfirm', () => {
     expect(offending).toEqual([]);
   });
 
-  it('formats Trash recovery copy to match configured retention days including 1 day and Never (0)', () => {
-    expect(resolveTrashRetentionDays([])).toBe(DEFAULT_TRASH_RETENTION_DAYS);
-    expect(resolveTrashRetentionDays([{ trashRetentionDays: 7, updatedAt: 100 }])).toBe(7);
+  it('formats Trash recovery copy to match verified retention days and uses neutral copy when settings are unknown or loading', () => {
+    expect(resolveTrashRetentionDays([])).toBeUndefined();
+    expect(resolveTrashRetentionDays({ records: [], loading: true, error: null })).toBeUndefined();
     expect(
-      resolveTrashRetentionDays([
-        { trashRetentionDays: 14, updatedAt: 100 },
-        { trashRetentionDays: 0, updatedAt: 200 },
-      ]),
+      resolveTrashRetentionDays({
+        records: [{ trashRetentionDays: 14, updatedAt: 100 }],
+        loading: true,
+        error: null,
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveTrashRetentionDays({
+        records: [{ trashRetentionDays: 14, updatedAt: 100 }],
+        loading: false,
+        error: 'LOCAL_STORAGE_FAILED',
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveTrashRetentionDays({
+        data: undefined,
+        loading: true,
+        error: undefined,
+      }),
+    ).toBeUndefined();
+    expect(resolveTrashRetentionDays([{ trashRetentionDays: -5, updatedAt: 100 }])).toBeUndefined();
+    expect(resolveTrashRetentionDays([{ updatedAt: 100 }])).toBeUndefined();
+
+    expect(
+      resolveTrashRetentionDays({
+        records: [{ trashRetentionDays: 7, updatedAt: 100 }],
+        loading: false,
+        error: null,
+      }),
+    ).toBe(7);
+    expect(
+      resolveTrashRetentionDays({
+        data: [
+          { trashRetentionDays: 14, updatedAt: 100 },
+          { trashRetentionDays: 0, updatedAt: 200 },
+        ],
+        loading: false,
+        error: undefined,
+      }),
     ).toBe(0);
-    expect(resolveTrashRetentionDays([{ trashRetentionDays: -5, updatedAt: 100 }])).toBe(30);
 
     expect(formatTrashRetentionDuration(1)).toBe('1 day');
     expect(formatTrashRetentionDuration(14)).toBe('14 days');
+
+    // Unknown/loading settings must never imply a verified 30 days.
+    for (const subject of ['transaction', 'transactions', 'recurring', 'goal', 'list'] as const) {
+      const neutral = trashMoveDescription(subject, undefined);
+      expect(neutral).not.toContain('30');
+      expect(neutral).toContain('Trash retention setting');
+    }
 
     expect(trashMoveDescription('transaction', 1)).toContain('1 day before permanent removal');
     expect(trashMoveDescription('transactions', 7)).toContain('7 days before permanent removal');
@@ -189,6 +230,75 @@ describe('ConfirmDialogProvider and useConfirm', () => {
     expect(trashMoveDescription('transaction', 0)).toContain('until you permanently delete it');
     expect(trashMoveDescription('transactions', 0)).toContain('until you permanently delete them');
     expect(trashMoveDescription('list', 0)).toContain('until you permanently delete it');
+  });
+
+  it('uses neutral list deletion copy when acting co-owner retention differs from primary owner retention', () => {
+    const actingCoOwnerRetention = resolveTrashRetentionDays({
+      records: [{ trashRetentionDays: 7, updatedAt: 500 }],
+      loading: false,
+      error: null,
+    });
+    expect(actingCoOwnerRetention).toBe(7);
+
+    // Distinct actor (co-owner with 7-day setting) deleting a list whose primary owner is someone else
+    // (whose setting could be 90 days or Never): must NOT promise 7 days or 30 days.
+    const coOwnerListRetention = resolveListTrashRetentionDays({
+      members: [
+        { isSelf: false, isPrimaryOwner: true },
+        { isSelf: true, isPrimaryOwner: false },
+      ],
+      actorRetentionDays: actingCoOwnerRetention,
+    });
+    expect(coOwnerListRetention).toBeUndefined();
+    const coOwnerCopy = trashMoveDescription('list', coOwnerListRetention);
+    expect(coOwnerCopy).toContain('primary owner’s Trash retention setting');
+    expect(coOwnerCopy).not.toContain('7 days');
+    expect(coOwnerCopy).not.toContain('30 days');
+
+    // Shared directory row where primary ownership is not confirmed must also stay neutral.
+    const sharedRowRetention = resolveListTrashRetentionDays({
+      isShared: true,
+      actorRetentionDays: actingCoOwnerRetention,
+    });
+    expect(sharedRowRetention).toBeUndefined();
+    expect(trashMoveDescription('list', sharedRowRetention)).toContain(
+      'primary owner’s Trash retention setting',
+    );
+
+    // Confirmed primary owner with verified settings gets their exact retention window.
+    const primaryOwnerRetention = resolveListTrashRetentionDays({
+      members: [
+        { isSelf: true, isPrimaryOwner: true },
+        { isSelf: false, isPrimaryOwner: false },
+      ],
+      actorRetentionDays: 90,
+    });
+    expect(primaryOwnerRetention).toBe(90);
+    expect(trashMoveDescription('list', primaryOwnerRetention)).toContain(
+      'stays in Trash for 90 days.',
+    );
+
+    // Unshared owned directory row belongs to the primary owner and uses their verified setting.
+    const unsharedOwnedRetention = resolveListTrashRetentionDays({
+      isShared: false,
+      actorRetentionDays: 14,
+    });
+    expect(unsharedOwnedRetention).toBe(14);
+    expect(trashMoveDescription('list', unsharedOwnedRetention)).toContain(
+      'stays in Trash for 14 days.',
+    );
+
+    // Confirmed primary owner with loading/unknown settings still stays neutral (never implies 30 days).
+    const loadingPrimaryRetention = resolveListTrashRetentionDays({
+      members: [{ isSelf: true, isPrimaryOwner: true }],
+      actorRetentionDays: resolveTrashRetentionDays({
+        records: [],
+        loading: true,
+        error: null,
+      }),
+    });
+    expect(loadingPrimaryRetention).toBeUndefined();
+    expect(trashMoveDescription('list', loadingPrimaryRetention)).not.toContain('30 days');
   });
 
   it('uses configured Trash retention copy across web and mobile delete screens while keeping permanent warnings on /trash', () => {
@@ -202,14 +312,23 @@ describe('ConfirmDialogProvider and useConfirm', () => {
     ];
     for (const relPath of trashScreens) {
       const content = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-      expect(content).toContain('resolveTrashRetentionDays');
+      expect(content).toContain('resolveTrashRetentionDays(settingsState)');
       expect(content).toContain('trashMoveDescription');
       expect(content).not.toContain('30 days');
     }
 
+    const listScreens = readFileSync(
+      join(REPO_ROOT, 'apps/web/components/finance/lists/ListScreens.tsx'),
+      'utf8',
+    );
+    expect(listScreens).toContain('resolveListTrashRetentionDays');
+
     const trashPage = readFileSync(
       join(REPO_ROOT, 'apps/web/app/(finance)/trash/screen.tsx'),
       'utf8',
+    );
+    expect(trashPage).toContain(
+      'Everything in Trash will be deleted permanently. This cannot be undone.',
     );
     expect(trashPage).toContain('This cannot be undone.');
   });
