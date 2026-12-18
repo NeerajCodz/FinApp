@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useId } from 'react';
 import {
   CalendarDays,
   ChartColumn,
@@ -78,6 +78,9 @@ export function allocationTone(tone: AllocationTone) {
 }
 
 export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
+  const titleErrorId = useId();
+  const accountErrorId = useId();
+  const splitErrorId = useId();
   const c = p.composer;
   const vm = useGroupExpenseFormViewModel(p);
   const {
@@ -130,6 +133,11 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
   }
 
   const MethodIcon = splitMethodIcons[methodMeta.value];
+  const titleError = err('details');
+  const paidError = err('paid');
+  const splitError = err('split');
+  const allocationError = splitError || paidError;
+  const noAccountError = groupReady && !p.accountLocked && accountNeeded && !p.accounts.length;
 
   return (
     <>
@@ -192,10 +200,12 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           maxLength={120}
           disabled={p.saving}
           data-flagged={flagged('merchant') || undefined}
-          data-invalid={err('details') ? '' : undefined}
+          data-invalid={titleError ? '' : undefined}
+          aria-invalid={Boolean(titleError) || undefined}
+          aria-describedby={titleError ? titleErrorId : undefined}
           onChange={(event) => c.set('title', event.currentTarget.value)}
         />
-        {err('details') ? <InlineError text={err('details')} /> : null}
+        {titleError ? <InlineError id={titleErrorId} text={titleError} /> : null}
         <ChipRow>
           <FieldChip
             label="Group"
@@ -224,7 +234,8 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             }
             value={payerLabel}
             placeholder="Paid by"
-            invalid={Boolean(err('paid'))}
+            invalid={Boolean(paidError)}
+            aria-describedby={groupReady && paidError ? splitErrorId : undefined}
             disabled={!groupReady}
             onPress={() => setSheet('paid')}
           />
@@ -233,7 +244,8 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             icon={<MethodIcon size={18} />}
             value={`${methodMeta.label} · ${c.participantIds.length}`}
             placeholder="Split"
-            invalid={Boolean(err('split'))}
+            invalid={Boolean(splitError)}
+            aria-describedby={groupReady && splitError ? splitErrorId : undefined}
             disabled={!groupReady}
             onPress={() => setSheet('split')}
           />
@@ -271,6 +283,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
               value={account?.name}
               placeholder="Account"
               invalid={groupReady && (!p.accounts.length || (tried && !account))}
+              aria-describedby={noAccountError ? accountErrorId : undefined}
               disabled={!groupReady}
               onPress={() => setSheet('account')}
             />
@@ -314,8 +327,8 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             onPress={() => c.setItemize(!c.itemize)}
           />
         </ExtraTiles>
-        {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
-          <InlineError text={`No ${p.currency} account.`} />
+        {noAccountError ? (
+          <InlineError id={accountErrorId} text={`No ${p.currency} account.`} />
         ) : null}
         {groupReady ? (
           <div className={s.stack} style={{ gap: 6 }}>
@@ -358,9 +371,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
                 />
               </span>
             ) : null}
-            {err('split') || err('paid') ? (
-              <InlineError text={err('split') || err('paid')} />
-            ) : null}
+            {allocationError ? <InlineError id={splitErrorId} text={allocationError} /> : null}
           </div>
         ) : null}
         <AttachmentStrip
