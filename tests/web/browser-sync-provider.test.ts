@@ -905,3 +905,177 @@ describe('BrowserSyncProvider incremental pulls', () => {
     expect(await repository.hasCompletedBootstrap(signOutUserId)).toBe(false);
   });
 });
+
+describe('BrowserSyncProvider coalesced syncStatus refreshes', () => {
+  function mountSyncStatusEffect(userId: string) {
+    useConvex.mockReturnValue({ query: vi.fn(), mutation: vi.fn() });
+    useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+    useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
+    useQuery.mockReset();
+    useQuery.mockReturnValueOnce({ _id: userId }).mockReturnValueOnce(undefined);
+
+    const stateSetters: Array<ReturnType<typeof vi.fn>> = [];
+    const originalUseState = React.useState;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+      const [value] = originalUseState(initial as never);
+      const setter = vi.fn();
+      stateSetters.push(setter);
+      return [value, setter];
+    }) as typeof React.useState);
+
+    const effects: Array<{ effect: React.EffectCallback; deps?: React.DependencyList }> = [];
+    const useEffectSpy = vi.spyOn(React, 'useEffect').mockImplementation((effect, deps) => {
+      effects.push({ effect, deps });
+    });
+
+    try {
+      renderToStaticMarkup(React.createElement(BrowserSyncProvider, null, null));
+    } finally {
+      useStateSpy.mockRestore();
+      useEffectSpy.mockRestore();
+    }
+
+    const syncStatusEntry = effects.find(
+      (entry) => entry.deps?.length === 1 && entry.deps[0] === userId,
+    );
+    expect(syncStatusEntry).toBeDefined();
+
+    return {
+      runEffect: () => syncStatusEntry!.effect(),
+      stateSetters,
+    };
+  }
+
+  it('coalesces a 25-mutation flush into <= 10 non-overlapping single-outbox-scan refreshes and delivers final counts', async () => {
+    const userId = 'user-web-flush-bench';
+    for (let index = 0; index < 25; index += 1) {
+      await repository.commitLocalWrite(
+        userId,
+        'account',
+        'account.create',
+        { name: `Account ${index}` },
+        { id: `acc-${index}`, name: `Account ${index}` },
+        { recordId: `acc-${index}`, clientMutationId: `flush-mut-${index}` },
+      );
+    }
+
+    let inFlightRefreshes = 0;
+    let maxConcurrentRefreshes = 0;
+    const realGetSyncState = repository.getSyncState;
+    const listOutboxSpy = vi.spyOn(repository, 'listOutbox');
+    const getLocalSyncStatusSpy = vi.spyOn(repository, 'getLocalSyncStatus');
+    const getSyncStateSpy = vi.spyOn(repository, 'getSyncState').mockImplementation(async (uid) => {
+      inFlightRefreshes += 1;
+      maxConcurrentRefreshes = Math.max(maxConcurrentRefreshes, inFlightRefreshes);
+      try {
+        return await realGetSyncState(uid);
+      } finally {
+        inFlightRefreshes -= 1;
+      }
+    });
+
+    const { runEffect, stateSetters } = mountSyncStatusEffect(userId);
+    const cleanup = runEffect();
+    try {
+      // Wait for immediate mount refresh to finish.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const mountOutboxCalls = listOutboxSpy.mock.calls.length;
+      expect(mountOutboxCalls).toBe(1);
+      expect(getSyncStateSpy).toHaveBeenCalledTimes(1);
+      expect(getLocalSyncStatusSpy).not.toHaveBeenCalled();
+
+      // Run a 25-mutation flush emitting 50+ syncStatus notifications.
+      // syncOutbox itself performs 1 initial + 25 per-entry listOutbox reads (26 reads).
+      const { syncOutbox } = await import('../../apps/web/lib/offline/sync');
+      await syncOutbox(userId, async (entry) => ({
+        serverId: `cloud-${entry.recordId ?? entry.localId}`,
+        revision: '1',
+        updatedAt: Date.now(),
+      }));
+      // Wait for the trailing coalesced refresh window to settle.
+      await new Promise((resolve) => setTimeout(resolve, 120));
+
+      const refreshCount = getSyncStateSpy.mock.calls.length - 1;
+      const refreshOutboxCalls = listOutboxSpy.mock.calls.length - mountOutboxCalls - 26;
+      expect(refreshCount).toBeGreaterThanOrEqual(1);
+      expect(refreshCount).toBeLessThanOrEqual(10);
+      // Exactly 1 listOutbox read per refresh cycle (no duplicate outbox scan).
+      expect(refreshOutboxCalls).toBe(refreshCount);
+      expect(maxConcurrentRefreshes).toBe(1);
+      expect(getLocalSyncStatusSpy).not.toHaveBeenCalled();
+
+      // Verify final status setter received exact zeroed counts.
+      const statusCalls = stateSetters
+        .flatMap((setter) => setter.mock.calls.map(([arg]) => arg))
+        .filter(
+          (arg): arg is repository.LocalSyncStatus =>
+            typeof arg === 'object' && arg !== null && 'pending' in arg && 'conflicts' in arg,
+        );
+      expect(statusCalls.at(-1)).toMatchObject({
+        pending: 0,
+        syncing: 0,
+        failed: 0,
+        conflicts: 0,
+      });
+    } finally {
+      if (typeof cleanup === 'function') cleanup();
+    }
+  });
+
+  it('delivers open conflicts within one trailing window and cancels pending timers on unmount', async () => {
+    const userId = 'user-web-conflict-unmount';
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.update',
+      { title: 'Local edit' },
+      { id: 'tx-conflict-1', title: 'Local edit' },
+      { recordId: 'tx-conflict-1', clientMutationId: 'conflict-mut-1' },
+    );
+    const [entry] = await repository.listOutbox(userId);
+
+    const { runEffect, stateSetters } = mountSyncStatusEffect(userId);
+    const cleanup = runEffect();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    await repository.recordOutboxConflict(userId, entry!, {
+      localRecord: { id: 'tx-conflict-1', title: 'Local edit' },
+      cloudRecord: { id: 'tx-conflict-1', title: 'Cloud edit' },
+      lastError: 'CONFLICT',
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const conflictCalls = stateSetters
+      .flatMap((setter) => setter.mock.calls.map(([arg]) => arg))
+      .filter(
+        (arg): arg is repository.LocalConflict[] =>
+          Array.isArray(arg) && arg.length > 0 && 'recordId' in arg[0] && 'cloudRecord' in arg[0],
+      );
+    expect(conflictCalls.at(-1)).toMatchObject([
+      {
+        recordId: 'tx-conflict-1',
+        localRecord: { title: 'Local edit' },
+        cloudRecord: { title: 'Cloud edit' },
+      },
+    ]);
+
+    // Trigger another notification and immediately unmount; no state updates should occur after cleanup.
+    for (const setter of stateSetters) setter.mockClear();
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'After unmount' },
+      { id: 'acc-after-unmount', name: 'After unmount' },
+      { recordId: 'acc-after-unmount', clientMutationId: 'after-unmount-1' },
+    );
+    if (typeof cleanup === 'function') cleanup();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    const totalSetterCallsAfterUnmount = stateSetters.reduce(
+      (sum, setter) => sum + setter.mock.calls.length,
+      0,
+    );
+    expect(totalSetterCallsAfterUnmount).toBe(0);
+  });
+});
