@@ -43,6 +43,10 @@ export type Principal = {
   userId: Id<'users'>;
   /** Set for OAuth app tokens. */
   appId?: Id<'developerApps'>;
+  /** Set for personal access tokens. */
+  tokenId?: Id<'personalAccessTokens'>;
+  /** Granted scopes for PAT requests (used to validate webhook event subscriptions). */
+  scopes?: readonly string[];
 };
 
 export type ApiInput = {
