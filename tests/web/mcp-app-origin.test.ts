@@ -40,4 +40,10 @@ describe('MCP app origin and auth label helpers', () => {
     expect(formatTokenEndpointAuthMethod('private_key_jwt')).toBe('Signed key (JWT)');
     expect(formatTokenEndpointAuthMethod('unknown_method')).toBe('Custom authentication');
   });
+
+  it('uses the fallback for unknown methods that match object property names', () => {
+    for (const method of ['constructor', 'toString', 'hasOwnProperty']) {
+      expect(formatTokenEndpointAuthMethod(method)).toBe('Custom authentication');
+    }
+  });
 });

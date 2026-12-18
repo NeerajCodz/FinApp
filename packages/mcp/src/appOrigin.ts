@@ -26,14 +26,14 @@ export function getMcpDashboardUrl(configuredOrigin?: string | null): string {
   return `${resolveAppOrigin(configuredOrigin)}/mcp/dashboard`;
 }
 
-const AUTH_METHOD_LABELS: Record<string, string> = {
-  none: 'Public client (PKCE)',
-  client_secret_basic: 'Client secret (Basic)',
-  client_secret_post: 'Client secret (POST)',
-  private_key_jwt: 'Signed key (JWT)',
-};
+const AUTH_METHOD_LABELS = new Map([
+  ['none', 'Public client (PKCE)'],
+  ['client_secret_basic', 'Client secret (Basic)'],
+  ['client_secret_post', 'Client secret (POST)'],
+  ['private_key_jwt', 'Signed key (JWT)'],
+]);
 
 /** Maps raw OAuth `token_endpoint_auth_method` values to human-readable labels. */
 export function formatTokenEndpointAuthMethod(method: string): string {
-  return AUTH_METHOD_LABELS[method] ?? 'Custom authentication';
+  return AUTH_METHOD_LABELS.get(method) ?? 'Custom authentication';
 }
