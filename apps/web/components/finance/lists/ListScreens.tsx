@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Archive,
   ArrowLeft,
@@ -34,6 +34,8 @@ import {
   InputGroup,
   Switch,
   Textarea,
+  usePopoverDismiss,
+  useRovingMenu,
   useTheme,
 } from '@finapp/ui/web';
 import { Illustration } from '@finapp/ui/illustrations';
@@ -135,25 +137,31 @@ function MoreMenu({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const open = controlledOpen ?? internalOpen;
   const setOpen = (value: boolean) => {
     setInternalOpen(value);
     onOpenChange?.(value);
   };
+
+  usePopoverDismiss({
+    open,
+    popoverRef: menuRef,
+    onClose: () => setOpen(false),
+    triggerRef,
+    role: 'menu',
+  });
+
+  const { onKeyDown: onMenuKeyDown } = useRovingMenu({
+    open,
+    menuRef,
+  });
+
   return (
-    <div
-      className={s.menuRoot}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) {
-          setOpen(false);
-          event.currentTarget.querySelector('button')?.focus();
-        }
-      }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
-      }}
-    >
+    <div className={s.menuRoot}>
       <Button
+        ref={triggerRef}
         variant="ghost"
         size="sm"
         aria-label="More list actions"
@@ -164,16 +172,26 @@ function MoreMenu({
         <MoreHorizontal size={18} />
       </Button>
       {open ? (
-        <div className={s.menu} role="menu">
+        <div ref={menuRef} className={s.menu} role="menu" onKeyDown={onMenuKeyDown}>
           {items.map((item) => (
             <button
               className={`${s.menuItem} ${item.destructive ? s.danger : ''}`}
               key={item.label}
               type="button"
               role="menuitem"
+              tabIndex={-1}
               onClick={() => {
                 setOpen(false);
                 item.onSelect();
+                if (
+                  triggerRef.current?.isConnected &&
+                  typeof document !== 'undefined' &&
+                  (!document.activeElement ||
+                    document.activeElement === document.body ||
+                    menuRef.current?.contains(document.activeElement))
+                ) {
+                  triggerRef.current.focus();
+                }
               }}
             >
               {item.icon}
