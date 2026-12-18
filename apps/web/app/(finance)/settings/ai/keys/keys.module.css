@@ -115,7 +115,6 @@
 
 .form input:focus {
   border-color: var(--finapp-primary);
-  outline: none;
 }
 
 .form small {
@@ -196,10 +195,22 @@
   font-size: 0.85rem;
 }
 
+.form input:focus-visible,
 .providers button:focus-visible,
 .keyActions button:focus-visible,
 .primary:focus-visible,
 .secondary:focus-visible {
   outline: 2px solid var(--finapp-ring);
   outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .form input:focus-visible,
+  .providers button:focus-visible,
+  .keyActions button:focus-visible,
+  .primary:focus-visible,
+  .secondary:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
