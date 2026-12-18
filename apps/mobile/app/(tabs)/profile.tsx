@@ -30,6 +30,7 @@ import {
   Tags,
   Target,
   Trash2,
+  UsersRound,
   Wallet,
   SlidersHorizontal,
 } from 'lucide-react-native';
@@ -73,11 +74,12 @@ const workspaceIcons: Partial<Record<NavigationIconName, TileIcon>> = {
   target: Target,
   calendarClock: CalendarClock,
   list: List,
+  users: UsersRound,
   chart: ChartNoAxesCombined,
   trash: Trash2,
 };
 
-/** Same seven workspace tiles as the web profile, in the same order. */
+/** Same workspace tiles as the web profile, in the same order. */
 const workspaceLinks: { label: string; description: string; href: string; icon: TileIcon }[] =
   profileWorkspaceItems.map((item) => ({
     label: item.label,
