@@ -59,7 +59,11 @@ function scalarParam(value: string | string[] | undefined) {
 
 function formatRange(range: Range, timeZone: string) {
   if (range.label) return range.label;
-  const formatter = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' });
+  const formatter = new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    month: 'short',
+    day: 'numeric',
+  });
   const first = formatter.format(range.startAt);
   const last = formatter.format(Math.max(range.startAt, range.endAt - 1));
   return first === last ? first : `${first} – ${last}`;
