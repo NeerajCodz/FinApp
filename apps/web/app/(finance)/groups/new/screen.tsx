@@ -11,7 +11,7 @@ import { currencies } from '@convex/shared/validators';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
-import { groupMetadataDraft, groupMetadataPayload } from '../../group/formData';
+import { groupMetadataDraft, groupMetadataPayload } from '@finapp/ui/finance/group-form-data';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type ContactPicker = {
