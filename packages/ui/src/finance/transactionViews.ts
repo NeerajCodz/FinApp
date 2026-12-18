@@ -8,6 +8,7 @@ export function transactionViews(
   accounts: readonly Record<string, unknown>[],
   categories: readonly Record<string, unknown>[],
   timeZone?: string,
+  locale?: string,
 ): TransactionTableItem[] {
   const accountIndex = new Map<string, Record<string, unknown>>();
   const categoryIndex = new Map<string, Record<string, unknown>>();
@@ -55,7 +56,12 @@ export function transactionViews(
         categoryIcon: typeof category?.icon === 'string' ? category.icon : undefined,
         account: typeof account?.name === 'string' ? account.name : undefined,
         destination: typeof destination?.name === 'string' ? destination.name : undefined,
-        date: formatTransactionDate(Number(record.occurredAt), record.hasTime === true, timeZone),
+        date: formatTransactionDate(
+          Number(record.occurredAt),
+          record.hasTime === true,
+          timeZone,
+          locale,
+        ),
         amountMinor,
         currency: String(record.currency ?? account?.currency ?? 'INR'),
         type: record.type as TransactionType,
