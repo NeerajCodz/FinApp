@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import React from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -16,6 +18,129 @@ import {
   type ConfirmFn,
   type ConfirmQueueEntry,
 } from '../../packages/ui/src/web/ConfirmDialogProvider';
+
+const require = createRequire(import.meta.url);
+const domino = require('domino') as {
+  createWindow: (html: string) => Window & {
+    Event: typeof Event;
+    HTMLElement: typeof HTMLElement;
+    Element: typeof Element;
+    Node: typeof Node;
+  };
+};
+
+type MountedHarness = {
+  container: HTMLElement;
+  document: Document;
+  render: (element: React.ReactElement) => Promise<void>;
+  click: (element: Element | null) => Promise<void>;
+  unmount: () => Promise<void>;
+};
+
+async function mountReactTree(initialElement: React.ReactElement): Promise<MountedHarness> {
+  const win = domino.createWindow('<!doctype html><html><body><div id="root"></div></body></html>');
+  const proto = win.HTMLElement.prototype as HTMLElement & { focus?: () => void };
+  if (typeof proto.focus !== 'function') {
+    proto.focus = function focus(this: HTMLElement) {
+      Object.defineProperty(win.document, 'activeElement', {
+        configurable: true,
+        value: this,
+      });
+    };
+  }
+
+  const prevGlobals = {
+    IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    Element: globalThis.Element,
+    Node: globalThis.Node,
+    Event: globalThis.Event,
+  };
+
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: win.document });
+  Object.defineProperty(globalThis, 'HTMLElement', { configurable: true, value: win.HTMLElement });
+  Object.defineProperty(globalThis, 'Element', { configurable: true, value: win.Element });
+  Object.defineProperty(globalThis, 'Node', { configurable: true, value: win.Node });
+  Object.defineProperty(globalThis, 'Event', { configurable: true, value: win.Event });
+
+  const container = win.document.getElementById('root')!;
+  let root: Root | null = createRoot(container);
+
+  const flushAct = async (fn: () => void | Promise<void>) => {
+    await React.act(async () => {
+      await fn();
+    });
+  };
+
+  await flushAct(() => {
+    root!.render(initialElement);
+  });
+
+  return {
+    container,
+    document: win.document,
+    render: async (element: React.ReactElement) => {
+      await flushAct(() => {
+        root!.render(element);
+      });
+    },
+    click: async (element: Element | null) => {
+      if (!element) {
+        throw new Error('Expected element to click, received null');
+      }
+      await flushAct(() => {
+        const event = new win.Event('click', { bubbles: true, cancelable: true });
+        element.dispatchEvent(event);
+      });
+    },
+    unmount: async () => {
+      try {
+        if (root) {
+          await flushAct(() => {
+            root!.unmount();
+          });
+          root = null;
+        }
+      } finally {
+        (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT =
+          prevGlobals.IS_REACT_ACT_ENVIRONMENT;
+        Object.defineProperty(globalThis, 'window', {
+          configurable: true,
+          value: prevGlobals.window,
+        });
+        Object.defineProperty(globalThis, 'document', {
+          configurable: true,
+          value: prevGlobals.document,
+        });
+        Object.defineProperty(globalThis, 'HTMLElement', {
+          configurable: true,
+          value: prevGlobals.HTMLElement,
+        });
+        Object.defineProperty(globalThis, 'Element', {
+          configurable: true,
+          value: prevGlobals.Element,
+        });
+        Object.defineProperty(globalThis, 'Node', { configurable: true, value: prevGlobals.Node });
+        Object.defineProperty(globalThis, 'Event', {
+          configurable: true,
+          value: prevGlobals.Event,
+        });
+      }
+    },
+  };
+}
+
+function findButtonByText(container: ParentNode, label: string): HTMLButtonElement | null {
+  const buttons = Array.from(container.querySelectorAll('button'));
+  return (
+    (buttons.find((button) => (button.textContent ?? '').trim() === label) as
+      HTMLButtonElement | undefined) ?? null
+  );
+}
 
 const REPO_ROOT = resolve(__dirname, '../..');
 
@@ -331,5 +456,249 @@ describe('ConfirmDialogProvider and useConfirm', () => {
       'Everything in Trash will be deleted permanently. This cannot be undone.',
     );
     expect(trashPage).toContain('This cannot be undone.');
+  });
+});
+
+describe('ConfirmDialogProvider mounted React lifecycle', () => {
+  it('cancels a pending confirmation when the originating screen changes via resetKey', async () => {
+    const syntheticAction = vi.fn<(screen: string) => void>();
+    const results: boolean[] = [];
+
+    function SyntheticScreen({ screen }: { screen: string }) {
+      const confirm = useConfirm();
+      return React.createElement(
+        'button',
+        {
+          type: 'button',
+          onClick: () => {
+            void confirm({
+              title: 'Archive synthetic item?',
+              description: 'Synthetic non-destructive test prompt.',
+              confirmLabel: 'Archive item',
+              destructive: true,
+            }).then((confirmed) => {
+              results.push(confirmed);
+              if (confirmed) syntheticAction(screen);
+            });
+          },
+        },
+        `Trigger on ${screen}`,
+      );
+    }
+
+    function Harness({ screen, actor }: { screen: string; actor: string }) {
+      return React.createElement(
+        ConfirmDialogProvider,
+        { resetKey: `${screen}::${actor}` },
+        screen === '/transactions'
+          ? React.createElement(SyntheticScreen, { screen })
+          : React.createElement('div', null, 'Destination screen'),
+      );
+    }
+
+    const mounted = await mountReactTree(
+      React.createElement(Harness, { screen: '/transactions', actor: 'actor-1' }),
+    );
+    try {
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+
+      await mounted.click(findButtonByText(mounted.container, 'Trigger on /transactions'));
+      const dialog = mounted.container.querySelector('[role="alertdialog"]');
+      expect(dialog).toBeTruthy();
+      expect(dialog?.textContent).toContain('Archive synthetic item?');
+      expect(results).toEqual([]);
+
+      await mounted.render(React.createElement(Harness, { screen: '/goals', actor: 'actor-1' }));
+
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+      expect(results).toEqual([false]);
+      expect(syntheticAction).not.toHaveBeenCalled();
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  it('cancels a pending confirmation when its originating screen component unmounts without a resetKey change', async () => {
+    const syntheticAction = vi.fn();
+    const results: boolean[] = [];
+
+    function OriginatingSubScreen() {
+      const confirm = useConfirm();
+      return React.createElement(
+        'button',
+        {
+          type: 'button',
+          onClick: () => {
+            void confirm({
+              title: 'Run synthetic sub-screen action?',
+              confirmLabel: 'Proceed',
+            }).then((confirmed) => {
+              results.push(confirmed);
+              if (confirmed) syntheticAction();
+            });
+          },
+        },
+        'Open sub-screen prompt',
+      );
+    }
+
+    function Harness({ showScreen }: { showScreen: boolean }) {
+      return React.createElement(
+        ConfirmDialogProvider,
+        { resetKey: '/lists::actor-1' },
+        showScreen
+          ? React.createElement(OriginatingSubScreen)
+          : React.createElement('span', null, 'Sub-screen closed'),
+      );
+    }
+
+    const mounted = await mountReactTree(React.createElement(Harness, { showScreen: true }));
+    try {
+      await mounted.click(findButtonByText(mounted.container, 'Open sub-screen prompt'));
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
+      expect(results).toEqual([]);
+
+      await mounted.render(React.createElement(Harness, { showScreen: false }));
+
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+      expect(results).toEqual([false]);
+      expect(syntheticAction).not.toHaveBeenCalled();
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  it('cancels a pending confirmation when the active actor switches or signs out', async () => {
+    const syntheticAction = vi.fn<(actor: string) => void>();
+    const results: boolean[] = [];
+
+    function ActorScopedTrigger({ actor }: { actor: string }) {
+      const confirm = useConfirm();
+      return React.createElement(
+        'button',
+        {
+          type: 'button',
+          onClick: () => {
+            void confirm({
+              title: `Confirm synthetic action for ${actor}?`,
+              confirmLabel: 'Confirm action',
+            }).then((confirmed) => {
+              results.push(confirmed);
+              if (confirmed) syntheticAction(actor);
+            });
+          },
+        },
+        'Trigger actor action',
+      );
+    }
+
+    function Harness({ actor }: { actor: string }) {
+      return React.createElement(
+        ConfirmDialogProvider,
+        { resetKey: `/transactions::${actor}` },
+        React.createElement(ActorScopedTrigger, { actor }),
+      );
+    }
+
+    const mounted = await mountReactTree(React.createElement(Harness, { actor: 'actor-1' }));
+    try {
+      // Open prompt for actor-1, then switch to actor-2 before settling.
+      await mounted.click(findButtonByText(mounted.container, 'Trigger actor action'));
+      expect(mounted.container.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        'Confirm synthetic action for actor-1?',
+      );
+
+      await mounted.render(React.createElement(Harness, { actor: 'actor-2' }));
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+      expect(results).toEqual([false]);
+      expect(syntheticAction).not.toHaveBeenCalled();
+
+      // Open prompt for actor-2, then sign out (empty actor) before settling.
+      await mounted.click(findButtonByText(mounted.container, 'Trigger actor action'));
+      expect(mounted.container.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        'Confirm synthetic action for actor-2?',
+      );
+
+      await mounted.render(React.createElement(Harness, { actor: '' }));
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+      expect(results).toEqual([false, false]);
+      expect(syntheticAction).not.toHaveBeenCalled();
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  it('allows only one same-action confirmation while active and runs the synthetic callback once', async () => {
+    const syntheticAction = vi.fn<(attempt: number) => void>();
+    const settledResults: Array<{ attempt: number; confirmed: boolean }> = [];
+    let attemptCounter = 0;
+
+    function SameActionTrigger() {
+      const confirm = useConfirm();
+      return React.createElement(
+        'button',
+        {
+          type: 'button',
+          onClick: () => {
+            const attempt = ++attemptCounter;
+            void confirm({
+              title: 'Run synthetic action?',
+              description: 'Only one confirmation should be active for repeated triggers.',
+              confirmLabel: 'Run action',
+              cancelLabel: 'Cancel',
+            }).then((confirmed) => {
+              settledResults.push({ attempt, confirmed });
+              if (confirmed) syntheticAction(attempt);
+            });
+          },
+        },
+        'Trigger synthetic action',
+      );
+    }
+
+    const mounted = await mountReactTree(
+      React.createElement(
+        ConfirmDialogProvider,
+        { resetKey: '/transactions::actor-1' },
+        React.createElement(SameActionTrigger),
+      ),
+    );
+
+    try {
+      const triggerButton = findButtonByText(mounted.container, 'Trigger synthetic action');
+      // Rapidly trigger the same action twice before the first prompt settles.
+      await mounted.click(triggerButton);
+      await mounted.click(triggerButton);
+
+      const dialogs = mounted.container.querySelectorAll('[role="alertdialog"]');
+      expect(dialogs).toHaveLength(1);
+      // Second trigger was immediately rejected with false while the first remains pending.
+      expect(settledResults).toEqual([{ attempt: 2, confirmed: false }]);
+      expect(syntheticAction).not.toHaveBeenCalled();
+
+      // Confirming the active dialog settles attempt 1 to true and executes the callback once.
+      await mounted.click(findButtonByText(mounted.container, 'Run action'));
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+      expect(settledResults).toEqual([
+        { attempt: 2, confirmed: false },
+        { attempt: 1, confirmed: true },
+      ]);
+      expect(syntheticAction).toHaveBeenCalledTimes(1);
+      expect(syntheticAction).toHaveBeenCalledWith(1);
+
+      // Once settled, a subsequent trigger opens a fresh confirmation cleanly.
+      await mounted.click(triggerButton);
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(1);
+      await mounted.click(findButtonByText(mounted.container, 'Cancel'));
+      expect(mounted.container.querySelectorAll('[role="alertdialog"]')).toHaveLength(0);
+      expect(settledResults).toEqual([
+        { attempt: 2, confirmed: false },
+        { attempt: 1, confirmed: true },
+        { attempt: 3, confirmed: false },
+      ]);
+      expect(syntheticAction).toHaveBeenCalledTimes(1);
+    } finally {
+      await mounted.unmount();
+    }
   });
 });

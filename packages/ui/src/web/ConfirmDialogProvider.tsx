@@ -1,6 +1,14 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AlertDialog } from './overlay';
 
 export type ConfirmOptions = {
@@ -26,12 +34,14 @@ export type ConfirmDialogProviderProps = {
 export type ConfirmQueueEntry = {
   id: number;
   options: ConfirmOptions;
+  ownerToken?: symbol;
   resolve: (value: boolean) => void;
 };
 
 export type ConfirmQueueController = {
-  enqueue: (options: ConfirmOptions) => Promise<boolean>;
+  enqueue: (options: ConfirmOptions, ownerToken?: symbol) => Promise<boolean>;
   settle: (expectedId: number, result: boolean) => void;
+  cancelByOwner: (ownerToken: symbol) => void;
   cancelAll: () => void;
   getActive: () => ConfirmQueueEntry | null;
 };
@@ -43,6 +53,8 @@ export type ConfirmQueueController = {
  * - Clears `active` before resolving so sequential `await confirm(A)` -> `await confirm(B)` works.
  * - Keying settlement on `expectedId` prevents `AlertDialog`'s `onConfirm -> onClose` sequence
  *   from double-settling or dismissing a subsequent dialog.
+ * - Keying optional `ownerToken` allows unmounting an originating `useConfirm()` consumer to
+ *   dismiss its pending confirmation even if `resetKey` did not change.
  */
 export function createConfirmQueue(
   onActiveChange: (active: ConfirmQueueEntry | null) => void,
@@ -50,12 +62,12 @@ export function createConfirmQueue(
   let nextId = 1;
   let active: ConfirmQueueEntry | null = null;
 
-  const enqueue = (options: ConfirmOptions): Promise<boolean> => {
+  const enqueue = (options: ConfirmOptions, ownerToken?: symbol): Promise<boolean> => {
     if (active) {
       return Promise.resolve(false);
     }
     return new Promise<boolean>((resolve) => {
-      const entry: ConfirmQueueEntry = { id: nextId++, options, resolve };
+      const entry: ConfirmQueueEntry = { id: nextId++, options, ownerToken, resolve };
       active = entry;
       onActiveChange(active);
     });
@@ -69,6 +81,14 @@ export function createConfirmQueue(
     settled.resolve(result);
   };
 
+  const cancelByOwner = (ownerToken: symbol): void => {
+    if (!active || active.ownerToken !== ownerToken) return;
+    const toCancel = active;
+    active = null;
+    onActiveChange(null);
+    toCancel.resolve(false);
+  };
+
   const cancelAll = (): void => {
     if (!active) return;
     const toCancel = active;
@@ -80,12 +100,18 @@ export function createConfirmQueue(
   return {
     enqueue,
     settle,
+    cancelByOwner,
     cancelAll,
     getActive: () => active,
   };
 }
 
-const ConfirmContext = createContext<ConfirmFn | null>(null);
+type ConfirmContextValue = {
+  enqueue: (options: ConfirmOptions, ownerToken?: symbol) => Promise<boolean>;
+  cancelByOwner: (ownerToken: symbol) => void;
+};
+
+const ConfirmContext = createContext<ConfirmContextValue | null>(null);
 
 const fallbackConfirm: ConfirmFn = () => Promise.resolve(false);
 
@@ -111,9 +137,15 @@ export function ConfirmDialogProvider({ children, resetKey }: ConfirmDialogProvi
     };
   }, []);
 
-  const confirm = useCallback<ConfirmFn>((options) => {
-    return queueRef.current!.enqueue(options);
-  }, []);
+  const contextValue = useMemo<ConfirmContextValue>(
+    () => ({
+      enqueue: (options, ownerToken) => queueRef.current!.enqueue(options, ownerToken),
+      cancelByOwner: (ownerToken) => {
+        queueRef.current?.cancelByOwner(ownerToken);
+      },
+    }),
+    [],
+  );
 
   const activeId = active?.id ?? null;
 
@@ -130,7 +162,7 @@ export function ConfirmDialogProvider({ children, resetKey }: ConfirmDialogProvi
   }, [activeId]);
 
   return (
-    <ConfirmContext.Provider value={confirm}>
+    <ConfirmContext.Provider value={contextValue}>
       {children}
       <AlertDialog
         key={active?.id ?? 'idle'}
@@ -148,8 +180,26 @@ export function ConfirmDialogProvider({ children, resetKey }: ConfirmDialogProvi
 }
 
 export function useConfirm(): ConfirmFn {
-  const confirm = useContext(ConfirmContext);
-  if (confirm) return confirm;
+  const ctx = useContext(ConfirmContext);
+  const ownerRef = useRef<symbol | null>(null);
+  if (!ownerRef.current) {
+    ownerRef.current = Symbol('confirm-owner');
+  }
+
+  useEffect(() => {
+    if (!ctx) return;
+    const owner = ownerRef.current!;
+    return () => {
+      ctx.cancelByOwner(owner);
+    };
+  }, [ctx]);
+
+  const confirm = useCallback<ConfirmFn>(
+    (options) => (ctx ? ctx.enqueue(options, ownerRef.current!) : fallbackConfirm(options)),
+    [ctx],
+  );
+
+  if (ctx) return confirm;
   if (process.env.NODE_ENV === 'development') {
     throw new Error('useConfirm must be used within a ConfirmDialogProvider.');
   }
