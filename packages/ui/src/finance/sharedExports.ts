@@ -103,7 +103,7 @@ export {
   type GoalMilestone,
   type GoalTrendMonth,
 } from './goalAnalytics';
-export { formatTransactionDate } from './datetime';
+export { formatTransactionDate, resolveTransactionDateOptions } from './datetime';
 export { deriveFormActivity } from './formActivity';
 export { transactionViews } from './transactionViews';
 export {
