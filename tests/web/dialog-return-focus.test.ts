@@ -9,15 +9,19 @@ vi.mock('react', async (importOriginal) => ({
     const cleanup = effect();
     if (cleanup) cleanups.push(cleanup);
   },
-  useRef: <T,>(current: T) => ({ current }),
+  useRef: <T>(current: T) => ({ current }),
 }));
 
 let activeElement: FocusElement;
 
+function setActiveElement(element: FocusElement) {
+  activeElement = element;
+}
+
 class FocusElement {
   isConnected = true;
   focus() {
-    if (this.isConnected) activeElement = this;
+    if (this.isConnected) setActiveElement(this);
   }
 }
 
