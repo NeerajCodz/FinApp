@@ -26,9 +26,12 @@ import {
   Heading,
   HeroCard,
   IconTile,
+  InteractiveTableRow,
+  InteractiveTableRowAction,
   Item,
   Kbd,
   Marker,
+  ReorderableList,
   Separator,
   Sparkline,
   StatTile,
@@ -201,6 +204,116 @@ export const displayDemos: Record<string, Demo> = {
         emptyState="No accounts"
       />
     ),
+  },
+  'interactive-table-row': {
+    code: `import { InteractiveTableRow, InteractiveTableRowAction } from '@finapp/ui/web';
+
+<table>
+  <tbody>
+    <InteractiveTableRow onActivate={() => open(row.id)}>
+      <td>
+        <InteractiveTableRowAction onClick={() => open(row.id)} aria-label={\`Open \${row.title}\`}>
+          {row.title}
+        </InteractiveTableRowAction>
+      </td>
+    </InteractiveTableRow>
+  </tbody>
+</table>`,
+    stretch: true,
+    Preview: () => {
+      const [active, setActive] = React.useState<string>('1');
+      return (
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <thead>
+            <tr>
+              <th scope="col" style={{ padding: '8px 10px' }}>
+                Transaction
+              </th>
+              <th scope="col" style={{ padding: '8px 10px' }}>
+                Category
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(0, 3).map((row) => (
+              <InteractiveTableRow
+                key={row.id}
+                selected={active === row.id}
+                onActivate={() => setActive(row.id)}
+              >
+                <td style={{ padding: '8px 10px' }}>
+                  <InteractiveTableRowAction
+                    aria-pressed={active === row.id}
+                    aria-label={`Select ${row.title}`}
+                    onClick={() => setActive(row.id)}
+                  >
+                    {row.title}
+                  </InteractiveTableRowAction>
+                </td>
+                <td style={{ padding: '8px 10px' }}>{row.category}</td>
+              </InteractiveTableRow>
+            ))}
+          </tbody>
+        </table>
+      );
+    },
+  },
+  'reorderable-list': {
+    code: `import { ReorderableList } from '@finapp/ui/web';
+
+<ReorderableList
+  items={roles}
+  getId={(role) => role.id}
+  getLabel={(role) => role.name}
+  canReorder={(role) => role.manageable}
+  ariaLabel="Roles, highest first"
+  onReorder={setRoles}
+  renderItem={(role) => <button type="button">{role.name}</button>}
+/>`,
+    Preview: () => {
+      const [items, setItems] = React.useState([
+        { id: 'owner', name: 'Owner', manageable: false },
+        { id: 'mod', name: 'Moderator', manageable: true },
+        { id: 'support', name: 'Support', manageable: true },
+      ]);
+      return (
+        <ReorderableList
+          items={items}
+          getId={(item) => item.id}
+          getLabel={(item) => item.name}
+          canReorder={(item) => item.manageable}
+          ariaLabel="Roles, highest first"
+          onReorder={setItems}
+          renderItem={(item) => (
+            <button type="button" className="finapp-row-action" style={{ flex: 1 }}>
+              {item.name}
+            </button>
+          )}
+        />
+      );
+    },
+    Playground: ({ state }) => {
+      const [items, setItems] = React.useState([
+        { id: 'mod', name: 'Moderator', manageable: true },
+        { id: 'support', name: 'Support', manageable: true },
+        { id: 'triage', name: 'Triage', manageable: true },
+      ]);
+      return (
+        <ReorderableList
+          items={items}
+          getId={(item) => item.id}
+          getLabel={(item) => item.name}
+          canReorder={(item) => item.manageable}
+          ariaLabel={str(state, 'ariaLabel', 'Roles, highest first')}
+          onReorder={setItems}
+          renderItem={(item) => (
+            <button type="button" className="finapp-row-action" style={{ flex: 1 }}>
+              {item.name}
+            </button>
+          )}
+        />
+      );
+    },
   },
   chart: {
     code: `import { Chart } from '@finapp/ui/web';

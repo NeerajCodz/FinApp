@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { GripVertical, Lock, Plus, Trash2 } from 'lucide-react';
-import { Button, Input, Switch, Tabs } from '@finapp/ui/web';
+import { Button, Input, ReorderableList, Switch, Tabs } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import {
@@ -75,19 +75,17 @@ function RoleList({
 }) {
   const reorder = useMutation(api.admin.roles.reorderRoles);
   const [order, setOrder] = useState(roles.map((role) => role.id));
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
   useEffect(() => setOrder(roles.map((role) => role.id)), [roles]);
-  const byId = new Map(roles.map((role) => [role.id as string, role]));
+  const byId = useMemo(() => new Map(roles.map((role) => [role.id as string, role])), [roles]);
+  const orderedRoles = useMemo(
+    () => order.map((id) => byId.get(id)).filter((role): role is Role => Boolean(role)),
+    [order, byId],
+  );
 
-  async function drop(targetId: string) {
-    if (!dragging || dragging === targetId) return;
-    const target = byId.get(targetId);
-    if (!target?.manageable) return;
-    const next = order.filter((id) => id !== dragging);
-    next.splice(next.indexOf(targetId as never), 0, dragging as never);
-    setOrder(next);
-    const manageable = next.filter((id) => byId.get(id)?.manageable);
+  async function persistOrder(nextRoles: Role[]) {
+    const nextOrder = nextRoles.map((role) => role.id);
+    setOrder(nextOrder);
+    const manageable = nextRoles.filter((role) => role.manageable).map((role) => role.id);
     try {
       await reorder({ orderedIds: manageable });
     } catch (cause) {
@@ -97,50 +95,37 @@ function RoleList({
   }
 
   return (
-    <div className="admin-role-list" role="list" aria-label="Roles, highest first">
-      {order.map((id) => {
-        const role = byId.get(id);
-        if (!role) return null;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="listitem"
-            className="admin-role-row"
-            aria-current={selected === id}
-            data-dragging={dragging === id}
-            data-drop={over === id && dragging !== id}
-            draggable={role.manageable}
-            onDragStart={() => setDragging(id)}
-            onDragEnd={() => {
-              setDragging(null);
-              setOver(null);
-            }}
-            onDragOver={(event) => {
-              if (!role.manageable) return;
-              event.preventDefault();
-              setOver(id);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              void drop(id);
-              setOver(null);
-            }}
-            onClick={() => onSelect(id)}
-          >
-            <span className="admin-grip" aria-hidden>
-              {role.manageable ? <GripVertical size={16} /> : <Lock size={14} />}
-            </span>
-            <span className="admin-dot" style={{ background: role.color }} />
-            <span>
-              {role.icon ? `${role.icon} ` : ''}
-              {role.name}
-            </span>
-            <small>{role.memberCount}</small>
-          </button>
-        );
+    <ReorderableList
+      items={orderedRoles}
+      getId={(role) => role.id}
+      getLabel={(role) => role.name}
+      canReorder={(role) => role.manageable}
+      ariaLabel="Roles, highest first"
+      className="admin-role-list"
+      itemClassName="admin-role-item"
+      getItemProps={(role) => ({
+        className: selected === role.id ? 'admin-role-item--selected' : undefined,
       })}
-    </div>
+      onReorder={persistOrder}
+      renderItem={(role) => (
+        <button
+          type="button"
+          className="admin-role-row"
+          aria-current={selected === role.id ? 'true' : undefined}
+          onClick={() => onSelect(role.id)}
+        >
+          <span className="admin-grip" aria-hidden="true">
+            {role.manageable ? <GripVertical size={16} /> : <Lock size={14} />}
+          </span>
+          <span className="admin-dot" style={{ background: role.color }} />
+          <span className="admin-role-name">
+            {role.icon ? `${role.icon} ` : ''}
+            {role.name}
+          </span>
+          <small>{role.memberCount}</small>
+        </button>
+      )}
+    />
   );
 }
 
