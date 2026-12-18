@@ -224,6 +224,42 @@ async function authorizeWithPublicErrors(
   }
 }
 
+async function verifyPasswordCredentials(
+  ctx: Parameters<PasswordOptions['authorize']>[1],
+  email: string,
+  password: unknown,
+) {
+  if (typeof password !== 'string') {
+    throw new ConvexError({ code: 'INVALID_CREDENTIALS' });
+  }
+  try {
+    const credentials = await retrieveAccount(ctx, {
+      provider: 'password',
+      account: { id: email, secret: password },
+    });
+    if (!credentials) {
+      throw new ConvexError({ code: 'INVALID_CREDENTIALS' });
+    }
+    return credentials;
+  } catch (cause) {
+    if (cause instanceof ConvexError) throw cause;
+    const message =
+      cause instanceof Error
+        ? cause.message.toLowerCase()
+        : typeof cause === 'string'
+          ? cause.toLowerCase()
+          : '';
+    if (
+      /invalidaccountid|invalidsecret|invalid credentials|incorrect (email|username|password)|wrong password/.test(
+        message,
+      )
+    ) {
+      throw new ConvexError({ code: 'INVALID_CREDENTIALS' });
+    }
+    throw cause;
+  }
+}
+
 const usernameAuthorize: PasswordOptions['authorize'] = async (params, ctx) => {
   if (params.flow === 'signUp') {
     const normalizedParams = await normalizedPasswordParams(params, ctx);
@@ -236,19 +272,29 @@ const usernameAuthorize: PasswordOptions['authorize'] = async (params, ctx) => {
 
   if (params.flow === 'signIn') {
     const normalizedParams = await normalizedPasswordParams(params, ctx);
-    const twoFactorEnabled = await ctx.runQuery(internal.users.queries.twoFactorEnabledForEmail, {
-      email: normalizedParams.email as string,
+    const { account, user } = await verifyPasswordCredentials(
+      ctx,
+      normalizedParams.email as string,
+      params.password,
+    );
+    const twoFactorEnabled = await ctx.runQuery(internal.users.queries.twoFactorEnabledForUser, {
+      userId: user._id,
     });
     if (twoFactorEnabled) throw new Error('Use the email second-factor sign-in flow.');
-    return authorizeWithPublicErrors(normalizedParams, ctx);
+    if (!account.emailVerified) {
+      return authorizeWithPublicErrors(normalizedParams, ctx);
+    }
+    return { userId: user._id };
   }
 
   if (params.flow === 'verification-required') {
     const normalizedParams = await normalizedPasswordParams({ ...params, flow: 'signIn' }, ctx);
-    const account = await ctx.runQuery(internal.authEmailChallenges.emailStatus, {
-      email: normalizedParams.email as string,
-    });
-    if (account?.verified) throw new Error('Use the email second-factor sign-in flow.');
+    const { account } = await verifyPasswordCredentials(
+      ctx,
+      normalizedParams.email as string,
+      params.password,
+    );
+    if (account.emailVerified) throw new Error('Use the email second-factor sign-in flow.');
     return authorizeWithPublicErrors(normalizedParams, ctx);
   }
 
@@ -304,7 +350,10 @@ const guardedAuthorize: PasswordOptions['authorize'] = async (params, ctx) => {
       cause instanceof ConvexError && cause.data && typeof cause.data === 'object'
         ? (cause.data as { code?: unknown }).code
         : undefined;
-    if (params.flow === 'signIn' && code === 'INVALID_CREDENTIALS')
+    if (
+      (params.flow === 'signIn' || params.flow === 'verification-required') &&
+      code === 'INVALID_CREDENTIALS'
+    )
       await ctx.runMutation(internal.admin.account.recordSignIn, {
         ok: false,
         ...(typeof params.email === 'string' ? { identifier: params.email } : {}),
