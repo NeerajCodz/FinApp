@@ -105,7 +105,6 @@ export default function EditAccountPage() {
     if (!(currencies as readonly string[]).includes(form.currency)) {
       return setFormError('Choose a supported currency.');
     }
-    if (!form.color) return setFormError('Choose an account color.');
     const accountId = idOf(account);
     if (!accountId) return setFormError('This account has no saved identifier.');
     setSaving(true);
@@ -149,7 +148,7 @@ export default function EditAccountPage() {
           currency: form.currency,
           openingBalanceMinor,
           icon: form.icon ?? null,
-          color: form.color,
+          color: form.color ?? null,
           isIncludedInTotal: form.isIncludedInTotal,
           notes: form.notes?.trim() || null,
           provider: form.provider?.trim() || null,
