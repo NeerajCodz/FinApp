@@ -2,25 +2,9 @@
 
 import * as React from 'react';
 import { Check, Copy } from 'lucide-react';
-import { SCOPE_GROUPS, type ApiScope } from '@convex/publicApi/scopes';
-import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import type { ApiScope } from '@convex/publicApi/scopes';
+import { filterScopeGroups, formatScopeActionLabel, toggleApiScope } from '@finapp/ui/finance';
 import styles from './developer.module.css';
-
-export const when = (at: number | undefined) =>
-  at === undefined
-    ? '—'
-    : new Date(at).toLocaleString(undefined, {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-
-/** Readable error from a Convex mutation failure (codes like TOO_MANY_TOKENS). */
-export function errorText(cause: unknown, fallback: string) {
-  return describeSyncError(cause, fallback);
-}
 
 /** Shows a secret exactly once with a copy button. */
 export function SecretReveal({
@@ -69,44 +53,28 @@ export function ScopePicker({
   onChange: (next: ApiScope[]) => void;
   allowed?: readonly string[];
 }) {
-  const toggle = (scope: ApiScope, on: boolean) => {
-    const next = new Set(value);
-    if (on) {
-      next.add(scope);
-      if (scope.endsWith(':write')) next.add(scope.replace(':write', ':read') as ApiScope);
-    } else {
-      next.delete(scope);
-      if (scope.endsWith(':read')) next.delete(scope.replace(':read', ':write') as ApiScope);
-    }
-    onChange([...next]);
-  };
+  const groups = filterScopeGroups(allowed);
   return (
     <div className={styles.scopes}>
-      {SCOPE_GROUPS.map((group) => {
-        const scopes = group.scopes.filter((scope) => !allowed || allowed.includes(scope));
-        if (!scopes.length) return null;
-        return (
-          <fieldset key={group.resource} className={styles.scope}>
-            <legend>{group.label}</legend>
-            {scopes.map((scope) => (
-              <label key={scope}>
-                <input
-                  type="checkbox"
-                  checked={value.includes(scope)}
-                  onChange={(event) => toggle(scope, event.currentTarget.checked)}
-                />
-                {scope.split(':')[1] === 'manage' ? 'Manage' : capital(scope.split(':')[1]!)}
-              </label>
-            ))}
-          </fieldset>
-        );
-      })}
+      {groups.map((group) => (
+        <fieldset key={group.resource} className={styles.scope}>
+          <legend>{group.label}</legend>
+          {group.scopes.map((scope) => (
+            <label key={scope}>
+              <input
+                type="checkbox"
+                checked={value.includes(scope)}
+                onChange={(event) =>
+                  onChange(toggleApiScope(value, scope, event.currentTarget.checked))
+                }
+              />
+              {formatScopeActionLabel(scope)}
+            </label>
+          ))}
+        </fieldset>
+      ))}
     </div>
   );
-}
-
-function capital(value: string) {
-  return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 }
 
 export function ScopeChips({ scopes }: { scopes: readonly string[] }) {
