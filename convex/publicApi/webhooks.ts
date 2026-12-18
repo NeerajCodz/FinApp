@@ -77,7 +77,9 @@ function validUrl(raw: string) {
         ? 'Webhook URLs must use HTTPS.'
         : checked.reason === 'PRIVATE_ADDRESS'
           ? 'Webhook URLs must point to a public host, not a private or local address.'
-          : 'This webhook URL is not allowed.',
+          : checked.reason === 'PORT_NOT_ALLOWED'
+            ? 'Webhook URLs must use HTTPS port 443 or 8443.'
+            : 'This webhook URL is not allowed.',
     );
   return checked.url;
 }

@@ -219,6 +219,33 @@ describe('webhook signing', () => {
     });
     expect(checkWebhookUrl('https://hooks.example.com:443/finapp').ok).toBe(true);
     expect(checkWebhookUrl('https://8.8.8.8:8443/hook').ok).toBe(true);
+
+    // Delivery-time legacy high-port grandfathering allows previously permitted ports >= 1024
+    // while continuing to block privileged ports (< 1024) and all private/non-HTTPS targets.
+    expect(
+      checkWebhookUrl('https://hooks.example.com:8080/finapp', { allowLegacyHighPorts: true }),
+    ).toEqual({
+      ok: true,
+      url: 'https://hooks.example.com:8080/finapp',
+    });
+    expect(
+      checkWebhookUrl('https://hooks.example.com:1024/finapp', { allowLegacyHighPorts: true }).ok,
+    ).toBe(true);
+    expect(
+      checkWebhookUrl('https://hooks.example.com:65535/finapp', { allowLegacyHighPorts: true }).ok,
+    ).toBe(true);
+    for (const url of [
+      'https://hooks.example.com:22/hook',
+      'https://hooks.example.com:80/hook',
+      'https://hooks.example.com:1023/hook',
+      'http://hooks.example.com:8080/hook',
+      'https://127.0.0.1:8080/hook',
+      'https://[::ffff:127.0.0.1]:8080/hook',
+      'https://localhost:8080/hook',
+      'https://service.internal:8080/hook',
+      'https://user:pass@hooks.example.com:8080/hook',
+    ])
+      expect(checkWebhookUrl(url, { allowLegacyHighPorts: true }).ok, url).toBe(false);
   });
   it('classifies blocked IPv4, IPv6, and IPv4-mapped IPv6 addresses consistently', () => {
     for (const ip of [

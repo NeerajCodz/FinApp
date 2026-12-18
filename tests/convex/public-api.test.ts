@@ -749,6 +749,93 @@ describe('webhooks', () => {
     expect(requestSpy).not.toHaveBeenCalled();
   });
 
+  it('grandfathers delivery for pre-existing endpoints on legacy HTTPS ports while blocking private IPs and rejecting high-port URL updates', async () => {
+    const { t, userId, pat, call } = await setup();
+    const { token } = await pat(ALL);
+    const now = Date.now();
+
+    // Seed an endpoint registered under the prior policy (HTTPS port >= 1024).
+    const endpointId = await t.run((ctx) =>
+      ctx.db.insert('webhookEndpoints', {
+        userId,
+        url: 'https://hooks.example.com:8080/legacy-port',
+        events: ['account.created'],
+        enabled: true,
+        secretSalt: 'legacy-port-salt',
+        secretPrefix: 'whsec_test',
+        consecutiveFailures: 0,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+
+    // 1. Existing public endpoint on port 8080 continues delivering normally without being disabled.
+    const publicCalls: { headers: Record<string, string>; body: string }[] = [];
+    mockWebhookHttps(204, (entry) => publicCalls.push(entry), [
+      { address: '93.184.216.34', family: 4 },
+    ]);
+    await call(token, 'POST', '/accounts', {
+      name: 'Legacy Port Account',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: '0',
+    });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+    expect(publicCalls).toHaveLength(1);
+    const endpointAfterPublic = await call(token, 'GET', `/webhooks/${endpointId}`);
+    expect(endpointAfterPublic.json.data).toMatchObject({
+      enabled: true,
+      url: 'https://hooks.example.com:8080/legacy-port',
+    });
+    expect(endpointAfterPublic.json.data.disabledReason).toBeUndefined();
+    const logAfterPublic = await call(token, 'GET', `/webhooks/${endpointId}/deliveries`);
+    expect(logAfterPublic.json.data[0]).toMatchObject({
+      status: 'succeeded',
+      responseStatus: 204,
+    });
+
+    // 2. Non-URL updates (e.g., description/events) on the grandfathered endpoint succeed,
+    //    while updating the URL to a disallowed port is rejected with invalid_webhook_url.
+    const descUpdate = await call(token, 'PATCH', `/webhooks/${endpointId}`, {
+      description: 'Still editable without changing URL',
+    });
+    expect(descUpdate.status).toBe(200);
+    expect(descUpdate.json.data.description).toBe('Still editable without changing URL');
+
+    const urlUpdate = await call(token, 'PATCH', `/webhooks/${endpointId}`, {
+      url: 'https://hooks.example.com:9200/new-hook',
+    });
+    expect(urlUpdate.status).toBe(400);
+    expect(urlUpdate.json.error.code).toBe('invalid_webhook_url');
+
+    // 3. Even on a grandfathered legacy port, DNS resolving to a private IP is blocked at
+    //    connect time with zero outbound requests and disables the endpoint.
+    vi.restoreAllMocks();
+    const blockedCalls = vi.fn();
+    mockWebhookHttps(204, blockedCalls, [{ address: '10.0.0.5', family: 4 }]);
+    await call(token, 'POST', '/accounts', {
+      name: 'Blocked Legacy Port Account',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: '0',
+    });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+    expect(blockedCalls).not.toHaveBeenCalled();
+    const endpointAfterBlock = await call(token, 'GET', `/webhooks/${endpointId}`);
+    expect(endpointAfterBlock.json.data).toMatchObject({
+      enabled: false,
+      disabledReason: 'blocked_url',
+    });
+    const logAfterBlock = await call(token, 'GET', `/webhooks/${endpointId}/deliveries`);
+    expect(logAfterBlock.json.data[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'blocked_url',
+    });
+    expect(logAfterBlock.json.data[0].responseStatus).toBeUndefined();
+  });
+
   it('aborts delivery when DNS resolves to loopback, RFC 1918, IPv4-mapped IPv6, or mixed dual-stack addresses without opening a socket', async () => {
     const { t, user, pat, call } = await setup();
     const { token } = await pat(ALL);

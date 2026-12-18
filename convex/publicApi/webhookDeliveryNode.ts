@@ -139,7 +139,10 @@ export const deliver = internalAction({
       });
       return;
     }
-    const checked = checkWebhookUrl(context.url);
+    // Grandfather previously permitted HTTPS ports >= 1024 on already-registered endpoints so
+    // rollout does not disable existing public webhooks; new registrations/URL updates enforce
+    // 443/8443 only, and postWebhook still validates every DNS-resolved IP at connect time.
+    const checked = checkWebhookUrl(context.url, { allowLegacyHighPorts: true });
     if (!checked.ok) {
       await ctx.runMutation(internal.publicApi.webhooks.recordDelivery, {
         deliveryId,
