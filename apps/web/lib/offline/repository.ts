@@ -125,6 +125,12 @@ type SyncState = {
   cursor: string | null;
   revision: string;
   lastSyncedAt: number | null;
+  /** Timestamp of the most recent completed incremental pull (never advanced by mutation receipts). */
+  lastPulledAt?: number | null;
+  /** Revision of the most recent completed incremental pull (never advanced by mutation receipts). */
+  lastPulledRevision?: string | null;
+  /** Verified pull watermark timestamp per coverage scope (e.g. 'transactions', 'group:<id>'). */
+  scopePullWatermarks?: Record<string, number>;
   bootstrapComplete: boolean;
   syncWindow?: LocalSyncWindow;
   pendingSyncWindowBackfill?: boolean;
@@ -149,6 +155,38 @@ type RangeCoverageRow = {
   startAt: number;
   endAt: number;
   completedAt: number;
+  liveTail?: boolean;
+  /** Upper timestamp bound verified when this coverage row was fetched. */
+  verifiedThrough?: number;
+};
+
+export type RangeCoverageOptions = {
+  liveTail?: boolean;
+  verifiedAt?: number;
+};
+
+export type RangeCoverageCheckOptions = {
+  /**
+   * When true, allows live-tail coverage rows to cover requests extending past the verified
+   * per-scope pull watermark while live sync is active and caught up, bounded by each row's
+   * verified downloaded upper horizon (`row.endAt`). Defaults to false so offline and direct
+   * callers distinguish incomplete results beyond the verified watermark.
+   */
+  allowLiveTail?: boolean;
+  /**
+   * Latest known remote revision from the reactive sync subscription. If this exceeds the last
+   * verified pull revision, live-tail coverage is disabled so delayed pulls do not skip fetches.
+   */
+  expectedRevision?: string;
+};
+
+export type ApplyCloudChangesOptions = {
+  /** Whether this batch completes a full pull to the current server head (default: true). */
+  pullCompleted?: boolean;
+  /** Timestamp captured when the pull completed (defaults to Date.now()). */
+  pulledAt?: number;
+  /** Highest server revision verified by this completed pull (e.g. page.latestRevision). */
+  pulledRevision?: bigint | string;
 };
 
 type ScopedListener = {
@@ -1031,15 +1069,31 @@ export async function dropRejectedDefault(
   notify(userId, mutatedEntity ? [mutatedEntity, 'syncStatus'] : ['syncStatus']);
 }
 
+function parseRevisionCursor(cursor: string): bigint {
+  if (!cursor.startsWith('revision:')) return 0n;
+  const value = cursor.slice('revision:'.length);
+  return /^\d+$/.test(value) ? BigInt(value) : 0n;
+}
+
+function isPullCaughtUp(state: SyncState | undefined, expectedRevision?: string): boolean {
+  if (!state?.bootstrapComplete || state.lastPulledAt == null) return false;
+  const pulledRevision = BigInt(state.lastPulledRevision ?? '0');
+  const localRevision = BigInt(state.revision ?? '0');
+  const remoteRevision = expectedRevision ? BigInt(expectedRevision) : 0n;
+  if (pulledRevision < localRevision || pulledRevision < remoteRevision) return false;
+  return state.lastSyncedAt == null || state.lastPulledAt >= state.lastSyncedAt;
+}
+
 export async function applyCloudChanges(
   userId: string,
   changes: readonly CloudChange[],
   cursor: string,
+  options: ApplyCloudChangesOptions = {},
 ): Promise<void> {
   requireUser(userId);
   const db = await openWebDatabase();
   const transaction = db.transaction(
-    ['records', 'idMappings', 'conflicts', 'syncState', 'outbox'],
+    ['records', 'idMappings', 'conflicts', 'syncState', 'outbox', 'rangeCoverage'],
     'readwrite',
   );
   const done = transactionComplete(transaction);
@@ -1119,22 +1173,177 @@ export async function applyCloudChanges(
       };
     };
   }
+  const pullCompleted = options.pullCompleted !== false;
+  const pulledAt = options.pulledAt ?? Date.now();
+  const coverageRequest = pullCompleted
+    ? transaction
+        .objectStore('rangeCoverage')
+        .index('by-user-scope')
+        .getAll(IDBKeyRange.bound([userId, ''], [userId, '\uffff']))
+    : null;
   const stateStore = transaction.objectStore('syncState');
   const stateRequest = stateStore.get(userId);
   stateRequest.onsuccess = () => {
     const state = stateRequest.result as SyncState | undefined;
     const currentRevision = BigInt(state?.revision ?? '0');
-    stateStore.put({
-      ...state,
-      userId,
-      cursor,
-      revision: (maxRevision > currentRevision ? maxRevision : currentRevision).toString(),
-      lastSyncedAt: Date.now(),
-      bootstrapComplete: state?.bootstrapComplete ?? false,
-    });
+    const nextRevisionBigInt = maxRevision > currentRevision ? maxRevision : currentRevision;
+    const nextRevision = nextRevisionBigInt.toString();
+    if (pullCompleted) {
+      const cursorRevision = parseRevisionCursor(cursor);
+      const optionRevision =
+        options.pulledRevision !== undefined ? BigInt(options.pulledRevision) : 0n;
+      let nextPulledRevision = nextRevisionBigInt;
+      if (cursorRevision > nextPulledRevision) nextPulledRevision = cursorRevision;
+      if (optionRevision > nextPulledRevision) nextPulledRevision = optionRevision;
+      const coverageRows = (coverageRequest?.result as RangeCoverageRow[] | undefined) ?? [];
+      const nextWatermarks: Record<string, number> = {
+        ...(state?.scopePullWatermarks ?? {}),
+      };
+      for (const row of coverageRows) {
+        if (row.liveTail === true) {
+          nextWatermarks[row.scope] = Math.max(nextWatermarks[row.scope] ?? 0, pulledAt);
+        }
+      }
+      stateStore.put({
+        ...state,
+        userId,
+        cursor,
+        revision: nextRevision,
+        lastSyncedAt: pulledAt,
+        lastPulledAt: pulledAt,
+        lastPulledRevision: nextPulledRevision.toString(),
+        scopePullWatermarks: nextWatermarks,
+        bootstrapComplete: state?.bootstrapComplete ?? false,
+      });
+    } else {
+      stateStore.put({
+        ...state,
+        userId,
+        cursor,
+        revision: nextRevision,
+        lastSyncedAt: pulledAt,
+        bootstrapComplete: state?.bootstrapComplete ?? false,
+      });
+    }
   };
   await done;
   notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
+}
+
+export async function recordRangeCoverage(
+  userId: string,
+  scope: string,
+  startAt: number,
+  endAt: number,
+  options: RangeCoverageOptions = {},
+): Promise<void> {
+  requireUser(userId);
+  if (!scope) throw new Error('RANGE_SCOPE_REQUIRED');
+  assertDateRange(startAt, endAt);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readwrite');
+  const done = transactionComplete(transaction);
+  const completedAt = Date.now();
+  const verifiedAt = options.verifiedAt ?? completedAt;
+  const stateStore = transaction.objectStore('syncState');
+  const state = (await requestResultFor(stateStore.get(userId))) as SyncState | undefined;
+  const liveTail = options.liveTail !== undefined ? options.liveTail : endAt >= verifiedAt;
+  const verifiedThrough = liveTail ? Math.min(endAt, verifiedAt + 1) : endAt;
+  transaction.objectStore('rangeCoverage').put({
+    key: `${userId}\u0000${scope}\u0000${startAt}\u0000${endAt}`,
+    userId,
+    scope,
+    startAt,
+    endAt,
+    completedAt,
+    liveTail,
+    verifiedThrough,
+  } satisfies RangeCoverageRow);
+  if (liveTail && state && isPullCaughtUp(state)) {
+    stateStore.put({
+      ...state,
+      scopePullWatermarks: {
+        ...(state.scopePullWatermarks ?? {}),
+        [scope]: Math.max(state.scopePullWatermarks?.[scope] ?? 0, verifiedAt),
+      },
+    });
+  }
+  await done;
+  notify(userId, ['rangeCoverage']);
+}
+
+export async function isRangeCovered(
+  userId: string,
+  scope: string,
+  startAt: number,
+  endAt: number,
+  options: RangeCoverageCheckOptions = {},
+): Promise<boolean> {
+  requireUser(userId);
+  if (!scope) throw new Error('RANGE_SCOPE_REQUIRED');
+  assertDateRange(startAt, endAt);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readonly');
+  const done = transactionComplete(transaction);
+  const [rows, state] = (await Promise.all([
+    requestResultFor(
+      transaction
+        .objectStore('rangeCoverage')
+        .index('by-user-scope')
+        .getAll(IDBKeyRange.only([userId, scope])),
+    ),
+    requestResultFor(transaction.objectStore('syncState').get(userId)),
+  ])) as [RangeCoverageRow[], SyncState | undefined];
+  await done;
+  const scopeWatermark = state?.scopePullWatermarks?.[scope] ?? null;
+  const hasVerifiedPull = scopeWatermark != null && isPullCaughtUp(state, options.expectedRevision);
+  const allowLiveTail = Boolean(options.allowLiveTail) && hasVerifiedPull;
+  return rows.some((row) => {
+    if (row.startAt > startAt) return false;
+    if (row.liveTail === true) {
+      if (allowLiveTail) return row.endAt >= endAt;
+      const verifiedEndAt = Math.min(
+        row.endAt,
+        Math.max(
+          row.verifiedThrough ?? Math.min(row.endAt, row.completedAt + 1),
+          scopeWatermark != null ? scopeWatermark + 1 : 0,
+        ),
+      );
+      return verifiedEndAt >= endAt;
+    }
+    return row.endAt >= endAt;
+  });
+}
+
+export async function clearRangeCoverage(userId: string): Promise<void> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readwrite');
+  const done = transactionComplete(transaction);
+  const rangeCoverage = transaction.objectStore('rangeCoverage');
+  const coverageCursor = rangeCoverage
+    .index('by-user-scope')
+    .openCursor(IDBKeyRange.bound([userId, ''], [userId, '\uffff']));
+  coverageCursor.onsuccess = () => {
+    const cursor = coverageCursor.result;
+    if (cursor) {
+      cursor.delete();
+      cursor.continue();
+    }
+  };
+  const stateStore = transaction.objectStore('syncState');
+  const stateRequest = stateStore.get(userId);
+  stateRequest.onsuccess = () => {
+    const state = stateRequest.result as SyncState | undefined;
+    if (state?.scopePullWatermarks !== undefined) {
+      stateStore.put({
+        ...state,
+        scopePullWatermarks: undefined,
+      });
+    }
+  };
+  await done;
+  notify(userId, ['rangeCoverage']);
 }
 
 export async function recordGroupRangeCoverage(
@@ -1142,24 +1351,10 @@ export async function recordGroupRangeCoverage(
   groupId: string,
   startAt: number,
   endAt: number,
+  options?: RangeCoverageOptions,
 ): Promise<void> {
-  requireUser(userId);
   if (!groupId) throw new Error('GROUP_ID_REQUIRED');
-  assertDateRange(startAt, endAt);
-  const db = await openWebDatabase();
-  const transaction = db.transaction('rangeCoverage', 'readwrite');
-  const done = transactionComplete(transaction);
-  const scope = `group:${groupId}`;
-  transaction.objectStore('rangeCoverage').put({
-    key: `${userId}\u0000${scope}\u0000${startAt}\u0000${endAt}`,
-    userId,
-    scope,
-    startAt,
-    endAt,
-    completedAt: Date.now(),
-  } satisfies RangeCoverageRow);
-  await done;
-  notify(userId, ['rangeCoverage']);
+  return recordRangeCoverage(userId, `group:${groupId}`, startAt, endAt, options);
 }
 
 export async function isGroupRangeCovered(
@@ -1167,22 +1362,10 @@ export async function isGroupRangeCovered(
   groupId: string,
   startAt: number,
   endAt: number,
+  options?: RangeCoverageCheckOptions,
 ): Promise<boolean> {
-  requireUser(userId);
   if (!groupId) throw new Error('GROUP_ID_REQUIRED');
-  assertDateRange(startAt, endAt);
-  const db = await openWebDatabase();
-  const transaction = db.transaction('rangeCoverage', 'readonly');
-  const done = transactionComplete(transaction);
-  const scope = `group:${groupId}`;
-  const rows = (await requestResultFor(
-    transaction
-      .objectStore('rangeCoverage')
-      .index('by-user-scope')
-      .getAll(IDBKeyRange.only([userId, scope])),
-  )) as RangeCoverageRow[];
-  await done;
-  return rows.some((row) => row.startAt <= startAt && row.endAt >= endAt);
+  return isRangeCovered(userId, `group:${groupId}`, startAt, endAt, options);
 }
 export async function clearLocalData(userId: string): Promise<void> {
   requireUser(userId);
