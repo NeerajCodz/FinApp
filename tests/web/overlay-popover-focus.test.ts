@@ -8,9 +8,11 @@ import { FilterOptionPopover } from '../../packages/ui/src/web/FilterOptionPopov
 import {
   attachModalFocusTrap,
   attachPopoverDismiss,
+  attachResponsiveDrawerInert,
   focusInitialMenuItem,
   getVisibleFocusableElements,
   handleRovingMenuKeyDown,
+  useResponsiveDrawer,
 } from '../../packages/ui/src/web/focus-hooks';
 import { AlertDialog, Dialog, Drawer, Popover, Sheet } from '../../packages/ui/src/web/overlay';
 import { QuickFiltersPopover } from '../../packages/ui/src/web/QuickFiltersPopover';
@@ -626,5 +628,175 @@ describe('shared web component ARIA contracts and styles', () => {
     );
     expect(css).not.toMatch(/\.finapp-overlay__panel:focus\s*\{\s*outline:\s*none;/);
     expect(css).toMatch(/\.finapp-overlay__panel:focus-visible\s*\{[^}]*var\(--finapp-ring\)/);
+  });
+});
+
+describe('responsive mobile drawer inert and focus trap behavior', () => {
+  it('marks collapsed mobile drawers inert and aria-hidden, excluding off-screen links from focusable elements, and restores on open', () => {
+    const doc = installMockDom();
+    const shell = doc.body.appendChild(doc.createElement('div', { class: 'admin-shell' }));
+    const drawer = shell.appendChild(doc.createElement('aside', { class: 'admin-sidebar' }));
+    const navLink = drawer.appendChild(doc.createElement('a', { href: '/users' }));
+    const mainWrap = shell.appendChild(doc.createElement('div'));
+    const menuButton = mainWrap.appendChild(doc.createElement('button'));
+    menuButton.focus();
+
+    // Collapsed on mobile: drawer is inert and skipped from Tab order.
+    const cleanupCollapsed = attachResponsiveDrawerInert(drawer as unknown as HTMLElement);
+    expect(drawer.inert).toBe(true);
+    expect(drawer.hasAttribute('inert')).toBe(true);
+    expect(drawer.getAttribute('aria-hidden')).toBe('true');
+    expect(getVisibleFocusableElements(shell as unknown as HTMLElement)).toEqual([menuButton]);
+
+    // Opening on mobile: cleanup collapsed inert first, then attach modal focus trap.
+    cleanupCollapsed();
+    expect(drawer.inert).toBe(false);
+    expect(drawer.hasAttribute('inert')).toBe(false);
+    expect(drawer.getAttribute('aria-hidden')).toBeNull();
+
+    const onClose = vi.fn();
+    const cleanupTrap = attachModalFocusTrap({
+      overlayElement: drawer as unknown as HTMLElement,
+      panelElement: drawer as unknown as HTMLElement,
+      onClose,
+    });
+    expect(doc.activeElement).toBe(navLink);
+    expect(mainWrap.inert).toBe(true);
+    expect(mainWrap.getAttribute('aria-hidden')).toBe('true');
+
+    // Escape closes drawer and restores focus to menu toggle button.
+    const escapeEvent = createKeyboardEvent('Escape');
+    doc.dispatchEvent('keydown', escapeEvent);
+    expect(escapeEvent.defaultPrevented).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    cleanupTrap();
+    expect(mainWrap.inert).toBe(false);
+    expect(mainWrap.getAttribute('aria-hidden')).toBeNull();
+    expect(doc.activeElement).toBe(menuButton);
+  });
+
+  it('renders useResponsiveDrawer safely during SSR without accessing window.matchMedia', () => {
+    function DrawerHarness() {
+      const ref = React.useRef<HTMLElement>(null);
+      const { isMobile, isDrawerOpen, isDrawerCollapsed } = useResponsiveDrawer({
+        open: false,
+        onClose: () => {},
+        drawerRef: ref,
+        mediaQuery: '(max-width: 900px)',
+      });
+      return React.createElement(
+        'aside',
+        {
+          ref,
+          'data-mobile': String(isMobile),
+          'data-open': String(isDrawerOpen),
+          'data-collapsed': String(isDrawerCollapsed),
+        },
+        'Nav',
+      );
+    }
+
+    const html = renderToStaticMarkup(React.createElement(DrawerHarness));
+    expect(html).toContain('data-mobile="false"');
+    expect(html).toContain('data-open="false"');
+    expect(html).toContain('data-collapsed="false"');
+  });
+});
+
+describe('migrated overlays, menus, view toggles, and mobile drawers across surfaces', () => {
+  it('migrates People Requests modal to shared Dialog without a window Escape listener', () => {
+    const source = readFileSync(
+      new URL('../../apps/web/app/(finance)/people/screen.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain("import { Button, Dialog, Input } from '@finapp/ui/web'");
+    expect(source).toContain('<Dialog');
+    expect(source).not.toContain('people-requests-backdrop');
+    expect(source).not.toContain("window.addEventListener('keydown'");
+  });
+
+  it('migrates ChatThread lightbox to useModalFocusTrap and emoji picker to Popover', () => {
+    const source = readFileSync(
+      new URL('../../packages/ui/src/chat/web/ChatThread.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain("import { useModalFocusTrap } from '../../web/focus-hooks'");
+    expect(source).toContain("import { Popover } from '../../web/overlay'");
+    expect(source).toContain('useModalFocusTrap({');
+    expect(source).toContain('aria-label="Image attachment preview"');
+    expect(source).toContain('aria-label="Close image preview"');
+    expect(source).toContain('<Popover');
+    expect(source).toContain('triggerRef={emojiButtonRef}');
+    expect(source).toContain('ariaLabel="Emoji"');
+    expect(source).toContain('autoFocus');
+  });
+
+  it('migrates Docs Search dialog to useModalFocusTrap while preserving Cmd/Ctrl+K', () => {
+    const source = readFileSync(
+      new URL('../../apps/docs/components/Search.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(source).toMatch(
+      /import\s*\{[^}]*\buseModalFocusTrap\b[^}]*\}\s*from\s*'@finapp\/ui\/web'/,
+    );
+    expect(source).toContain('useModalFocusTrap({');
+    expect(source).toContain('initialFocusRef: input');
+    expect(source).not.toContain("event.key === 'Escape'");
+    expect(source).toContain("(event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'");
+  });
+
+  it('migrates ListScreens MoreMenu to usePopoverDismiss and useRovingMenu', () => {
+    const source = readFileSync(
+      new URL('../../apps/web/components/finance/lists/ListScreens.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain('usePopoverDismiss');
+    expect(source).toContain('useRovingMenu');
+    expect(source).toContain("role: 'menu'");
+    expect(source).toContain('onKeyDown={onMenuKeyDown}');
+  });
+
+  it('manages keyboard focus across chat and history view toggles in FinaiAssistantScreen', () => {
+    const source = readFileSync(
+      new URL('../../packages/ui/src/ai/web/FinaiAssistantScreen.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(source).toContain('historyButtonRef');
+    expect(source).toContain('backButtonRef');
+    expect(source).toContain('backButtonRef.current?.focus()');
+    expect(source).toContain('historyButtonRef.current?.focus()');
+  });
+
+  it('migrates Admin and Docs mobile drawers to useResponsiveDrawer with aria-expanded and aria-controls', () => {
+    const adminSource = readFileSync(
+      new URL('../../apps/admin/components/Shell.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(adminSource).toContain('useResponsiveDrawer');
+    expect(adminSource).toContain("mediaQuery: '(max-width: 900px)'");
+    expect(adminSource).toContain('aria-expanded={open}');
+    expect(adminSource).toContain('aria-controls={drawerId}');
+
+    const docsSidebar = readFileSync(
+      new URL('../../apps/docs/components/Sidebar.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(docsSidebar).toContain('DocsNavProvider');
+    expect(docsSidebar).toContain('useResponsiveDrawer');
+    expect(docsSidebar).toContain("mediaQuery: '(max-width: 860px)'");
+    expect(docsSidebar).toContain('aria-expanded={open}');
+    expect(docsSidebar).toContain('aria-controls={sidebarId}');
+    expect(docsSidebar).not.toContain('document.body.classList');
+
+    const docsLayout = readFileSync(
+      new URL('../../apps/docs/app/layout.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(docsLayout).toContain('<DocsNavProvider>');
+
+    const docsCss = readFileSync(new URL('../../apps/docs/app/docs.css', import.meta.url), 'utf8');
+    expect(docsCss).toContain(".sidebar[data-open='true']");
+    expect(docsCss).not.toContain('body.nav-open');
   });
 });
