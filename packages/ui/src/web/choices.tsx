@@ -193,7 +193,7 @@ export function Tabs({
     )
       return;
     event.preventDefault();
-    const current = activeIndex;
+    const current = hasInlinePanel ? fallbackIndex : activeIndex;
     const next =
       event.key === 'Home'
         ? 0
@@ -241,7 +241,7 @@ export function Tabs({
       className={['finapp-tabs', className].filter(Boolean).join(' ')}
     >
       {tabs.map((tab, index) => {
-        const selected = tab.value === value;
+        const selected = hasInlinePanel ? index === fallbackIndex : tab.value === value;
         const resolvedPanelId = getPanelId(tab, index);
         return (
           <button
@@ -270,7 +270,7 @@ export function Tabs({
   const activeTab = tabs[fallbackIndex]!;
   const activeTabId = getTabId(activeTab, fallbackIndex);
   const activePanelId = getPanelId(activeTab, fallbackIndex) ?? `${prefix}-panel-${fallbackIndex}`;
-  const panelContent = renderPanel ? renderPanel(value) : children;
+  const panelContent = renderPanel ? renderPanel(activeTab.value) : children;
 
   const panels: Array<{ id: string; labelledBy: string; active: boolean }> = [];
   const seenPanelIds = new Set<string>();

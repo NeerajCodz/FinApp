@@ -143,6 +143,34 @@ describe('Tabs and TabPanel ARIA linkage', () => {
     expect(emptyMarkup).not.toContain('role="tabpanel"');
   });
 
+  it('selects and renders the first inline tab if the controlled value is unavailable', () => {
+    const rendered: string[] = [];
+    const markup = renderToStaticMarkup(
+      React.createElement(Tabs, {
+        idPrefix: 'missing',
+        value: 'removed',
+        onChange: () => {},
+        tabs: [
+          { value: 'one', label: 'One' },
+          { value: 'two', label: 'Two' },
+        ],
+        renderPanel: (value) => {
+          rendered.push(value);
+          return React.createElement('p', null, value);
+        },
+      }),
+    );
+
+    expect(markup).toContain('aria-selected="true" aria-controls="missing-panel-0" tabindex="0"');
+    expect(markup).toContain(
+      'id="missing-panel-0" role="tabpanel" aria-labelledby="missing-tab-0"><p>one</p>',
+    );
+    expect(markup).toContain(
+      'id="missing-panel-1" role="tabpanel" aria-labelledby="missing-tab-1" hidden=""',
+    );
+    expect(rendered).toEqual(['one']);
+  });
+
   it('supports standalone TabPanel paired with Tabs', () => {
     const markup = renderToStaticMarkup(
       React.createElement(
