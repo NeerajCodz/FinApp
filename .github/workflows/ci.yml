@@ -119,11 +119,46 @@ jobs:
         env:
           NEXT_PUBLIC_CONVEX_URL: ${{ matrix.convex_url }}
 
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build web image target
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: web
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build mobileexpo image target
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: mobileexpo
+          push: false
+          cache-from: type=gha
+      - name: Build convex image target
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          target: convex
+          push: false
+          cache-from: type=gha
+
   validate:
     name: validate
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [checks, typecheck, lint, test, build]
+    needs: [checks, typecheck, lint, test, build, docker]
     if: always()
     steps:
       - name: Verify all CI jobs succeeded
@@ -133,17 +168,20 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.test.result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
         run: |
           echo "checks: $CHECKS_RESULT"
           echo "typecheck: $TYPECHECK_RESULT"
           echo "lint: $LINT_RESULT"
           echo "test: $TEST_RESULT"
           echo "build: $BUILD_RESULT"
+          echo "docker: $DOCKER_RESULT"
           if [ "$CHECKS_RESULT" != "success" ] \
             || [ "$TYPECHECK_RESULT" != "success" ] \
             || [ "$LINT_RESULT" != "success" ] \
             || [ "$TEST_RESULT" != "success" ] \
-            || [ "$BUILD_RESULT" != "success" ]; then
+            || [ "$BUILD_RESULT" != "success" ] \
+            || [ "$DOCKER_RESULT" != "success" ]; then
             echo "::error::One or more required CI jobs did not succeed."
             exit 1
           fi

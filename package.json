@@ -58,7 +58,7 @@
     "typecheck:mcp": "bun run --cwd packages/mcp typecheck",
     "typecheck:docs": "bun run --cwd apps/docs typecheck",
     "build": "bun run build:web && bun run build:admin",
-    "prepare": "node scripts/prepare-hooks.mjs"
+    "prepare": "bun scripts/prepare-hooks.mjs"
   },
   "devDependencies": {
     "@ai-sdk/mcp": "2.0.113",
