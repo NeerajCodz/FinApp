@@ -44,7 +44,9 @@ export function GroupExpenseDetail({ record }: { record: LocalRecord }) {
     history,
     canManage,
     loading: data.loading,
-    dataError: data.error?.message,
+    dataError: data.error
+      ? describeSyncError(data.error, 'Could not load this expense.')
+      : undefined,
     recordId,
     recordIds,
     deleteExpense: deleteGroupExpense,
