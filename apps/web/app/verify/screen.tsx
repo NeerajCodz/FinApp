@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { ArrowLeft } from 'lucide-react';
-import { Button, InputOTP } from '@finapp/ui/web';
+import { Button, Field, InputOTP } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { safeMcpReturnPath } from '@/lib/authRoutes';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
@@ -73,15 +73,15 @@ export default function VerifyPage() {
           </p>
           <div className="auth-form">
             <form method="post" onSubmit={submit} noValidate className="auth-form">
-              <div className="auth-field">
-                <span className="auth-label">Six-digit code</span>
+              <Field
+                id="verify-code"
+                label="Six-digit code"
+                error={error}
+                className="auth-field"
+                errorClassName="auth-error"
+              >
                 <InputOTP value={code} onChangeText={setCode} />
-              </div>
-              {error && (
-                <p className="auth-error" role="alert" aria-live="polite">
-                  {error}
-                </p>
-              )}
+              </Field>
               <div className="auth-field">
                 <span className="auth-label">Didn’t get a code?</span>
                 <p className="auth-helper">Sign in with your password to send a fresh code.</p>

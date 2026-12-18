@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -538,4 +538,71 @@ export function useRovingMenu({
   );
 
   return { onKeyDown };
+}
+
+export function attachResponsiveDrawerInert(drawerElement: HTMLElement): () => void {
+  isolateElement(drawerElement);
+  return () => {
+    restoreElement(drawerElement);
+  };
+}
+
+export type UseResponsiveDrawerOptions = {
+  open: boolean;
+  onClose: () => void;
+  drawerRef: React.RefObject<HTMLElement | null>;
+  mediaQuery: string;
+  overlayRef?: React.RefObject<HTMLElement | null>;
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
+};
+
+export type UseResponsiveDrawerResult = {
+  isMobile: boolean;
+  isDrawerOpen: boolean;
+  isDrawerCollapsed: boolean;
+};
+
+export function useResponsiveDrawer({
+  open,
+  onClose,
+  drawerRef,
+  mediaQuery,
+  overlayRef,
+  initialFocusRef,
+}: UseResponsiveDrawerOptions): UseResponsiveDrawerResult {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(mediaQuery);
+    const sync = () => setIsMobile(media.matches);
+    sync();
+
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', sync);
+      return () => media.removeEventListener('change', sync);
+    }
+    media.addListener(sync);
+    return () => media.removeListener(sync);
+  }, [mediaQuery]);
+
+  const isDrawerCollapsed = isMobile && !open;
+  const isDrawerOpen = isMobile && open;
+
+  useEffect(() => {
+    if (!isDrawerCollapsed || typeof document === 'undefined') return;
+    const drawerElement = drawerRef.current;
+    if (!drawerElement) return;
+    return attachResponsiveDrawerInert(drawerElement);
+  }, [isDrawerCollapsed, drawerRef]);
+
+  useModalFocusTrap({
+    visible: isDrawerOpen,
+    overlayRef: overlayRef ?? drawerRef,
+    panelRef: drawerRef,
+    onClose,
+    initialFocusRef,
+  });
+
+  return { isMobile, isDrawerOpen, isDrawerCollapsed };
 }
