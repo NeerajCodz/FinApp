@@ -263,12 +263,13 @@ describe('group collaboration permissions', () => {
         t.run(async (ctx) => {
           const changes = await ctx.db
             .query('syncChanges')
-            .withIndex('by_user_entity_updatedAt', (index) =>
-              index.eq('scopeUserId', scopeUserId).eq('entityType', 'groups'),
-            )
+            .withIndex('by_user_revision', (index) => index.eq('scopeUserId', scopeUserId))
             .collect();
           return changes
-            .filter((change) => change.documentId === String(fixture.groupId))
+            .filter(
+              (change) =>
+                change.entityType === 'groups' && change.documentId === String(fixture.groupId),
+            )
             .sort((left, right) => (right.revision > left.revision ? 1 : -1))[0]?.document;
         }),
       ),
