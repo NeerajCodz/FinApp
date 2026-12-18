@@ -103,7 +103,7 @@ bun run workflows:check-timeouts
 
 ### Backend pre-deploy checks
 
-Before pushing or merging Convex backend changes, you can run this focused subset of the `CI` checks locally (all four checks run in `.github/workflows/ci.yml`, which gates `.github/workflows/convex-deploy.yml` via `workflow_run` on `prod` pushes):
+Before pushing or merging Convex backend changes, also run these backend pre-deploy checks locally (all four run in `.github/workflows/ci.yml` as well as in the independent `verify` job that gates production deployment in `.github/workflows/convex-deploy.yml`):
 
 ```sh
 bun run version:check

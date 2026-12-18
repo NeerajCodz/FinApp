@@ -17,10 +17,40 @@ jobs:
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
-  deploy:
+  verify:
     needs: validate
     if: >-
       !cancelled() && (
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'prod' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.conclusion == 'success') ||
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref == 'refs/heads/prod' &&
+         needs.validate.result == 'success')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun-deps
+      - name: Versions match version.json
+        run: bun run version:check
+      - name: Typecheck mobile and Convex backend
+        run: bun run typecheck:mobile
+      - name: Run Convex backend tests
+        run: bun run test:convex
+      - name: Dry-run Convex codegen
+        run: bunx convex codegen --system-udfs --dry-run --typecheck disable
+
+  deploy:
+    needs: [validate, verify]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && (
         (github.event_name == 'workflow_run' &&
          github.event.workflow_run.event == 'push' &&
          github.event.workflow_run.head_branch == 'prod' &&

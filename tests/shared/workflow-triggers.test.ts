@@ -243,9 +243,20 @@ describe('workflow trigger and chaining contracts', () => {
       });
     }
 
-    // Redundant verify job is removed from convex-deploy.yml
-    expect(convexDeploy.jobs.verify).toBeUndefined();
-    expect(convexDeploy.jobs.deploy?.needs).toBe('validate');
+    // Independent pre-deploy verify job is retained in convex-deploy.yml
+    expect(convexDeploy.jobs.verify).toBeDefined();
+    expect(convexDeploy.jobs.verify?.needs).toBe('validate');
+    expect(convexDeploy.jobs.verify?.['runs-on']).toBe('ubuntu-latest');
+    const verifySteps = convexDeploy.jobs.verify?.steps ?? [];
+    expect(verifySteps.map((step) => step.run?.trim()).filter(Boolean)).toEqual([
+      'bun run version:check',
+      'bun run typecheck:mobile',
+      'bun run test:convex',
+      'bunx convex codegen --system-udfs --dry-run --typecheck disable',
+    ]);
+    expect(JSON.stringify(verifySteps)).not.toContain('CONVEX_DEPLOY_KEY');
+
+    expect(convexDeploy.jobs.deploy?.needs).toEqual(['validate', 'verify']);
     expect(convexDeploy.jobs.deploy?.concurrency).toEqual({
       group: 'convex-production',
       'cancel-in-progress': false,
@@ -282,6 +293,11 @@ describe('workflow trigger and chaining contracts', () => {
     const androidRelease = loadWorkflow('android-release.yml');
 
     expect(
+      convexDeploy.jobs.verify?.steps?.some(
+        (step) => step.uses === './.github/actions/setup-bun-deps',
+      ),
+    ).toBe(true);
+    expect(
       convexDeploy.jobs.deploy?.steps?.some(
         (step) => step.uses === './.github/actions/setup-bun-deps',
       ),
@@ -301,6 +317,12 @@ describe('workflow trigger and chaining contracts', () => {
       "${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}";
 
     const convexDeploy = loadWorkflow('convex-deploy.yml');
+    const verifySteps = convexDeploy.jobs.verify?.steps ?? [];
+    expect(verifySteps[0]?.uses).toBe('actions/checkout@v4');
+    expect(verifySteps[0]?.with).toMatchObject({
+      ref: expectedRefExpr,
+      'persist-credentials': false,
+    });
     const deploySteps = convexDeploy.jobs.deploy?.steps ?? [];
     expect(deploySteps[0]?.uses).toBe('actions/checkout@v4');
     expect(deploySteps[0]?.with).toMatchObject({
@@ -338,6 +360,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
   const convexDeploy = loadWorkflow('convex-deploy.yml');
   const release = loadWorkflow('release.yml');
   const conditions = [
+    { name: 'convex-deploy.yml verify', expr: convexDeploy.jobs.verify?.if ?? '' },
     { name: 'convex-deploy.yml deploy', expr: convexDeploy.jobs.deploy?.if ?? '' },
     { name: 'release.yml tag', expr: release.jobs.tag?.if ?? '' },
   ];
@@ -359,7 +382,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
             },
           },
         },
-        needs: { validate: { result: 'skipped' } },
+        needs: { validate: { result: 'skipped' }, verify: { result: 'success' } },
       },
       expected: true,
     },
@@ -379,7 +402,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
             },
           },
         },
-        needs: { validate: { result: 'skipped' } },
+        needs: { validate: { result: 'skipped' }, verify: { result: 'success' } },
       },
       expected: false,
     },
@@ -399,7 +422,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
             },
           },
         },
-        needs: { validate: { result: 'skipped' } },
+        needs: { validate: { result: 'skipped' }, verify: { result: 'success' } },
       },
       expected: false,
     },
@@ -419,7 +442,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
             },
           },
         },
-        needs: { validate: { result: 'skipped' } },
+        needs: { validate: { result: 'skipped' }, verify: { result: 'success' } },
       },
       expected: false,
     },
@@ -439,7 +462,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
             },
           },
         },
-        needs: { validate: { result: 'skipped' } },
+        needs: { validate: { result: 'skipped' }, verify: { result: 'success' } },
       },
       expected: false,
     },
@@ -460,7 +483,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
             },
           },
         },
-        needs: { validate: { result: 'skipped' } },
+        needs: { validate: { result: 'skipped' }, verify: { result: 'success' } },
       },
       expected: false,
     },
@@ -471,7 +494,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
           event_name: 'workflow_dispatch',
           ref: 'refs/heads/prod',
         },
-        needs: { validate: { result: 'success' } },
+        needs: { validate: { result: 'success' }, verify: { result: 'success' } },
       },
       expected: true,
     },
@@ -482,7 +505,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
           event_name: 'workflow_dispatch',
           ref: 'refs/heads/main',
         },
-        needs: { validate: { result: 'success' } },
+        needs: { validate: { result: 'success' }, verify: { result: 'success' } },
       },
       expected: false,
     },
@@ -493,7 +516,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
           event_name: 'workflow_dispatch',
           ref: 'refs/heads/prod',
         },
-        needs: { validate: { result: 'failure' } },
+        needs: { validate: { result: 'failure' }, verify: { result: 'success' } },
       },
       expected: false,
     },
@@ -504,6 +527,42 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
       expect(evaluateActionsCondition(expr, ctx)).toBe(expected);
     });
   }
+
+  it.each(['failure', 'cancelled', 'skipped'])(
+    'convex-deploy.yml deploy: blocks deploy when independent verify job result is %s',
+    (verifyResult) => {
+      const deployExpr = convexDeploy.jobs.deploy?.if ?? '';
+
+      expect(
+        evaluateActionsCondition(deployExpr, {
+          github: {
+            event_name: 'workflow_run',
+            ref: 'refs/heads/main',
+            repository: 'NeerajCodz/FinApp',
+            event: {
+              workflow_run: {
+                event: 'push',
+                head_branch: 'prod',
+                head_repository: { full_name: 'NeerajCodz/FinApp' },
+                conclusion: 'success',
+              },
+            },
+          },
+          needs: { validate: { result: 'skipped' }, verify: { result: verifyResult } },
+        }),
+      ).toBe(false);
+
+      expect(
+        evaluateActionsCondition(deployExpr, {
+          github: {
+            event_name: 'workflow_dispatch',
+            ref: 'refs/heads/prod',
+          },
+          needs: { validate: { result: 'success' }, verify: { result: verifyResult } },
+        }),
+      ).toBe(false);
+    },
+  );
 
   it('runs validate only on workflow_dispatch and skips it on workflow_run', () => {
     for (const expr of [convexDeploy.jobs.validate?.if ?? '', release.jobs.validate?.if ?? '']) {
@@ -517,7 +576,7 @@ describe('workflow job condition matrix (convex-deploy.yml and release.yml)', ()
   });
 });
 
-describe('pre-deploy check parity between unchanged ci.yml and removed verify job', () => {
+describe('pre-deploy check parity between unchanged ci.yml and retained verify job', () => {
   const ci = loadWorkflow('ci.yml');
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     scripts: Record<string, string>;
