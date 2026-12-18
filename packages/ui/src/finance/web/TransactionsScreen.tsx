@@ -9,7 +9,13 @@ import {
   Plus,
   Wallet,
 } from 'lucide-react';
-import { Button, CustomSelect, SearchField } from '@finapp/ui/web';
+import {
+  Button,
+  CustomSelect,
+  InteractiveTableRow,
+  InteractiveTableRowAction,
+  SearchField,
+} from '@finapp/ui/web';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
 import type { TransactionTableItem } from '../types';
@@ -38,31 +44,33 @@ export function TransactionTable({
     <table className={styles.table}>
       <thead>
         <tr>
-          <th>#</th>
-          <th>Description</th>
+          {onToggleSelect && (
+            <th scope="col">
+              <span className="finapp-sr-only">Select</span>
+            </th>
+          )}
+          <th scope="col">#</th>
+          <th scope="col">Description</th>
           {!compact && (
             <>
-              <th>Category</th>
-              <th>Account</th>
+              <th scope="col">Category</th>
+              <th scope="col">Account</th>
             </>
           )}
-          <th>Date</th>
-          <th style={{ textAlign: 'right' }}>Amount</th>
-          <th />
+          <th scope="col">Date</th>
+          <th scope="col" style={{ textAlign: 'right' }}>
+            Amount
+          </th>
+          <th scope="col">
+            <span className="finapp-sr-only">Details</span>
+          </th>
         </tr>
       </thead>
       <tbody>
         {items.map((item, index) => (
-          <tr
+          <InteractiveTableRow
             key={item.id}
-            tabIndex={onSelect ? 0 : undefined}
-            onClick={() => onSelect?.(item.id)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onSelect?.(item.id);
-              }
-            }}
+            onActivate={onSelect ? () => onSelect(item.id) : undefined}
           >
             {onToggleSelect && (
               <td>
@@ -71,20 +79,34 @@ export function TransactionTable({
                   aria-label={`Select ${item.title}`}
                   disabled={!selectableIds?.has(item.id)}
                   checked={selected.has(item.id)}
-                  onClick={(event) => event.stopPropagation()}
                   onChange={() => onToggleSelect(item.id)}
                 />
               </td>
             )}
             <td>{index + 1}</td>
             <td>
-              <div className={styles.identity}>
-                <CategoryIcon label={item.category} icon={item.categoryIcon} />
-                <span>
-                  <strong>{item.title}</strong>
-                  <small>{item.note || item.merchant}</small>
-                </span>
-              </div>
+              {onSelect ? (
+                <InteractiveTableRowAction
+                  aria-label={`Open ${item.title}`}
+                  onClick={() => onSelect(item.id)}
+                >
+                  <span className={styles.identity}>
+                    <CategoryIcon label={item.category} icon={item.categoryIcon} />
+                    <span>
+                      <strong>{item.title}</strong>
+                      <small>{item.note || item.merchant}</small>
+                    </span>
+                  </span>
+                </InteractiveTableRowAction>
+              ) : (
+                <div className={styles.identity}>
+                  <CategoryIcon label={item.category} icon={item.categoryIcon} />
+                  <span>
+                    <strong>{item.title}</strong>
+                    <small>{item.note || item.merchant}</small>
+                  </span>
+                </div>
+              )}
             </td>
             {!compact && (
               <>
@@ -106,8 +128,8 @@ export function TransactionTable({
             >
               <Money amountMinor={item.amountMinor} currency={item.currency} type={item.type} />
             </td>
-            <td>{onSelect && <ChevronRight size={17} />}</td>
-          </tr>
+            <td>{onSelect && <ChevronRight size={17} aria-hidden="true" />}</td>
+          </InteractiveTableRow>
         ))}
       </tbody>
     </table>

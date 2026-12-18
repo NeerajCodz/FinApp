@@ -188,15 +188,11 @@
 .table tr:last-child td {
   border-bottom: 0;
 }
-.table tbody tr {
+.table tbody tr[data-interactive='true'] {
   cursor: pointer;
 }
 .table tbody tr:hover {
   background: var(--finapp-surface);
-}
-.table tbody tr:focus-visible {
-  outline: 2px solid var(--finapp-primary);
-  outline-offset: -2px;
 }
 .identity {
   display: flex;
