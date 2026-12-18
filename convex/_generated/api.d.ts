@@ -122,6 +122,7 @@ import type * as publicApi_rateLimit from "../publicApi/rateLimit.js";
 import type * as publicApi_routes from "../publicApi/routes.js";
 import type * as publicApi_scopes from "../publicApi/scopes.js";
 import type * as publicApi_tokens from "../publicApi/tokens.js";
+import type * as publicApi_webhookDeliveryNode from "../publicApi/webhookDeliveryNode.js";
 import type * as publicApi_webhookEvents from "../publicApi/webhookEvents.js";
 import type * as publicApi_webhookSigning from "../publicApi/webhookSigning.js";
 import type * as publicApi_webhooks from "../publicApi/webhooks.js";
@@ -294,6 +295,7 @@ declare const fullApi: ApiFromModules<{
   "publicApi/routes": typeof publicApi_routes;
   "publicApi/scopes": typeof publicApi_scopes;
   "publicApi/tokens": typeof publicApi_tokens;
+  "publicApi/webhookDeliveryNode": typeof publicApi_webhookDeliveryNode;
   "publicApi/webhookEvents": typeof publicApi_webhookEvents;
   "publicApi/webhookSigning": typeof publicApi_webhookSigning;
   "publicApi/webhooks": typeof publicApi_webhooks;
