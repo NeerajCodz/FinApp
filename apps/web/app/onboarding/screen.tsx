@@ -449,16 +449,16 @@ export default function OnboardingPage() {
                     </span>
                   </div>
                   <div className="auth-field">
-                    <Label>Country and currency</Label>
+                    <Label id="onboarding-country-label">Country and currency</Label>
                     <button
                       type="button"
                       className="auth-currency-trigger"
-                      aria-label="Choose country and currency"
+                      aria-labelledby="onboarding-country-label onboarding-country-value"
                       aria-haspopup="listbox"
                       aria-expanded={currencyOpen}
                       onClick={() => setCurrencyOpen(true)}
                     >
-                      <span>
+                      <span id="onboarding-country-value">
                         {currencyCountries[currency]} — {currency}
                       </span>
                       <ChevronRight size={18} aria-hidden="true" />
