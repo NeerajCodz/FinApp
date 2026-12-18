@@ -1458,6 +1458,324 @@ describe('browser offline repository', () => {
     expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
   });
 
+  it('queries active outbox statuses in (createdAt, localId) order without loading synced rows', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction('outbox', 'readwrite');
+    const store = tx.objectStore('outbox');
+    const seed = (
+      localId: string,
+      status: OutboxEntry['status'],
+      createdAt: number,
+      userId = userA,
+    ) => {
+      store.put({
+        userId,
+        localId,
+        operation: 'transaction.create',
+        payload: { localId },
+        clientMutationId: `mut-${localId}`,
+        createdAt,
+        dependencies: [],
+        retryCount: 0,
+        status,
+      } satisfies OutboxEntry);
+    };
+
+    seed('synced-old', 'synced', 10);
+    seed('pending-b', 'pending', 200);
+    seed('failed-a', 'failed', 100);
+    seed('pending-a', 'pending', 200);
+    seed('syncing-a', 'syncing', 150);
+    seed('conflict-a', 'conflict', 50);
+    seed('other-user', 'pending', 1, userB);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    const active = await repository.listActiveOutbox(userA);
+    expect(active.map((entry) => [entry.localId, entry.status])).toEqual([
+      ['conflict-a', 'conflict'],
+      ['failed-a', 'failed'],
+      ['syncing-a', 'syncing'],
+      ['pending-a', 'pending'],
+      ['pending-b', 'pending'],
+    ]);
+  });
+
+  it('uses indexed point lookups in areDependenciesMapped and payload-free counts in getLocalSyncStatus', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction(['idMappings', 'outbox'], 'readwrite');
+    const mappings = tx.objectStore('idMappings');
+    for (let i = 0; i < 500; i += 1) {
+      mappings.put({
+        key: `${userA}\u0000account\u0000acc-${i}`,
+        userId: userA,
+        entityType: 'account',
+        localId: `acc-${i}`,
+        cloudId: `cloud-acc-${i}`,
+      });
+    }
+    const outbox = tx.objectStore('outbox');
+    for (let i = 0; i < 200; i += 1) {
+      outbox.put({
+        userId: userA,
+        localId: `synced-${i}`,
+        operation: 'transaction.create',
+        payload: { big: 'x'.repeat(256) },
+        clientMutationId: `synced-mut-${i}`,
+        createdAt: i + 1,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    outbox.put({
+      userId: userA,
+      localId: 'pending-1',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'pending-mut-1',
+      createdAt: 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'pending',
+    } satisfies OutboxEntry);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    const getAllSpy = vi.spyOn(IDBIndex.prototype, 'getAll');
+    const getKeySpy = vi.spyOn(IDBIndex.prototype, 'getKey');
+    const countSpy = vi.spyOn(IDBIndex.prototype, 'count');
+    try {
+      expect(
+        await repository.areDependenciesMapped(userA, ['account:acc-10', 'account:acc-499']),
+      ).toBe(true);
+      expect(await repository.areDependenciesMapped(userA, ['account:acc-missing'])).toBe(false);
+      expect(await repository.areDependenciesMapped(userA, ['acc-42'])).toBe(true);
+      expect(getAllSpy).not.toHaveBeenCalled();
+      expect(getKeySpy).toHaveBeenCalled();
+
+      getAllSpy.mockClear();
+      countSpy.mockClear();
+      const status = await repository.getLocalSyncStatus(userA);
+      expect(status).toEqual({
+        pending: 1,
+        syncing: 0,
+        failed: 0,
+        conflicts: 0,
+        lastSyncedAt: null,
+      });
+      expect(getAllSpy).not.toHaveBeenCalled();
+      expect(countSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      getAllSpy.mockRestore();
+      getKeySpy.mockRestore();
+      countSpy.mockRestore();
+    }
+  });
+
+  it('syncs a 25-item reverse dependency chain with 5,000 synced rows in one pass with O(batch) scans', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction(['outbox', 'records'], 'readwrite');
+    const outbox = tx.objectStore('outbox');
+    const records = tx.objectStore('records');
+    for (let i = 0; i < 5000; i += 1) {
+      outbox.put({
+        userId: userA,
+        localId: `hist-${String(i).padStart(5, '0')}`,
+        operation: 'transaction.create',
+        payload: { i },
+        clientMutationId: `hist-mut-${i}`,
+        createdAt: i + 1,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    // Reverse dependency chain: item-24 (earliest) depends on item-23 ... -> item-0 (latest, no deps)
+    for (let idx = 24; idx >= 0; idx -= 1) {
+      const recordId = `chain-rec-${idx}`;
+      const localId = `chain-outbox-${String(24 - idx).padStart(2, '0')}`;
+      records.put({
+        key: `${userA}\u0000account\u0000${recordId}`,
+        userId: userA,
+        entityType: 'account',
+        id: recordId,
+        updatedAt: 10000 + (24 - idx),
+        record: { id: recordId, name: `Account ${idx}` },
+      });
+      outbox.put({
+        userId: userA,
+        localId,
+        operation: 'account.create',
+        payload: {
+          name: `Account ${idx}`,
+          parentId: idx > 0 ? `chain-rec-${idx - 1}` : undefined,
+        },
+        clientMutationId: `chain-mut-${idx}`,
+        entityType: 'account',
+        recordId,
+        createdAt: 10000 + (24 - idx),
+        dependencies: idx > 0 ? [`account:chain-rec-${idx - 1}`] : [],
+        retryCount: 0,
+        status: 'pending',
+      } satisfies OutboxEntry);
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    let syncOutboxScannedRows = 0;
+    let byUserCreatedGetAllCalls = 0;
+    const origIndexGetAll = IDBIndex.prototype.getAll;
+    const origStoreGet = IDBObjectStore.prototype.get;
+    const getAllSpy = vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(function (
+      this: IDBIndex,
+      ...args: Parameters<IDBIndex['getAll']>
+    ) {
+      const req = origIndexGetAll.apply(this, args);
+      if (this.objectStore.name === 'outbox') {
+        if (this.name === 'by-user-created') byUserCreatedGetAllCalls += 1;
+        req.addEventListener('success', () => {
+          const range = args[0] as IDBKeyRange | undefined;
+          const lower = range?.lower as [string, string] | undefined;
+          // Count initial pending scan (not markSynced rewrites) separately
+          if (this.name === 'by-user-status' && lower?.[1] === 'pending') {
+            if (syncOutboxScannedRows === 0) {
+              syncOutboxScannedRows += (req.result as unknown[]).length;
+            }
+          }
+        });
+      }
+      return req;
+    });
+    const getSpy = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['get']>
+    ) {
+      const req = origStoreGet.apply(this, args);
+      if (this.name === 'outbox' && this.transaction.mode === 'readonly') {
+        syncOutboxScannedRows += 1;
+      }
+      return req;
+    });
+
+    const sentOrder: string[] = [];
+    const rewrittenParents: (string | undefined)[] = [];
+    try {
+      const results = await syncOutbox(userA, async (entry) => {
+        sentOrder.push(entry.recordId!);
+        rewrittenParents.push(entry.payload.parentId as string | undefined);
+        return {
+          serverId: `cloud-${entry.recordId}`,
+          revision: String(sentOrder.length),
+          updatedAt: 20000 + sentOrder.length,
+        };
+      });
+
+      expect(results).toHaveLength(25);
+      expect(results.every((item) => item.status === 'synced')).toBe(true);
+      expect(sentOrder).toEqual(Array.from({ length: 25 }, (_, i) => `chain-rec-${i}`));
+      expect(rewrittenParents[0]).toBeUndefined();
+      expect(rewrittenParents[1]).toBe('cloud-chain-rec-0');
+      expect(rewrittenParents[24]).toBe('cloud-chain-rec-23');
+      expect(byUserCreatedGetAllCalls).toBe(0);
+      expect(syncOutboxScannedRows).toBeLessThan(100);
+    } finally {
+      getAllSpy.mockRestore();
+      getSpy.mockRestore();
+    }
+  });
+
+  it('prunes synced outbox rows older than retention window and enforces maxRetained without touching active rows', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction('outbox', 'readwrite');
+    const store = tx.objectStore('outbox');
+    const now = 10_000_000;
+    // 15 old synced rows (older than 5 min)
+    for (let i = 0; i < 15; i += 1) {
+      store.put({
+        userId: userA,
+        localId: `old-synced-${i}`,
+        operation: 'transaction.create',
+        payload: {},
+        clientMutationId: `old-mut-${i}`,
+        createdAt: now - 10 * 60 * 1000 + i,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    // 12 recent synced rows (within 5 min)
+    for (let i = 0; i < 12; i += 1) {
+      store.put({
+        userId: userA,
+        localId: `recent-synced-${String(i).padStart(2, '0')}`,
+        operation: 'transaction.create',
+        payload: {},
+        clientMutationId: `recent-mut-${i}`,
+        createdAt: now - 60 * 1000 + i,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    // Active rows that must never be pruned
+    store.put({
+      userId: userA,
+      localId: 'old-pending',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'old-pending-mut',
+      createdAt: now - 20 * 60 * 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'pending',
+    } satisfies OutboxEntry);
+    // Other user's old synced row must never be pruned
+    store.put({
+      userId: userB,
+      localId: 'userb-old-synced',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'userb-old-mut',
+      createdAt: now - 20 * 60 * 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'synced',
+    } satisfies OutboxEntry);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    const deleted = await repository.pruneSyncedOutbox(userA, {
+      olderThanMs: 5 * 60 * 1000,
+      maxRetained: 5,
+      now,
+    });
+    expect(deleted).toBe(22); // 15 old + 7 excess recent
+
+    const remainingA = await repository.listOutbox(userA);
+    expect(remainingA.filter((e) => e.status === 'pending').map((e) => e.localId)).toEqual([
+      'old-pending',
+    ]);
+    expect(remainingA.filter((e) => e.status === 'synced').map((e) => e.localId)).toEqual([
+      'recent-synced-07',
+      'recent-synced-08',
+      'recent-synced-09',
+      'recent-synced-10',
+      'recent-synced-11',
+    ]);
+    expect((await repository.listOutbox(userB)).map((e) => e.localId)).toEqual([
+      'userb-old-synced',
+    ]);
+  });
+
   it('derives LocalSyncStatus from outbox entries without duplicating outbox scans', async () => {
     const userId = 'user-status-summary';
     await repository.commitLocalWrite(

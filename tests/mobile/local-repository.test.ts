@@ -2054,6 +2054,433 @@ describe('local financial repository', () => {
     expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
   });
 
+  it('uses outbox_user_status_created in listActiveOutbox and skips synced rows', async () => {
+    const userId = 'user-active-outbox-index';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      const insert = (localId: string, status: string, createdAt: number, owner = userId) => {
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', ?)`,
+          localId,
+          owner,
+          'transaction.create',
+          '{}',
+          `mut-${localId}`,
+          createdAt,
+          createdAt,
+          status,
+        );
+      };
+      insert('synced-old', 'synced', 10);
+      insert('pending-b', 'pending', 200);
+      insert('failed-a', 'failed', 100);
+      insert('pending-a', 'pending', 200);
+      insert('syncing-a', 'syncing', 150);
+      insert('conflict-a', 'conflict', 50);
+      insert('other-user-pending', 'pending', 1, 'other-user');
+    });
+
+    const plan = db.getAllSync<{ detail: string }>(
+      `EXPLAIN QUERY PLAN
+       SELECT * FROM outbox
+       WHERE userId = ? AND status IN ('pending', 'syncing', 'failed', 'conflict')
+       ORDER BY createdAt, localId`,
+      userId,
+    );
+    expect(plan.some((row) => row.detail.includes('outbox_user_status_created'))).toBe(true);
+
+    const active = await repo.listActiveOutbox(userId);
+    expect(active.map((entry) => [entry.localId, entry.status])).toEqual([
+      ['conflict-a', 'conflict'],
+      ['failed-a', 'failed'],
+      ['syncing-a', 'syncing'],
+      ['pending-a', 'pending'],
+      ['pending-b', 'pending'],
+    ]);
+  });
+
+  it('syncs a 25-item reverse dependency chain with 5,000 synced rows in one pass with O(batch) scans', async () => {
+    const userId = 'user-reverse-chain-5k';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      for (let i = 0; i < 5000; i += 1) {
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+          `m-hist-${String(i).padStart(5, '0')}`,
+          userId,
+          'transaction.create',
+          '{}',
+          `m-hist-mut-${i}`,
+          i + 1,
+          i + 1,
+        );
+      }
+      for (let idx = 24; idx >= 0; idx -= 1) {
+        const recordId = `m-chain-rec-${idx}`;
+        const localId = `m-chain-outbox-${String(24 - idx).padStart(2, '0')}`;
+        const createdAt = 10000 + (24 - idx);
+        db.runSync(
+          `INSERT INTO accounts (userId, id, cloudId, payload) VALUES (?, ?, NULL, ?)`,
+          userId,
+          recordId,
+          JSON.stringify({ id: recordId, name: `Account ${idx}` }),
+        );
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending')`,
+          localId,
+          userId,
+          'account.create',
+          JSON.stringify({
+            name: `Account ${idx}`,
+            parentId: idx > 0 ? `m-chain-rec-${idx - 1}` : undefined,
+          }),
+          `m-chain-mut-${idx}`,
+          'account',
+          recordId,
+          createdAt,
+          createdAt,
+          JSON.stringify(idx > 0 ? [`account:m-chain-rec-${idx - 1}`] : []),
+        );
+      }
+    });
+
+    let syncOutboxScannedRows = 0;
+    const origGetAllSync = db.getAllSync.bind(db);
+    const origGetFirstSync = db.getFirstSync.bind(db);
+    const getAllSpy = vi.spyOn(db, 'getAllSync').mockImplementation((source, ...params) => {
+      const rows = origGetAllSync(source, ...params);
+      if (
+        /FROM\s+outbox/i.test(source) &&
+        !/SELECT\s+localId,\s+payload,\s+dependencies/i.test(source)
+      ) {
+        syncOutboxScannedRows += rows.length;
+      }
+      return rows;
+    });
+    const getFirstSpy = vi.spyOn(db, 'getFirstSync').mockImplementation((source, ...params) => {
+      const row = origGetFirstSync(source, ...params);
+      if (/FROM\s+outbox/i.test(source)) {
+        syncOutboxScannedRows += row ? 1 : 0;
+      }
+      return row;
+    });
+
+    const sentOrder: string[] = [];
+    const rewrittenParents: (string | undefined)[] = [];
+    try {
+      const active = await repo.listActiveOutbox(userId);
+      const results = await syncOutbox(userId, active, async (entry) => {
+        sentOrder.push(entry.recordId!);
+        const parsed = deserializeLocalValue<{ parentId?: string }>(entry.payload);
+        rewrittenParents.push(parsed.parentId);
+        return {
+          serverId: `cloud-${entry.recordId}`,
+          revision: String(sentOrder.length),
+          updatedAt: 20000 + sentOrder.length,
+        };
+      });
+
+      expect(results).toHaveLength(25);
+      expect(results.every((item) => item.status === 'synced')).toBe(true);
+      expect(sentOrder).toEqual(Array.from({ length: 25 }, (_, i) => `m-chain-rec-${i}`));
+      expect(rewrittenParents[0]).toBeUndefined();
+      expect(rewrittenParents[1]).toBe('cloud-m-chain-rec-0');
+      expect(rewrittenParents[24]).toBe('cloud-m-chain-rec-23');
+      expect(syncOutboxScannedRows).toBeLessThan(100);
+    } finally {
+      getAllSpy.mockRestore();
+      getFirstSpy.mockRestore();
+    }
+  });
+
+  it('prunes old synced outbox rows while preserving notification.markAllRead echo and clientMutationId dedup', async () => {
+    const userId = 'user-prune-echo';
+    const now = Date.now();
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      for (let i = 0; i < 20; i += 1) {
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+          `old-synced-${i}`,
+          userId,
+          'transaction.create',
+          '{}',
+          `old-mut-${i}`,
+          now - 10 * 60 * 1000 + i,
+          now - 10 * 60 * 1000 + i,
+        );
+      }
+      // Recent bulk-read synced entry within retention window
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'recent-bulk-read',
+        userId,
+        'notification.markAllRead',
+        '{}',
+        'bulk-read-mut-1',
+        now - 1000,
+        now - 1000,
+      );
+      // Separate pending notification write on notif-1 so bulkReadEcho keeps local state
+      db.runSync(
+        `INSERT INTO notifications (userId, id, createdAt, payload)
+         VALUES (?, ?, ?, ?)`,
+        userId,
+        'notif-1',
+        now,
+        JSON.stringify({ id: 'notif-1', _id: 'notif-1', readAt: null, title: 'Local' }),
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'pending')`,
+        'pending-notif-1',
+        userId,
+        'notification.markRead',
+        '{}',
+        'notif-mut-1',
+        'notification',
+        'notif-1',
+        now - 500,
+        now - 500,
+      );
+    });
+
+    // Post-flush prune deletes old synced rows while keeping recent bulk-read row
+    const deleted = await repo.pruneSyncedOutbox(userId, {
+      olderThanMs: 5 * 60 * 1000,
+      maxRetained: 10,
+      now,
+    });
+    expect(deleted).toBe(20);
+
+    // Recent bulk-read echo is still detected by applyCloudChanges
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'notification',
+          documentId: 'notif-1',
+          revision: '10',
+          updatedAt: now + 100,
+          clientMutationId: 'bulk-read-mut-1',
+          document: { _id: 'notif-1', readAt: now + 100, title: 'Echo' },
+        },
+      ],
+      'rev:10',
+    );
+    const notif = await repo.getLocalRecord(userId, 'notification', 'notif-1');
+    expect(notif?.title).toBe('Local');
+
+    // Recent clientMutationId deduplication still prevents duplicate enqueue
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-dup', name: 'Duplicate' },
+      createOutboxEntry('account.create', { name: 'Duplicate' }, 'bulk-read-mut-1'),
+    );
+    expect(await repo.getLocalRecord(userId, 'account', 'acc-dup')).toBeNull();
+  });
+
+  it('preserves durable receipts so replaying an acknowledged clientMutationId after pruning does not reapply the mutation', async () => {
+    const userId = 'user-prune-receipts';
+    const otherUserId = 'user-prune-receipts-other';
+    const createdNow = Date.now();
+    const pruneNow = createdNow + 10 * 60 * 1000;
+    const expiredMutationId = 'stable-expired-mut-1';
+    const excessMutationId = 'stable-excess-mut-1';
+    const prunedBulkReadId = 'stable-pruned-bulk-read-1';
+
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-original', name: 'Original Checking' },
+      createOutboxEntry('account.create', { name: 'Original Checking' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-original',
+      }),
+    );
+    const [firstEntry] = await repo.listOutbox(userId);
+    await repo.markSynced(userId, firstEntry!.localId, 'account', 'acc-original', {
+      serverId: 'cloud-acc-1',
+      revision: '1',
+      updatedAt: createdNow,
+    });
+
+    // Also seed a recent synced mutation that will be pruned by maxRetained,
+    // plus an old synced notification.markAllRead mutation and a newer retained synced row.
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'pruned-bulk-read-row',
+        userId,
+        'notification.markAllRead',
+        '{}',
+        prunedBulkReadId,
+        'notification',
+        'notif-all',
+        createdNow,
+        createdNow,
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'excess-synced-row',
+        userId,
+        'account.create',
+        '{}',
+        excessMutationId,
+        'account',
+        'acc-excess',
+        pruneNow - 2000,
+        pruneNow - 2000,
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'retained-newest-row',
+        userId,
+        'transaction.create',
+        '{}',
+        'retained-newest-mut',
+        'transaction',
+        'tx-newest',
+        pruneNow - 1000,
+        pruneNow - 1000,
+      );
+      db.runSync(
+        `INSERT INTO notifications (userId, id, createdAt, payload)
+         VALUES (?, ?, ?, ?)`,
+        userId,
+        'notif-pruned-echo',
+        pruneNow,
+        JSON.stringify({
+          id: 'notif-pruned-echo',
+          _id: 'notif-pruned-echo',
+          readAt: null,
+          title: 'Local Unread',
+        }),
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'pending')`,
+        'pending-notif-pruned-echo',
+        userId,
+        'notification.markRead',
+        '{}',
+        'notif-pruned-echo-mut',
+        'notification',
+        'notif-pruned-echo',
+        pruneNow - 500,
+        pruneNow - 500,
+      );
+    });
+
+    const deleted = await repo.pruneSyncedOutbox(userId, {
+      olderThanMs: 5 * 60 * 1000,
+      maxRetained: 1,
+      now: pruneNow,
+    });
+    expect(deleted).toBe(3);
+    expect(
+      (await repo.listOutbox(userId)).filter((e) => e.status === 'synced').map((e) => e.localId),
+    ).toEqual(['retained-newest-row']);
+
+    // Replaying an expired-and-pruned stable clientMutationId must NOT overwrite or enqueue
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-original', name: 'Replayed Overwrite' },
+      createOutboxEntry('account.create', { name: 'Replayed Overwrite' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-original',
+      }),
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-replay-new', name: 'Should Not Exist' },
+      createOutboxEntry('account.create', { name: 'Should Not Exist' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-replay-new',
+      }),
+    );
+    // Replaying an excess-pruned stable clientMutationId must also be ignored
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-excess-replay', name: 'Should Not Exist Either' },
+      createOutboxEntry('account.create', { name: 'Should Not Exist Either' }, excessMutationId, {
+        entityType: 'account',
+        recordId: 'acc-excess-replay',
+      }),
+    );
+
+    expect((await repo.getLocalRecord(userId, 'account', 'acc-original'))?.name).toBe(
+      'Original Checking',
+    );
+    expect(await repo.getLocalRecord(userId, 'account', 'acc-replay-new')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'account', 'acc-excess-replay')).toBeNull();
+    expect(
+      (await repo.listActiveOutbox(userId)).filter(
+        (e) => e.clientMutationId === expiredMutationId || e.clientMutationId === excessMutationId,
+      ),
+    ).toHaveLength(0);
+
+    // Delayed cloud echo for a pruned notification.markAllRead still preserves separately dirty local state
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'notification',
+          documentId: 'notif-pruned-echo',
+          revision: '11',
+          updatedAt: pruneNow + 100,
+          clientMutationId: prunedBulkReadId,
+          document: { _id: 'notif-pruned-echo', readAt: pruneNow + 100, title: 'Cloud Echo' },
+        },
+      ],
+      'rev:11',
+    );
+    expect((await repo.getLocalRecord(userId, 'notification', 'notif-pruned-echo'))?.title).toBe(
+      'Local Unread',
+    );
+
+    // Durable receipts remain strictly scoped per userId
+    await repo.applyLocalMutationAndEnqueue(
+      otherUserId,
+      'account',
+      { id: 'acc-other-user', name: 'Other User Account' },
+      createOutboxEntry('account.create', { name: 'Other User Account' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-other-user',
+      }),
+    );
+    expect((await repo.getLocalRecord(otherUserId, 'account', 'acc-other-user'))?.name).toBe(
+      'Other User Account',
+    );
+  });
+
   it('emits syncStatus from recoverInterruptedSync only when syncing rows transition to pending', async () => {
     const userId = 'user-mobile-recover-guard';
     let notifications = 0;
