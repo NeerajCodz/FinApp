@@ -205,7 +205,9 @@ export function SplitExpenseForm({ fixedGroupId }: { fixedGroupId?: string }) {
     <GroupExpenseFormScreen
       signedIn={Boolean(userId)}
       loading={Boolean(userId) && data.loading}
-      dataError={data.error?.message}
+      dataError={
+        data.error ? describeSyncError(data.error, 'Could not load this group.') : undefined
+      }
       onRetry={data.retry}
       fixedGroupId={fixedGroupId}
       groups={data.groups
