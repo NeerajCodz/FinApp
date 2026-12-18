@@ -11,7 +11,12 @@ import {
   ChevronRight,
   Wallet,
 } from 'lucide-react';
-import { Button, CustomSelect } from '@finapp/ui/web';
+import {
+  Button,
+  CustomSelect,
+  InteractiveTableRow,
+  InteractiveTableRowAction,
+} from '@finapp/ui/web';
 import { CurrencyInput } from './CurrencyInput';
 import { formatMinor } from '../money';
 import { nextOccurrence, type Recurrence } from '@convex/recurring/domain';
@@ -386,44 +391,47 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>#</th>
-                  <th>Merchant / Title</th>
-                  <th>Category</th>
-                  <th>Account</th>
-                  <th>Frequency</th>
-                  <th>Next due</th>
-                  <th style={{ textAlign: 'right' }}>Amount</th>
-                  <th>Status</th>
-                  <th />
+                  <th scope="col">#</th>
+                  <th scope="col">Merchant / Title</th>
+                  <th scope="col">Category</th>
+                  <th scope="col">Account</th>
+                  <th scope="col">Frequency</th>
+                  <th scope="col">Next due</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>
+                    Amount
+                  </th>
+                  <th scope="col">Status</th>
+                  <th scope="col">
+                    <span className="finapp-sr-only">Details</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {displayed.map((r, index) => {
                   const at = upcoming(r, now, 1)[0] ?? r.nextOccurrence;
+                  const title = r.name || 'Recurring reminder';
                   return (
-                    <tr
-                      key={r.id}
-                      tabIndex={0}
-                      onClick={() => p.onOpen(r.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') p.onOpen(r.id);
-                      }}
-                    >
+                    <InteractiveTableRow key={r.id} onActivate={() => p.onOpen(r.id)}>
                       <td>{index + 1}</td>
                       <td>
-                        <div className={styles.identity}>
-                          <span className={styles.tile} style={{ width: 36, height: 36 }}>
-                            <Repeat2 size={19} />
+                        <InteractiveTableRowAction
+                          aria-label={`Open ${title}`}
+                          onClick={() => p.onOpen(r.id)}
+                        >
+                          <span className={styles.identity}>
+                            <span className={styles.tile} style={{ width: 36, height: 36 }}>
+                              <Repeat2 size={19} aria-hidden="true" />
+                            </span>
+                            <span>
+                              <strong>{title}</strong>
+                              <small>
+                                {r.template?.type === 'income'
+                                  ? 'Recurring income'
+                                  : 'Recurring expense'}
+                              </small>
+                            </span>
                           </span>
-                          <span>
-                            <strong>{r.name || 'Recurring reminder'}</strong>
-                            <small>
-                              {r.template?.type === 'income'
-                                ? 'Recurring income'
-                                : 'Recurring expense'}
-                            </small>
-                          </span>
-                        </div>
+                        </InteractiveTableRowAction>
                       </td>
                       <td>Unassigned</td>
                       <td>
@@ -469,9 +477,9 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
                         </button>
                       </td>
                       <td>
-                        <ChevronRight size={17} />
+                        <ChevronRight size={17} aria-hidden="true" />
                       </td>
-                    </tr>
+                    </InteractiveTableRow>
                   );
                 })}
               </tbody>
