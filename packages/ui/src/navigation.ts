@@ -21,6 +21,7 @@ export interface FinanceDestination {
     | 'goals'
     | 'categories'
     | 'people'
+    | 'groups'
     | 'recurring'
     | 'analytics'
     | 'trash'
@@ -80,7 +81,15 @@ export const financeDestinations = {
   people: {
     id: 'people',
     label: 'People',
+    description: 'Friends, chats and requests',
     href: '/network',
+    icon: 'users',
+  },
+  groups: {
+    id: 'groups',
+    label: 'Groups',
+    description: 'Shared expenses and balances',
+    href: '/groups',
     icon: 'users',
   },
   recurring: {
@@ -146,6 +155,8 @@ export const profileWorkspaceItems = [
   financeDestinations.goals,
   financeDestinations.recurring,
   financeDestinations.lists,
+  financeDestinations.people,
+  financeDestinations.groups,
   financeDestinations.analytics,
   financeDestinations.trash,
 ] as const;
