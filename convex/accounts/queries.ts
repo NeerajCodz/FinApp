@@ -2,7 +2,11 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
 import { getOptionalUser, requireIdentity } from '../shared/auth';
-import { resolveAccountBalanceMinor } from './balance';
+import {
+  createInlineReconciliationBudget,
+  hasTrustedAccountBalance,
+  resolveAccountBalanceMinor,
+} from './balance';
 
 export type AccountSummary = {
   id: string;
@@ -85,21 +89,26 @@ export const list = query({
         q.eq('ownerId', user._id).eq('archivedAt', undefined),
       )
       .collect();
-    const summaries = await Promise.all(
-      accounts.map(async (account) => ({
+    const budget = createInlineReconciliationBudget();
+    const summaries: AccountSummary[] = [];
+    for (const account of accounts) {
+      const balanceMinor = hasTrustedAccountBalance(account)
+        ? account.balanceMinor
+        : await resolveAccountBalanceMinor(ctx, account, budget);
+      summaries.push({
         id: account._id,
         name: account.name,
         type: account.type,
         currency: account.currency,
         customType: account.customType,
-        balanceMinor: await resolveAccountBalanceMinor(ctx, account),
+        balanceMinor,
         icon: account.icon,
         color: account.color,
         isIncludedInTotal: account.isIncludedInTotal,
         createdAt: account.createdAt,
         archivedAt: account.archivedAt,
-      })),
-    );
+      });
+    }
     return visibleAccounts(summaries);
   },
 });

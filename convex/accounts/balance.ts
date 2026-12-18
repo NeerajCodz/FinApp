@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { internal } from '../_generated/api';
 
 export type BalanceAffectingTransaction = {
   ownerId?: Id<'users'>;
@@ -14,10 +15,119 @@ export type BalanceAffectingTransaction = {
 
 export const ACCOUNT_BALANCE_VERSION = 1;
 
+/**
+ * Maximum number of posted transactions scanned inline during a single-request legacy balance
+ * reconciliation. Legacy accounts exceeding this bound avoid unbounded `.collect()` scans:
+ * reads fall back to the stored balance until migrated, and writes schedule bounded background
+ * reconciliation via `internal.migrations.reconcileAccountBalance`.
+ */
+export const INLINE_RECONCILIATION_TX_LIMIT = 500;
+
+/**
+ * Shared transaction-read budget across all unreconciled legacy accounts in a multi-account
+ * query (`accounts.queries.list` or `sync.queries.bootstrapSection('accounts')`).
+ */
+export const QUERY_INLINE_RECONCILIATION_BUDGET = 2_000;
+
+export type InlineReconciliationBudget = {
+  remaining: number;
+};
+
+export function createInlineReconciliationBudget(
+  limit = QUERY_INLINE_RECONCILIATION_BUDGET,
+): InlineReconciliationBudget {
+  return { remaining: Math.max(0, Math.floor(limit)) };
+}
+
+export type BoundedBalanceResult =
+  { complete: true; balanceMinor: bigint; scanned: number } | { complete: false; scanned: number };
+
 export function hasTrustedAccountBalance(
   account: Pick<Doc<'accounts'>, 'balanceMinor' | 'balanceVersion'>,
 ): account is Pick<Doc<'accounts'>, 'balanceMinor' | 'balanceVersion'> & { balanceMinor: bigint } {
   return account.balanceMinor !== undefined && account.balanceVersion === ACCOUNT_BALANCE_VERSION;
+}
+
+export function sourceTransactionDelta(
+  transaction: Pick<
+    Doc<'transactions'>,
+    'ownerId' | 'status' | 'deletedAt' | 'type' | 'amountMinor' | 'accountAmountMinor'
+  >,
+  ownerId: Id<'users'>,
+): bigint {
+  if (
+    transaction.ownerId !== ownerId ||
+    transaction.status !== 'posted' ||
+    transaction.deletedAt !== undefined
+  ) {
+    return 0n;
+  }
+  const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
+  return outgoing
+    ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
+    : transaction.amountMinor;
+}
+
+export function incomingTransferDelta(
+  transaction: Pick<
+    Doc<'transactions'>,
+    'ownerId' | 'status' | 'deletedAt' | 'type' | 'amountMinor'
+  >,
+  ownerId: Id<'users'>,
+): bigint {
+  if (
+    transaction.ownerId !== ownerId ||
+    transaction.status !== 'posted' ||
+    transaction.deletedAt !== undefined ||
+    transaction.type !== 'transfer'
+  ) {
+    return 0n;
+  }
+  return transaction.amountMinor;
+}
+
+export async function tryComputeAccountBalanceMinorBounded(
+  ctx: Pick<QueryCtx, 'db'>,
+  account: Pick<Doc<'accounts'>, '_id' | 'ownerId' | 'openingBalanceMinor'>,
+  maxTransactions = INLINE_RECONCILIATION_TX_LIMIT,
+): Promise<BoundedBalanceResult> {
+  const budget = Math.max(0, Math.floor(maxTransactions));
+  const sourceTransactions = await ctx.db
+    .query('transactions')
+    .withIndex('by_owner_account_deletedAt_status_occurredAt', (q) =>
+      q
+        .eq('ownerId', account.ownerId)
+        .eq('accountId', account._id)
+        .eq('deletedAt', undefined)
+        .eq('status', 'posted'),
+    )
+    .take(budget + 1);
+  if (sourceTransactions.length > budget) {
+    return { complete: false, scanned: sourceTransactions.length };
+  }
+  const remaining = budget - sourceTransactions.length;
+  const transferTransactions = await ctx.db
+    .query('transactions')
+    .withIndex('by_owner_transferAccountId_deletedAt_status_occurredAt', (q) =>
+      q
+        .eq('ownerId', account.ownerId)
+        .eq('transferAccountId', String(account._id))
+        .eq('deletedAt', undefined)
+        .eq('status', 'posted'),
+    )
+    .take(remaining + 1);
+  const scanned = sourceTransactions.length + transferTransactions.length;
+  if (transferTransactions.length > remaining) {
+    return { complete: false, scanned };
+  }
+  let balance = account.openingBalanceMinor;
+  for (const transaction of sourceTransactions) {
+    balance += sourceTransactionDelta(transaction, account.ownerId);
+  }
+  for (const transaction of transferTransactions) {
+    balance += incomingTransferDelta(transaction, account.ownerId);
+  }
+  return { complete: true, balanceMinor: balance, scanned };
 }
 
 export async function resolveAccountBalanceMinor(
@@ -26,10 +136,22 @@ export async function resolveAccountBalanceMinor(
     Doc<'accounts'>,
     '_id' | 'ownerId' | 'openingBalanceMinor' | 'balanceMinor' | 'balanceVersion'
   >,
+  budget?: InlineReconciliationBudget,
 ): Promise<bigint> {
-  return hasTrustedAccountBalance(account)
-    ? account.balanceMinor
-    : computeAccountBalanceMinor(ctx, account);
+  if (hasTrustedAccountBalance(account)) return account.balanceMinor;
+  const effectiveBudget = budget
+    ? Math.min(INLINE_RECONCILIATION_TX_LIMIT, Math.max(0, budget.remaining))
+    : INLINE_RECONCILIATION_TX_LIMIT;
+  if (budget && budget.remaining <= 0) {
+    return account.balanceMinor ?? account.openingBalanceMinor;
+  }
+  const result = await tryComputeAccountBalanceMinorBounded(ctx, account, effectiveBudget);
+  if (budget) {
+    budget.remaining = Math.max(0, budget.remaining - result.scanned);
+  }
+  return result.complete
+    ? result.balanceMinor
+    : (account.balanceMinor ?? account.openingBalanceMinor);
 }
 
 function addDelta(
@@ -79,8 +201,10 @@ export function accumulateTransactionBalanceDelta(
  * for each account with a non-zero delta.
  * Must be called after the transaction write has been persisted in `ctx.db`: when an
  * existing account has not yet been reconciled (`balanceMinor === undefined` or
- * `balanceVersion !== ACCOUNT_BALANCE_VERSION`), it lazily reconciles the full balance from
- * `computeAccountBalanceMinor` so neither unset nor stale legacy balances omit posted history.
+ * `balanceVersion !== ACCOUNT_BALANCE_VERSION`), it attempts a bounded inline reconciliation
+ * via `tryComputeAccountBalanceMinorBounded`. If the legacy account exceeds the inline scan
+ * limit, it bumps `balanceReconcileGeneration` and schedules bounded paged reconciliation via
+ * `internal.migrations.reconcileAccountBalance` so the write never performs an unbounded scan.
  * Deliberately avoids touching `updatedAt` or emitting `accounts` syncChanges so
  * transaction-only writes do not trigger offline account edit conflicts.
  */
@@ -92,14 +216,35 @@ export async function applyAccountBalanceDeltas(
     if (delta === 0n) continue;
     const account = await ctx.db.get(accountId);
     if (!account) continue;
-    const balanceMinor = hasTrustedAccountBalance(account)
-      ? account.balanceMinor + delta
-      : await computeAccountBalanceMinor(ctx, account);
+    if (hasTrustedAccountBalance(account)) {
+      await ctx.db.patch(accountId, {
+        balanceMinor: account.balanceMinor + delta,
+      });
+      continue;
+    }
+    const bounded = await tryComputeAccountBalanceMinorBounded(ctx, account);
+    if (bounded.complete) {
+      await ctx.db.patch(accountId, {
+        balanceMinor: bounded.balanceMinor,
+        balanceVersion: ACCOUNT_BALANCE_VERSION,
+        ...(account.balanceReconcileGeneration !== undefined
+          ? { balanceReconcileGeneration: undefined }
+          : {}),
+      });
+      continue;
+    }
+    const nextGeneration = (account.balanceReconcileGeneration ?? 0) + 1;
     await ctx.db.patch(accountId, {
-      balanceMinor,
-      ...(account.balanceVersion !== ACCOUNT_BALANCE_VERSION
-        ? { balanceVersion: ACCOUNT_BALANCE_VERSION }
-        : {}),
+      ...(account.balanceMinor !== undefined ? { balanceMinor: account.balanceMinor + delta } : {}),
+      balanceReconcileGeneration: nextGeneration,
+    });
+    await ctx.scheduler.runAfter(0, internal.migrations.reconcileAccountBalance, {
+      accountId,
+      phase: 'source',
+      cursor: null,
+      runningBalanceMinor: account.openingBalanceMinor,
+      generation: nextGeneration,
+      attempt: 0,
     });
   }
 }
@@ -114,6 +259,11 @@ export async function applyTransactionBalanceDelta(
   await applyAccountBalanceDeltas(ctx, deltas);
 }
 
+/**
+ * Full ground-truth balance computation across all posted non-deleted transactions.
+ * Retained for parity verification in tests; production reads, writes, and migrations use
+ * bounded helpers (`tryComputeAccountBalanceMinorBounded` and paged `backfillAccountBalances`).
+ */
 export async function computeAccountBalanceMinor(
   ctx: Pick<QueryCtx, 'db'>,
   account: Pick<Doc<'accounts'>, '_id' | 'ownerId' | 'openingBalanceMinor'>,
@@ -121,39 +271,31 @@ export async function computeAccountBalanceMinor(
   const [sourceTransactions, transferTransactions] = await Promise.all([
     ctx.db
       .query('transactions')
-      .withIndex('by_account_deletedAt_groupId', (q) =>
-        q.eq('accountId', account._id).eq('deletedAt', undefined),
+      .withIndex('by_owner_account_deletedAt_status_occurredAt', (q) =>
+        q
+          .eq('ownerId', account.ownerId)
+          .eq('accountId', account._id)
+          .eq('deletedAt', undefined)
+          .eq('status', 'posted'),
       )
       .collect(),
     ctx.db
       .query('transactions')
-      .withIndex('by_transferAccountId_deletedAt_groupId', (q) =>
-        q.eq('transferAccountId', String(account._id)).eq('deletedAt', undefined),
+      .withIndex('by_owner_transferAccountId_deletedAt_status_occurredAt', (q) =>
+        q
+          .eq('ownerId', account.ownerId)
+          .eq('transferAccountId', String(account._id))
+          .eq('deletedAt', undefined)
+          .eq('status', 'posted'),
       )
       .collect(),
   ]);
   let balance = account.openingBalanceMinor;
   for (const transaction of sourceTransactions) {
-    if (
-      transaction.ownerId !== account.ownerId ||
-      transaction.status !== 'posted' ||
-      transaction.deletedAt !== undefined
-    )
-      continue;
-    const outgoing = transaction.type === 'expense' || transaction.type === 'transfer';
-    balance += outgoing
-      ? -(transaction.accountAmountMinor ?? transaction.amountMinor)
-      : transaction.amountMinor;
+    balance += sourceTransactionDelta(transaction, account.ownerId);
   }
   for (const transaction of transferTransactions) {
-    if (
-      transaction.ownerId !== account.ownerId ||
-      transaction.status !== 'posted' ||
-      transaction.deletedAt !== undefined ||
-      transaction.type !== 'transfer'
-    )
-      continue;
-    balance += transaction.amountMinor;
+    balance += incomingTransferDelta(transaction, account.ownerId);
   }
   return balance;
 }

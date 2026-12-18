@@ -4,7 +4,11 @@ import type { Id } from '../_generated/dataModel';
 import { query } from '../_generated/server';
 import { getOptionalUser } from '../shared/auth';
 import { avatarUrlForUser } from '../avatars/helpers';
-import { resolveAccountBalanceMinor } from '../accounts/balance';
+import {
+  createInlineReconciliationBudget,
+  hasTrustedAccountBalance,
+  resolveAccountBalanceMinor,
+} from '../accounts/balance';
 
 const MAX_PAGE_SIZE = 100;
 const sectionValidator = v.union(
@@ -74,12 +78,17 @@ export const bootstrapSection = query({
           ),
         )
       ).flat();
-      const accountPage = await Promise.all(
-        page.page.map(async (account) => ({
+      const budget = createInlineReconciliationBudget();
+      const accountPage = [];
+      for (const account of page.page) {
+        const balanceMinor = hasTrustedAccountBalance(account)
+          ? account.balanceMinor
+          : await resolveAccountBalanceMinor(ctx, account, budget);
+        accountPage.push({
           ...account,
-          balanceMinor: await resolveAccountBalanceMinor(ctx, account),
-        })),
-      );
+          balanceMinor,
+        });
+      }
       return { section, ...page, page: accountPage, related: accountMembers };
     }
     if (section === 'categories') {

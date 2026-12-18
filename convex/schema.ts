@@ -156,6 +156,8 @@ export default defineSchema({
     balanceMinor: v.optional(v.int64()),
     /** Version of the reconciled materialized balanceMinor; unset on unreconciled legacy accounts. */
     balanceVersion: v.optional(v.number()),
+    /** Bumped when a write touches a large unreconciled account so in-flight paged reconciliation restarts safely. */
+    balanceReconcileGeneration: v.optional(v.number()),
     icon: optionalText,
     color: optionalText,
     isIncludedInTotal: v.boolean(),
