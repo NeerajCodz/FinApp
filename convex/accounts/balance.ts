@@ -14,11 +14,13 @@ export type BalanceAffectingTransaction = {
 };
 
 export const ACCOUNT_BALANCE_VERSION = 1;
+export const ACCOUNT_BALANCE_MIGRATION_REQUIRED = 'ACCOUNT_BALANCE_MIGRATION_REQUIRED';
 
 /**
  * Maximum number of posted transactions scanned inline during a single-request legacy balance
  * reconciliation. Legacy accounts exceeding this bound avoid unbounded `.collect()` scans:
- * reads fall back to the stored balance until migrated, and writes schedule bounded background
+ * read-only queries fail closed with `ACCOUNT_BALANCE_MIGRATION_REQUIRED` until migrated
+ * (never silently serving stale or opening balances), and writes schedule bounded background
  * reconciliation via `internal.migrations.reconcileAccountBalance`.
  */
 export const INLINE_RECONCILIATION_TX_LIMIT = 500;
@@ -139,19 +141,20 @@ export async function resolveAccountBalanceMinor(
   budget?: InlineReconciliationBudget,
 ): Promise<bigint> {
   if (hasTrustedAccountBalance(account)) return account.balanceMinor;
+  if (budget && budget.remaining <= 0) {
+    throw new Error(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+  }
   const effectiveBudget = budget
     ? Math.min(INLINE_RECONCILIATION_TX_LIMIT, Math.max(0, budget.remaining))
     : INLINE_RECONCILIATION_TX_LIMIT;
-  if (budget && budget.remaining <= 0) {
-    return account.balanceMinor ?? account.openingBalanceMinor;
-  }
   const result = await tryComputeAccountBalanceMinorBounded(ctx, account, effectiveBudget);
   if (budget) {
     budget.remaining = Math.max(0, budget.remaining - result.scanned);
   }
-  return result.complete
-    ? result.balanceMinor
-    : (account.balanceMinor ?? account.openingBalanceMinor);
+  if (!result.complete) {
+    throw new Error(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+  }
+  return result.balanceMinor;
 }
 
 function addDelta(

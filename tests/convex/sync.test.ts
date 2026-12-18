@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import {
+  ACCOUNT_BALANCE_MIGRATION_REQUIRED,
   ACCOUNT_BALANCE_VERSION,
   INLINE_RECONCILIATION_TX_LIMIT,
+  QUERY_INLINE_RECONCILIATION_BUDGET,
   computeAccountBalanceMinor,
 } from '../../convex/accounts/balance';
 import { BACKFILL_TX_PAGE_SIZE, backfillAccountBalances } from '../../convex/migrations';
@@ -2150,37 +2152,129 @@ describe('authenticated local-first sync contract', () => {
       }
     )._handler;
 
-    // 1. First-access reads on large legacy account stay strictly bounded (0 .collect() on transactions)
-    const preList = await measure((c) => listHandler(c, {}));
+    const measureError = async (runHandler: (ctx: unknown) => Promise<unknown>) => {
+      const readsByTable = new Map<string, number>();
+      const collectsByTable = new Map<string, number>();
+      let paginateCalls = 0;
+      const bump = (map: Map<string, number>, key: string, delta: number) => {
+        map.set(key, (map.get(key) ?? 0) + delta);
+      };
+
+      const error = await t.run(async (ctx) => {
+        const wrapQuery = (table: string, q: unknown): unknown =>
+          new Proxy(q as object, {
+            get(target, prop, receiver) {
+              const value = Reflect.get(target, prop, receiver);
+              if (typeof value !== 'function') return value;
+              if (prop === 'collect') {
+                return async (...args: unknown[]) => {
+                  const rows = (await value.apply(target, args)) as unknown[];
+                  bump(collectsByTable, table, 1);
+                  bump(readsByTable, table, rows.length);
+                  return rows;
+                };
+              }
+              if (prop === 'take') {
+                return async (...args: unknown[]) => {
+                  const rows = (await value.apply(target, args)) as unknown[];
+                  bump(readsByTable, table, rows.length);
+                  return rows;
+                };
+              }
+              if (prop === 'paginate') {
+                return async (...args: unknown[]) => {
+                  paginateCalls += 1;
+                  const pageResult = (await value.apply(target, args)) as { page: unknown[] };
+                  bump(readsByTable, table, pageResult.page.length);
+                  return pageResult;
+                };
+              }
+              if (prop === 'unique' || prop === 'first') {
+                return async (...args: unknown[]) => {
+                  const row = await value.apply(target, args);
+                  if (row !== null) bump(readsByTable, table, 1);
+                  return row;
+                };
+              }
+              return (...args: unknown[]) => wrapQuery(table, value.apply(target, args));
+            },
+          });
+
+        const instrumentedDb = new Proxy(ctx.db, {
+          get(target, prop, receiver) {
+            if (prop === 'query') {
+              return (table: string) => wrapQuery(table, target.query(table as never));
+            }
+            if (prop === 'get') {
+              return async (id: unknown) => {
+                const row = await target.get(id as never);
+                if (row !== null) bump(readsByTable, '_get', 1);
+                return row;
+              };
+            }
+            return Reflect.get(target, prop, receiver);
+          },
+        });
+
+        const instrumentedCtx = {
+          ...ctx,
+          db: instrumentedDb,
+          auth: {
+            getUserIdentity: async () => ({
+              subject: 'sync-contract-user',
+              email: 'sync@example.com',
+              name: 'Sync User',
+            }),
+          },
+        };
+
+        try {
+          await runHandler(instrumentedCtx);
+          return null;
+        } catch (err) {
+          return err instanceof Error ? err.message : String(err);
+        }
+      });
+
+      return { errorMessage: error, readsByTable, collectsByTable, paginateCalls };
+    };
+
+    // 1. First-access read-only paths fail closed with ACCOUNT_BALANCE_MIGRATION_REQUIRED
+    //    instead of silently returning stale/opening balances, while staying strictly bounded
+    //    (0 .collect() scans on transactions).
+    const preList = await measureError((c) => listHandler(c, {}));
+    expect(preList.errorMessage).toBe(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
     expect(preList.collectsByTable.get('transactions') ?? 0).toBe(0);
     expect(preList.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(
       INLINE_RECONCILIATION_TX_LIMIT + 3,
     );
-    expect(new Map(preList.result.map((a) => [a.id, a.balanceMinor]))).toEqual(
-      new Map([
-        [accLarge, 500_000n], // bounded fallback before migration
-        [accSmall, 8_000n], // reconciled inline within budget
-        [accReconciledSource, 985_000n], // O(1) materialized
-      ]),
-    );
 
-    const preDetail = await measure((c) => detailHandler(c, { accountId: accLarge }));
+    const preDetail = await measureError((c) => detailHandler(c, { accountId: accLarge }));
+    expect(preDetail.errorMessage).toBe(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
     expect(preDetail.collectsByTable.get('transactions') ?? 0).toBe(0);
     expect(preDetail.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(
-      INLINE_RECONCILIATION_TX_LIMIT + 101,
+      INLINE_RECONCILIATION_TX_LIMIT + 1,
     );
-    expect(preDetail.result?.transactions).toHaveLength(50);
 
-    const preBootstrap = await measure((c) =>
+    const preBootstrap = await measureError((c) =>
       bootstrapHandler(c, {
         section: 'accounts',
         paginationOpts: { numItems: 20, cursor: null },
       }),
     );
+    expect(preBootstrap.errorMessage).toBe(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
     expect(preBootstrap.collectsByTable.get('transactions') ?? 0).toBe(0);
     expect(preBootstrap.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(
       INLINE_RECONCILIATION_TX_LIMIT + 3,
     );
+
+    // Small unmigrated and reconciled accounts remain readable via accounts.queries.detail
+    const smallDetail = await measure((c) => detailHandler(c, { accountId: accSmall }));
+    expect(smallDetail.result?.balanceMinor).toBe(8_000n);
+    const reconciledDetail = await measure((c) =>
+      detailHandler(c, { accountId: accReconciledSource }),
+    );
+    expect(reconciledDetail.result?.balanceMinor).toBe(985_000n);
 
     // 2. Bounded migration reconciles accLarge across multiple pages with <= BACKFILL_TX_PAGE_SIZE + 1 tx reads and <= 1 paginate() per step
     let cursor: string | null = null;
@@ -2233,10 +2327,103 @@ describe('authenticated local-first sync contract', () => {
     expect(postDetail.result?.balanceMinor).toBe(455_000n);
     expect(postDetail.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(100);
 
+    const postBootstrap = await measure((c) =>
+      bootstrapHandler(c, {
+        section: 'accounts',
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+    );
+    expect(postBootstrap.readsByTable.get('transactions') ?? 0).toBe(0);
+    expect(new Map(postBootstrap.result.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accLarge, 455_000n],
+        [accSmall, 8_000n],
+        [accReconciledSource, 985_000n],
+      ]),
+    );
+
     // 4. Re-running backfillAccountBalances skips all accounts with 0 transaction reads
     const rerun = await measure((c) => backfillHandler(c, { cursor: null }));
     expect(rerun.result).toEqual({ cursor: null, done: true, updated: 0, skipped: 3 });
     expect(rerun.readsByTable.get('transactions') ?? 0).toBe(0);
+  });
+
+  it('fails closed when multiple unmigrated legacy accounts exhaust the shared read-only reconciliation budget', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+    const accountIds = await t.run(async (ctx) => {
+      const ids = [];
+      // 5 unmigrated accounts x 450 expenses = 2,250 (> QUERY_INLINE_RECONCILIATION_BUDGET = 2,000),
+      // while each individual account is <= INLINE_RECONCILIATION_TX_LIMIT (500).
+      for (let a = 0; a < 5; a += 1) {
+        const id = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: `Medium Legacy ${a}`,
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 100_000n,
+          isIncludedInTotal: true,
+          createdAt: 100 + a,
+          updatedAt: 100 + a,
+        });
+        for (let i = 0; i < 450; i += 1) {
+          await ctx.db.insert('transactions', {
+            ownerId: userId,
+            accountId: id,
+            type: 'expense',
+            amountMinor: 100n,
+            currency: 'INR',
+            title: `Budget Tx ${a}-${i}`,
+            occurredAt: 1_000 + a * 1_000 + i,
+            status: 'posted',
+            createdAt: 1_000 + i,
+            updatedAt: 1_000 + i,
+          });
+        }
+        ids.push(id);
+      }
+      return ids;
+    });
+
+    await expect(authenticated.query(api.accounts.queries.list, {})).rejects.toThrow(
+      ACCOUNT_BALANCE_MIGRATION_REQUIRED,
+    );
+    await expect(
+      authenticated.query(api.sync.queries.bootstrapSection, {
+        section: 'accounts',
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+    ).rejects.toThrow(ACCOUNT_BALANCE_MIGRATION_REQUIRED);
+
+    // Individual account detail still succeeds within INLINE_RECONCILIATION_TX_LIMIT (450 <= 500)
+    const detail = await authenticated.query(api.accounts.queries.detail, {
+      accountId: accountIds[4]!,
+    });
+    expect(detail?.balanceMinor).toBe(55_000n);
+    expect(QUERY_INLINE_RECONCILIATION_BUDGET).toBe(2_000);
+
+    // After bounded migration completes, multi-account queries succeed with exact balances
+    let cursor: string | null = null;
+    do {
+      const page: { cursor: string | null; done: boolean } = await t.mutation(
+        internal.migrations.backfillAccountBalances,
+        { cursor },
+      );
+      cursor = page.done ? null : page.cursor;
+    } while (cursor !== null);
+
+    const listAfter = await authenticated.query(api.accounts.queries.list, {});
+    expect(listAfter).toHaveLength(5);
+    for (const item of listAfter) {
+      expect(item.balanceMinor).toBe(55_000n);
+    }
+    const bootstrapAfter = await authenticated.query(api.sync.queries.bootstrapSection, {
+      section: 'accounts',
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    expect(bootstrapAfter.page).toHaveLength(5);
+    for (const item of bootstrapAfter.page) {
+      expect(item.balanceMinor).toBe(55_000n);
+    }
   });
 
   it('schedules bounded background reconciliation on writes to large legacy accounts and converges safely under concurrent edits', async () => {

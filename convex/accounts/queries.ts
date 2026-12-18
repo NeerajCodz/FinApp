@@ -35,8 +35,10 @@ export const detail = query({
     if (!user) return null;
     const account = await ctx.db.get(accountId);
     if (!account || account.ownerId !== user._id || account.archivedAt !== undefined) return null;
-    const [balanceMinor, sourceTransactions, transferTransactions] = await Promise.all([
-      resolveAccountBalanceMinor(ctx, account),
+    const balanceMinor = hasTrustedAccountBalance(account)
+      ? account.balanceMinor
+      : await resolveAccountBalanceMinor(ctx, account);
+    const [sourceTransactions, transferTransactions] = await Promise.all([
       ctx.db
         .query('transactions')
         .withIndex('by_owner_account_deletedAt_status_occurredAt', (q) =>
