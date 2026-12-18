@@ -51,9 +51,12 @@ describe('privacy preferences', () => {
         showLastSeen: false,
       }),
     ).toMatchObject({ discoverable: false, showLastSeen: false, showActive: true });
-    expect(await alice().query(api.presence.queries.privacySettings, {})).toEqual({
+    expect(await alice().query(api.security.privacy, {})).toEqual({
       showActive: true,
       showLastSeen: false,
+      discoverable: false,
+      friendRequests: 'everyone',
+      signInAlerts: true,
     });
   });
 

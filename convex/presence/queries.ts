@@ -102,18 +102,3 @@ export const scopeState = query({
     };
   },
 });
-export const privacySettings = query({
-  args: {},
-  handler: async (ctx) => {
-    const user = await getOptionalUser(ctx);
-    if (!user) return null;
-    const settings = await ctx.db
-      .query('userSettings')
-      .withIndex('by_user', (q) => q.eq('userId', user._id))
-      .unique();
-    return {
-      showActive: settings?.showActive ?? true,
-      showLastSeen: settings?.showLastSeen ?? true,
-    };
-  },
-});

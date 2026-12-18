@@ -309,7 +309,7 @@ describe('social and messaging backend', () => {
         scopeId: conversationId,
       }),
     ).toMatchObject({ typingUserIds: [], participants: [{ userId: ids.secondId, active: false }] });
-    await second.mutation(api.presence.mutations.setPrivacy, {
+    await second.mutation(api.security.updatePrivacy, {
       showActive: false,
       showLastSeen: false,
     });

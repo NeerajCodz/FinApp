@@ -30,7 +30,6 @@ import {
   type AdminContext,
 } from './guard';
 import {
-  ADMIN_PERMISSIONS,
   badgeRole,
   canActOnMember,
   canAssignRole,
@@ -170,14 +169,6 @@ export const staffBadge = query({
     const member = await memberFor(ctx, id);
     const role = badgeRole(await rolesOf(ctx, member));
     return role ? { name: role.name, color: role.color, icon: role.icon ?? null } : null;
-  },
-});
-
-export const permissionCatalog = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireAdminPermission(ctx, null);
-    return [...ADMIN_PERMISSIONS];
   },
 });
 

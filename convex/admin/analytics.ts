@@ -7,7 +7,6 @@ import type { Id } from '../_generated/dataModel';
 import { query, type QueryCtx } from '../_generated/server';
 import { requireAdminPermission, userCard } from './guard';
 import {
-  AGGREGATE_METRICS,
   dayStart,
   DAY_MS,
   FEATURE_METRICS,
@@ -368,21 +367,6 @@ export const storage = query({
       uploadedFiles: sum(uploadFiles),
       storage: await latestSnapshot(ctx, 'storage.bytes'),
       files: await latestSnapshot(ctx, 'storage.files'),
-    };
-  },
-});
-
-/** Metric catalog (labels) for the console's pickers. */
-export const metricCatalog = query({
-  args: {},
-  handler: async (ctx) => {
-    await requireAdminPermission(ctx, 'VIEW_ANALYTICS');
-    return {
-      features: Object.entries(FEATURE_METRICS).map(([metric, meta]) => ({ metric, ...meta })),
-      aggregates: Object.entries(AGGREGATE_METRICS).map(([metric, meta]) => ({
-        metric,
-        ...meta,
-      })),
     };
   },
 });
