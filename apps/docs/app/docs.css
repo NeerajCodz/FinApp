@@ -749,11 +749,16 @@ html[data-theme='dark'] .shiki span {
   padding: 16px 18px;
   border: 0;
   border-bottom: 1px solid var(--finapp-border-subtle);
+  border-radius: 17px 17px 0 0;
   background: transparent;
   color: inherit;
   font: inherit;
   font-size: 1.05rem;
-  outline: none;
+}
+
+.search-dialog input:focus-visible {
+  outline: 2px solid var(--finapp-ring);
+  outline-offset: -2px;
 }
 
 .search-results {
@@ -855,4 +860,11 @@ html[data-theme='dark'] .shiki span {
 
 .shiki.plain {
   color: var(--finapp-foreground-strong);
+}
+
+@media (forced-colors: active) {
+  .search-dialog input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
