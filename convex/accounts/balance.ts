@@ -12,11 +12,24 @@ export type BalanceAffectingTransaction = {
   deletedAt?: number;
 };
 
-export function nextAccountBalance(
-  account: { openingBalanceMinor: bigint; balanceMinor?: bigint },
-  delta: bigint,
-): bigint {
-  return (account.balanceMinor ?? account.openingBalanceMinor) + delta;
+export const ACCOUNT_BALANCE_VERSION = 1;
+
+export function hasTrustedAccountBalance(
+  account: Pick<Doc<'accounts'>, 'balanceMinor' | 'balanceVersion'>,
+): account is Pick<Doc<'accounts'>, 'balanceMinor' | 'balanceVersion'> & { balanceMinor: bigint } {
+  return account.balanceMinor !== undefined && account.balanceVersion === ACCOUNT_BALANCE_VERSION;
+}
+
+export async function resolveAccountBalanceMinor(
+  ctx: Pick<QueryCtx, 'db'>,
+  account: Pick<
+    Doc<'accounts'>,
+    '_id' | 'ownerId' | 'openingBalanceMinor' | 'balanceMinor' | 'balanceVersion'
+  >,
+): Promise<bigint> {
+  return hasTrustedAccountBalance(account)
+    ? account.balanceMinor
+    : computeAccountBalanceMinor(ctx, account);
 }
 
 function addDelta(
@@ -62,11 +75,12 @@ export function accumulateTransactionBalanceDelta(
 }
 
 /**
- * Patches only `accounts.balanceMinor` for each account with a non-zero delta.
+ * Patches only `accounts.balanceMinor` (and `balanceVersion` when reconciling legacy accounts)
+ * for each account with a non-zero delta.
  * Must be called after the transaction write has been persisted in `ctx.db`: when an
- * existing account has not yet been backfilled (`balanceMinor === undefined`), it lazily
- * materializes the full balance from `computeAccountBalanceMinor` so historical
- * transactions are never dropped.
+ * existing account has not yet been reconciled (`balanceMinor === undefined` or
+ * `balanceVersion !== ACCOUNT_BALANCE_VERSION`), it lazily reconciles the full balance from
+ * `computeAccountBalanceMinor` so neither unset nor stale legacy balances omit posted history.
  * Deliberately avoids touching `updatedAt` or emitting `accounts` syncChanges so
  * transaction-only writes do not trigger offline account edit conflicts.
  */
@@ -78,11 +92,15 @@ export async function applyAccountBalanceDeltas(
     if (delta === 0n) continue;
     const account = await ctx.db.get(accountId);
     if (!account) continue;
-    const balanceMinor =
-      account.balanceMinor !== undefined
-        ? account.balanceMinor + delta
-        : await computeAccountBalanceMinor(ctx, account);
-    await ctx.db.patch(accountId, { balanceMinor });
+    const balanceMinor = hasTrustedAccountBalance(account)
+      ? account.balanceMinor + delta
+      : await computeAccountBalanceMinor(ctx, account);
+    await ctx.db.patch(accountId, {
+      balanceMinor,
+      ...(account.balanceVersion !== ACCOUNT_BALANCE_VERSION
+        ? { balanceVersion: ACCOUNT_BALANCE_VERSION }
+        : {}),
+    });
   }
 }
 

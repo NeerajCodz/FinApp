@@ -4,7 +4,7 @@ import type { Id } from '../_generated/dataModel';
 import { query } from '../_generated/server';
 import { getOptionalUser } from '../shared/auth';
 import { avatarUrlForUser } from '../avatars/helpers';
-import { computeAccountBalanceMinor } from '../accounts/balance';
+import { resolveAccountBalanceMinor } from '../accounts/balance';
 
 const MAX_PAGE_SIZE = 100;
 const sectionValidator = v.union(
@@ -77,7 +77,7 @@ export const bootstrapSection = query({
       const accountPage = await Promise.all(
         page.page.map(async (account) => ({
           ...account,
-          balanceMinor: account.balanceMinor ?? (await computeAccountBalanceMinor(ctx, account)),
+          balanceMinor: await resolveAccountBalanceMinor(ctx, account),
         })),
       );
       return { section, ...page, page: accountPage, related: accountMembers };

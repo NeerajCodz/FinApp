@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
-import { computeAccountBalanceMinor } from '../../convex/accounts/balance';
+import { ACCOUNT_BALANCE_VERSION, computeAccountBalanceMinor } from '../../convex/accounts/balance';
 import { detail as accountDetail, list as accountList } from '../../convex/accounts/queries';
 import { bootstrapSection } from '../../convex/sync/queries';
 import schema from '../../convex/schema';
@@ -1152,6 +1152,29 @@ describe('authenticated local-first sync contract', () => {
       return { accA: a, accB: b };
     });
 
+    // Before backfill runs, read surfaces must not trust Legacy B's stale balanceMinor (999_999n)
+    const [preList, preDetailB, preSynced] = await Promise.all([
+      authenticated.query(api.accounts.queries.list, {}),
+      authenticated.query(api.accounts.queries.detail, { accountId: accB }),
+      authenticated.query(api.sync.queries.bootstrapSection, {
+        section: 'accounts',
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+    ]);
+    expect(new Map(preList.map((a) => [a.id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accA, 6_000n],
+        [accB, 4_500n],
+      ]),
+    );
+    expect(preDetailB?.balanceMinor).toBe(4_500n);
+    expect(new Map(preSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accA, 6_000n],
+        [accB, 4_500n],
+      ]),
+    );
+
     let cursor: string | null = null;
     let totalUpdated = 0;
     do {
@@ -1174,6 +1197,8 @@ describe('authenticated local-first sync contract', () => {
     // A: 10000 - 1500 - 2500 = 6000; B: 2000 + 2500 = 4500
     expect(docA?.balanceMinor).toBe(6_000n);
     expect(docB?.balanceMinor).toBe(4_500n);
+    expect(docA?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
+    expect(docB?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
     expect(docA?.updatedAt).toBe(100);
     expect(docB?.updatedAt).toBe(100);
     expect(syncChanges).toHaveLength(0);
@@ -1379,6 +1404,233 @@ describe('authenticated local-first sync contract', () => {
     expect(backfillResult.done).toBe(true);
   });
 
+  it('reconciles already-populated stale legacy balances on read, write, and backfill without losing posted history', async () => {
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
+    const { accStaleTx, accStaleOpening, accStaleTarget, accStaleExact, accArchivedSource } =
+      await t.run(async (ctx) => {
+        // Legacy account with stale balanceMinor (9_500n) that omitted an earlier -2_000n expense
+        const staleTx = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Stale Legacy Tx',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 10_000n,
+          balanceMinor: 9_500n,
+          isIncludedInTotal: true,
+          createdAt: 100,
+          updatedAt: 100,
+        });
+        // Legacy account with stale balanceMinor equal to openingBalanceMinor, omitting -1_200n expense
+        const staleOpening = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Stale Legacy Opening',
+          type: 'cash',
+          currency: 'INR',
+          openingBalanceMinor: 5_000n,
+          balanceMinor: 5_000n,
+          isIncludedInTotal: true,
+          createdAt: 101,
+          updatedAt: 101,
+        });
+        // Legacy account with stale balanceMinor omitting +1_500n incoming transfer
+        const staleTarget = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Stale Legacy Target',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 4_000n,
+          balanceMinor: 4_000n,
+          isIncludedInTotal: true,
+          createdAt: 102,
+          updatedAt: 102,
+        });
+        // Legacy account whose balanceMinor happens to match true balance, but lacks balanceVersion
+        const staleExact = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Legacy Exact Value',
+          type: 'wallet',
+          currency: 'INR',
+          openingBalanceMinor: 3_000n,
+          balanceMinor: 2_500n,
+          isIncludedInTotal: true,
+          createdAt: 103,
+          updatedAt: 103,
+        });
+        const archivedSource = await ctx.db.insert('accounts', {
+          ownerId: userId,
+          name: 'Legacy Archived Source',
+          type: 'bank',
+          currency: 'INR',
+          openingBalanceMinor: 8_000n,
+          balanceMinor: 8_000n,
+          isIncludedInTotal: true,
+          archivedAt: 500,
+          trashedAt: 500,
+          createdAt: 104,
+          updatedAt: 500,
+        });
+        // Earlier posted expense omitted from staleTx's cached balanceMinor: 10_000 - 2_000 - 500 = 7_500
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: staleTx,
+          type: 'expense',
+          amountMinor: 2_000n,
+          currency: 'INR',
+          title: 'Omitted Historical Expense',
+          occurredAt: 180,
+          status: 'posted',
+          createdAt: 180,
+          updatedAt: 180,
+        });
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: staleTx,
+          type: 'expense',
+          amountMinor: 500n,
+          currency: 'INR',
+          title: 'Later Legacy Expense',
+          occurredAt: 200,
+          status: 'posted',
+          createdAt: 200,
+          updatedAt: 200,
+        });
+        // Historical expense on staleOpening: 5_000 - 1_200 = 3_800
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: staleOpening,
+          type: 'expense',
+          amountMinor: 1_200n,
+          currency: 'INR',
+          title: 'Omitted Opening Expense',
+          occurredAt: 210,
+          status: 'posted',
+          createdAt: 210,
+          updatedAt: 210,
+        });
+        // Historical transfer from archivedSource -> staleTarget: 4_000 + 1_500 = 5_500
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: archivedSource,
+          transferAccountId: String(staleTarget),
+          type: 'transfer',
+          amountMinor: 1_500n,
+          currency: 'INR',
+          title: 'Omitted Incoming Transfer',
+          occurredAt: 220,
+          status: 'posted',
+          createdAt: 220,
+          updatedAt: 220,
+        });
+        // Historical expense on staleExact: 3_000 - 500 = 2_500
+        await ctx.db.insert('transactions', {
+          ownerId: userId,
+          accountId: staleExact,
+          type: 'expense',
+          amountMinor: 500n,
+          currency: 'INR',
+          title: 'Exact Legacy Expense',
+          occurredAt: 230,
+          status: 'posted',
+          createdAt: 230,
+          updatedAt: 230,
+        });
+        return {
+          accStaleTx: staleTx,
+          accStaleOpening: staleOpening,
+          accStaleTarget: staleTarget,
+          accStaleExact: staleExact,
+          accArchivedSource: archivedSource,
+        };
+      });
+
+    // 1. Before any mutation or backfill, list, detail, and sync bootstrap ignore stale legacy values
+    const [initialList, initialSynced, initialTxDetail] = await Promise.all([
+      authenticated.query(api.accounts.queries.list, {}),
+      authenticated.query(api.sync.queries.bootstrapSection, {
+        section: 'accounts',
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+      authenticated.query(api.accounts.queries.detail, { accountId: accStaleTx }),
+    ]);
+    expect(new Map(initialList.map((a) => [a.id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accStaleTx, 7_500n],
+        [accStaleOpening, 3_800n],
+        [accStaleTarget, 5_500n],
+        [accStaleExact, 2_500n],
+      ]),
+    );
+    expect(new Map(initialSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+      new Map([
+        [accStaleTx, 7_500n],
+        [accStaleOpening, 3_800n],
+        [accStaleTarget, 5_500n],
+        [accStaleExact, 2_500n],
+        [accArchivedSource, 6_500n],
+      ]),
+    );
+    expect(initialTxDetail?.balanceMinor).toBe(7_500n);
+
+    // 2. New expense on staleTx reconciles from full history: 10_000 - 2_000 - 500 - 1_000 = 6_500
+    await authenticated.mutation(api.transactions.mutations.create, {
+      accountId: accStaleTx,
+      type: 'expense',
+      amountMinor: 1_000n,
+      currency: 'INR',
+      title: 'Post-Fix Expense',
+      occurredAt: 300,
+      clientMutationId: 'stale-legacy-tx',
+    });
+    const staleTxAfter = await t.run((ctx) => ctx.db.get(accStaleTx));
+    expect(staleTxAfter?.balanceMinor).toBe(6_500n);
+    expect(staleTxAfter?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
+    expect(staleTxAfter?.updatedAt).toBe(100);
+
+    // 3. Updating openingBalanceMinor on staleOpening reconciles from full history: 7_000 - 1_200 = 5_800
+    await authenticated.mutation(api.accounts.mutations.updateDetails, {
+      accountId: accStaleOpening,
+      name: 'Stale Legacy Opening',
+      type: 'cash',
+      currency: 'INR',
+      openingBalanceMinor: 7_000n,
+      isIncludedInTotal: true,
+      clientMutationId: 'stale-legacy-opening',
+    });
+    const staleOpeningAfter = await t.run((ctx) => ctx.db.get(accStaleOpening));
+    expect(staleOpeningAfter?.balanceMinor).toBe(5_800n);
+    expect(staleOpeningAfter?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
+
+    // 4. Purging archivedSource reconciles staleTarget to 4_000n (not stale 4_000n - 1_500n = 2_500n)
+    vi.useFakeTimers();
+    await authenticated.mutation(api.trash.purge, {
+      kind: 'account',
+      id: String(accArchivedSource),
+    });
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+    const staleTargetAfter = await t.run((ctx) => ctx.db.get(accStaleTarget));
+    expect(staleTargetAfter?.balanceMinor).toBe(4_000n);
+    expect(staleTargetAfter?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
+
+    // 5. Backfill stamps balanceVersion on the untouched legacy account (staleExact) and skips the 3 reconciled ones
+    const firstBackfill = await t.mutation(internal.migrations.backfillAccountBalances, {
+      cursor: null,
+    });
+    expect(firstBackfill.updated).toBe(1);
+    expect(firstBackfill.skipped).toBe(3);
+    expect(firstBackfill.done).toBe(true);
+
+    const staleExactAfter = await t.run((ctx) => ctx.db.get(accStaleExact));
+    expect(staleExactAfter?.balanceMinor).toBe(2_500n);
+    expect(staleExactAfter?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
+
+    const secondBackfill = await t.mutation(internal.migrations.backfillAccountBalances, {
+      cursor: null,
+    });
+    expect(secondBackfill.updated).toBe(0);
+    expect(secondBackfill.skipped).toBe(4);
+    expect(secondBackfill.done).toBe(true);
+  });
+
   it('keeps bootstrapSection(accounts) document reads O(page_size + accountMembers) regardless of transaction count', async () => {
     const { t, userId } = await makeAuthenticatedUser();
     const accountIds = await t.run(async (ctx) => {
@@ -1392,6 +1644,7 @@ describe('authenticated local-first sync contract', () => {
             currency: 'INR',
             openingBalanceMinor: 100_000n,
             balanceMinor: 100_000n,
+            balanceVersion: ACCOUNT_BALANCE_VERSION,
             isIncludedInTotal: true,
             createdAt: 100 + i,
             updatedAt: 100 + i,
@@ -1512,6 +1765,7 @@ describe('authenticated local-first sync contract', () => {
             currency: 'INR',
             openingBalanceMinor: 100_000n,
             balanceMinor: 100_000n + BigInt(i) * 1_000n,
+            balanceVersion: ACCOUNT_BALANCE_VERSION,
             isIncludedInTotal: true,
             createdAt: 100 + i,
             updatedAt: 100 + i,
@@ -1525,6 +1779,7 @@ describe('authenticated local-first sync contract', () => {
         currency: 'INR',
         openingBalanceMinor: 50_000n,
         balanceMinor: 50_000n,
+        balanceVersion: ACCOUNT_BALANCE_VERSION,
         isIncludedInTotal: true,
         archivedAt: 500,
         createdAt: 200,

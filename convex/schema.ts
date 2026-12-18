@@ -154,6 +154,8 @@ export default defineSchema({
     currency,
     openingBalanceMinor: v.int64(),
     balanceMinor: v.optional(v.int64()),
+    /** Version of the reconciled materialized balanceMinor; unset on unreconciled legacy accounts. */
+    balanceVersion: v.optional(v.number()),
     icon: optionalText,
     color: optionalText,
     isIncludedInTotal: v.boolean(),

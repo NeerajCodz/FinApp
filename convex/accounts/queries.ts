@@ -2,7 +2,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { query } from '../_generated/server';
 import { v } from 'convex/values';
 import { getOptionalUser, requireIdentity } from '../shared/auth';
-import { computeAccountBalanceMinor } from './balance';
+import { resolveAccountBalanceMinor } from './balance';
 
 export type AccountSummary = {
   id: string;
@@ -32,9 +32,7 @@ export const detail = query({
     const account = await ctx.db.get(accountId);
     if (!account || account.ownerId !== user._id || account.archivedAt !== undefined) return null;
     const [balanceMinor, sourceTransactions, transferTransactions] = await Promise.all([
-      account.balanceMinor !== undefined
-        ? Promise.resolve(account.balanceMinor)
-        : computeAccountBalanceMinor(ctx, account),
+      resolveAccountBalanceMinor(ctx, account),
       ctx.db
         .query('transactions')
         .withIndex('by_owner_account_deletedAt_status_occurredAt', (q) =>
@@ -94,7 +92,7 @@ export const list = query({
         type: account.type,
         currency: account.currency,
         customType: account.customType,
-        balanceMinor: account.balanceMinor ?? (await computeAccountBalanceMinor(ctx, account)),
+        balanceMinor: await resolveAccountBalanceMinor(ctx, account),
         icon: account.icon,
         color: account.color,
         isIncludedInTotal: account.isIncludedInTotal,

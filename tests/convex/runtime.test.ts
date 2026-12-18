@@ -3,6 +3,7 @@ import { Scrypt } from 'lucia';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
+import { ACCOUNT_BALANCE_VERSION } from '../../convex/accounts/balance';
 import schema from '../../convex/schema';
 import { calculateNetBalances } from '../../convex/splits/domain';
 
@@ -1721,7 +1722,7 @@ describe('Convex public runtime functions', () => {
     ).rejects.toThrow('INVALID_GOAL');
   });
 
-  it('falls back to computeAccountBalanceMinor for legacy accounts with unset balanceMinor', async () => {
+  it('falls back to computeAccountBalanceMinor for legacy accounts with unset or unreconciled balanceMinor', async () => {
     const t = convexTest(schema, modules);
     const userId = await t.run((ctx) =>
       ctx.db.insert('users', {
@@ -1732,7 +1733,7 @@ describe('Convex public runtime functions', () => {
         defaultCurrency: 'INR',
       }),
     );
-    const { checkingId, savingsId, archivedId } = await t.run(async (ctx) => {
+    const { checkingId, savingsId, staleLegacyId, archivedId } = await t.run(async (ctx) => {
       const checking = await ctx.db.insert('accounts', {
         ownerId: userId,
         name: 'Legacy Checking',
@@ -1753,6 +1754,18 @@ describe('Convex public runtime functions', () => {
         createdAt: 101,
         updatedAt: 101,
       });
+      // Legacy account whose balanceMinor was previously populated without earlier posted history
+      const staleLegacy = await ctx.db.insert('accounts', {
+        ownerId: userId,
+        name: 'Stale Legacy Wallet',
+        type: 'wallet',
+        currency: 'INR',
+        openingBalanceMinor: 8_000n,
+        balanceMinor: 7_500n,
+        isIncludedInTotal: true,
+        createdAt: 102,
+        updatedAt: 102,
+      });
       const archived = await ctx.db.insert('accounts', {
         ownerId: userId,
         name: 'Legacy Archived',
@@ -1761,8 +1774,32 @@ describe('Convex public runtime functions', () => {
         openingBalanceMinor: 9_999n,
         isIncludedInTotal: true,
         archivedAt: 500,
-        createdAt: 102,
-        updatedAt: 102,
+        createdAt: 103,
+        updatedAt: 103,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: staleLegacy,
+        type: 'expense',
+        amountMinor: 3_000n,
+        currency: 'INR',
+        title: 'Omitted Historical Expense',
+        occurredAt: 900,
+        status: 'posted',
+        createdAt: 900,
+        updatedAt: 900,
+      });
+      await ctx.db.insert('transactions', {
+        ownerId: userId,
+        accountId: staleLegacy,
+        type: 'expense',
+        amountMinor: 500n,
+        currency: 'INR',
+        title: 'Recent Expense',
+        occurredAt: 950,
+        status: 'posted',
+        createdAt: 950,
+        updatedAt: 950,
       });
       await ctx.db.insert('transactions', {
         ownerId: userId,
@@ -1851,15 +1888,21 @@ describe('Convex public runtime functions', () => {
         createdAt: 1_006,
         updatedAt: 1_006,
       });
-      return { checkingId: checking, savingsId: savings, archivedId: archived };
+      return {
+        checkingId: checking,
+        savingsId: savings,
+        staleLegacyId: staleLegacy,
+        archivedId: archived,
+      };
     });
 
     const owner = t.withIdentity(identity);
     const listed = await owner.query(api.accounts.queries.list, {});
-    expect(listed).toHaveLength(2);
+    expect(listed).toHaveLength(3);
     expect(listed).toMatchObject([
       { id: checkingId, balanceMinor: 10_700n },
       { id: savingsId, balanceMinor: 6_500n },
+      { id: staleLegacyId, balanceMinor: 4_500n },
     ]);
 
     const checkingDetail = await owner.query(api.accounts.queries.detail, {
@@ -1878,6 +1921,15 @@ describe('Convex public runtime functions', () => {
     });
     expect(savingsDetail?.balanceMinor).toBe(6_500n);
     expect(savingsDetail?.transactions.map((tx) => tx.title)).toEqual(['Transfer to Savings']);
+
+    const staleLegacyDetail = await owner.query(api.accounts.queries.detail, {
+      accountId: staleLegacyId,
+    });
+    expect(staleLegacyDetail?.balanceMinor).toBe(4_500n);
+    expect(staleLegacyDetail?.transactions.map((tx) => tx.title)).toEqual([
+      'Recent Expense',
+      'Omitted Historical Expense',
+    ]);
 
     await expect(
       owner.query(api.accounts.queries.detail, { accountId: archivedId }),
@@ -1904,6 +1956,7 @@ describe('Convex public runtime functions', () => {
           currency: 'INR',
           openingBalanceMinor: 50_000n,
           balanceMinor: 50_000n,
+          balanceVersion: ACCOUNT_BALANCE_VERSION,
           isIncludedInTotal: true,
           createdAt: 100,
           updatedAt: 100,
@@ -1915,6 +1968,7 @@ describe('Convex public runtime functions', () => {
           currency: 'INR',
           openingBalanceMinor: 50_000n,
           balanceMinor: 50_000n,
+          balanceVersion: ACCOUNT_BALANCE_VERSION,
           isIncludedInTotal: true,
           createdAt: 101,
           updatedAt: 101,

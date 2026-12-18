@@ -5,7 +5,11 @@ import { requireOwner } from '../shared/permissions';
 import { assertCurrency } from '../shared/validators';
 import { publishMutationResult, replayMutationResult, recordSyncChange } from '../sync/common';
 import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
-import { computeAccountBalanceMinor } from './balance';
+import {
+  ACCOUNT_BALANCE_VERSION,
+  computeAccountBalanceMinor,
+  hasTrustedAccountBalance,
+} from './balance';
 
 export type AccountDraft<OwnerId extends string = string> = {
   ownerId: OwnerId;
@@ -39,6 +43,7 @@ export function createAccountRecord<OwnerId extends string>(
   return {
     ...draft,
     balanceMinor: draft.openingBalanceMinor,
+    balanceVersion: ACCOUNT_BALANCE_VERSION,
     name: draft.name.trim(),
     customType,
     archivedAt: undefined,
@@ -254,23 +259,26 @@ export const updateDetails = mutation({
     }
     const updatedAt = Date.now();
     const openingBalanceDelta = args.openingBalanceMinor - account.openingBalanceMinor;
-    const balanceMinor =
+    const balancePatch =
       openingBalanceDelta === 0n
-        ? undefined
-        : account.balanceMinor !== undefined
-          ? account.balanceMinor + openingBalanceDelta
-          : await computeAccountBalanceMinor(ctx, {
-              _id: account._id,
-              ownerId: account.ownerId,
-              openingBalanceMinor: args.openingBalanceMinor,
-            });
+        ? {}
+        : hasTrustedAccountBalance(account)
+          ? { balanceMinor: account.balanceMinor + openingBalanceDelta }
+          : {
+              balanceMinor: await computeAccountBalanceMinor(ctx, {
+                _id: account._id,
+                ownerId: account.ownerId,
+                openingBalanceMinor: args.openingBalanceMinor,
+              }),
+              balanceVersion: ACCOUNT_BALANCE_VERSION,
+            };
     await ctx.db.patch(args.accountId, {
       name,
       type: args.type,
       customType,
       currency: args.currency,
       openingBalanceMinor: args.openingBalanceMinor,
-      ...(balanceMinor !== undefined ? { balanceMinor } : {}),
+      ...balancePatch,
       ...(args.icon !== undefined ? { icon: args.icon ?? undefined } : {}),
       ...(args.color !== undefined ? { color: args.color ?? undefined } : {}),
       isIncludedInTotal: args.isIncludedInTotal,

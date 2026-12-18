@@ -2,7 +2,7 @@ import { internalMutation } from './_generated/server';
 import { v } from 'convex/values';
 import { advanceReadPointer, type ChatScope } from './shared/chat';
 import { foldBudgets } from './categories/fromBudgets';
-import { computeAccountBalanceMinor } from './accounts/balance';
+import { ACCOUNT_BALANCE_VERSION, computeAccountBalanceMinor } from './accounts/balance';
 import { ledgerBalances, loadGroupLedger } from './groups/ledger';
 
 export const removeLegacyCategoryKind = internalMutation({
@@ -81,11 +81,12 @@ export const foldBudgetsIntoCategoryLimits = internalMutation({
 });
 
 /**
- * Materializes `balanceMinor` on existing `accounts` from `openingBalanceMinor` plus all posted
- * non-deleted transactions. Run until `done`:
+ * Materializes and reconciles `balanceMinor` on existing `accounts` from `openingBalanceMinor`
+ * plus all posted non-deleted transactions, stamping `balanceVersion`. Run until `done`:
  * `npx convex run migrations:backfillAccountBalances '{"cursor":null}'`.
- * Idempotent: accounts whose stored `balanceMinor` already matches are skipped without writes,
- * and `updatedAt` / `syncChanges` are untouched so offline clients do not flag conflicts.
+ * Idempotent: accounts whose stored `balanceMinor` and `balanceVersion` already match are
+ * skipped without writes, and `updatedAt` / `syncChanges` are untouched so offline clients do
+ * not flag conflicts.
  */
 export const backfillAccountBalances = internalMutation({
   args: { cursor: v.union(v.string(), v.null()) },
@@ -95,11 +96,17 @@ export const backfillAccountBalances = internalMutation({
     let skipped = 0;
     for (const account of page.page) {
       const balanceMinor = await computeAccountBalanceMinor(ctx, account);
-      if (account.balanceMinor === balanceMinor) {
+      if (
+        account.balanceMinor === balanceMinor &&
+        account.balanceVersion === ACCOUNT_BALANCE_VERSION
+      ) {
         skipped += 1;
         continue;
       }
-      await ctx.db.patch(account._id, { balanceMinor });
+      await ctx.db.patch(account._id, {
+        balanceMinor,
+        balanceVersion: ACCOUNT_BALANCE_VERSION,
+      });
       updated += 1;
     }
     return {
