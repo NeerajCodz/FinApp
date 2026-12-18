@@ -6,6 +6,7 @@ import {
   CHAT_PIN_LIMIT,
   countUnread,
   emptyPage,
+  loadReadPointer,
   loadReadPointers,
   profileLoader,
   summariseReactions,
@@ -554,10 +555,10 @@ export const chatUnreadCounts = query({
     const entries = await Promise.all(
       memberships.map(async (membership) => {
         const scope = { type: 'group' as const, id: membership.groupId };
-        const pointers = await loadReadPointers(ctx, scope, [user._id]);
+        const lastReadAt = await loadReadPointer(ctx, scope, user._id);
         return [
           String(membership.groupId),
-          await countUnread(ctx, scope, user._id, pointers.get(user._id) ?? 0, now),
+          await countUnread(ctx, scope, user._id, lastReadAt, now),
         ] as const;
       }),
     );
