@@ -1014,6 +1014,7 @@ describe('BrowserSyncProvider range coverage cache', () => {
   function renderProvider(
     online: boolean,
     query: (name: string, args: Record<string, unknown>) => unknown,
+    reactiveLatestRevision?: bigint,
   ) {
     useConvex.mockReturnValue({
       query: vi.fn((reference: never, args: Record<string, unknown>) =>
@@ -1023,7 +1024,13 @@ describe('BrowserSyncProvider range coverage cache', () => {
     useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
     useConvexConnectionState.mockReturnValue({ isWebSocketConnected: online });
     useQuery.mockReset();
-    useQuery.mockReturnValueOnce({ _id: userId }).mockReturnValueOnce(undefined);
+    useQuery
+      .mockReturnValueOnce({ _id: userId })
+      .mockReturnValueOnce(
+        reactiveLatestRevision !== undefined
+          ? { latestRevision: reactiveLatestRevision }
+          : undefined,
+      );
     let sync:
       | {
           retryNow: () => Promise<void>;
@@ -1155,7 +1162,7 @@ describe('BrowserSyncProvider range coverage cache', () => {
     }
   });
 
-  it('resolves covered ranges offline and rejects uncovered ranges with ONLINE_RANGE_SYNC_REQUIRED', async () => {
+  it('resolves strictly covered ranges offline and distinguishes incomplete offline ranges past the verified watermark', async () => {
     const now = Date.UTC(2026, 2, 15, 12, 0, 0);
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
     try {
@@ -1167,16 +1174,24 @@ describe('BrowserSyncProvider range coverage cache', () => {
 
       const offlineSync = renderProvider(false, makeBootstrapHandler(queries, ['group-1']));
 
-      // Covered transaction and group ranges resolve cleanly offline.
+      // Ranges within the verified pull watermark resolve cleanly offline.
       await expect(
-        offlineSync.fetchTransactionRange(now - 7 * day, now + 5_000),
+        offlineSync.fetchTransactionRange(now - 7 * day, now + 1),
       ).resolves.toBeUndefined();
       await expect(
-        offlineSync.fetchGroupRange('group-1', now - 7 * day, now + 5_000),
+        offlineSync.fetchGroupRange('group-1', now - 7 * day, now + 1),
       ).resolves.toBeUndefined();
       expect(queries).toEqual([]);
 
-      // Uncovered transaction and group ranges reject offline with ONLINE_RANGE_SYNC_REQUIRED.
+      // Ranges extending past the verified pull watermark are incomplete offline and reject.
+      await expect(offlineSync.fetchTransactionRange(now - 7 * day, now + 5_000)).rejects.toThrow(
+        'ONLINE_RANGE_SYNC_REQUIRED',
+      );
+      await expect(
+        offlineSync.fetchGroupRange('group-1', now - 7 * day, now + 5_000),
+      ).rejects.toThrow('ONLINE_RANGE_SYNC_REQUIRED');
+
+      // Uncovered earlier ranges reject offline with ONLINE_RANGE_SYNC_REQUIRED.
       await expect(offlineSync.fetchTransactionRange(now - 90 * day, now + 1)).rejects.toThrow(
         'ONLINE_RANGE_SYNC_REQUIRED',
       );
@@ -1188,6 +1203,86 @@ describe('BrowserSyncProvider range coverage cache', () => {
         offlineSync.fetchGroupRange('group-1', now - 7 * day, now + 1, { force: true }),
       ).rejects.toThrow('ONLINE_RANGE_SYNC_REQUIRED');
     } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('does not skip wider range fetches after receipt-only progress followed by a failed or delayed pull', async () => {
+    let now = Date.UTC(2026, 2, 15, 12, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const day = 86_400_000;
+      const queries: string[] = [];
+      let failChangesPull = false;
+      let serverRevision = 1n;
+      const baseHandler = makeBootstrapHandler(queries, ['group-1']);
+      const handler = (name: string, args: Record<string, unknown>) => {
+        if (name === 'sync/queries:changes') {
+          queries.push(name);
+          if (failChangesPull) throw new Error('PULL_NETWORK_FAILED');
+          return { page: [], isDone: true, continueCursor: '', latestRevision: serverRevision };
+        }
+        return baseHandler(name, args);
+      };
+
+      const sync = renderProvider(true, handler, 1n);
+      await sync.retryNow();
+      queries.length = 0;
+
+      // 1. Receipt-only progress advances lastSyncedAt & revision while the next pull fails.
+      now += 60_000;
+      serverRevision = 2n;
+      await repository.markOperationSynced(userId, 'receipt-only-op', {
+        serverId: 'srv-tx-1',
+        revision: '2',
+        updatedAt: now,
+      });
+      failChangesPull = true;
+      await sync.retryNow();
+      queries.length = 0;
+
+      // Wider range past the old verified pull watermark MUST fetch instead of skipping.
+      await sync.fetchTransactionRange(now - 7 * day, now + 5_000);
+      await sync.fetchGroupRange('group-1', now - 7 * day, now + 5_000);
+      expect(queries).toEqual([
+        'sync/queries:transactionRange',
+        'sync/queries:groupTransactionRange',
+        'sync/queries:groupSettlementRange',
+      ]);
+      queries.length = 0;
+
+      // 2. Receipt-only progress followed by a delayed pull (remoteRevision ahead, pull not yet run).
+      failChangesPull = false;
+      await sync.retryNow();
+      queries.length = 0;
+
+      now += 60_000;
+      serverRevision = 3n;
+      await repository.markSynced(userId, 'receipt-only-op-2', 'transaction', 'tx-local-2', {
+        serverId: 'srv-tx-2',
+        revision: '3',
+        updatedAt: now,
+      });
+      const delayedSync = renderProvider(true, handler, 3n);
+      await delayedSync.fetchTransactionRange(now - 7 * day, now + 5_000);
+      await delayedSync.fetchGroupRange('group-1', now - 7 * day, now + 5_000);
+      expect(queries).toEqual([
+        'sync/queries:transactionRange',
+        'sync/queries:groupTransactionRange',
+        'sync/queries:groupSettlementRange',
+      ]);
+      queries.length = 0;
+
+      // 3. Once the delayed pull completes, subsequent live-tail navigation skips redundant fetches.
+      await delayedSync.retryNow();
+      queries.length = 0;
+      now += 10_000;
+      await delayedSync.fetchTransactionRange(now - 7 * day, now + 1);
+      await delayedSync.fetchGroupRange('group-1', now - 7 * day, now + 1);
+      expect(queries).toEqual([]);
+    } finally {
+      warnSpy.mockRestore();
       nowSpy.mockRestore();
     }
   });
