@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fileSystem = vi.hoisted(() => ({
   documentUri: 'file:///Documents/',
+  directories: new Set<string>(),
   createDirectory: vi.fn(),
   writeFile: vi.fn(),
 }));
@@ -22,8 +23,15 @@ vi.mock('expo-file-system', () => {
       const joined = joinUri(...uris);
       this.uri = joined.endsWith('/') ? joined : `${joined}/`;
     }
+    get exists() {
+      return fileSystem.directories.has(this.uri);
+    }
     create(options?: { intermediates?: boolean; idempotent?: boolean }) {
       fileSystem.createDirectory(this.uri, options);
+      if (fileSystem.directories.has(this.uri) && !options?.idempotent) {
+        throw new Error('DIRECTORY_ALREADY_EXISTS');
+      }
+      fileSystem.directories.add(this.uri);
     }
   }
   class MockFile {
@@ -51,6 +59,7 @@ import { writeExportBundle } from '../../apps/mobile/lib/export';
 
 describe('native privacy data export', () => {
   beforeEach(() => {
+    fileSystem.directories.clear();
     fileSystem.createDirectory.mockReset();
     fileSystem.writeFile.mockReset();
   });
@@ -85,6 +94,30 @@ describe('native privacy data export', () => {
     expect(writtenFiles.get(`${directory}accounts.csv`)).not.toContain('private-key');
     expect(writtenFiles.get(`${directory}groups.csv`)).not.toContain('invite-token');
     expect(writtenFiles.get(`${directory}settlements.csv`)).not.toContain('auth-session');
+  });
+
+  it('succeeds on repeated exports when finapp-export already exists', async () => {
+    const tables = {
+      accounts: [{ name: 'Cash' }],
+      transactions: [{ title: 'Coffee', amountMinor: 450n }],
+      categories: [{ name: 'Food' }],
+      groups: [],
+      settlements: [],
+    };
+
+    const first = await writeExportBundle(tables);
+    const second = await writeExportBundle(tables);
+
+    expect(first).toBe('file:///Documents/finapp-export/');
+    expect(second).toBe('file:///Documents/finapp-export/');
+    expect(fileSystem.createDirectory).toHaveBeenNthCalledWith(1, first, {
+      intermediates: true,
+      idempotent: true,
+    });
+    expect(fileSystem.createDirectory).toHaveBeenNthCalledWith(2, second, {
+      intermediates: true,
+      idempotent: true,
+    });
   });
 
   it('neutralizes formula-prefixed cells and headers while preserving negative numbers', async () => {

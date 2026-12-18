@@ -8,6 +8,7 @@ const fsWorld = vi.hoisted(() => ({
   createDirectory: vi.fn(),
   copyFile: vi.fn(),
   deleteFile: vi.fn(),
+  createThrows: false,
   readThrows: false,
   deleteThrows: false,
 }));
@@ -38,6 +39,10 @@ vi.mock('expo-file-system', () => {
     }
     create(options?: { intermediates?: boolean; idempotent?: boolean }) {
       fsWorld.createDirectory(this.uri, options);
+      if (fsWorld.createThrows) throw new Error('CREATE_FAILED');
+      if (fsWorld.directories.has(this.uri) && !options?.idempotent) {
+        throw new Error('DIRECTORY_ALREADY_EXISTS');
+      }
       fsWorld.directories.add(this.uri);
     }
   }
@@ -110,11 +115,13 @@ const queueJsonUri = `${pendingDir}queue.json`;
 describe('mobile transaction attachment queue', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    fsWorld.documentUri = 'file:///Documents/';
     fsWorld.files.clear();
     fsWorld.directories.clear();
     fsWorld.createDirectory.mockReset();
     fsWorld.copyFile.mockReset();
     fsWorld.deleteFile.mockReset();
+    fsWorld.createThrows = false;
     fsWorld.readThrows = false;
     fsWorld.deleteThrows = false;
     repoMock.getMappedCloudId.mockReset().mockResolvedValue(null);
@@ -125,6 +132,11 @@ describe('mobile transaction attachment queue', () => {
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('returns an empty queue when queue.json does not exist', async () => {
+    const mod = await loadModule();
+    expect(await mod.pendingAttachments('user-1', ['local-tx-1'])).toEqual([]);
   });
 
   it('queues attachments, copies files into pending-attachments, and persists queue.json', async () => {
@@ -185,16 +197,42 @@ describe('mobile transaction attachment queue', () => {
     expect(pending.map((entry) => entry.uri)).toEqual([`${pendingDir}att-1`, `${pendingDir}att-2`]);
   });
 
-  it('loads persisted queue entries from queue.json on startup', async () => {
+  it('tolerates synchronous errors from Directory.create during queueAttachments and save', async () => {
+    fsWorld.createThrows = true;
+    fsWorld.files.set('file:///cache/receipt.pdf', 'pdf-bytes');
+    const client = { mutation: vi.fn() } as unknown as ConvexReactClient;
+    const mod = await loadModule();
+
+    await expect(
+      mod.queueAttachments(client, 'user-1', { localId: 'local-tx-2' }, [
+        {
+          key: 'att-2',
+          name: 'receipt.pdf',
+          mimeType: 'application/pdf',
+          size: 9,
+          uri: 'file:///cache/receipt.pdf',
+        },
+      ]),
+    ).resolves.toBeUndefined();
+
+    expect(fsWorld.files.get(`${pendingDir}att-2`)).toBe('pdf-bytes');
+    expect(fsWorld.files.has(queueJsonUri)).toBe(true);
+  });
+
+  it('loads persisted queue entries from queue.json lazily from Paths.document on startup', async () => {
+    const mod = await loadModule();
+    // Change Paths.document after module import to verify lazy resolution.
+    fsWorld.documentUri = 'file:///UpgradedDocuments/';
+    const upgradedPendingDir = 'file:///UpgradedDocuments/pending-attachments/';
     fsWorld.files.set(
-      queueJsonUri,
+      `${upgradedPendingDir}queue.json`,
       JSON.stringify([
         {
           key: 'att-existing',
           name: 'photo.png',
           mimeType: 'image/png',
           size: 512,
-          uri: `${pendingDir}att-existing`,
+          uri: `${upgradedPendingDir}att-existing`,
           userId: 'user-1',
           localId: 'local-tx-9',
           createdAt: Date.now(),
@@ -202,12 +240,11 @@ describe('mobile transaction attachment queue', () => {
       ]),
     );
 
-    const mod = await loadModule();
     const pending = await mod.pendingAttachments('user-1', ['local-tx-9']);
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({
       key: 'att-existing',
-      uri: `${pendingDir}att-existing`,
+      uri: `${upgradedPendingDir}att-existing`,
       localId: 'local-tx-9',
     });
   });
