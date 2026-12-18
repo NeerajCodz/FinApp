@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { ArrowLeft, Sparkles } from 'lucide-react';
-import { Button, Input } from '@finapp/ui/web';
+import { Button, Input, InteractiveTableRow, InteractiveTableRowAction } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import type { StackFrame } from '@convex/admin/crashDomain';
@@ -345,65 +345,79 @@ function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
           <table className="admin-table">
             <thead>
               <tr>
-                <th>When</th>
-                <th>User</th>
-                <th>Platform</th>
-                <th>App</th>
-                <th>Backend</th>
-                <th>Device</th>
-                <th>Screen</th>
-                <th>Notes</th>
+                <th scope="col">When</th>
+                <th scope="col">User</th>
+                <th scope="col">Platform</th>
+                <th scope="col">App</th>
+                <th scope="col">Backend</th>
+                <th scope="col">Device</th>
+                <th scope="col">Screen</th>
+                <th scope="col">Notes</th>
               </tr>
             </thead>
             <tbody>
-              {group.occurrences.map((row) => (
-                <tr
-                  key={row.id}
-                  onClick={() => setSelected(row.id)}
-                  style={{
-                    cursor: 'pointer',
-                    ...(selected === row.id ? { background: 'var(--finapp-surface-raised)' } : {}),
-                  }}
-                >
-                  <td>{formatDate(row.receivedAt, true)}</td>
-                  <td>
-                    {row.user ? (
-                      <UserCell user={row.user} link={can('VIEW_USERS')} />
-                    ) : (
-                      <span className="admin-muted">signed out</span>
-                    )}
-                  </td>
-                  <td>
-                    {row.platform}
-                    {row.osVersion ? <div className="admin-muted">{row.osVersion}</div> : null}
-                  </td>
-                  <td>
-                    {row.appVersion}
-                    {row.channel ? <div className="admin-muted">{row.channel}</div> : null}
-                  </td>
-                  <td>
-                    {row.backendVersion}
-                    {row.clientBackendVersion && row.clientBackendVersion !== row.backendVersion ? (
-                      <div className="admin-muted">client saw {row.clientBackendVersion}</div>
-                    ) : null}
-                  </td>
-                  <td>
-                    {row.deviceModel ?? '—'}
-                    {row.jsEngine ? <div className="admin-muted">{row.jsEngine}</div> : null}
-                  </td>
-                  <td>
-                    <code>{row.route ?? '—'}</code>
-                  </td>
-                  <td>
-                    <span className="admin-actions">
-                      <Pill>{row.kind}</Pill>
-                      {row.convexCode ? <Pill tone="warn">{row.convexCode}</Pill> : null}
-                      {!row.online ? <Pill>offline</Pill> : null}
-                      {row.skew ? <Pill tone="bad">{row.skew.split(':', 1)[0]}</Pill> : null}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {group.occurrences.map((row) => {
+                const whenLabel = formatDate(row.receivedAt, true);
+                return (
+                  <InteractiveTableRow
+                    key={row.id}
+                    selected={selected === row.id}
+                    onActivate={() => setSelected(row.id)}
+                    style={
+                      selected === row.id
+                        ? { background: 'var(--finapp-surface-raised)' }
+                        : undefined
+                    }
+                  >
+                    <td>
+                      <InteractiveTableRowAction
+                        aria-pressed={selected === row.id}
+                        aria-label={`Inspect occurrence from ${whenLabel}`}
+                        onClick={() => setSelected(row.id)}
+                      >
+                        {whenLabel}
+                      </InteractiveTableRowAction>
+                    </td>
+                    <td>
+                      {row.user ? (
+                        <UserCell user={row.user} link={can('VIEW_USERS')} />
+                      ) : (
+                        <span className="admin-muted">signed out</span>
+                      )}
+                    </td>
+                    <td>
+                      {row.platform}
+                      {row.osVersion ? <div className="admin-muted">{row.osVersion}</div> : null}
+                    </td>
+                    <td>
+                      {row.appVersion}
+                      {row.channel ? <div className="admin-muted">{row.channel}</div> : null}
+                    </td>
+                    <td>
+                      {row.backendVersion}
+                      {row.clientBackendVersion &&
+                      row.clientBackendVersion !== row.backendVersion ? (
+                        <div className="admin-muted">client saw {row.clientBackendVersion}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      {row.deviceModel ?? '—'}
+                      {row.jsEngine ? <div className="admin-muted">{row.jsEngine}</div> : null}
+                    </td>
+                    <td>
+                      <code>{row.route ?? '—'}</code>
+                    </td>
+                    <td>
+                      <span className="admin-actions">
+                        <Pill>{row.kind}</Pill>
+                        {row.convexCode ? <Pill tone="warn">{row.convexCode}</Pill> : null}
+                        {!row.online ? <Pill>offline</Pill> : null}
+                        {row.skew ? <Pill tone="bad">{row.skew.split(':', 1)[0]}</Pill> : null}
+                      </span>
+                    </td>
+                  </InteractiveTableRow>
+                );
+              })}
             </tbody>
           </table>
         </div>
