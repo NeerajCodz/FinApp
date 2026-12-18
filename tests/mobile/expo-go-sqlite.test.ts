@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSyncStatusRefreshCoalescer } from '../../packages/ui/src/finance/syncRefreshCoalescer';
 
 const storage = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
   secureValues: new Map<string, string>(),
   legacyRows: [] as { id: string; payload: string }[],
+  snapshotWritesToFail: 0,
+  useFileBackedSqlite: false,
+  closeDatabases: [] as Array<() => void>,
 }));
 
 vi.mock('expo-constants', () => ({
@@ -34,6 +38,10 @@ vi.mock('expo-file-system', () => ({
       storage.files.set(this.uri, new Uint8Array());
     }
     write(value: Uint8Array) {
+      if (this.uri.endsWith('.sqlite.aes.next') && storage.snapshotWritesToFail > 0) {
+        storage.snapshotWritesToFail -= 1;
+        throw new Error('TEST_SNAPSHOT_WRITE_FAILED');
+      }
       storage.files.set(this.uri, new Uint8Array(value));
     }
     delete() {
@@ -112,7 +120,49 @@ vi.mock('expo-crypto', async () => {
   };
 });
 
-vi.mock('expo-sqlite', () => {
+vi.mock('expo-sqlite', async () => {
+  const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  // Use real SQLite for the retry regression; the app still controls transaction
+  // boundaries, dirty tracking, encryption and snapshot restoration.
+  function openFileBackedSqlite(initialBytes?: Uint8Array) {
+    const dir = mkdtempSync(join(tmpdir(), 'finapp-expo-go-test-'));
+    const path = join(dir, 'db.sqlite');
+    if (initialBytes) writeFileSync(path, initialBytes);
+    const sqlite = new DatabaseSync(path);
+    sqlite.exec('PRAGMA journal_mode = DELETE');
+    const close = () => {
+      sqlite.close();
+      rmSync(dir, { recursive: true, force: true });
+    };
+    storage.closeDatabases.push(close);
+    return {
+      databasePath: ':memory:',
+      execSync: (sql: string) => sqlite.exec(sql),
+      runSync: (sql: string, ...values: never[]) => sqlite.prepare(sql).run(...values),
+      getFirstSync<T>(sql: string, ...values: never[]): T | null {
+        return (sqlite.prepare(sql).get(...values) as T | undefined) ?? null;
+      },
+      getAllSync<T>(sql: string, ...values: never[]): T[] {
+        return sqlite.prepare(sql).all(...values) as T[];
+      },
+      withTransactionSync(task: () => void) {
+        sqlite.exec('BEGIN');
+        try {
+          task();
+          sqlite.exec('COMMIT');
+        } catch (error) {
+          sqlite.exec('ROLLBACK');
+          throw error;
+        }
+      },
+      serializeSync: () => readFileSync(path),
+      serializeAsync: async () => readFileSync(path),
+    };
+  }
+
   type State = { rows: [string, string][]; outbox: [string, string][] };
   const createDatabase = (initialState: State = { rows: [], outbox: [] }) => {
     const rows = new Map(initialState.rows);
@@ -149,14 +199,18 @@ vi.mock('expo-sqlite', () => {
   return {
     defaultDatabaseDirectory: 'file:///database',
     openDatabaseAsync: async (name: string) =>
-      name === 'finapp.db'
-        ? createDatabase({
-            rows: storage.legacyRows.map(({ id, payload }) => [id, payload] as [string, string]),
-            outbox: [],
-          })
-        : createDatabase(),
+      storage.useFileBackedSqlite
+        ? openFileBackedSqlite()
+        : name === 'finapp.db'
+          ? createDatabase({
+              rows: storage.legacyRows.map(({ id, payload }) => [id, payload] as [string, string]),
+              outbox: [],
+            })
+          : createDatabase(),
     deserializeDatabaseAsync: async (bytes: Uint8Array) =>
-      createDatabase(JSON.parse(new TextDecoder().decode(bytes)) as State),
+      storage.useFileBackedSqlite
+        ? openFileBackedSqlite(bytes)
+        : createDatabase(JSON.parse(new TextDecoder().decode(bytes)) as State),
   };
 });
 
@@ -165,7 +219,13 @@ describe('Expo Go encrypted SQLite snapshots', () => {
     storage.secureValues.clear();
     storage.files.clear();
     storage.legacyRows = [];
+    storage.snapshotWritesToFail = 0;
+    storage.useFileBackedSqlite = false;
     vi.resetModules();
+  });
+
+  afterEach(() => {
+    for (const close of storage.closeDatabases.splice(0)) close();
   });
 
   // Dynamic imports let each test simulate closing and relaunching the app module.
@@ -226,6 +286,75 @@ describe('Expo Go encrypted SQLite snapshots', () => {
         'mutation-1',
       ),
     ).toEqual({ status: 'failed' });
+  });
+
+  it('persists a retried stable mutation after the first snapshot write fails without reapplying it', async () => {
+    storage.useFileBackedSqlite = true;
+    const repo = await import('../../apps/mobile/local/repository');
+    const { initializeLocalDatabase } = await import('../../apps/mobile/local/sqlite/database');
+    await initializeLocalDatabase();
+
+    const userId = 'user-snapshot-retry';
+    const recordId = 'synthetic-account';
+    const entry = {
+      localId: 'original-outbox-row',
+      operation: 'account.create',
+      payload: '{"name":"Original"}',
+      clientMutationId: 'stable-snapshot-retry',
+      createdAt: 1,
+      retryCount: 0,
+      status: 'pending' as const,
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const statusRefreshes: string[][] = [];
+    const refresh = createSyncStatusRefreshCoalescer(async () => {
+      statusRefreshes.push((await repo.listActiveOutbox(userId)).map((row) => row.localId));
+    });
+    const unsubscribe = repo.subscribeLocalData(userId, refresh.schedule, ['syncStatus']);
+    try {
+      refresh.runNow();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(statusRefreshes).toEqual([[]]);
+
+      storage.snapshotWritesToFail = 1;
+      await expect(
+        repo.applyLocalMutationAndEnqueue(
+          userId,
+          'account',
+          { id: recordId, name: 'Original' },
+          entry,
+        ),
+      ).rejects.toThrow('TEST_SNAPSHOT_WRITE_FAILED');
+      expect(await repo.getLocalRecord(userId, 'account', recordId)).toMatchObject({
+        name: 'Original',
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(statusRefreshes).toEqual([[]]);
+
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'account',
+        { id: recordId, name: 'Do not reapply' },
+        { ...entry, localId: 'replayed-outbox-row' },
+      );
+      await vi.advanceTimersByTimeAsync(50);
+      expect(statusRefreshes).toEqual([[], ['original-outbox-row']]);
+    } finally {
+      unsubscribe();
+      refresh.dispose();
+      vi.useRealTimers();
+    }
+
+    // Close the original connection, then reopen only from the encrypted snapshot.
+    for (const close of storage.closeDatabases.splice(0)) close();
+    vi.resetModules();
+    const restarted = await import('../../apps/mobile/local/repository');
+    expect(await restarted.getLocalRecord(userId, 'account', recordId)).toMatchObject({
+      name: 'Original',
+    });
+    expect((await restarted.listActiveOutbox(userId)).map((row) => row.localId)).toEqual([
+      'original-outbox-row',
+    ]);
   });
 
   it('fails closed and preserves a snapshot whose authentication tag is invalid', async () => {
