@@ -51,6 +51,7 @@ import {
   type NotificationListItem,
 } from '../notifications';
 import { useNotificationInbox } from '../useNotificationInbox';
+import { describeSyncError } from '../syncErrors';
 
 const icons: Record<NotificationIconKind, React.ComponentType<LucideProps>> = {
   split: ReceiptText,
@@ -302,7 +303,7 @@ function FriendRequestActions({
       await onRespond(item, response);
       setResult(response === 'accept' ? 'accepted' : 'declined');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not answer this request.');
+      setError(describeSyncError(cause, 'Could not answer this request.'));
     } finally {
       setBusy(null);
     }
