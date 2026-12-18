@@ -6,7 +6,11 @@ import {
   ToggleGroup,
   useDialogFocus,
   useGridNavigation,
+  useModalFocusTrap,
+  usePopoverDismiss,
+  useResponsiveDrawer,
   useRovingFocus,
+  useRovingMenu,
 } from '@finapp/ui/web';
 
 describe('@finapp/ui/web shared ARIA hooks and widgets', () => {
@@ -14,6 +18,10 @@ describe('@finapp/ui/web shared ARIA hooks and widgets', () => {
     expect(typeof useRovingFocus).toBe('function');
     expect(typeof useGridNavigation).toBe('function');
     expect(typeof useDialogFocus).toBe('function');
+    expect(typeof useModalFocusTrap).toBe('function');
+    expect(typeof usePopoverDismiss).toBe('function');
+    expect(typeof useRovingMenu).toBe('function');
+    expect(typeof useResponsiveDrawer).toBe('function');
   });
 
   it('renders single-select ToggleGroup with radiogroup semantics and a single tab stop', () => {
