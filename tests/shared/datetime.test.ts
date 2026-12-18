@@ -15,26 +15,26 @@ describe('formatTransactionDate', () => {
 
     for (const ts of timestamps) {
       expect(formatTransactionDate(ts, false)).toBe(
-        new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(ts),
+        new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(ts),
       );
       expect(formatTransactionDate(ts, undefined)).toBe(
-        new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(ts),
+        new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(ts),
       );
       expect(formatTransactionDate(ts, true)).toBe(
-        new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(ts),
+        new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(ts),
       );
       expect(formatTransactionDate(ts, false, 'UTC')).toBe(
-        new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(ts),
+        new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(ts),
       );
       expect(formatTransactionDate(ts, true, 'Asia/Kolkata')).toBe(
-        new Intl.DateTimeFormat('en-US', {
+        new Intl.DateTimeFormat(undefined, {
           dateStyle: 'medium',
           timeStyle: 'short',
           timeZone: 'Asia/Kolkata',
         }).format(ts),
       );
       expect(formatTransactionDate(ts, false, '')).toBe(
-        new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(ts),
+        new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(ts),
       );
     }
   });

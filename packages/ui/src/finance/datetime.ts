@@ -11,7 +11,7 @@ export function formatTransactionDate(
   const cacheKey = `${includeTime ? '1' : '0'}:${normalizedTimeZone}`;
   let formatter = transactionDateFormatters.get(cacheKey);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-US', {
+    formatter = new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium',
       ...(includeTime ? { timeStyle: 'short' } : {}),
       ...(normalizedTimeZone ? { timeZone: normalizedTimeZone } : {}),
