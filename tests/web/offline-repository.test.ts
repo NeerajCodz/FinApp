@@ -1551,6 +1551,87 @@ describe('browser offline repository', () => {
     expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
   });
 
+  it('derives LocalSyncStatus from outbox entries without duplicating outbox scans', async () => {
+    const userId = 'user-status-summary';
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'A' },
+      { id: 'acc-a', name: 'A' },
+      { recordId: 'acc-a', clientMutationId: 'm-1' },
+    );
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'B' },
+      { id: 'acc-b', name: 'B' },
+      { recordId: 'acc-b', clientMutationId: 'm-2' },
+    );
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'C' },
+      { id: 'acc-c', name: 'C' },
+      { recordId: 'acc-c', clientMutationId: 'm-3' },
+    );
+    const entries = await repository.listOutbox(userId);
+    await repository.updateOutboxStatus(userId, entries[0]!.localId, 'syncing');
+    await repository.updateOutboxStatus(userId, entries[1]!.localId, 'failed', {
+      lastError: 'BOOM',
+    });
+
+    const latestEntries = await repository.listOutbox(userId);
+    const syncState = await repository.getSyncState(userId);
+    const derived = repository.summarizeLocalSyncStatus(latestEntries, syncState.lastSyncedAt);
+    const fromRepo = await repository.getLocalSyncStatus(userId);
+
+    expect(derived).toEqual(fromRepo);
+    expect(derived).toEqual({
+      pending: 1,
+      syncing: 1,
+      failed: 1,
+      conflicts: 0,
+      lastSyncedAt: null,
+    });
+  });
+
+  it('emits syncStatus from recoverInterruptedSync only when syncing rows transition to pending', async () => {
+    const userId = 'user-recover-guard';
+    let notifications = 0;
+    const unsubscribe = repository.subscribeLocalData(userId, () => {
+      notifications += 1;
+    }, ['syncStatus']);
+    try {
+      await repository.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      await repository.commitLocalWrite(
+        userId,
+        'account',
+        'account.create',
+        { name: 'Pending' },
+        { id: 'acc-recover-pending', name: 'Pending' },
+        { recordId: 'acc-recover-pending', clientMutationId: 'recover-pending-1' },
+      );
+      notifications = 0;
+      await repository.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      const [entry] = await repository.listOutbox(userId);
+      await repository.updateOutboxStatus(userId, entry!.localId, 'syncing');
+      notifications = 0;
+
+      await repository.recoverInterruptedSync(userId);
+      expect(notifications).toBe(1);
+      expect((await repository.listOutbox(userId))[0]?.status).toBe('pending');
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('records a conflict and preserves local snapshot on newer cloud edits while ignoring identical echoes', async () => {
     const userId = 'user-newer-cloud-conflict';
     const localId = await repository.commitLocalWrite(
