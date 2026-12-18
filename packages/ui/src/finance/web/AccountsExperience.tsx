@@ -276,7 +276,6 @@ export function AccountsIndexView({
                           event.preventDefault();
                           onOpenAccount(account.id);
                         }}
-                        aria-label={`Open ${account.name} account`}
                       >
                         <span
                           className={styles.accountIcon}
