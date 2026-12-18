@@ -62,6 +62,7 @@ export const finaiActionKind = v.union(
   v.literal('account.create'),
   v.literal('account.update'),
   v.literal('recurring.create'),
+  v.literal('recurring.update'),
   v.literal('list.create'),
   v.literal('list.update'),
   v.literal('list.addItems'),

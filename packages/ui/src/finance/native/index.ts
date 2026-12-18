@@ -107,7 +107,11 @@ export {
   RecurringDetailView,
   type RecurringRuleView,
   type RecurringAccountView,
+  type RecurringCategoryView,
+  type RecurringLinkedTransactionView,
   type RecurringCreateValues,
+  type RecurringUpdateValues,
+  type RecurringRecordValues,
   type RecurringIndexViewProps,
   type RecurringDetailViewProps,
 } from './RecurringScreens';

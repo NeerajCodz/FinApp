@@ -422,6 +422,29 @@ async function sendMutation(
       await convex.mutation(api.recurring.mutations.create, {
         ...payload,
         accountId: await mapId('account', payload.accountId),
+        ...(typeof payload.categoryId === 'string' && payload.categoryId
+          ? { categoryId: await mapId('category', payload.categoryId) }
+          : {}),
+      } as never);
+      return;
+    case 'recurring.update':
+      await convex.mutation(api.recurring.mutations.update, {
+        ...payload,
+        ruleId: await mapId('recurringRule', payload.ruleId),
+        ...(typeof payload.accountId === 'string' && payload.accountId
+          ? { accountId: await mapId('account', payload.accountId) }
+          : {}),
+        ...(payload.categoryId === null
+          ? { categoryId: null }
+          : typeof payload.categoryId === 'string' && payload.categoryId
+            ? { categoryId: await mapId('category', payload.categoryId) }
+            : {}),
+      } as never);
+      return;
+    case 'recurring.recordOccurrence':
+      await convex.mutation(api.recurring.mutations.recordOccurrence, {
+        ...payload,
+        ruleId: await mapId('recurringRule', payload.ruleId),
       } as never);
       return;
     case 'recurring.setEnabled':
