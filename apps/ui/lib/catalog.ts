@@ -851,14 +851,36 @@ export const CATALOG: readonly CatalogEntry[] = [
     props: [
       opt(
         'variant',
-        "'hero' | 'display' | 'title' | 'heading' | 'bodyLarge' | 'body' | 'small' | 'caption' | 'label'",
-        'Type style; also picks the HTML tag.',
+        "'hero' | 'display' | 'title' | 'heading' | 'metric' | 'bodyLarge' | 'body' | 'small' | 'caption' | 'label'",
+        'Type style; metric renders a tabular-nums <p> for KPI values.',
         "'body'",
       ),
       opt('as', 'React.ElementType', 'Override the tag.'),
     ],
-    a11y: ['Variants map to semantic tags (h1, h2, h3, p, small).'],
+    a11y: [
+      'Prefer Heading or PageHeader for semantic document headings so heading level is decoupled from visual style.',
+    ],
     native: true,
+  },
+  {
+    slug: 'heading',
+    title: 'Heading',
+    exports: ['Heading'],
+    category: 'Data display',
+    kind: 'component',
+    importPath: '@finapp/ui/web',
+    source: web('typography.tsx'),
+    description:
+      'Semantic HTML heading (h1–h6) with visual typography variant decoupled from heading level.',
+    props: [
+      req('level', '1 | 2 | 3 | 4 | 5 | 6', 'HTML heading level (h1 through h6).'),
+      opt('variant', "'hero' | 'display' | 'title' | 'heading'", 'Visual type style.', "'heading'"),
+      className,
+    ],
+    a11y: [
+      'Requires an explicit level prop so screens maintain a monotonic heading outline without skipped levels.',
+    ],
+    related: ['typography', 'page-header', 'section-header'],
   },
   {
     slug: 'separator',
@@ -1393,6 +1415,32 @@ export const CATALOG: readonly CatalogEntry[] = [
     related: ['skip-link', 'sidebar'],
   },
   {
+    slug: 'page-header',
+    title: 'Page Header',
+    exports: ['PageHeader'],
+    category: 'Navigation',
+    kind: 'component',
+    importPath: '@finapp/ui/web',
+    source: web('PageHeader.tsx'),
+    description:
+      'Top-level page header that always emits an <h1> title with optional subtitle, leading control, and trailing toolbar.',
+    props: [
+      req('title', 'React.ReactNode', 'Page title rendered as <h1>.'),
+      opt(
+        'titleVariant',
+        "'hero' | 'display' | 'title' | 'heading'",
+        'Visual style for the <h1>.',
+        "'title'",
+      ),
+      opt('subtitle', 'React.ReactNode', 'Supporting copy beneath the title.'),
+      opt('leading', 'React.ReactNode', 'Optional back action or leading icon.'),
+      opt('actions', 'React.ReactNode', 'Optional trailing toolbar controls.'),
+      className,
+    ],
+    a11y: ['Always renders the page title through <Heading level={1}>.'],
+    related: ['heading', 'section-header'],
+  },
+  {
     slug: 'section-header',
     title: 'Section Header',
     exports: ['SectionHeader'],
@@ -1403,9 +1451,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     description: 'Section title with an optional trailing action such as "See all".',
     props: [
       req('title', 'string', 'Heading.'),
+      opt('level', '1 | 2 | 3 | 4 | 5 | 6', 'HTML heading level.', '2'),
       opt('action', 'React.ReactNode', 'Trailing action.'),
     ],
-    a11y: ['Renders a <header> with an h3.'],
+    a11y: ['Renders a <header> with a semantic Heading (defaults to h2).'],
     native: true,
   },
   // ---------- Layout ----------

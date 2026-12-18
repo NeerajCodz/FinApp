@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { ArrowRight, BarChart3, Plus, Tag } from 'lucide-react';
-import { Button, SearchField, Typography } from '@finapp/ui/web';
+import { Button, Heading, PageHeader, SearchField } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
 import styles from './CategoriesOverview.module.css';
@@ -39,32 +39,36 @@ export function CategoriesOverview({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <Typography variant="title">Categories</Typography>
+      <PageHeader
+        className={styles.header}
+        title="Categories"
+        subtitle={
           <p className={styles.lede}>
             Organize your spending and income, one clear view at a time.
           </p>
-        </div>
-        <div className={styles.actions}>
-          <SearchField
-            className={styles.search}
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search categories"
-            accessibilityLabel="Search categories"
-            iconSize={17}
-          />
-          <Button variant="outline" onPress={onOpenAnalytics} className={styles.analyticsAction}>
-            <BarChart3 size={16} aria-hidden="true" />
-            Category analytics
-          </Button>
-          <Button onPress={onAddCategory}>
-            <Plus size={17} aria-hidden="true" />
-            Add category
-          </Button>
-        </div>
-      </header>
+        }
+        actionsClassName={styles.actions}
+        actions={
+          <>
+            <SearchField
+              className={styles.search}
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search categories"
+              accessibilityLabel="Search categories"
+              iconSize={17}
+            />
+            <Button variant="outline" onPress={onOpenAnalytics} className={styles.analyticsAction}>
+              <BarChart3 size={16} aria-hidden="true" />
+              Category analytics
+            </Button>
+            <Button onPress={onAddCategory}>
+              <Plus size={17} aria-hidden="true" />
+              Add category
+            </Button>
+          </>
+        }
+      />
 
       {error && (
         <p className={styles.error} role="alert">
@@ -97,7 +101,9 @@ export function CategoriesOverview({
       <section className={styles.panel}>
         <div className={styles.panelHeading}>
           <div>
-            <Typography variant="heading">Your categories</Typography>
+            <Heading level={2} variant="heading">
+              Your categories
+            </Heading>
             <p>Track this month’s activity, set limits, and open a category for more detail.</p>
           </div>
           <div className={styles.filters} role="group" aria-label="Filter categories">

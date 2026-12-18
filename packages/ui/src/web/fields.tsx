@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useId } from 'react';
 import { resolveAvatarAsset } from '../avatar-assets.web';
-import { Typography } from './typography';
+import { Heading, type HeadingLevel } from './typography';
 
 export type FieldContextValue = {
   id: string;
@@ -262,18 +262,19 @@ export function Avatar({
   );
 }
 
-export function SectionHeader({
-  title,
-  action,
-  className,
-}: {
+export type SectionHeaderProps = {
   title: string;
   action?: React.ReactNode;
+  level?: HeadingLevel;
   className?: string;
-}) {
+};
+
+export function SectionHeader({ title, action, level = 2, className }: SectionHeaderProps) {
   return (
     <header className={['finapp-section-header', className].filter(Boolean).join(' ')}>
-      <Typography variant="heading">{title}</Typography>
+      <Heading level={level} variant="heading">
+        {title}
+      </Heading>
       {action}
     </header>
   );

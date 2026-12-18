@@ -11,7 +11,7 @@ import {
   HandCoins,
   Boxes,
 } from 'lucide-react';
-import { Button, Input, Label, Select, Typography } from '@finapp/ui/web';
+import { Button, Input, Label, PageHeader, Select } from '@finapp/ui/web';
 import { CurrencyInput } from './CurrencyInput';
 import { EntityColorPicker } from './EntityColorPicker';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
@@ -187,13 +187,12 @@ export function AccountFormScreen({
       <button type="button" className={styles.back} onClick={onBack}>
         <ArrowLeft size={18} /> Accounts {edit && <span>› {title} › Edit</span>}
       </button>
-      <header className={styles.header}>
-        {edit && icon}
-        <div>
-          <Typography variant="title">{title}</Typography>
-          <p>{subtitle}</p>
-        </div>
-      </header>
+      <PageHeader
+        className={styles.header}
+        leading={edit ? icon : undefined}
+        title={title}
+        subtitle={subtitle}
+      />
       <form className={edit ? styles.editLayout : styles.createLayout} onSubmit={onSubmit}>
         <section className={`${styles.panel} ${edit ? styles.basic : styles.rowForm}`}>
           {edit && (

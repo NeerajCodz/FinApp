@@ -23,6 +23,7 @@ import {
   Carousel,
   Chart,
   DataTable,
+  Heading,
   HeroCard,
   IconTile,
   InteractiveTableRow,
@@ -38,6 +39,8 @@ import {
   Table,
   Text,
   Typography,
+  type HeadingLevel,
+  type HeadingVariant,
   type MarkerVariant,
   type TypographyVariant,
   type VisualTone,
@@ -435,6 +438,7 @@ export const displayDemos: Record<string, Demo> = {
             'display',
             'title',
             'heading',
+            'metric',
             'bodyLarge',
             'body',
             'small',
@@ -455,6 +459,31 @@ export const displayDemos: Record<string, Demo> = {
       <Typography variant={pick<TypographyVariant>(state, 'variant', 'body')}>
         {str(state, 'children', 'Money, in sync')}
       </Typography>
+    ),
+  },
+  heading: {
+    code: `import { Heading } from '@finapp/ui/web';
+
+<Heading level={1} variant="title">Categories</Heading>
+<Heading level={2} variant="heading">Your categories</Heading>`,
+    stretch: true,
+    Preview: () => (
+      <div className="sc-stack">
+        <Heading level={2} variant="title">
+          Categories
+        </Heading>
+        <Heading level={3} variant="heading">
+          Your categories
+        </Heading>
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <Heading
+        level={Number(state.level ?? 2) as HeadingLevel}
+        variant={pick<HeadingVariant>(state, 'variant', 'heading')}
+      >
+        {str(state, 'children', 'Your categories')}
+      </Heading>
     ),
   },
   separator: {
