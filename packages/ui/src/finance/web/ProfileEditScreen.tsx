@@ -34,6 +34,7 @@ import {
   type UsernameStatus,
 } from '../profileForm';
 import { useProfileEditor } from '../useProfileEditor';
+import { describeSyncError } from '../syncErrors';
 
 export type ProfileSaveResult = {
   message: string;
@@ -309,7 +310,7 @@ export function ProfileEditScreen({
       else editor.commit(draft);
       setToast(result);
     } catch (cause) {
-      setSaveError(cause instanceof Error ? cause.message : 'Could not save your profile.');
+      setSaveError(describeSyncError(cause, 'Could not save your profile.'));
     } finally {
       setSaving(false);
     }
