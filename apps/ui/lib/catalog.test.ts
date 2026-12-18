@@ -27,6 +27,10 @@ const WEB_HELPERS = new Set([
   'createHoverFocusPopupController',
   'DEFAULT_HOVER_CLOSE_DELAY_MS',
   'useHoverFocusPopup',
+  'useModalFocusTrap',
+  'usePopoverDismiss',
+  'useRovingMenu',
+  'useResponsiveDrawer',
 ]);
 const CHART_COMPONENTS = [...chartExports].filter((name) => /^[A-Z]/.test(name));
 
