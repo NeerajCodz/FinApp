@@ -92,7 +92,7 @@ export {
   type GoalAnalyticsStackedSegment,
   type GoalMilestone,
 } from './goalAnalytics';
-export { formatTransactionDate } from './datetime';
+export { formatTransactionDate, resolveTransactionDateOptions } from './datetime';
 export { deriveFormActivity } from './formActivity';
 export { transactionViews } from './transactionViews';
 export {
