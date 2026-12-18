@@ -448,8 +448,10 @@ describe('FinAI category limit tools', () => {
   it('lists limits and proposes a confirmed limit change', async () => {
     const { t, owner, food, spend } = await setup();
     const run = {
-      runQuery: (ref: never, args: never) => owner.as.query(ref, args),
-      runMutation: (ref: never, args: never) => owner.as.mutation(ref, args),
+      runQuery: (ref: unknown, args: unknown) =>
+        (owner.as.query as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
+      runMutation: (ref: unknown, args: unknown) =>
+        (owner.as.mutation as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
     };
     const ctx = {
       run: run as never,
@@ -497,8 +499,10 @@ describe('MCP category limit tools', () => {
   it('lists limits and sets one with an alert level, with no budget tools left', async () => {
     const { t, owner, food } = await setup();
     const client = {
-      query: (ref: never, args: never) => owner.as.query(ref, args),
-      mutation: (ref: never, args: never) => owner.as.mutation(ref, args),
+      query: (ref: unknown, args: unknown) =>
+        (owner.as.query as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
+      mutation: (ref: unknown, args: unknown) =>
+        (owner.as.mutation as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
     };
     const tools = financeTools(client as never);
     expect(tools.filter((candidate) => candidate.name.includes('budget'))).toEqual([]);

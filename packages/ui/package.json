@@ -2,6 +2,9 @@
   "name": "@finapp/ui",
   "version": "1.13.5",
   "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.native.json --noEmit"
+  },
   "exports": {
     "./native": "./src/native/index.tsx",
     "./web": "./src/web/index.tsx",

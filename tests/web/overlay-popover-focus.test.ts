@@ -217,7 +217,7 @@ function createKeyboardEvent(key: string, options: { shiftKey?: boolean; target?
   return {
     key,
     shiftKey: Boolean(options.shiftKey),
-    target: options.target ?? null,
+    target: (options.target ?? null) as EventTarget | null,
     get defaultPrevented() {
       return defaultPrevented;
     },
@@ -534,11 +534,12 @@ describe('shared web component ARIA contracts and styles', () => {
   it('renders Dialog, Sheet, and Drawer with role="dialog", aria-modal, and aria-labelledby', () => {
     for (const Component of [Dialog, Sheet, Drawer]) {
       const markup = renderToStaticMarkup(
-        React.createElement(
-          Component,
-          { visible: true, onClose: () => {}, title: 'Settings' },
-          React.createElement('p', null, 'Body'),
-        ),
+        React.createElement(Component, {
+          visible: true,
+          onClose: () => {},
+          title: 'Settings',
+          children: React.createElement('p', null, 'Body'),
+        }),
       );
       expect(markup).toContain('role="dialog"');
       expect(markup).toContain('aria-modal="true"');
@@ -548,11 +549,13 @@ describe('shared web component ARIA contracts and styles', () => {
 
   it('renders Popover with optional role, aria-label, and tabIndex when autoFocus is enabled', () => {
     const markup = renderToStaticMarkup(
-      React.createElement(
-        Popover,
-        { visible: true, role: 'dialog', ariaLabel: 'Filters', autoFocus: true },
-        React.createElement('button', { type: 'button' }, 'All'),
-      ),
+      React.createElement(Popover, {
+        visible: true,
+        role: 'dialog',
+        ariaLabel: 'Filters',
+        autoFocus: true,
+        children: React.createElement('button', { type: 'button' }, 'All'),
+      }),
     );
     expect(markup).toContain('role="dialog"');
     expect(markup).toContain('aria-label="Filters"');
@@ -593,15 +596,12 @@ describe('shared web component ARIA contracts and styles', () => {
 
   it('attaches aria-haspopup="menu" and aria-expanded to a single focusable ContextMenu trigger only', () => {
     const focusableMarkup = renderToStaticMarkup(
-      React.createElement(
-        ContextMenu,
-        {
-          defaultOpen: true,
-          menuLabel: 'Row actions',
-          items: [{ label: 'Edit', onSelect: () => {} }],
-        },
-        React.createElement(Button, { variant: 'outline' }, 'Row trigger'),
-      ),
+      React.createElement(ContextMenu, {
+        defaultOpen: true,
+        menuLabel: 'Row actions',
+        items: [{ label: 'Edit', onSelect: () => {} }],
+        children: React.createElement(Button, { variant: 'outline' }, 'Row trigger'),
+      }),
     );
     expect(focusableMarkup).toContain('aria-haspopup="menu"');
     expect(focusableMarkup).toContain('aria-expanded="true"');
@@ -609,13 +609,10 @@ describe('shared web component ARIA contracts and styles', () => {
     expect(focusableMarkup).toContain('aria-label="Row actions"');
 
     const nonFocusableMarkup = renderToStaticMarkup(
-      React.createElement(
-        ContextMenu,
-        {
-          items: [{ label: 'Edit', onSelect: () => {} }],
-        },
-        React.createElement('div', { className: 'row-card' }, 'Non-focusable card'),
-      ),
+      React.createElement(ContextMenu, {
+        items: [{ label: 'Edit', onSelect: () => {} }],
+        children: React.createElement('div', { className: 'row-card' }, 'Non-focusable card'),
+      }),
     );
     expect(nonFocusableMarkup).not.toContain('aria-haspopup="menu"');
     expect(nonFocusableMarkup).not.toContain('aria-expanded=');

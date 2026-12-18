@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client", "vitest/globals"],
+    "paths": {
+      "@/*": ["./apps/mobile/*"],
+      "@convex/*": ["./convex/*"],
+      "@finapp/mcp/*": ["./packages/mcp/src/*"]
+    }
+  },
+  "include": ["tests/**/*.ts", "tests/**/*.tsx", "convex/qrcode-core.d.ts"],
+  "exclude": ["node_modules", "tests/web/**", "tests/widgets/**"]
+}

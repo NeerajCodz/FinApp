@@ -151,7 +151,8 @@ describe('Trash', () => {
     const tool = manageTools.find((candidate) => candidate.name === 'list_trash')!;
     const ctx = {
       run: {
-        runQuery: (ref: never, args: never) => owner.as.query(ref, args),
+        runQuery: (ref: unknown, args: unknown) =>
+          (owner.as.query as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
       } as never,
       userId: owner.userId,
       scope: { type: 'assistant' as const, id: 'conversation' },

@@ -441,7 +441,7 @@ describe('goalForm domain logic', () => {
 
 describe('shared controller hooks', () => {
   it('useCategoryCreateController validates icon and navigates after category.create', async () => {
-    const commitWrite = vi.fn(async () => 'cat-new');
+    const commitWrite = vi.fn(async (..._args: unknown[]) => 'cat-new');
     const onCreated = vi.fn();
     const hook = mountHook(() =>
       useCategoryCreateController({
@@ -470,7 +470,7 @@ describe('shared controller hooks', () => {
   });
 
   it('useCategoryEditController computes net-of-refund spentMinor and runs write sequence', async () => {
-    const commitWrite = vi.fn(async () => 'cat-1');
+    const commitWrite = vi.fn(async (..._args: unknown[]) => 'cat-1');
     const onSaved = vi.fn();
     const now = Date.now();
     const hook = mountHook(() =>
@@ -523,7 +523,7 @@ describe('shared controller hooks', () => {
   it('useGoalCreateController writes goal.create + goal.contribute and prevents double submission', async () => {
     let resolveFirst!: (id: string) => void;
     const commitWrite = vi.fn(
-      (_userId: string, _entity: string, operation: string) =>
+      (_userId: string, _entity: string, operation: string, ..._rest: unknown[]) =>
         new Promise<string>((resolve) => {
           if (operation === 'goal.create') resolveFirst = resolve;
           else resolve('contrib-1');
@@ -566,7 +566,7 @@ describe('shared controller hooks', () => {
   });
 
   it('useGoalEditController respects archive confirmation and surfaces errors', async () => {
-    const commitWrite = vi.fn(async () => 'goal-1');
+    const commitWrite = vi.fn(async (..._args: unknown[]) => 'goal-1');
     const onSaved = vi.fn();
     const onArchived = vi.fn();
     let shouldConfirm = false;
