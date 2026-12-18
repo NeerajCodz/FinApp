@@ -83,23 +83,29 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
                     aria-label={`${person.displayName} analytics`}
                     onClick={() => p.onOpenPersonAnalytics(person)}
                   >
-                    <ChartBar size={15} />
+                    <ChartBar size={15} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     className={styles.personMain}
-                    aria-label={`${person.displayName}${badge ? `, ${badge} new messages` : ''}`}
                     onClick={() => p.onOpenPerson(person)}
                   >
                     <span className={styles.avatarWrap}>
-                      <PersonAvatar
-                        name={person.displayName}
-                        url={person.avatarUrl}
-                        avatarId={person.avatarId}
-                        size={56}
-                      />
+                      <span aria-hidden="true" style={{ display: 'inline-flex' }}>
+                        <PersonAvatar
+                          name={person.displayName}
+                          url={person.avatarUrl}
+                          avatarId={person.avatarId}
+                          size={56}
+                        />
+                      </span>
                       {person.active ? <span className={styles.activeDot} aria-hidden /> : null}
-                      {badge ? <span className={styles.badge}>{badge}</span> : null}
+                      {badge ? (
+                        <>
+                          <span className={styles.badge}>{badge}</span>
+                          <span className="finapp-sr-only"> new messages</span>
+                        </>
+                      ) : null}
                     </span>
                     <strong>{person.displayName}</strong>
                     <small>{status || (person.username ? `@${person.username}` : ' ')}</small>
@@ -141,11 +147,17 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
                     type="button"
                     className={styles.groupMain}
                     onClick={() => p.onOpenGroup(group)}
-                    aria-label={`${group.name}${badge ? `, ${badge} new messages` : ''}`}
                   >
                     <span className={styles.avatarWrap}>
-                      <Tile icon={group.icon} color={group.color} />
-                      {badge ? <span className={styles.badge}>{badge}</span> : null}
+                      <span aria-hidden="true" style={{ display: 'inline-flex' }}>
+                        <Tile icon={group.icon} color={group.color} />
+                      </span>
+                      {badge ? (
+                        <>
+                          <span className={styles.badge}>{badge}</span>
+                          <span className="finapp-sr-only"> new messages</span>
+                        </>
+                      ) : null}
                     </span>
                     <span className={styles.groupCopy}>
                       <strong>{group.name}</strong>
@@ -166,7 +178,7 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
                     aria-label={`${group.name} analytics`}
                     onClick={() => p.onOpenGroupAnalytics(group)}
                   >
-                    <ChartBar size={15} />
+                    <ChartBar size={15} aria-hidden="true" />
                   </button>
                 </div>
               );
