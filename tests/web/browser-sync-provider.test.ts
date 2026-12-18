@@ -916,12 +916,12 @@ describe('BrowserSyncProvider coalesced syncStatus refreshes', () => {
 
     const stateSetters: Array<ReturnType<typeof vi.fn>> = [];
     const originalUseState = React.useState;
-    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial?: unknown) => {
       const [value] = originalUseState(initial as never);
       const setter = vi.fn();
       stateSetters.push(setter);
       return [value, setter];
-    }) as typeof React.useState);
+    }) as unknown as typeof React.useState);
 
     const effects: Array<{ effect: React.EffectCallback; deps?: React.DependencyList }> = [];
     const useEffectSpy = vi.spyOn(React, 'useEffect').mockImplementation((effect, deps) => {
