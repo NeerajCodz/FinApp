@@ -101,6 +101,9 @@ export const securityPreferences = query({
   },
 });
 
+const PEOPLE_SEARCH_RESULT_LIMIT = 20;
+const PEOPLE_SEARCH_SCAN_CAP = 1_000;
+
 export const search = query({
   args: { query: v.string() },
   handler: async (ctx, args) => {
@@ -108,20 +111,51 @@ export const search = query({
     if (!current) return [];
     const searchTerm = normalizeUsername(args.query);
     if (!searchTerm) return [];
-    const users = await ctx.db.query('users').collect();
-    const matches = users.filter(
-      (user) =>
-        user._id !== current._id &&
-        user.deletedAt === undefined &&
-        user.username?.startsWith(searchTerm),
-    );
+    const candidates = ctx.db
+      .query('users')
+      .withIndex('by_username', (q) =>
+        q.gte('username', searchTerm).lte('username', `${searchTerm}\uffff`),
+      );
     // People who turned off discovery only show up for their exact username.
-    const visible: typeof matches = [];
-    for (const user of matches) {
-      if (visible.length >= 20) break;
-      if (user.username === searchTerm || (await privacyFor(ctx, user._id)).discoverable)
-        visible.push(user);
+    const visible: Doc<'users'>[] = [];
+    let pending: Doc<'users'>[] = [];
+    let scanned = 0;
+
+    const flushPending = async () => {
+      if (pending.length === 0) return;
+      const batch = pending;
+      pending = [];
+      const privacies = await Promise.all(batch.map((user) => privacyFor(ctx, user._id)));
+      for (
+        let index = 0;
+        index < batch.length && visible.length < PEOPLE_SEARCH_RESULT_LIMIT;
+        index++
+      ) {
+        const candidate = batch[index];
+        if (candidate && privacies[index]?.discoverable) visible.push(candidate);
+      }
+    };
+
+    for await (const user of candidates) {
+      scanned += 1;
+      if (user._id !== current._id && user.deletedAt === undefined) {
+        if (user.username === searchTerm) {
+          await flushPending();
+          if (visible.length < PEOPLE_SEARCH_RESULT_LIMIT) visible.push(user);
+        } else {
+          pending.push(user);
+          if (pending.length >= PEOPLE_SEARCH_RESULT_LIMIT - visible.length) {
+            await flushPending();
+          }
+        }
+      }
+      if (visible.length >= PEOPLE_SEARCH_RESULT_LIMIT || scanned >= PEOPLE_SEARCH_SCAN_CAP) break;
     }
+
+    if (visible.length < PEOPLE_SEARCH_RESULT_LIMIT) {
+      await flushPending();
+    }
+
     return Promise.all(
       visible.map(async (user) => ({
         id: user._id,
