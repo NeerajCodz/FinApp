@@ -4,11 +4,12 @@ import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
-import { Button, Card, Typography, useTheme } from '@finapp/ui/web';
+import { Card, Typography, useTheme } from '@finapp/ui/web';
 import {
   AnalyticsChartPanel,
   AnalyticsFilters,
   AnalyticsHeader,
+  AnalyticsStatusNotice,
   AnalyticsSummary,
   BarChart,
   BreakdownDonut,
@@ -123,7 +124,7 @@ function aliasMap<T extends LocalRecord>(records: T[]) {
 }
 
 function rangeTitle(startAt: number, endAt: number, period: AnalyticsPeriod, timeZone: string) {
-  const date = new Intl.DateTimeFormat('en-US', {
+  const date = new Intl.DateTimeFormat(undefined, {
     timeZone,
     ...(period === 'week'
       ? { month: 'short', day: 'numeric' }
@@ -138,7 +139,7 @@ function rangeTitle(startAt: number, endAt: number, period: AnalyticsPeriod, tim
 }
 
 function customRangeTitle(startAt: number, endAt: number, timeZone: string) {
-  const formatter = new Intl.DateTimeFormat('en-US', {
+  const formatter = new Intl.DateTimeFormat(undefined, {
     timeZone,
     month: 'short',
     day: 'numeric',
@@ -175,7 +176,6 @@ export default function AnalyticsPage() {
   const [dailyChartType, setDailyChartType] = React.useState<'bars' | 'line'>('bars');
   const [rangeLoading, setRangeLoading] = React.useState(false);
   const [rangeError, setRangeError] = React.useState('');
-  const [loadedRange, setLoadedRange] = React.useState('');
   const [groupRangeLoading, setGroupRangeLoading] = React.useState(false);
   const [groupRangeError, setGroupRangeError] = React.useState('');
   React.useEffect(() => setReferenceAt(Date.now()), []);
@@ -226,7 +226,6 @@ export default function AnalyticsPage() {
     () => (range ? { startAt: range.previousStartAt, endAt: range.endAt } : null),
     [range],
   );
-  const rangeKey = queryRange ? `${queryRange.startAt}:${queryRange.endAt}` : '';
 
   React.useEffect(() => {
     if (!userId || !queryRange) return;
@@ -240,9 +239,6 @@ export default function AnalyticsPage() {
     setRangeLoading(true);
     setRangeError('');
     void fetchTransactionRange(queryRange.startAt, endAt)
-      .then(() => {
-        if (active) setLoadedRange(rangeKey);
-      })
       .catch((cause: unknown) => {
         if (active)
           setRangeError(
@@ -257,7 +253,7 @@ export default function AnalyticsPage() {
     return () => {
       active = false;
     };
-  }, [fetchTransactionRange, isConnected, queryRange, rangeKey, userId]);
+  }, [fetchTransactionRange, isConnected, queryRange, userId]);
 
   const activeGroups = React.useMemo(
     () => groupState.records.filter((group) => !group.archivedAt && idOf(group)),
@@ -468,14 +464,14 @@ export default function AnalyticsPage() {
     ) ?? [];
   const chartAxisFormatter = React.useMemo(
     () =>
-      new Intl.DateTimeFormat('en-US', {
+      new Intl.DateTimeFormat(undefined, {
         timeZone,
         ...(period === 'year' ? { month: 'short' } : { day: 'numeric' }),
       }),
     [period, timeZone],
   );
   const chartDetailFormatter = React.useMemo(
-    () => new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone }),
+    () => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone }),
     [timeZone],
   );
   const chartAxisLabels =
@@ -778,37 +774,16 @@ export default function AnalyticsPage() {
         onTypeChange={(value) => setTypeFilter(value as typeof typeFilter)}
       />
 
-      <div
-        role={rangeError || coreError || groupRangeError || auxiliaryError ? 'alert' : 'status'}
-        style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
-      >
-        <Typography variant="caption">
-          {rangeLoading
-            ? 'Refreshing transactions…'
-            : rangeError
-              ? 'Showing saved data; this range may be incomplete.'
-              : isConnected && loadedRange === rangeKey
-                ? 'Selected server date range loaded.'
-                : 'Showing browser-cached transactions for this period.'}
-          {groupRangeLoading ? ' · Refreshing shared activity…' : ''}
-          {groupRangeError ? ` · ${groupRangeError}` : ''}
-        </Typography>
-        {(rangeError || groupRangeError || coreError || auxiliaryError) && (
-          <Button size="sm" variant="outline" onPress={() => window.location.reload()}>
-            Retry
-          </Button>
-        )}
-        {coreError && (
-          <Typography variant="caption" style={{ color: tokens.destructive }}>
-            Local finance data could not be loaded: {coreError}
-          </Typography>
-        )}
-        {auxiliaryError && (
-          <Typography variant="caption" style={{ color: tokens.destructive }}>
-            Some additional finance records could not be loaded: {auxiliaryError}
-          </Typography>
-        )}
-      </div>
+      <AnalyticsStatusNotice
+        isConnected={isConnected}
+        rangeLoading={rangeLoading}
+        groupRangeLoading={groupRangeLoading}
+        hasCoreError={Boolean(coreError)}
+        hasRangeError={Boolean(rangeError)}
+        hasGroupRangeError={Boolean(groupRangeError)}
+        hasAuxiliaryError={Boolean(auxiliaryError)}
+        onRetry={() => window.location.reload()}
+      />
 
       {loading ? (
         <Typography variant="heading">Loading analytics…</Typography>
@@ -1130,7 +1105,7 @@ export default function AnalyticsPage() {
                       <Typography variant="caption">{rule.frequency ?? 'Scheduled'}</Typography>
                       <Typography variant="caption">
                         {rule.nextOccurrence
-                          ? new Intl.DateTimeFormat('en-US', {
+                          ? new Intl.DateTimeFormat(undefined, {
                               month: 'short',
                               day: 'numeric',
                               timeZone,

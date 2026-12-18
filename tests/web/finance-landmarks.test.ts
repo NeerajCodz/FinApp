@@ -168,9 +168,9 @@ describe('finance landmark invariants', () => {
     const adminShell = readFileSync(join(repoRoot, 'apps/admin/components/Shell.tsx'), 'utf8');
     expect(adminShell).toContain('<SkipLink href="#main" />');
     expect(adminShell).toContain('<MainLandmark className="admin-main">');
-    expect(adminShell.indexOf('<SkipLink')).toBeLessThan(
-      adminShell.indexOf('<aside className="admin-sidebar"'),
-    );
+    const adminSidebarIndex = adminShell.search(/<aside\b[\s\S]*?className="admin-sidebar"/);
+    expect(adminSidebarIndex).toBeGreaterThan(-1);
+    expect(adminShell.indexOf('<SkipLink')).toBeLessThan(adminSidebarIndex);
   });
 
   it('prevents nested <main> elements in ListScreens offline, loading, and empty states', () => {
