@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
+import { financeTools } from '@finapp/mcp/tools/finance';
 import {
   ACCOUNT_BALANCE_VERSION,
   INLINE_RECONCILIATION_TX_LIMIT,
@@ -1921,7 +1922,7 @@ describe('authenticated local-first sync contract', () => {
   });
 
   it('preserves unaffected reads with typed pending_migration state on actual pre-deploy oversized accounts and converges via rollout backfill', async () => {
-    const { t, userId } = await makeAuthenticatedUser();
+    const { t, userId, authenticated } = await makeAuthenticatedUser();
     const { accLargeStale, accLargeUnset, accSmall, accReconciledSource } = await t.run(
       async (ctx) => {
         // Actual pre-deploy state A: oversized account with stale populated balanceMinor (from pre-deploy nextAccountBalance) and no balanceVersion
@@ -2268,6 +2269,32 @@ describe('authenticated local-first sync contract', () => {
     expect(reconciledDetail.result?.balanceStatus).toBe('ready');
     expect(reconciledDetail.result?.balanceMinor).toBe(985_000n);
 
+    // MCP finapp.finance.overview suppresses incomplete INR total while oversized accounts are
+    // pending_migration and labels the ready accounts' sum as knownSubtotalMinor.
+    const overviewTool = financeTools({
+      query: (ref: never, args: never) => authenticated.query(ref, args),
+    } as never).find((tool) => tool.name === 'finapp.finance.overview')!;
+    const preOverview = (await overviewTool.run({} as never)) as {
+      totals: Array<{ currency: string; balanceMinor: bigint }>;
+      incompleteTotals: Array<{
+        currency: string;
+        status: string;
+        readyAccountCount: number;
+        pendingAccountCount: number;
+        knownSubtotalMinor?: bigint;
+      }>;
+    };
+    expect(preOverview.totals).toEqual([]);
+    expect(preOverview.incompleteTotals).toEqual([
+      {
+        currency: 'INR',
+        status: 'pending_migration',
+        readyAccountCount: 2,
+        pendingAccountCount: 2,
+        knownSubtotalMinor: 8_000n + 985_000n,
+      },
+    ]);
+
     // 2. Rollout runner (`runAccountBalanceBackfill`) drives bounded `backfillAccountBalances`
     //    across multiple pages with <= BACKFILL_TX_PAGE_SIZE + 1 tx reads and <= 1 paginate() per step.
     const rolloutSummary = await runAccountBalanceBackfill(async ({ cursor }) => {
@@ -2322,6 +2349,17 @@ describe('authenticated local-first sync contract', () => {
     expect(postDetail.result?.balanceStatus).toBe('ready');
     expect(postDetail.result?.balanceMinor).toBe(455_000n);
     expect(postDetail.readsByTable.get('transactions') ?? 0).toBeLessThanOrEqual(100);
+
+    // After rollout backfill completes, finapp.finance.overview restores the full INR total
+    // and clears incompleteTotals.
+    const postOverview = (await overviewTool.run({} as never)) as {
+      totals: Array<{ currency: string; balanceMinor: bigint }>;
+      incompleteTotals: Array<unknown>;
+    };
+    expect(postOverview.totals).toEqual([
+      { currency: 'INR', balanceMinor: 455_000n + 245_000n + 8_000n + 985_000n },
+    ]);
+    expect(postOverview.incompleteTotals).toEqual([]);
 
     const postBootstrap = await measure((c) =>
       bootstrapHandler(c, {
