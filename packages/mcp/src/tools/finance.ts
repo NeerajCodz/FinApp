@@ -1,4 +1,5 @@
 import { api } from '../../../../convex/_generated/api';
+import { aggregateAccountCurrencyTotals } from '../../../../convex/shared/accountTotals';
 import { z } from 'zod';
 import { formatMinor } from '../money';
 import {
@@ -59,7 +60,7 @@ export const financeTools: ToolFactory = (client) => [
     name: 'finapp.finance.overview',
     title: 'Financial overview',
     description:
-      'Dashboard snapshot: income, net spending (expenses less refunds) and net for a window (default last 30 days, in the default currency), every active account balance with per-currency totals, category limit usage this month and recent transactions. Refunds are not income. Renders an overview card in supporting clients.',
+      'Dashboard snapshot: income, net spending (expenses less refunds) and net for a window (default last 30 days, in the default currency), every active account balance with completed per-currency totals (plus incompleteTotals with knownSubtotalMinor when any included account balance is still updating), category limit usage this month and recent transactions. Refunds are not income. Renders an overview card in supporting clients.',
     scope: 'finapp:read',
     input: optionalWindow,
     widget: 'overview',
@@ -70,11 +71,7 @@ export const financeTools: ToolFactory = (client) => [
         client.query(api.accounts.queries.list, {}),
         client.query(api.categories.queries.limits, {}),
       ]);
-      const totals = new Map<string, bigint>();
-      for (const account of accounts) {
-        if (!account.isIncludedInTotal) continue;
-        totals.set(account.currency, (totals.get(account.currency) ?? 0n) + account.balanceMinor);
-      }
+      const { totals, incompleteTotals } = aggregateAccountCurrencyTotals(accounts);
       return {
         period: range,
         currency: summary?.currency ?? 'INR',
@@ -82,13 +79,15 @@ export const financeTools: ToolFactory = (client) => [
         spentMinor: summary?.spentMinor ?? 0n,
         netMinor: (summary?.incomeMinor ?? 0n) - (summary?.spentMinor ?? 0n),
         spendingTrend: summary?.chart ?? [],
-        totals: [...totals].map(([code, balanceMinor]) => ({ currency: code, balanceMinor })),
+        totals,
+        incompleteTotals,
         accounts: accounts.map((account) => ({
           id: account.id,
           name: account.name,
           type: account.type,
           currency: account.currency,
           balanceMinor: account.balanceMinor,
+          balanceStatus: account.balanceStatus,
           isIncludedInTotal: account.isIncludedInTotal,
         })),
         categoryLimits: limits.slice(0, 6).map((limit) => ({
@@ -111,8 +110,16 @@ export const financeTools: ToolFactory = (client) => [
       };
     },
     summarize: (data) => {
-      const value = data as { currency: string; incomeMinor: bigint; spentMinor: bigint };
-      return `Income ${formatMinor(value.incomeMinor, value.currency)}, spent ${formatMinor(value.spentMinor, value.currency)} in this window.`;
+      const value = data as {
+        currency: string;
+        incomeMinor: bigint;
+        spentMinor: bigint;
+        incompleteTotals?: Array<{ currency: string }>;
+      };
+      const base = `Income ${formatMinor(value.incomeMinor, value.currency)}, spent ${formatMinor(value.spentMinor, value.currency)} in this window.`;
+      if (!value.incompleteTotals?.length) return base;
+      const currencies = value.incompleteTotals.map((entry) => entry.currency).join(', ');
+      return `${base} Balance totals for ${currencies} are incomplete while account balances finish updating.`;
     },
   }),
   defineTool({
@@ -418,6 +425,7 @@ export const financeTools: ToolFactory = (client) => [
       return {
         account: { ...account, id: account._id },
         balanceMinor: detail.balanceMinor,
+        balanceStatus: detail.balanceStatus,
         currency: account.currency,
         transactions: detail.transactions.map((transaction) => ({
           id: transaction._id,

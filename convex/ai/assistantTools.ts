@@ -8,6 +8,7 @@ import type { FunctionReturnType } from 'convex/server';
 import type { Id } from '../_generated/dataModel';
 import type { FinView, ListItem, Tone } from './a2ui';
 import { formatAbsMinor, formatMinor, shortDate } from './present';
+import { aggregateAccountCurrencyTotals } from '../shared/accountTotals';
 import {
   amountMinor,
   date,
@@ -147,17 +148,21 @@ export const assistantTools: FinaiTool[] = [
       const currency = summary?.currency ?? ctx.defaultCurrency;
       const income = summary?.incomeMinor ?? 0n;
       const spent = summary?.spentMinor ?? 0n;
-      const totals = new Map<string, bigint>();
-      for (const account of accountRows)
-        if (account.isIncludedInTotal)
-          totals.set(account.currency, (totals.get(account.currency) ?? 0n) + account.balanceMinor);
+      const { totals, incompleteTotals } = aggregateAccountCurrencyTotals(accountRows);
       const views: FinView[] = [
         {
           kind: 'summary',
           title: `Last ${days} days`,
-          subtitle: [...totals]
-            .map(([code, value]) => `Balance ${formatMinor(value, code)}`)
-            .join(' · '),
+          subtitle: [
+            ...totals.map(
+              ({ currency: code, balanceMinor }) => `Balance ${formatMinor(balanceMinor, code)}`,
+            ),
+            ...incompleteTotals.map(({ currency: code, knownSubtotalMinor }) =>
+              knownSubtotalMinor !== undefined
+                ? `Known subtotal ${formatMinor(knownSubtotalMinor, code)} (incomplete)`
+                : `Balance ${code} updating`,
+            ),
+          ].join(' · '),
           metrics: [
             { label: 'Income', value: formatMinor(income, currency), tone: 'positive' },
             { label: 'Spent', value: formatMinor(spent, currency), tone: 'negative' },
@@ -187,13 +192,15 @@ export const assistantTools: FinaiTool[] = [
           incomeMinor: income,
           spentMinor: spent,
           netMinor: income - spent,
-          totals: [...totals].map(([code, balanceMinor]) => ({ currency: code, balanceMinor })),
+          totals,
+          incompleteTotals,
           accounts: accountRows.map((account) => ({
             id: account.id,
             name: account.name,
             type: account.type,
             currency: account.currency,
             balanceMinor: account.balanceMinor,
+            balanceStatus: account.balanceStatus,
           })),
           categoryLimits: limits.map((limit) => ({
             categoryId: limit.categoryId,
@@ -389,6 +396,7 @@ export const assistantTools: FinaiTool[] = [
             type: account.type,
             currency: account.currency,
             balanceMinor: account.balanceMinor,
+            balanceStatus: account.balanceStatus,
             includedInTotal: account.isIncludedInTotal,
           })),
         },
@@ -401,8 +409,16 @@ export const assistantTools: FinaiTool[] = [
               id: String(account.id),
               title: account.name,
               subtitle: account.type,
-              amount: formatMinor(account.balanceMinor, account.currency),
-              tone: account.balanceMinor < 0n ? 'negative' : 'neutral',
+              amount:
+                account.balanceStatus === 'ready' && account.balanceMinor !== undefined
+                  ? formatMinor(account.balanceMinor, account.currency)
+                  : 'Updating…',
+              tone:
+                account.balanceStatus === 'ready' &&
+                account.balanceMinor !== undefined &&
+                account.balanceMinor < 0n
+                  ? 'negative'
+                  : 'neutral',
             })),
           },
         ],

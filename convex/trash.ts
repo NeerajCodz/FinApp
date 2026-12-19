@@ -530,9 +530,9 @@ async function purgeTransaction(
     await ctx.db.delete(receipt._id);
     await deleteStorageIfUnused(ctx, receipt.storageId);
   }
+  await ctx.db.delete(transaction._id);
   await applyTransactionBalanceDelta(ctx, transaction, null);
   await recordSyncChange(ctx, userId, 'transactions', String(transaction._id), now, undefined, now);
-  await ctx.db.delete(transaction._id);
 }
 
 type AccountPurgePage = {
