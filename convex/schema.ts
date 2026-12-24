@@ -250,7 +250,6 @@ export default defineSchema({
     trashedWith: optionalText,
   })
     .index('by_owner_occurredAt', ['ownerId', 'occurredAt'])
-    .index('by_owner_deletedAt', ['ownerId', 'deletedAt'])
     .index('by_owner_group_deletedAt', ['ownerId', 'groupId', 'deletedAt'])
     .index('by_deletedAt', ['deletedAt'])
     .index('by_owner_category_occurredAt', ['ownerId', 'categoryId', 'occurredAt'])
@@ -323,9 +322,7 @@ export default defineSchema({
     deletedAt: optionalTime,
     document: v.optional(v.any()),
     clientMutationId: optionalText,
-  })
-    .index('by_user_revision', ['scopeUserId', 'revision'])
-    .index('by_user_entity_updatedAt', ['scopeUserId', 'entityType', 'updatedAt']),
+  }).index('by_user_revision', ['scopeUserId', 'revision']),
   groups: defineTable({
     ownerId: v.id('users'),
     clientId: optionalText,
@@ -398,7 +395,6 @@ export default defineSchema({
     .index('by_owner_updatedAt', ['ownerId', 'updatedAt'])
     .index('by_creator_updatedAt', ['creatorId', 'updatedAt'])
     .index('by_owner_trashedAt', ['ownerId', 'trashedAt'])
-    .index('by_creator_trashedAt', ['creatorId', 'trashedAt'])
     .index('by_trashedBy_trashedAt', ['trashedBy', 'trashedAt'])
     .index('by_trashedAt', ['trashedAt'])
     .index('by_publicToken', ['publicToken']),
@@ -449,8 +445,7 @@ export default defineSchema({
   })
     .index('by_list', ['listId'])
     .index('by_user', ['userId'])
-    .index('by_list_user', ['listId', 'userId'])
-    .index('by_user_list', ['userId', 'listId']),
+    .index('by_list_user', ['listId', 'userId']),
   // Members who left or were removed; keeps names and join history for the ledger.
   formerGroupMembers: defineTable({
     groupId: v.id('groups'),
@@ -532,7 +527,6 @@ export default defineSchema({
     pinnedBy: v.optional(v.id('users')),
   })
     .index('by_group_createdAt', ['groupId', 'createdAt'])
-    .index('by_group_sender_createdAt', ['groupId', 'senderId', 'createdAt'])
     .index('by_group_pinnedAt', ['groupId', 'pinnedAt'])
     .index('by_storage', ['storageId']),
   friendRequests: defineTable({
@@ -688,8 +682,6 @@ export default defineSchema({
     deletedBy: v.optional(v.id('users')),
   })
     .index('by_group', ['groupId'])
-    .index('by_from_user', ['fromUserId'])
-    .index('by_to_user', ['toUserId'])
     .index('by_group_occurredAt', ['groupId', 'occurredAt'])
     .index('by_clientId', ['clientId']),
   budgets: defineTable({
@@ -766,7 +758,6 @@ export default defineSchema({
   })
     .index('by_goal', ['goalId'])
     .index('by_owner_occurredAt', ['ownerId', 'occurredAt'])
-    .index('by_goal_occurredAt', ['goalId', 'occurredAt'])
     .index('by_clientId', ['clientId']),
   recurringRules: defineTable({
     ownerId: v.id('users'),
@@ -796,7 +787,6 @@ export default defineSchema({
     .index('by_owner_nextOccurrence', ['ownerId', 'nextOccurrence'])
     .index('by_owner_archivedAt', ['ownerId', 'archivedAt'])
     .index('by_archivedAt', ['archivedAt'])
-    .index('by_enabled_nextOccurrence', ['enabled', 'nextOccurrence'])
     .index('by_clientId', ['clientId']),
   notifications: defineTable({
     recipientId: v.id('users'),
@@ -866,7 +856,6 @@ export default defineSchema({
     refreshExpiresAt: optionalTime,
   })
     .index('by_user_createdAt', ['userId', 'createdAt'])
-    .index('by_user_client', ['userId', 'clientId'])
     .index('by_client', ['clientId'])
     .index('by_refresh_hash', ['refreshTokenHash']),
   /** Used `private_key_jwt` assertion ids, kept until the assertion would have expired. */
@@ -1042,9 +1031,7 @@ export default defineSchema({
     createdAt: timestamp,
     expiresAt: timestamp,
     decidedAt: optionalTime,
-  })
-    .index('by_message', ['messageId'])
-    .index('by_user_status', ['userId', 'status']),
+  }).index('by_message', ['messageId']),
   /** Single-use tickets for receipt images uploaded for AI parsing (deleted after parsing). */
   aiReceiptUploads: defineTable({
     ticket: v.string(),
@@ -1066,7 +1053,6 @@ export default defineSchema({
     updatedAt: timestamp,
   })
     .index('by_avatarId', ['avatarId'])
-    .index('by_gender_avatarId', ['gender', 'avatarId'])
     .index('by_storage', ['storageId']),
   // ---- Public API ----
   /** Personal access tokens (`fa_pat_…`): only a SHA-256 digest and a short prefix are kept. */
@@ -1246,7 +1232,7 @@ export default defineSchema({
     system: v.optional(v.literal('owner')),
     createdAt: timestamp,
     updatedAt: timestamp,
-  }).index('by_position', ['position']),
+  }),
   adminMembers: defineTable({
     userId: v.id('users'),
     roleIds: v.array(v.id('adminRoles')),
@@ -1378,8 +1364,7 @@ export default defineSchema({
     .index('by_crashGroup', ['crashGroupId'])
     .index('by_status_updatedAt', ['status', 'updatedAt'])
     .index('by_assignee_updatedAt', ['assigneeId', 'updatedAt'])
-    .index('by_updatedAt', ['updatedAt'])
-    .index('by_number', ['number']),
+    .index('by_updatedAt', ['updatedAt']),
   /** Ticket thread. `internal` notes are staff-only. Bodies are encrypted. */
   supportMessages: defineTable({
     ticketId: v.id('supportTickets'),
