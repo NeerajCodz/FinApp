@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { CardListSkeleton, Empty } from '@finapp/ui/web';
+import { CardListSkeleton, Empty, useDocumentTitle } from '@finapp/ui/web';
 import { AccountDetailView } from '@finapp/ui/finance';
 import type { AccountActivityEntry } from '@finapp/ui/finance';
 import { formatTransactionDate } from '@finapp/ui/finance';
@@ -77,6 +77,7 @@ export default function PersonalAccountDetailPage() {
   const account = records.find(
     (record) => userId && belongsToUser(record, userId) && matchesRouteId(record, routeId),
   );
+  useDocumentTitle(account?.name, 'Finapp', '—');
   const [pending, setPending] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [rangeError, setRangeError] = React.useState('');

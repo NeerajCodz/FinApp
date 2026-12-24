@@ -71,6 +71,7 @@ export {
   type UseResponsiveDrawerOptions,
   type UseResponsiveDrawerResult,
 } from './focus-hooks';
+export { formatDocumentTitle, useDocumentTitle } from './useDocumentTitle';
 export { Popover, Sheet, Dialog, AlertDialog, Drawer, type AlertDialogProps } from './overlay';
 export {
   ConfirmDialogProvider,

@@ -16,7 +16,7 @@ import { parseMinor } from '@convex/shared/money';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
-import { Button, useConfirm } from '@finapp/ui/web';
+import { Button, useConfirm, useDocumentTitle } from '@finapp/ui/web';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type Rule = LocalRecord &
@@ -78,6 +78,7 @@ export default function RecurringDetailScreen() {
   const [error, setError] = React.useState<string | null>(null);
   const requestedId = decodeURIComponent(String(recurringId ?? ''));
   const rule = rulesState.records.find((item) => aliases(item).includes(requestedId));
+  useDocumentTitle(typeof rule?.title === 'string' ? rule.title : undefined, 'Finapp', '—');
   const accountId = String(rule?.template?.accountId ?? '');
   const account = accountsState.records.find((item) => aliases(item).includes(accountId));
   const categoryId = String(rule?.template?.categoryId ?? '');
