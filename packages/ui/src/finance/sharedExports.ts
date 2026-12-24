@@ -72,7 +72,16 @@ export {
   type RawExpenseHistoryEvent,
   type UseGroupExpenseDetailControllerOptions,
 } from './useGroupExpenseDetailController';
-export { semanticLabels, type MoneySize, type SemanticType, type TransactionType } from './types';
+export {
+  semanticLabels,
+  type AttachSource,
+  type MoneySize,
+  type QuickAttachment,
+  type ReceiptReview,
+  type SemanticType,
+  type TransactionTableItem,
+  type TransactionType,
+} from './types';
 export { minorToDecimal, signedMinor } from './money';
 export {
   CATEGORY_ICON_ERROR,
@@ -144,11 +153,13 @@ export {
   type GoalAnalyticsMetricItem,
   type GoalAnalyticsModel,
   type GoalAnalyticsPanelViewModel,
+  type GoalAnalyticsPanelProps,
   type GoalAnalyticsSource,
   type GoalAnalyticsSourceRow,
   type GoalAnalyticsStackedMonth,
   type GoalAnalyticsStackedSegment,
   type GoalMilestone,
+  type GoalTrendMonth,
 } from './goalAnalytics';
 export { formatTransactionDate, resolveTransactionDateOptions } from './datetime';
 export { deriveFormActivity } from './formActivity';
@@ -179,6 +190,7 @@ export {
   shortDate,
   transferWith,
   type BalanceMap,
+  type IncludableExpense,
   type InclusionParticipant,
   type PastExpenseCandidate,
   type InclusionPreview,
@@ -186,6 +198,7 @@ export {
   type OutstandingBalance,
   type SettleCounterpart,
   type SettleDirection,
+  type SettlePerson,
   type SettleTransfer,
   type SettleUpPlan,
   type TimelineJoin,
@@ -342,3 +355,47 @@ export {
   type UseTransactionEditControllerOptions,
 } from './useTransactionEditController';
 export * from './developerSettings';
+export type {
+  CategoriesOverviewProps,
+  CategoryOverviewItem,
+} from './useCategoriesOverviewViewModel';
+export type {
+  AnalyticsAccount,
+  AnalyticsCategory,
+  AnalyticsTransaction,
+  CategoryAnalyticsScreenProps,
+} from './useCategoryAnalyticsViewModel';
+export type {
+  CategoryDetailProfile,
+  CategoryDetailRecord,
+  CategoryDetailScreenProps,
+  CategoryDetailTransaction,
+} from './useCategoryDetailViewModel';
+export type { TransactionFormOption, TransactionFormType } from './useTransactionFormViewModel';
+export type {
+  GroupExpenseAccountOption,
+  GroupExpenseCategoryOption,
+  GroupExpenseFormScreenProps,
+  GroupExpenseGroupOption,
+  GroupExpenseMemberOption,
+  GroupExpenseMethod,
+  GroupExpenseShare,
+} from './useGroupExpenseFormViewModel';
+export type {
+  ExpenseHistoryEvent,
+  ExpenseHistoryState,
+  ExpensePerson,
+  ExpenseShareView,
+  GroupExpenseDetailScreenProps,
+} from './useGroupExpenseDetailViewModel';
+export type { EntityIconPickerMode, EntityIconPickerProps } from './useEntityIconPickerViewModel';
+export type { GoalEditorProps, GoalEditorValues } from './useGoalEditorViewModel';
+export type { GroupEditMember } from './useGroupEditViewModel';
+export type { GroupChatItem } from './groupChat';
+export type {
+  GroupDetailActivity,
+  GroupDetailFormerMember,
+  GroupDetailMember,
+  GroupDetailSettlement,
+} from './useGroupDetailViewModel';
+export type { SettleUpHubProps } from './useSettleUpHubViewModel';

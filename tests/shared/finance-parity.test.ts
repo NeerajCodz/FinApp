@@ -112,6 +112,32 @@ describe('finance barrel web/native parity', () => {
       const categoriesOverview = readFinance(`${platform}/CategoriesOverview.tsx`);
       expect(categoriesOverview).toContain("from '../useCategoriesOverviewViewModel'");
       expect(categoriesOverview).not.toContain('function dateLabel(');
+
+      const categoryDetail = readFinance(`${platform}/CategoryDetailScreen.tsx`);
+      expect(categoryDetail).toContain("from '../useCategoryDetailViewModel'");
+      expect(categoryDetail).not.toContain('function dateRange(');
+      expect(categoryDetail).not.toContain('function amountTotal(');
+
+      const categoryAnalytics = readFinance(`${platform}/CategoryAnalyticsScreen.tsx`);
+      expect(categoryAnalytics).toContain("from '../useCategoryAnalyticsViewModel'");
+      expect(categoryAnalytics).not.toContain('function periodRange(');
+      expect(categoryAnalytics).not.toContain('function categoryColor(');
+
+      const groupDetail = readFinance(`${platform}/GroupDetailScreen.tsx`);
+      expect(groupDetail).toContain("from '../useGroupDetailViewModel'");
+      expect(groupDetail).not.toContain('simplifyDebts(');
+
+      const goalEditor = readFinance(`${platform}/GoalEditor.tsx`);
+      expect(goalEditor).toContain("from '../useGoalEditorViewModel'");
+      expect(goalEditor).not.toContain('../web/GoalEditor');
+      expect(goalEditor).not.toContain('buildGoalAnalyticsModel(');
+
+      const groupEdit = readFinance(`${platform}/GroupEditScreen.tsx`);
+      expect(groupEdit).toContain("from '../useGroupEditViewModel'");
+      expect(groupEdit).not.toContain('const RETENTION_OPTIONS');
+
+      const groupExpenseForm = readFinance(`${platform}/GroupExpenseFormScreen.tsx`);
+      expect(groupExpenseForm).toContain("from '../useGroupExpenseFormViewModel'");
     }
   });
 

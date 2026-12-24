@@ -12,25 +12,20 @@ import {
   Typography,
   useTheme,
 } from '@finapp/ui/native';
-import { parseMinor } from '@convex/shared/money';
 import { DateTimePicker } from './DateTimePicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
-import type { GoalEditorProps, GoalEditorValues } from '../web/GoalEditor';
 import { formatMinor } from '../money';
-import { buildGoalAnalyticsModel } from '../goalAnalytics';
+import {
+  GOAL_EDITOR_TEMPLATES,
+  GOAL_EDITOR_TYPES,
+  useGoalEditorViewModel,
+  type GoalEditorProps,
+  type GoalEditorValues,
+} from '../useGoalEditorViewModel';
 import { Panel, Ring, Trend, ContributionTable } from './GoalsParts';
 
-export type { GoalEditorProps, GoalEditorValues } from '../web/GoalEditor';
-
-const goalTypes = ['Emergency Fund', 'Travel', 'Gadget', 'Education', 'House', 'Other'];
-const templateIcons = [
-  'lucide:Shield',
-  'lucide:Plane',
-  'lucide:Laptop',
-  'lucide:GraduationCap',
-  'lucide:House',
-];
+export type { GoalEditorProps, GoalEditorValues } from '../useGoalEditorViewModel';
 
 function formatLocalDateInput(timestamp: number): string {
   const date = new Date(timestamp);
@@ -69,62 +64,28 @@ function formatTargetDateLabel(timestamp: number): string {
 /** Native twin of the web goal editor: same panels, fields, hints and actions. */
 export function GoalEditor(p: GoalEditorProps) {
   const { tokens } = useTheme();
-  const [v, setV] = React.useState<GoalEditorValues>({
-    name: '',
-    target: '',
-    targetDate: '',
-    priority: 'low',
-    reminderFrequency: 'monthly',
-    ...p.initial,
-  });
-  const initialKey = JSON.stringify(p.initial);
-  React.useEffect(() => {
-    const parsedInitial = initialKey
-      ? (JSON.parse(initialKey) as Partial<GoalEditorValues>)
-      : undefined;
-    setV({
-      name: '',
-      target: '',
-      targetDate: '',
-      priority: 'low',
-      reminderFrequency: 'monthly',
-      ...parsedInitial,
-    });
-  }, [initialKey]);
-  const set = <K extends keyof GoalEditorValues>(key: K, value: GoalEditorValues[K]) =>
-    setV((old) => ({ ...old, [key]: value }));
-  const [dateSheetOpen, setDateSheetOpen] = React.useState(false);
-  const editing = Boolean(p.onArchive) || p.screenTitle.toLowerCase().includes('edit');
-  const currency = p.currency || 'INR';
-  const history = p.history ?? [];
-  let target = 0n;
-  let monthly = 0n;
-  try {
-    if (p.currency) {
-      target = parseMinor(v.target || '0', p.currency);
-      monthly = parseMinor(v.monthlyContribution || '0', p.currency);
-    }
-  } catch {
-    // Incomplete amounts preview as zero until the input parses.
-  }
-  const saved = p.saved ?? 0n;
-  const parsedTargetDate = parseLocalDateInput(v.targetDate);
-  const targetAt = /^\d{4}-\d{2}-\d{2}$/.test(v.targetDate)
-    ? new Date(`${v.targetDate}T23:59:59`).getTime()
-    : undefined;
-  const pickerValue = parsedTargetDate ?? defaultTargetDateTimestamp();
-  const model = buildGoalAnalyticsModel({
-    contributions: history,
-    accounts: p.accounts ?? [],
+  const {
+    values: v,
+    setField: set,
+    applyTemplate,
+    submit,
+    editing,
+    currency,
+    history,
     target,
-    targetDate: targetAt,
-    now: Date.now(),
-  });
-  const remaining = target > saved ? target - saved : 0n;
-  const forecast =
-    monthly > 0n
-      ? new Date(Date.now() + Number((remaining + monthly - 1n) / monthly) * 30 * 86400000)
-      : null;
+    saved,
+    model,
+    remaining,
+    progressPercent,
+    daysLeft,
+    forecast,
+    canSave,
+    submitLabel,
+    resolvedStatusMessage,
+  } = useGoalEditorViewModel(p);
+  const [dateSheetOpen, setDateSheetOpen] = React.useState(false);
+  const parsedTargetDate = parseLocalDateInput(v.targetDate);
+  const pickerValue = parsedTargetDate ?? defaultTargetDateTimestamp();
   const muted = { fontSize: 12, lineHeight: 17, color: tokens.foregroundMuted };
 
   const field = (
@@ -167,7 +128,10 @@ export function GoalEditor(p: GoalEditorProps) {
     'Goal type',
     v.goalType ?? '',
     (value) => set('goalType', value || undefined),
-    [{ value: '', label: 'Select goal type' }, ...goalTypes.map((t) => ({ value: t, label: t }))],
+    [
+      { value: '', label: 'Select goal type' },
+      ...GOAL_EDITOR_TYPES.map((t) => ({ value: t, label: t })),
+    ],
   );
   const settings = (
     <View style={{ gap: 14 }}>
@@ -279,12 +243,7 @@ export function GoalEditor(p: GoalEditorProps) {
               accessibilityRole={p.status === 'error' ? 'alert' : undefined}
               style={{ color: p.status === 'error' ? tokens.destructive : tokens.foreground }}
             >
-              {p.statusMessage ??
-                (p.status === 'loading'
-                  ? 'Loading goal…'
-                  : p.status === 'error'
-                    ? 'Goal details could not be loaded.'
-                    : 'Goal unavailable.')}
+              {resolvedStatusMessage}
             </Text>
             {p.status === 'error' && p.onRetry && <Button onPress={p.onRetry}>Retry</Button>}
           </Panel>
@@ -434,19 +393,14 @@ export function GoalEditor(p: GoalEditorProps) {
                       { amount: saved },
                       { amount: remaining, color: tokens.surfaceRaised },
                     ]}
-                    value={`${target > 0n ? Number((saved * 100n) / target) : 0}%`}
+                    value={`${progressPercent}%`}
                     label={formatMinor(saved, currency)}
                   />
                   <View style={{ gap: 9 }}>
                     {between('Target amount', formatMinor(target, currency))}
                     {between('Target date', v.targetDate || 'Not set')}
                     {between('Amount remaining', formatMinor(remaining, currency))}
-                    {between(
-                      'Days left',
-                      targetAt !== undefined
-                        ? Math.max(0, Math.ceil((targetAt - Date.now()) / 86400000))
-                        : '—',
-                    )}
+                    {between('Days left', daysLeft ?? '—')}
                   </View>
                 </Panel>
                 <Panel
@@ -516,24 +470,15 @@ export function GoalEditor(p: GoalEditorProps) {
                   title="Popular goal templates"
                   description="Get started quickly with these common goals."
                 >
-                  {goalTypes.slice(0, 5).map((type, i) => (
+                  {GOAL_EDITOR_TEMPLATES.map(({ type, icon }) => (
                     <Pressable
                       key={type}
                       accessibilityRole="button"
                       accessibilityLabel={`Use ${type} template`}
-                      onPress={() =>
-                        setV((old) => ({
-                          ...old,
-                          name: type,
-                          goalType: type,
-                          icon: templateIcons[i],
-                        }))
-                      }
+                      onPress={() => applyTemplate(type, icon)}
                       style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}
                     >
-                      {tile(
-                        <EntityIcon value={templateIcons[i]!} size={21} color={tokens.primary} />,
-                      )}
+                      {tile(<EntityIcon value={icon} size={21} color={tokens.primary} />)}
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{type}</Text>
                         <Text style={muted}>Plan a savings target for {type.toLowerCase()}.</Text>
@@ -550,14 +495,8 @@ export function GoalEditor(p: GoalEditorProps) {
               </Text>
             )}
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button
-                style={{ flex: 1 }}
-                disabled={p.saving || !p.currency || !v.name.trim() || !v.target.trim()}
-                onPress={() => {
-                  if (v.name.trim() && v.target.trim() && p.currency) p.onSave?.(v);
-                }}
-              >
-                {p.saving ? 'Saving…' : editing ? 'Save changes' : 'Create goal'}
+              <Button style={{ flex: 1 }} disabled={!canSave} onPress={submit}>
+                {submitLabel}
               </Button>
               <Button variant="outline" style={{ flex: 1 }} onPress={p.onCancel}>
                 Cancel

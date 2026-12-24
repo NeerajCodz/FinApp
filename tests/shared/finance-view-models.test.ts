@@ -48,6 +48,32 @@ import {
   resolveOpenedPickerKind,
   resolvePickerSheetTitle,
 } from '../../packages/ui/src/finance/useEntityIconPickerViewModel';
+import {
+  deriveCategoryDetailViewModel,
+  formatCategoryUpdatedDate,
+  type CategoryDetailRecord,
+  type CategoryDetailTransaction,
+} from '../../packages/ui/src/finance/useCategoryDetailViewModel';
+import {
+  deriveCategoryAnalyticsViewModel,
+  type AnalyticsCategory,
+  type AnalyticsTransaction,
+} from '../../packages/ui/src/finance/useCategoryAnalyticsViewModel';
+import {
+  deriveGroupCategoryInsights,
+  deriveGroupDetailViewModel,
+  mergeGroupDetailPeople,
+} from '../../packages/ui/src/finance/useGroupDetailViewModel';
+import {
+  deriveGoalEditorViewModel,
+  initialGoalEditorValues,
+  parseGoalTargetDateAt,
+} from '../../packages/ui/src/finance/useGoalEditorViewModel';
+import {
+  GROUP_RETENTION_OPTIONS,
+  deriveGroupEditViewModel,
+  type GroupEditMember,
+} from '../../packages/ui/src/finance/useGroupEditViewModel';
 
 describe('formDateLabel', () => {
   const now = new Date(2026, 4, 15, 14, 30, 0);
@@ -866,5 +892,444 @@ describe('entity icon picker view-model helpers', () => {
         emojiAwareTriggerLabel: false,
       }),
     ).toBe('Custom label');
+  });
+});
+
+describe('deriveCategoryDetailViewModel', () => {
+  const now = new Date(Date.UTC(2026, 4, 15, 12, 0, 0));
+  const baseCategory: CategoryDetailRecord = {
+    id: 'cat-1',
+    name: 'Groceries',
+    kind: 'expense',
+    currency: 'USD',
+    monthlyLimitMinor: 10000n,
+    alertThresholdPercent: 80,
+  };
+
+  it('nets refunds, clamps limitUsed at 100%, and aggregates top merchants', () => {
+    const transactions: CategoryDetailTransaction[] = [
+      {
+        id: 't1',
+        type: 'expense',
+        status: 'posted',
+        amountMinor: 9000n,
+        currency: 'USD',
+        occurredAt: Date.UTC(2026, 4, 10),
+        merchant: 'Trader Joes',
+      },
+      {
+        id: 't2',
+        type: 'expense',
+        status: 'posted',
+        amountMinor: 4000n,
+        currency: 'USD',
+        occurredAt: Date.UTC(2026, 4, 12),
+        merchant: 'Whole Foods',
+      },
+      {
+        id: 't3',
+        type: 'refund',
+        status: 'posted',
+        amountMinor: 1000n,
+        currency: 'USD',
+        occurredAt: Date.UTC(2026, 4, 13),
+        merchant: 'Trader Joes',
+      },
+      {
+        id: 't4',
+        type: 'expense',
+        status: 'pending',
+        amountMinor: 5000n,
+        currency: 'USD',
+        occurredAt: Date.UTC(2026, 4, 14),
+        merchant: 'Ignored Pending',
+      },
+    ];
+
+    const vm = deriveCategoryDetailViewModel({
+      category: baseCategory,
+      transactions,
+      currency: 'USD',
+      period: 'month',
+      chartType: 'expense',
+      now,
+    });
+
+    expect(vm.spent).toBe(12000n);
+    expect(vm.monthlySpent).toBe(12000n);
+    expect(vm.limitUsed).toBe(100);
+    expect(vm.limitToneKey).toBe('expense');
+    expect(vm.topMerchants[0]).toEqual({ name: 'Trader Joes', amount: 8000n, count: 2 });
+    expect(vm.topMerchants[1]).toEqual({ name: 'Whole Foods', amount: 4000n, count: 1 });
+    expect(vm.buckets.length).toBeGreaterThan(0);
+    expect(formatCategoryUpdatedDate(undefined)).toBe('Not available');
+  });
+
+  it('guards against zero monthlyLimitMinor without dividing by zero', () => {
+    const vm = deriveCategoryDetailViewModel({
+      category: { ...baseCategory, monthlyLimitMinor: 0n },
+      transactions: [
+        {
+          id: 't1',
+          type: 'expense',
+          status: 'posted',
+          amountMinor: 5000n,
+          currency: 'USD',
+          occurredAt: Date.UTC(2026, 4, 10),
+        },
+      ],
+      currency: 'USD',
+      period: 'month',
+      chartType: 'expense',
+      now,
+    });
+
+    expect(vm.monthlyLimit).toBe(0n);
+    expect(vm.limitUsed).toBe(0);
+    expect(vm.limitToneKey).toBe('income');
+  });
+});
+
+describe('deriveCategoryAnalyticsViewModel', () => {
+  const now = new Date(Date.UTC(2026, 4, 15, 12, 0, 0));
+  const categories: AnalyticsCategory[] = [
+    { id: 'c-food', name: 'Food', kind: 'expense', currency: 'USD', monthlyLimitMinor: 10000n },
+    { id: 'c-rent', name: 'Rent', kind: 'expense', currency: 'USD', monthlyLimitMinor: 50000n },
+    { id: 'c-z', name: 'Zebra Bonus', kind: 'income', currency: 'USD' },
+    { id: 'c-a', name: 'Alpha Freelance', kind: 'income', currency: 'USD' },
+  ];
+  const transactions: AnalyticsTransaction[] = [
+    {
+      id: 't1',
+      type: 'expense',
+      status: 'posted',
+      amountMinor: 9000n,
+      currency: 'USD',
+      occurredAt: Date.UTC(2026, 4, 5),
+      categoryId: 'c-food',
+      accountId: 'a1',
+    },
+    {
+      id: 't2',
+      type: 'income',
+      status: 'posted',
+      amountMinor: 5000n,
+      currency: 'USD',
+      occurredAt: Date.UTC(2026, 4, 6),
+      categoryId: 'c-z',
+      accountId: 'a1',
+    },
+    {
+      id: 't3',
+      type: 'income',
+      status: 'posted',
+      amountMinor: 5000n,
+      currency: 'USD',
+      occurredAt: Date.UTC(2026, 4, 7),
+      categoryId: 'c-a',
+      accountId: 'a1',
+    },
+    {
+      id: 't4',
+      type: 'expense',
+      status: 'posted',
+      amountMinor: 3000n,
+      currency: 'EUR',
+      occurredAt: Date.UTC(2026, 4, 8),
+      categoryId: 'c-food',
+      accountId: 'a2',
+    },
+  ];
+
+  it('breaks incomeRow ties alphabetically, tracks limitsAtRisk, and builds 6-month series', () => {
+    const vm = deriveCategoryAnalyticsViewModel({
+      categories,
+      transactions,
+      defaultCurrency: 'USD',
+      period: 'month',
+      scope: 'all',
+      accountId: 'all',
+      categoryId: 'all',
+      currency: 'USD',
+      search: '',
+      now,
+    });
+
+    expect(vm.currencyOptions).toEqual(['USD', 'EUR']);
+    expect(vm.donutTotal).toBe(9000n);
+    expect(vm.limitsAtRisk).toBe(1);
+    expect(vm.incomeRows.map((row) => row.name)).toEqual(['Alpha Freelance', 'Zebra Bonus']);
+    expect(vm.monthlyBuckets).toHaveLength(6);
+    expect(vm.monthlyOtherValues).toHaveLength(6);
+  });
+});
+
+describe('deriveGroupDetailViewModel', () => {
+  it('merges people without duplicates, simplifies debts, and separates category insights by currency', () => {
+    const people = mergeGroupDetailPeople(
+      [
+        { id: 'u1', name: 'Alice' },
+        { id: 'u2', name: 'Bob' },
+      ],
+      [
+        { id: 'u2', name: 'Bob Duplicate' },
+        { id: 'u3', name: 'Charlie' },
+      ],
+    );
+    expect(people.map((p) => p.id)).toEqual(['u1', 'u2', 'u3']);
+
+    const insights = deriveGroupCategoryInsights([
+      {
+        id: 'a1',
+        title: 'Dinner',
+        payer: 'Alice',
+        category: 'Food',
+        amountMinor: -6000n,
+        currency: 'USD',
+        occurredAt: 1000,
+      },
+      {
+        id: 'a2',
+        title: 'Cab',
+        payer: 'Bob',
+        category: 'Travel',
+        amountMinor: 4000n,
+        currency: 'USD',
+        occurredAt: 2000,
+      },
+      {
+        id: 'a3',
+        title: 'Hotel',
+        payer: 'Alice',
+        category: 'Travel',
+        amountMinor: 5000n,
+        currency: 'EUR',
+        occurredAt: 3000,
+      },
+    ]);
+    expect(insights).toEqual([
+      {
+        category: 'Food',
+        currency: 'USD',
+        amount: 6000n,
+        icon: undefined,
+        color: undefined,
+        percentage: 60,
+      },
+      {
+        category: 'Travel',
+        currency: 'USD',
+        amount: 4000n,
+        icon: undefined,
+        color: undefined,
+        percentage: 40,
+      },
+      {
+        category: 'Travel',
+        currency: 'EUR',
+        amount: 5000n,
+        icon: undefined,
+        color: undefined,
+        percentage: 100,
+      },
+    ]);
+
+    const vm = deriveGroupDetailViewModel({
+      balanceStatus: 'ready',
+      balances: { u1: 3000n, u2: -3000n },
+      members: [
+        { id: 'u1', name: 'Alice' },
+        { id: 'u2', name: 'Bob' },
+      ],
+      activities: [
+        {
+          id: 'a1',
+          title: 'Dinner',
+          payer: 'Alice',
+          category: 'Food',
+          amountMinor: 6000n,
+          currency: 'USD',
+          occurredAt: 1000,
+        },
+        {
+          id: 'a2',
+          title: 'Train',
+          payer: 'Bob',
+          category: 'Travel',
+          amountMinor: 5000n,
+          currency: 'EUR',
+          occurredAt: 2000,
+        },
+      ],
+      groupCurrency: 'USD',
+    });
+
+    expect(vm.ready).toBe(true);
+    expect(vm.allSettled).toBe(false);
+    expect(vm.transfers).toEqual([{ fromUserId: 'u2', toUserId: 'u1', amountMinor: 3000n }]);
+    expect(vm.currencyInsights).toHaveLength(1);
+    expect(vm.shownTotal).toBe(6000n);
+  });
+});
+
+describe('deriveGoalEditorViewModel', () => {
+  const now = new Date('2026-05-01T00:00:00Z').getTime();
+
+  it('parses target and monthly amounts, computes progress and forecast, and tolerates invalid inputs', () => {
+    expect(parseGoalTargetDateAt('not-a-date')).toBeUndefined();
+    expect(parseGoalTargetDateAt('2026-08-01')).toBeDefined();
+
+    const vm = deriveGoalEditorViewModel({
+      values: initialGoalEditorValues({
+        name: 'Emergency Fund',
+        target: '1000',
+        monthlyContribution: '250',
+        targetDate: '2026-08-01',
+      }),
+      currency: 'USD',
+      saved: 25000n,
+      history: [{ id: 'h1', occurredAt: now - 5 * 86_400_000, amount: 25000n }],
+      accounts: [],
+      screenTitle: 'Edit goal',
+      saving: false,
+      now,
+    });
+
+    expect(vm.editing).toBe(true);
+    expect(vm.target).toBe(100000n);
+    expect(vm.monthly).toBe(25000n);
+    expect(vm.remaining).toBe(75000n);
+    expect(vm.progressPercent).toBe(25);
+    expect(vm.daysLeft).toBeGreaterThan(0);
+    expect(vm.forecast).not.toBeNull();
+    expect(vm.model.target).toBe(100000n);
+
+    const invalidVm = deriveGoalEditorViewModel({
+      values: initialGoalEditorValues({ target: 'abc', monthlyContribution: 'xyz' }),
+      currency: 'USD',
+      screenTitle: 'Create goal',
+      saving: false,
+      now,
+    });
+    expect(invalidVm.editing).toBe(false);
+    expect(invalidVm.target).toBe(0n);
+    expect(invalidVm.monthly).toBe(0n);
+    expect(invalidVm.forecast).toBeNull();
+  });
+});
+
+describe('deriveGroupEditViewModel', () => {
+  const members: GroupEditMember[] = [
+    { id: 'id-1', userId: 'u-1', name: 'Alice Smith', username: 'asmith', role: 'admin' },
+    { id: 'id-2', memberId: 'm-2', name: 'Bob Jones', username: 'bjones', role: 'member' },
+    { id: 'id-3', name: 'Charlie', role: 'member' },
+  ];
+
+  it('filters members by name or username and resolves balance keys with userId/memberId/id fallback', () => {
+    expect(GROUP_RETENTION_OPTIONS).toHaveLength(4);
+
+    const vm = deriveGroupEditViewModel({
+      members,
+      balances: { 'u-1': 500n, 'm-2': -200n, 'id-3': 0n },
+      search: '  bjones ',
+      saving: 'Saving…',
+    });
+
+    expect(vm.busy).toBe(true);
+    expect(vm.filteredMembers.map((m) => m.id)).toEqual(['id-2']);
+    expect(vm.balanceOf(members[0]!)).toBe(500n);
+    expect(vm.balanceOf(members[1]!)).toBe(-200n);
+    expect(vm.balanceOf(members[2]!)).toBe(0n);
+  });
+});
+
+describe('deriveGroupExpenseFormViewModel blocked-state descriptors', () => {
+  const baseComposer = {
+    amount: '12.50',
+    title: 'Lunch',
+    categoryId: '',
+    accountId: '',
+    method: 'equal',
+    note: '',
+    merchant: '',
+    occurredAt: Date.UTC(2026, 4, 10),
+    payerIds: ['u1'],
+    participantIds: ['u1'],
+    itemize: false,
+    items: [],
+    itemErrors: {},
+    basis: {},
+    payerAmounts: {},
+    validation: '',
+    stepErrors: { amount: '', details: '', paid: '', split: '' },
+    draft: {
+      totalMinor: 1250n,
+      shares: [{ userId: 'u1', amountMinor: 1250n }],
+      payers: [{ userId: 'u1', amountMinor: 1250n }],
+      method: 'equal',
+    },
+    canSubmit: true,
+    step: 'details',
+  } as unknown as ExpenseComposer;
+
+  it('computes blockedAction and blockedIsAlert for signed-out, dataError, and loading states', () => {
+    const signedOutAction = vi.fn();
+    const backAction = vi.fn();
+    const baseProps: GroupExpenseFormScreenProps = {
+      mode: 'create',
+      signedIn: false,
+      loading: false,
+      groups: [],
+      selectedGroupId: '',
+      onSelectGroup: vi.fn(),
+      members: [],
+      accounts: [],
+      categories: [],
+      currency: 'USD',
+      currentUserId: 'u1',
+      composer: baseComposer,
+      submitting: false,
+      onBack: backAction,
+      onSignIn: signedOutAction,
+      onSubmit: vi.fn(),
+    };
+    const state = { tried: false, extras: { note: false, merchant: false } };
+
+    const signedOutVm = deriveGroupExpenseFormViewModel(baseProps, state);
+    expect(signedOutVm.blocked).toBe(true);
+    expect(signedOutVm.blockedMessage).toBe('Sign in to split an expense.');
+    expect(signedOutVm.blockedAction).toEqual({ label: 'Sign in', onPress: signedOutAction });
+    expect(signedOutVm.blockedIsAlert).toBe(true);
+
+    const retryAction = vi.fn();
+    const errorVm = deriveGroupExpenseFormViewModel(
+      { ...baseProps, signedIn: true, dataError: 'Network down', onRetry: retryAction },
+      state,
+    );
+    expect(errorVm.blocked).toBe(true);
+    expect(errorVm.blockedIsAlert).toBe(true);
+    expect(errorVm.blockedAction).toEqual({ label: 'Retry', onPress: retryAction });
+
+    const loadingVm = deriveGroupExpenseFormViewModel(
+      { ...baseProps, signedIn: true, loading: true },
+      state,
+    );
+    expect(loadingVm.blocked).toBe(true);
+    expect(loadingVm.blockedIsAlert).toBe(false);
+    expect(loadingVm.blockedAction).toEqual({ label: 'Close', onPress: backAction });
+
+    const readyVm = deriveGroupExpenseFormViewModel(
+      {
+        ...baseProps,
+        signedIn: true,
+        groups: [{ id: 'g1', name: 'Trip', currency: 'USD' }],
+        selectedGroupId: 'g1',
+        members: [{ userId: 'u1', name: 'Alice' }],
+        composer: { ...baseComposer, itemize: true } as unknown as ExpenseComposer,
+      },
+      state,
+    );
+    expect(readyVm.blocked).toBe(false);
+    expect(readyVm.amountTotalLabel).toContain('12.50');
   });
 });

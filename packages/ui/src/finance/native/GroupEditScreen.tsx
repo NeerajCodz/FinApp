@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import {
   INVITATION_LINK_DEFAULT_EXPIRY_MS,
@@ -32,17 +32,13 @@ import {
   GroupTile,
   type GroupMetadataFieldsProps,
 } from './GroupPrimitives';
+import {
+  GROUP_RETENTION_OPTIONS,
+  useGroupEditViewModel,
+  type GroupEditMember,
+} from '../useGroupEditViewModel';
 
-export type GroupEditMember = {
-  id: string;
-  userId?: string;
-  memberId?: string;
-  name: string;
-  username?: string;
-  role: string;
-  avatarId?: string;
-  avatarUrl?: string;
-};
+export type { GroupEditMember } from '../useGroupEditViewModel';
 export type GroupEditScreenProps = GroupMetadataFieldsProps & {
   group?: {
     id: string;
@@ -117,21 +113,22 @@ export type GroupEditScreenProps = GroupMetadataFieldsProps & {
 export function GroupEditScreen(p: GroupEditScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const [search, setSearch] = useState('');
-  const [confirmRemove, setConfirmRemove] = useState<GroupEditMember | null>(null);
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const busy = Boolean(p.saving);
-  const balanceOf = (member: GroupEditMember) =>
-    p.balances?.[String(member.userId ?? member.memberId ?? member.id)];
-  const retentionOptions = [
-    { value: null, label: 'Never' },
-    { value: 86_400_000, label: '1 day' },
-    { value: 604_800_000, label: '7 days' },
-    { value: 2_592_000_000, label: '30 days' },
-  ];
-  const filteredMembers = p.members.filter((member) =>
-    `${member.name} ${member.username ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const {
+    search,
+    setSearch,
+    confirmRemove,
+    setConfirmRemove,
+    confirmLeave,
+    setConfirmLeave,
+    busy,
+    balanceOf,
+    filteredMembers,
+  } = useGroupEditViewModel({
+    members: p.members,
+    balances: p.balances,
+    saving: p.saving,
+  });
+  const retentionOptions = GROUP_RETENTION_OPTIONS;
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}

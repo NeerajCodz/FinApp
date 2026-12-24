@@ -1,5 +1,6 @@
 import React from 'react';
 import { requiresPayerAccount, type GroupExpenseMethod } from './groupExpenseDraft';
+import { formatMinorSafe } from './money';
 import type { ExpenseComposer } from './useExpenseComposer';
 import type { AttachSource, QuickAttachment, ReceiptReview } from './types';
 import type { QuickAccountCreateHandler } from './quickAccount';
@@ -98,6 +99,13 @@ export function deriveGroupExpenseFormViewModel(
     : p.loading
       ? 'Loading…'
       : (p.dataError ?? p.unavailableMessage ?? '');
+  const blockedAction: { label: 'Sign in' | 'Retry' | 'Close'; onPress: () => void } =
+    !p.signedIn && p.onSignIn
+      ? { label: 'Sign in', onPress: p.onSignIn }
+      : p.dataError && p.onRetry
+        ? { label: 'Retry', onPress: p.onRetry }
+        : { label: 'Close', onPress: p.onBack };
+  const blockedIsAlert = !p.loading;
   const groupReady = Boolean(p.selectedGroupId);
   const selectedGroup = p.groups.find((group) => group.id === p.selectedGroupId);
   const category = p.categories?.find((item) => item.id === c.categoryId);
@@ -128,11 +136,20 @@ export function deriveGroupExpenseFormViewModel(
   const attachments = p.attachments ?? [];
   const submitDisabled = Boolean(p.saving || !groupReady);
   const submitLabel = p.saving ? 'Saving…' : p.mode === 'edit' ? 'Review' : 'Add expense';
+  const showValidationError = Boolean(state.tried && groupReady && c.validation && !p.error);
+  const showTypeSwitch = Boolean(p.onSwitchType && p.mode !== 'edit');
+  const showNoGroupsNotice = Boolean(!p.fixedGroupId && !p.groups.length);
+  const autoFocusAmount = p.mode !== 'edit' && !c.amount;
+  const amountTotalLabel = c.itemize
+    ? formatMinorSafe(c.draft.totalMinor ?? 0n, p.currency || 'INR')
+    : undefined;
 
   return {
     heading,
     blocked,
     blockedMessage,
+    blockedAction,
+    blockedIsAlert,
     memberById,
     nameOf,
     groupReady,
@@ -152,6 +169,11 @@ export function deriveGroupExpenseFormViewModel(
     attachments,
     submitDisabled,
     submitLabel,
+    showValidationError,
+    showTypeSwitch,
+    showNoGroupsNotice,
+    autoFocusAmount,
+    amountTotalLabel,
   };
 }
 
