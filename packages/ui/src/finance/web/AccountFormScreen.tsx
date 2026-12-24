@@ -168,7 +168,7 @@ export function AccountFormScreen({
       <EntityColorPicker
         value={value.color}
         onChange={(color) => set({ color })}
-        label="Choose color"
+        label={value.color ? 'Color (optional)' : 'Color (optional) · Default theme'}
       />
     </div>
   );
@@ -342,7 +342,6 @@ export function AccountFormScreen({
                   saving ||
                   !value.name.trim() ||
                   !value.currency ||
-                  !value.color ||
                   (value.type === 'other' && !value.customType.trim())
                 }
               >
@@ -489,7 +488,6 @@ export function AccountFormScreen({
                 saving ||
                 !value.name.trim() ||
                 !value.currency ||
-                !value.color ||
                 (value.type === 'other' && !value.customType.trim())
               }
             >
