@@ -12,6 +12,7 @@ import {
   DCR_IP_BUCKET,
   DCR_MAX_ACTIVE_CLIENTS,
   DCR_STALE_TTL_MS,
+  registerClient,
 } from '../../convex/mcpOAuth';
 import schema from '../../convex/schema';
 import {
@@ -99,10 +100,11 @@ async function setup() {
 describe('confidential clients', () => {
   it('DCR client_secret_post: issues a secret once and requires it at the token endpoint', async () => {
     const { t, authorize } = await setup();
-    const registration = await t.mutation(api.mcpOAuth.registerClient, {
+    const registration = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Secret client',
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: 'client_secret_post',
+      callerKey: 'test-secret-client',
     });
     expect(registration).toMatchObject({
       token_endpoint_auth_method: 'client_secret_post',
@@ -185,9 +187,10 @@ describe('confidential clients', () => {
 
   it('a public client cannot present a secret', async () => {
     const { t, authorize } = await setup();
-    const registration = await t.mutation(api.mcpOAuth.registerClient, {
+    const registration = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Public client',
       redirectUris: [redirectUri],
+      callerKey: 'test-public-client',
     });
     const code = await authorize(registration.client_id);
     await expect(
@@ -206,9 +209,10 @@ describe('confidential clients', () => {
 describe('refresh tokens', () => {
   it('rotate on use, reject reuse, and stop after revocation', async () => {
     const { t, owner, authorize } = await setup();
-    const registration = await t.mutation(api.mcpOAuth.registerClient, {
+    const registration = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Refreshing client',
       redirectUris: [redirectUri],
+      callerKey: 'test-refreshing-client',
     });
     const code = await authorize(registration.client_id);
     const first = await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
@@ -297,22 +301,24 @@ describe('client ID metadata documents', () => {
       'https://example.com:8443/jwks.json',
       'https://example.com/jwks.json#frag',
     ];
-    for (const jwksUri of unsafeJwksUris) {
+    for (const [index, jwksUri] of unsafeJwksUris.entries()) {
       await expect(
-        t.mutation(api.mcpOAuth.registerClient, {
+        t.mutation(internal.mcpOAuth.registerClient, {
           clientName: 'Unsafe JWKS client',
           redirectUris: [redirectUri],
           tokenEndpointAuthMethod: 'private_key_jwt',
           jwksUri,
+          callerKey: `test-unsafe-jwks-${index}`,
         }),
       ).rejects.toThrow('INVALID_CLIENT_METADATA');
     }
 
-    const valid = await t.mutation(api.mcpOAuth.registerClient, {
+    const valid = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Valid JWKS client',
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: 'private_key_jwt',
       jwksUri: 'https://chatgpt.com/oauth/jwks.json',
+      callerKey: 'test-valid-jwks',
     });
     expect(valid.jwks_uri).toBe('https://chatgpt.com/oauth/jwks.json');
   });
@@ -352,11 +358,12 @@ describe('client ID metadata documents', () => {
     const { publicKey, privateKey } = await generateKeyPair('ES256');
     const jwk = await exportJWK(publicKey);
     const jwksBody = JSON.stringify({ keys: [{ ...jwk, kid: 'k1', use: 'sig', alg: 'ES256' }] });
-    const registration = await t.mutation(api.mcpOAuth.registerClient, {
+    const registration = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Assertion client',
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: 'private_key_jwt',
       jwksUri: 'https://example.com/oauth/jwks.json',
+      callerKey: 'test-assertion-client',
     });
     vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.example');
 
@@ -498,11 +505,12 @@ describe('client ID metadata documents', () => {
   it('rejects DNS-resolved private/loopback/link-local JWKS hosts in exchangeWithClientAssertion and refreshWithClientAssertion without issuing outbound requests', async () => {
     const { t, authorize } = await setup();
     const { privateKey } = await generateKeyPair('ES256');
-    const registration = await t.mutation(api.mcpOAuth.registerClient, {
+    const registration = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Private DNS JWKS client',
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: 'private_key_jwt',
       jwksUri: 'https://private-target.example.test/jwks.json',
+      callerKey: 'test-private-dns-jwks',
     });
     vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.example');
 
@@ -739,7 +747,25 @@ describe('token request client credentials', () => {
 });
 
 describe('DCR rate limiting, caps, and pruning', () => {
-  it('rejects burst unauthenticated registerClient calls with RATE_LIMITED before 60', async () => {
+  it('marks registerClient as internal-only and rejects empty or whitespace callerKey', async () => {
+    expect((registerClient as { isInternal?: boolean }).isInternal).toBe(true);
+    expect((registerClient as { isPublic?: boolean }).isPublic).toBeUndefined();
+
+    const { t } = await setup();
+    for (const badKey of ['', '   ', '\t\n']) {
+      await expect(
+        t.mutation(internal.mcpOAuth.registerClient, {
+          clientName: 'missing-caller-key',
+          redirectUris: [redirectUri],
+          callerKey: badKey,
+        }),
+      ).rejects.toThrow('INVALID_CALLER_KEY');
+    }
+    const stored = await t.run((ctx) => ctx.db.query('mcpOAuthClients').collect());
+    expect(stored).toHaveLength(0);
+  });
+
+  it('rejects burst registerClient calls across distinct callers with RATE_LIMITED at the global cap', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
     const { t } = await setup();
@@ -748,9 +774,10 @@ describe('DCR rate limiting, caps, and pruning', () => {
     let rateLimited = false;
     for (let i = 0; i < 60; i += 1) {
       try {
-        await t.mutation(api.mcpOAuth.registerClient, {
+        await t.mutation(internal.mcpOAuth.registerClient, {
           clientName: `probe-client-${i}`,
           redirectUris: ['https://example.test/cb'],
+          callerKey: `caller-${i}`,
         });
         succeeded += 1;
       } catch (cause) {
@@ -775,7 +802,7 @@ describe('DCR rate limiting, caps, and pruning', () => {
     const ipB = createHash('sha256').update('203.0.113.20').digest('hex');
 
     for (let i = 0; i < DCR_IP_BUCKET.capacity; i += 1) {
-      const reg = await t.mutation(api.mcpOAuth.registerClient, {
+      const reg = await t.mutation(internal.mcpOAuth.registerClient, {
         clientName: `ip-a-${i}`,
         redirectUris: [redirectUri],
         callerKey: ipA,
@@ -784,7 +811,7 @@ describe('DCR rate limiting, caps, and pruning', () => {
     }
 
     await expect(
-      t.mutation(api.mcpOAuth.registerClient, {
+      t.mutation(internal.mcpOAuth.registerClient, {
         clientName: 'ip-a-over-limit',
         redirectUris: [redirectUri],
         callerKey: ipA,
@@ -792,7 +819,7 @@ describe('DCR rate limiting, caps, and pruning', () => {
     ).rejects.toThrow('RATE_LIMITED');
 
     // A different caller IP can still register legitimately.
-    const fromIpB = await t.mutation(api.mcpOAuth.registerClient, {
+    const fromIpB = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'ip-b-legitimate',
       redirectUris: [redirectUri],
       callerKey: ipB,
@@ -800,27 +827,117 @@ describe('DCR rate limiting, caps, and pruning', () => {
     expect(fromIpB.client_name).toBe('ip-b-legitimate');
   });
 
-  it('rejects registrations with RATE_LIMITED when active DCR clients reach the cap', async () => {
-    const { t } = await setup();
-    const now = Date.now();
+  it('evicts the oldest unused DCR client at cap while preserving active grants and codes', async () => {
+    const { t, authorize } = await setup();
+    const baseNow = Date.now() - 10_000;
+    const activeGrantClientId = '0'.repeat(64);
+    const activeCodeClientId = '1'.padStart(64, '0');
+    const oldestUnusedClientId = '2'.padStart(64, '0');
+
     await t.run(async (ctx) => {
       for (let i = 0; i < DCR_MAX_ACTIVE_CLIENTS; i += 1) {
         await ctx.db.insert('mcpOAuthClients', {
           clientId: i.toString(16).padStart(64, '0'),
           clientName: `existing-dcr-${i}`,
           redirectUris: [redirectUri],
-          createdAt: now,
+          createdAt: baseNow + i,
           registration: 'dcr',
         });
       }
     });
 
+    // Make the first row active via a grant, and the second row active via an unexpired code.
+    const grantCode = await authorize(activeGrantClientId);
+    await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
+      code: grantCode,
+      clientId: activeGrantClientId,
+      redirectUri,
+      codeVerifier: verifier,
+      authTransport: 'none',
+    });
+    await authorize(activeCodeClientId);
+
+    // Invalid metadata must fail before evicting any row.
     await expect(
-      t.mutation(api.mcpOAuth.registerClient, {
+      t.mutation(internal.mcpOAuth.registerClient, {
+        clientName: '   ',
+        redirectUris: [redirectUri],
+        callerKey: 'bad-metadata-caller',
+      }),
+    ).rejects.toThrow('INVALID_CLIENT_METADATA');
+    const stillPresent = await t.run((ctx) =>
+      ctx.db
+        .query('mcpOAuthClients')
+        .withIndex('by_client_id', (index) => index.eq('clientId', oldestUnusedClientId))
+        .unique(),
+    );
+    expect(stillPresent).not.toBeNull();
+
+    // A legitimate caller succeeds by evicting the oldest unused row (index 2).
+    const registered = await t.mutation(internal.mcpOAuth.registerClient, {
+      clientName: 'legitimate-at-cap',
+      redirectUris: [redirectUri],
+      callerKey: 'legitimate-caller',
+    });
+    expect(registered.client_name).toBe('legitimate-at-cap');
+
+    const remainingIds = await t.run(async (ctx) =>
+      (await ctx.db.query('mcpOAuthClients').collect()).map((c) => c.clientId),
+    );
+    expect(remainingIds).toHaveLength(DCR_MAX_ACTIVE_CLIENTS);
+    expect(remainingIds).toContain(activeGrantClientId);
+    expect(remainingIds).toContain(activeCodeClientId);
+    expect(remainingIds).not.toContain(oldestUnusedClientId);
+    expect(remainingIds).toContain(registered.client_id);
+  });
+
+  it('fails closed with RATE_LIMITED when all DCR clients at cap have active grants or codes', async () => {
+    const { t } = await setup();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const user = await ctx.db.query('users').first();
+      if (!user) throw new Error('expected user');
+      for (let i = 0; i < DCR_MAX_ACTIVE_CLIENTS; i += 1) {
+        const clientId = i.toString(16).padStart(64, '0');
+        await ctx.db.insert('mcpOAuthClients', {
+          clientId,
+          clientName: `active-dcr-${i}`,
+          redirectUris: [redirectUri],
+          createdAt: now + i,
+          registration: 'dcr',
+        });
+        if (i % 2 === 0) {
+          await ctx.db.insert('mcpOAuthGrants', {
+            clientId,
+            userId: user._id,
+            scopes: ['finapp:read'],
+            createdAt: now,
+          });
+        } else {
+          await ctx.db.insert('mcpOAuthCodes', {
+            codeHash: i.toString(16).padStart(64, 'a'),
+            clientId,
+            userId: user._id,
+            redirectUri,
+            codeChallenge: challenge,
+            scopes: ['finapp:read'],
+            expiresAt: now + 60_000,
+            createdAt: now,
+          });
+        }
+      }
+    });
+
+    await expect(
+      t.mutation(internal.mcpOAuth.registerClient, {
         clientName: 'over-cap-client',
         redirectUris: [redirectUri],
+        callerKey: 'clean-caller-at-active-cap',
       }),
     ).rejects.toThrow('RATE_LIMITED');
+
+    const remaining = await t.run((ctx) => ctx.db.query('mcpOAuthClients').collect());
+    expect(remaining).toHaveLength(DCR_MAX_ACTIVE_CLIENTS);
   });
 
   it('prunes stale unused DCR clients while preserving active grants, active codes, recent DCR, static, and CIMD clients', async () => {
@@ -830,14 +947,16 @@ describe('DCR rate limiting, caps, and pruning', () => {
     const { t, owner, authorize } = await setup();
 
     // 1. Stale unused DCR client -> should be pruned
-    const staleUnused = await t.mutation(api.mcpOAuth.registerClient, {
+    const staleUnused = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Stale unused DCR',
       redirectUris: [redirectUri],
+      callerKey: 'prune-caller-1',
     });
     // 2. Stale DCR client with an unrevoked grant -> must NOT be pruned
-    const staleWithGrant = await t.mutation(api.mcpOAuth.registerClient, {
+    const staleWithGrant = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Stale active-grant DCR',
       redirectUris: [redirectUri],
+      callerKey: 'prune-caller-2',
     });
     const grantCode = await authorize(staleWithGrant.client_id);
     await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
@@ -848,9 +967,10 @@ describe('DCR rate limiting, caps, and pruning', () => {
       authTransport: 'none',
     });
     // 3. Stale DCR client with only a revoked grant -> should be pruned
-    const staleRevoked = await t.mutation(api.mcpOAuth.registerClient, {
+    const staleRevoked = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Stale revoked-grant DCR',
       redirectUris: [redirectUri],
+      callerKey: 'prune-caller-3',
     });
     const revokedCode = await authorize(staleRevoked.client_id);
     const revokedGrant = await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
@@ -862,9 +982,10 @@ describe('DCR rate limiting, caps, and pruning', () => {
     });
     await owner.mutation(api.mcpOAuth.revokeGrant, { grantId: revokedGrant.grantId });
     // 4. Stale DCR client with an active authorization code -> must NOT be pruned
-    const staleWithActiveCode = await t.mutation(api.mcpOAuth.registerClient, {
+    const staleWithActiveCode = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Stale active-code DCR',
       redirectUris: [redirectUri],
+      callerKey: 'prune-caller-4',
     });
     // 5. Stale static client -> must NOT be pruned
     const staticClient = await owner.mutation(api.mcpOAuth.createStaticClient, {
@@ -886,9 +1007,10 @@ describe('DCR rate limiting, caps, and pruning', () => {
     await authorize(staleWithActiveCode.client_id);
 
     // 7. Recent unused DCR client -> must NOT be pruned
-    const recentUnused = await t.mutation(api.mcpOAuth.registerClient, {
+    const recentUnused = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Recent unused DCR',
       redirectUris: [redirectUri],
+      callerKey: 'prune-caller-5',
     });
 
     const result = await t.mutation(internal.mcpOAuth.pruneStaleDcrClients, {});
