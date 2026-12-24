@@ -11,10 +11,7 @@ import {
   Coins,
   Eye,
   Info,
-  KeyRound,
-  LayoutDashboard,
   Palette,
-  PlugZap,
   RefreshCw,
   ShieldCheck,
   Terminal,
@@ -59,7 +56,6 @@ export default function SettingsPage() {
   const { records: profiles } = useLocalRecords<Profile>('profile');
   const { records: settingsRecords } = useLocalRecords<LocalRecord>('settings');
   const finai = useQuery(api.ai.settings.get, userId && isConnected ? {} : 'skip');
-  const grants = useQuery(api.mcpOAuth.listGrants, userId && isConnected ? { limit: 50 } : 'skip');
   const profile = profiles.find((item) => userId && belongsToUser(item, userId)) ?? profiles[0];
   const settings = settingsRecords[0];
   const usageMode = resolveUsageMode(settings);
@@ -99,75 +95,14 @@ export default function SettingsPage() {
     }
   }
 
-  const activeConnections = grants?.filter((grant) => grant.revokedAt === undefined).length ?? 0;
   const capital = (value: string) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
   return (
     <SettingsShell
       title="Settings"
-      subtitle="Account, preferences, AI and privacy"
+      subtitle="Preferences, account, data and advanced tools"
       onBack={() => router.push('/profile')}
       wide
     >
-      <SettingsGroup title="Account">
-        <SettingsLink
-          icon={<CircleUserRound size={19} />}
-          tone="primary"
-          title="Edit profile"
-          description="Name, username, photo and contact details"
-          onPress={() => router.push('/profile/edit')}
-        />
-        <SettingsLink
-          icon={<ShieldCheck size={19} />}
-          tone="positive"
-          title="Security"
-          description="Two-factor, devices, sign-in alerts and app lock"
-          onPress={() => router.push('/settings/security')}
-        />
-      </SettingsGroup>
-
-      <SettingsGroup title="AI">
-        <SettingsLink
-          icon={<Bot size={19} />}
-          tone="violet"
-          title="FinAI"
-          description="Tone, language, data access, actions and chat mentions"
-          value={finai ? (finai.enabled ? 'On' : 'Off') : undefined}
-          onPress={() => router.push('/settings/ai/finai')}
-        />
-        <SettingsLink
-          icon={<KeyRound size={19} />}
-          tone="warning"
-          title="API keys"
-          description="Bring your own OpenAI, Anthropic, Gemini or OpenRouter key"
-          onPress={() => router.push('/settings/ai/keys')}
-        />
-        <SettingsLink
-          icon={<PlugZap size={19} />}
-          tone="info"
-          title="MCP connections"
-          description="ChatGPT, Claude and other apps connected to your Finapp"
-          value={grants ? `${activeConnections} active` : undefined}
-          onPress={() => router.push('/settings/ai/mcp')}
-        />
-        <SettingsLink
-          icon={<LayoutDashboard size={19} />}
-          tone="primary"
-          title="MCP dashboard"
-          description="Server URL, tools, widgets, activity and OAuth setup"
-          onPress={() => router.push('/mcp/dashboard')}
-        />
-      </SettingsGroup>
-
-      <SettingsGroup title="Developer">
-        <SettingsLink
-          icon={<Terminal size={19} />}
-          tone="positive"
-          title="API & developer"
-          description="Access tokens, OAuth apps, connected apps, webhooks and API activity"
-          onPress={() => router.push('/settings/developer')}
-        />
-      </SettingsGroup>
-
       <SettingsGroup title="Preferences">
         <SettingsChoice
           title="Workspace focus"
@@ -185,20 +120,20 @@ export default function SettingsPage() {
           onChange={(next) => void changeUsageMode(next)}
         />
         <SettingsLink
-          icon={<Palette size={19} />}
-          tone="violet"
-          title="Appearance"
-          description="Theme and accent colour"
-          value={capital(appearance)}
-          onPress={() => router.push('/settings/appearance')}
-        />
-        <SettingsLink
           icon={<Coins size={19} />}
           tone="warning"
           title="Currency"
           description="Default currency for new records"
           value={profile?.defaultCurrency ?? 'INR'}
           onPress={() => router.push('/settings/currency')}
+        />
+        <SettingsLink
+          icon={<Palette size={19} />}
+          tone="violet"
+          title="Appearance"
+          description="Theme and accent colour"
+          value={capital(appearance)}
+          onPress={() => router.push('/settings/appearance')}
         />
         <SettingsLink
           icon={<Bell size={19} />}
@@ -210,6 +145,23 @@ export default function SettingsPage() {
       </SettingsGroup>
 
       <DefaultsSettings userId={userId} profile={profile} />
+
+      <SettingsGroup title="Account and security">
+        <SettingsLink
+          icon={<CircleUserRound size={19} />}
+          tone="primary"
+          title="Edit profile"
+          description="Name, username, photo and contact details"
+          onPress={() => router.push('/profile/edit')}
+        />
+        <SettingsLink
+          icon={<ShieldCheck size={19} />}
+          tone="positive"
+          title="Security"
+          description="Two-factor, devices, sign-in alerts and app lock"
+          onPress={() => router.push('/settings/security')}
+        />
+      </SettingsGroup>
 
       <SettingsGroup title="Data and privacy">
         <SettingsLink
@@ -239,6 +191,24 @@ export default function SettingsPage() {
           title="About"
           description="Version, updates and diagnostics"
           onPress={() => router.push('/about')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="AI and developer" span>
+        <SettingsLink
+          icon={<Bot size={19} />}
+          tone="violet"
+          title="FinAI & AI settings"
+          description="Assistant behavior, model keys and connected AI apps"
+          value={finai ? (finai.enabled ? 'On' : 'Off') : undefined}
+          onPress={() => router.push('/settings/ai')}
+        />
+        <SettingsLink
+          icon={<Terminal size={19} />}
+          tone="positive"
+          title="API & developer"
+          description="Access tokens, OAuth apps, webhooks and API activity"
+          onPress={() => router.push('/settings/developer')}
         />
       </SettingsGroup>
     </SettingsShell>
