@@ -68,6 +68,10 @@ import {
   runWithConcurrency,
 } from '@finapp/ui/finance/sync-concurrency';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import {
+  createConflictRecordResolver,
+  createOutboxEntryRunner,
+} from '@finapp/ui/finance/sync-dispatcher';
 import type { OutboxEntry } from '@/local/outbox/queue';
 import {
   clearValidatedLocalUserId,
@@ -184,326 +188,6 @@ async function persistTransactionPage(
     transactionRelatedRecords(userId, page.related),
   ) as [LocalEntity, readonly LocalRecord[]][]) {
     await upsert(userId, entity, records);
-  }
-}
-
-async function sendMutation(
-  convex: ReturnType<typeof useConvex>,
-  userId: string,
-  entry: OutboxEntry,
-): Promise<unknown> {
-  const payload = decodePayload(entry.payload) as Record<string, unknown>;
-  const mapId = async (entity: LocalEntity, id: unknown): Promise<string> => {
-    const value = String(id ?? '');
-    return (await getMappedCloudId(userId, entity, value)) ?? value;
-  };
-  switch (entry.operation) {
-    case 'account.create':
-      return convex.mutation(api.accounts.mutations.create, payload as never);
-    case 'account.rename':
-      return convex.mutation(api.accounts.mutations.rename, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-    case 'account.updateDetails': {
-      const accountId = String(payload.accountId);
-      const mappedAccountId = await getMappedCloudId(userId, 'account', accountId);
-      return convex.mutation(api.accounts.mutations.updateDetails, {
-        ...payload,
-        accountId: mappedAccountId ?? accountId,
-      } as never);
-    }
-    case 'account.setIcon': {
-      const accountId = String(payload.accountId);
-      const mappedAccountId = await getMappedCloudId(userId, 'account', accountId);
-      return convex.mutation(api.accounts.mutations.setIcon, {
-        ...payload,
-        accountId: mappedAccountId ?? accountId,
-      } as never);
-    }
-    case 'account.setColor': {
-      const accountId = String(payload.accountId);
-      const mappedAccountId = await getMappedCloudId(userId, 'account', accountId);
-      return convex.mutation(api.accounts.mutations.setColor, {
-        ...payload,
-        accountId: mappedAccountId ?? accountId,
-      } as never);
-    }
-    case 'account.archive':
-      return convex.mutation(api.accounts.mutations.archive, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-    case 'category.create':
-      return convex.mutation(api.categories.mutations.create, {
-        ...payload,
-        ...(typeof payload.parentId === 'string'
-          ? { parentId: await mapId('category', payload.parentId) }
-          : {}),
-      } as never);
-    case 'category.rename':
-      return convex.mutation(api.categories.mutations.rename, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-    case 'category.setIcon':
-      return convex.mutation(api.categories.mutations.setIcon, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-    case 'category.setPreferences':
-      return convex.mutation(api.categories.mutations.setPreferences, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-    case 'category.setLimit':
-      return convex.mutation(api.categories.mutations.setLimit, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-    case 'category.archive':
-      return convex.mutation(api.categories.mutations.archive, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-    // Budgets became category limits: budget changes queued by an older version are dropped.
-    case 'budget.create':
-    case 'budget.update':
-    case 'budget.archive':
-      return null;
-    case 'transaction.create': {
-      const accountId = String(payload.accountId);
-      const categoryId = typeof payload.categoryId === 'string' ? payload.categoryId : null;
-      const transferAccountId =
-        typeof payload.transferAccountId === 'string' ? payload.transferAccountId : null;
-      const [mappedAccountId, mappedCategoryId, mappedTransferAccountId] = await Promise.all([
-        getMappedCloudId(userId, 'account', accountId),
-        categoryId ? getMappedCloudId(userId, 'category', categoryId) : null,
-        transferAccountId ? getMappedCloudId(userId, 'account', transferAccountId) : null,
-      ]);
-      return convex.mutation(api.transactions.mutations.create, {
-        ...payload,
-        accountId: mappedAccountId ?? accountId,
-        ...(categoryId ? { categoryId: mappedCategoryId ?? categoryId } : {}),
-        ...(transferAccountId
-          ? { transferAccountId: mappedTransferAccountId ?? transferAccountId }
-          : {}),
-      } as never);
-    }
-    case 'transaction.update': {
-      const transactionId = String(payload.transactionId);
-      const accountId = String(payload.accountId);
-      const categoryId = typeof payload.categoryId === 'string' ? payload.categoryId : null;
-      const transferAccountId =
-        typeof payload.transferAccountId === 'string' ? payload.transferAccountId : null;
-      const [mappedTransactionId, mappedAccountId, mappedCategoryId, mappedTransferAccountId] =
-        await Promise.all([
-          getMappedCloudId(userId, 'transaction', transactionId),
-          getMappedCloudId(userId, 'account', accountId),
-          categoryId ? getMappedCloudId(userId, 'category', categoryId) : null,
-          transferAccountId ? getMappedCloudId(userId, 'account', transferAccountId) : null,
-        ]);
-      return convex.mutation(api.transactions.mutations.update, {
-        ...payload,
-        transactionId: mappedTransactionId ?? transactionId,
-        accountId: mappedAccountId ?? accountId,
-        ...(categoryId ? { categoryId: mappedCategoryId ?? categoryId } : {}),
-        ...(transferAccountId
-          ? { transferAccountId: mappedTransferAccountId ?? transferAccountId }
-          : {}),
-      } as never);
-    }
-    case 'transaction.delete': {
-      const transactionId = String(payload.transactionId);
-      const mappedTransactionId = await getMappedCloudId(userId, 'transaction', transactionId);
-      return convex.mutation(api.transactions.mutations.softDelete, {
-        ...payload,
-        transactionId: mappedTransactionId ?? transactionId,
-      } as never);
-    }
-    case 'group.create':
-      return convex.mutation(api.groups.mutations.create, payload as never);
-    case 'group.update': {
-      const groupId = String(payload.groupId);
-      const mappedGroupId = await getMappedCloudId(userId, 'group', groupId);
-      return convex.mutation(api.groups.mutations.updateSettings, {
-        ...payload,
-        groupId: mappedGroupId ?? groupId,
-      } as never);
-    }
-    case 'group.setMemberRole': {
-      const groupId = String(payload.groupId);
-      const mappedGroupId = await getMappedCloudId(userId, 'group', groupId);
-      return convex.mutation(api.groups.mutations.setMemberRole, {
-        ...payload,
-        groupId: mappedGroupId ?? groupId,
-      } as never);
-    }
-    case 'group.addExpense': {
-      const { accountId: rawAccountId, ...rest } = payload;
-      const groupId = String(payload.groupId);
-      const accountId = typeof rawAccountId === 'string' && rawAccountId ? rawAccountId : undefined;
-      const [mappedGroupId, mappedAccountId] = await Promise.all([
-        getMappedCloudId(userId, 'group', groupId),
-        accountId ? getMappedCloudId(userId, 'account', accountId) : Promise.resolve(null),
-      ]);
-      return convex.mutation(api.groups.mutations.addExpense, {
-        ...rest,
-        groupId: mappedGroupId ?? groupId,
-        ...(accountId ? { accountId: mappedAccountId ?? accountId } : {}),
-        ...(typeof payload.categoryId === 'string'
-          ? { categoryId: await mapId('category', payload.categoryId) }
-          : {}),
-      } as never);
-    }
-    case 'settlement.create': {
-      const groupId = String(payload.groupId);
-      const accountId = String(payload.accountId);
-      const [mappedGroupId, mappedAccountId] = await Promise.all([
-        getMappedCloudId(userId, 'group', groupId),
-        getMappedCloudId(userId, 'account', accountId),
-      ]);
-      return convex.mutation(api.settlements.mutations.create, {
-        ...payload,
-        groupId: mappedGroupId ?? groupId,
-        accountId: mappedAccountId ?? accountId,
-      } as never);
-    }
-    case 'group.updateExpense': {
-      const { accountId: rawAccountId, ...rest } = payload;
-      return convex.mutation(api.groups.mutations.updateExpense, {
-        ...rest,
-        transactionId: await mapId('transaction', payload.transactionId),
-        ...(typeof rawAccountId === 'string' && rawAccountId
-          ? { accountId: await mapId('account', rawAccountId) }
-          : {}),
-        ...(typeof payload.categoryId === 'string'
-          ? { categoryId: await mapId('category', payload.categoryId) }
-          : {}),
-      } as never);
-    }
-    case 'group.deleteExpense':
-      return convex.mutation(api.groups.mutations.deleteExpense, {
-        ...payload,
-        transactionId: await mapId('transaction', payload.transactionId),
-      } as never);
-    case 'settlement.remove':
-      return convex.mutation(api.settlements.mutations.remove, {
-        ...payload,
-        settlementId: await mapId('settlement', payload.settlementId),
-      } as never);
-    case 'goal.create':
-      return convex.mutation(api.goals.mutations.create, {
-        ...payload,
-        ...(typeof payload.accountId === 'string'
-          ? { accountId: await mapId('account', payload.accountId) }
-          : {}),
-      } as never);
-    case 'goal.setIcon': {
-      const goalId = String(payload.goalId);
-      const mappedGoalId = await getMappedCloudId(userId, 'goal', goalId);
-      return convex.mutation(api.goals.mutations.setIcon, {
-        ...payload,
-        goalId: mappedGoalId ?? goalId,
-      } as never);
-    }
-    case 'goal.update': {
-      const goalId = String(payload.goalId);
-      const mappedGoalId = await getMappedCloudId(userId, 'goal', goalId);
-      return convex.mutation(api.goals.mutations.update, {
-        ...payload,
-        goalId: mappedGoalId ?? goalId,
-        ...(typeof payload.accountId === 'string'
-          ? { accountId: await mapId('account', payload.accountId) }
-          : {}),
-      } as never);
-    }
-    case 'goal.archive': {
-      const goalId = String(payload.goalId);
-      const mappedGoalId = await getMappedCloudId(userId, 'goal', goalId);
-      return convex.mutation(api.goals.mutations.archive, {
-        ...payload,
-        goalId: mappedGoalId ?? goalId,
-      } as never);
-    }
-    case 'goal.contribute': {
-      const goalId = String(payload.goalId);
-      const mapped = await getMappedCloudId(userId, 'goal', goalId);
-      return convex.mutation(api.goals.mutations.contribute, {
-        ...payload,
-        goalId: mapped ?? goalId,
-      } as never);
-    }
-    case 'recurring.create': {
-      const accountId = String(payload.accountId);
-      const mapped = await getMappedCloudId(userId, 'account', accountId);
-      return convex.mutation(api.recurring.mutations.create, {
-        ...payload,
-        accountId: mapped ?? accountId,
-      } as never);
-    }
-    case 'recurring.setEnabled': {
-      const ruleId = String(payload.ruleId);
-      const mapped = await getMappedCloudId(userId, 'recurringRule', ruleId);
-      return convex.mutation(api.recurring.mutations.setEnabled, {
-        ...payload,
-        ruleId: mapped ?? ruleId,
-      } as never);
-    }
-    case 'recurring.delete': {
-      const ruleId = String(payload.ruleId);
-      const mapped = await getMappedCloudId(userId, 'recurringRule', ruleId);
-      return convex.mutation(api.recurring.mutations.remove, {
-        ...payload,
-        ruleId: mapped ?? ruleId,
-      } as never);
-    }
-    case 'notification.preferences':
-      return convex.mutation(api.notifications.mutations.setPreferences, payload as never);
-    case 'notification.markRead': {
-      const notificationId = String(payload.notificationId);
-      const mapped = await getMappedCloudId(userId, 'notification', notificationId);
-      return convex.mutation(api.notifications.mutations.markRead, {
-        ...payload,
-        notificationId: mapped ?? notificationId,
-      } as never);
-    }
-    case 'notification.markAllRead':
-      return convex.mutation(api.notifications.mutations.markAllRead, payload as never);
-    case 'notification.markUnread':
-      return convex.mutation(api.notifications.mutations.markUnread, {
-        ...payload,
-        notificationId: await mapId('notification', payload.notificationId),
-      } as never);
-    case 'notification.remove':
-      return convex.mutation(api.notifications.mutations.remove, {
-        ...payload,
-        notificationId: await mapId('notification', payload.notificationId),
-      } as never);
-    case 'user.update':
-      return convex.mutation(api.users.mutations.update, payload as never);
-    case 'user.defaultAccount': {
-      const accountId =
-        typeof payload.accountId === 'string'
-          ? ((await getMappedCloudId(userId, 'account', payload.accountId)) ?? payload.accountId)
-          : null;
-      return convex.mutation(api.users.mutations.setDefaultAccount, {
-        ...payload,
-        accountId,
-      } as never);
-    }
-    case 'user.defaultCategory': {
-      const categoryId =
-        typeof payload.categoryId === 'string'
-          ? ((await getMappedCloudId(userId, 'category', payload.categoryId)) ?? payload.categoryId)
-          : null;
-      return convex.mutation(api.users.mutations.setDefaultCategory, {
-        ...payload,
-        categoryId,
-      } as never);
-    }
-    default:
-      throw new Error(`UNSUPPORTED_SYNC_OPERATION:${entry.operation}`);
   }
 }
 
@@ -917,41 +601,49 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     [bootstrapSnapshot, convex, fetchBootstrapTransactions, fetchGroupBootstrapRanges],
   );
 
-  const runOutboxEntry = React.useCallback(
-    async (targetUserId: string, entry: OutboxEntry) => {
-      if (entry.operation === 'sync.bootstrap') {
-        const payload = decodePayload(entry.payload);
-        const days = payload.days as LocalSyncWindow;
-        await bootstrap(targetUserId, days);
-        await pullChanges(targetUserId);
-        const revision = await getSyncRevision(targetUserId);
-        return {
-          serverId: targetUserId,
-          revision,
-          updatedAt: Date.now(),
-        };
-      }
-      if (entry.operation.startsWith('budget.')) {
-        // Budgets became category limits: an older version's queued budget change is dropped.
-        return {
-          serverId: targetUserId,
-          revision: await getSyncRevision(targetUserId),
-          updatedAt: Date.now(),
-        };
-      }
-      await sendMutation(convex, targetUserId, entry);
-      const receipt = await convex.query(api.sync.queries.mutationReceipt, {
-        clientMutationId: entry.clientMutationId,
-      });
-      if (!receipt?.serverId || !receipt.revision || receipt.updatedAt === null)
-        throw new Error('SYNC_RECEIPT_REQUIRED');
-      return {
-        serverId: receipt.serverId,
-        revision: receipt.revision,
-        updatedAt: receipt.updatedAt,
-      };
-    },
+  const runOutboxEntry = React.useMemo(
+    () =>
+      createOutboxEntryRunner<OutboxEntry, LocalEntity>({
+        decodePayload,
+        getMappedCloudId,
+        mutate: (mutation, args) => convex.mutation(mutation as never, args as never),
+        queryReceipt: (clientMutationId) =>
+          convex.query(api.sync.queries.mutationReceipt, { clientMutationId }),
+        beforeMutation: async (targetUserId, entry) => {
+          if (entry.operation === 'sync.bootstrap') {
+            const payload = decodePayload(entry.payload);
+            const days = payload.days as LocalSyncWindow;
+            await bootstrap(targetUserId, days);
+            await pullChanges(targetUserId);
+            const revision = await getSyncRevision(targetUserId);
+            return {
+              serverId: targetUserId,
+              revision,
+              updatedAt: Date.now(),
+            };
+          }
+          if (entry.operation.startsWith('budget.')) {
+            // Budgets became category limits: an older version's queued budget change is dropped.
+            return {
+              serverId: targetUserId,
+              revision: await getSyncRevision(targetUserId),
+              updatedAt: Date.now(),
+            };
+          }
+          return null;
+        },
+      }),
     [bootstrap, convex, pullChanges],
+  );
+
+  const resolveConflictRecord = React.useMemo(
+    () =>
+      createConflictRecordResolver<OutboxEntry, LocalRecord, LocalEntity>({
+        pullChanges,
+        readConflicts: (targetUserId) => readConflicts(targetUserId, { includeResolved: false }),
+        getLocalRecord,
+      }),
+    [pullChanges],
   );
 
   const flush = React.useCallback(async () => {
@@ -970,23 +662,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         await listActiveOutbox(userId),
         (entry) => runOutboxEntry(userId, entry),
         {
-          resolveConflictRecord: async (entry) => {
-            if (!entry.entityType || !entry.recordId) return null;
-            try {
-              await pullChanges(userId);
-            } catch {
-              /* Fall back to local snapshot if pulling latest cloud record fails. */
-            }
-            const openConflicts = (await readConflicts(userId, { includeResolved: false })).filter(
-              (conflict) => conflict.resolvedAt === null,
-            );
-            const matched = openConflicts.find(
-              (conflict) =>
-                conflict.entityType === entry.entityType && conflict.recordId === entry.recordId,
-            );
-            if (matched) return matched.cloudRecord;
-            return getLocalRecord(userId, entry.entityType as LocalEntity, entry.recordId);
-          },
+          resolveConflictRecord: (entry) => resolveConflictRecord(userId, entry),
         },
       );
       await pullChanges(userId);
@@ -1004,6 +680,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     fetchAccountPage,
     pullChanges,
     resnapshotLegacyCursor,
+    resolveConflictRecord,
     runOutboxEntry,
     userId,
     validatedOnline,
