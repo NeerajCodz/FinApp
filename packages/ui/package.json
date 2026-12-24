@@ -76,6 +76,7 @@
     "./finance/use-split-expense-create-controller": "./src/finance/useSplitExpenseCreateController.ts",
     "./finance/use-group-expense-detail-controller": "./src/finance/useGroupExpenseDetailController.ts",
     "./finance/line-items": "./src/finance/lineItems.ts",
+    "./finance/transaction-attachments": "./src/finance/transactionAttachmentQueue.ts",
     "./ai/receipt-scan": "./src/ai/receiptScan.ts",
     "./version": "./src/version/model.ts",
     "./ai": {
