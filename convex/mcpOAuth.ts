@@ -1,5 +1,5 @@
 import { ConvexError, v } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import {
   internalMutation,
@@ -687,30 +687,6 @@ export const refreshAccessGrant = internalMutation({
   handler: async (ctx, { clientSecret, authTransport, ...args }) =>
     refreshGrant(ctx, args, { clientSecret, authTransport, assertionVerified: false }),
 });
-/** Looks up refresh scopes only within server-authenticated flows. */
-export const refreshTokenScopes = internalQuery({
-  args: { refreshToken: v.string(), clientId: v.string() },
-  handler: async (ctx, { refreshToken, clientId }) => {
-    if (!refreshToken || refreshToken.length > 256 || !isValidClientId(clientId))
-      throw new Error('INVALID_GRANT');
-    if (!(await findClient(ctx, clientId))) throw new Error('INVALID_GRANT');
-    const refreshTokenHash = await hash(refreshToken);
-    const grant = await ctx.db
-      .query('mcpOAuthGrants')
-      .withIndex('by_refresh_hash', (index) => index.eq('refreshTokenHash', refreshTokenHash))
-      .unique();
-    if (
-      !grant ||
-      grant.clientId !== clientId ||
-      grant.revokedAt !== undefined ||
-      (grant.refreshExpiresAt ?? 0) <= Date.now()
-    )
-      throw new Error('INVALID_GRANT');
-    const user = await ctx.db.get(grant.userId);
-    if (!user || user.deletedAt !== undefined) throw new Error('INVALID_GRANT');
-    return grant.scopes;
-  },
-});
 
 /** Refresh, validate/reduce scopes, and rotate in one atomic transaction. */
 export const refreshAccessGrantWithAssertion = internalMutation({
@@ -783,15 +759,27 @@ export const listGrants = query({
   },
 });
 
+async function findActiveGrant(ctx: QueryCtx, grantId: Id<'mcpOAuthGrants'>) {
+  const user = await getOptionalUser(ctx);
+  if (!user || user.deletedAt !== undefined) return null;
+  const grant = await ctx.db.get(grantId);
+  if (
+    !grant ||
+    grant.userId !== user._id ||
+    grant.revokedAt !== undefined ||
+    !(await findClient(ctx, grant.clientId))
+  )
+    return null;
+  return { user, grant };
+}
+
+/**
+ * @deprecated Use `api.mcpOAuth.accessPolicy` instead. Retained as a compatibility alias
+ * until deployed-client rollout is verified.
+ */
 export const activeGrant = query({
   args: { grantId: v.id('mcpOAuthGrants') },
-  handler: async (ctx, { grantId }) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) return false;
-    const grant = await ctx.db.get(grantId);
-    if (!grant || grant.userId !== user._id || grant.revokedAt !== undefined) return false;
-    return Boolean(await findClient(ctx, grant.clientId));
-  },
+  handler: async (ctx, { grantId }) => Boolean(await findActiveGrant(ctx, grantId)),
 });
 
 export const revokeGrant = mutation({
@@ -998,16 +986,11 @@ export const updateGrantScopes = mutation({
 export const accessPolicy = query({
   args: { grantId: v.id('mcpOAuthGrants') },
   handler: async (ctx, { grantId }) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) return null;
-    const grant = await ctx.db.get(grantId);
-    if (
-      !grant ||
-      grant.userId !== user._id ||
-      grant.revokedAt !== undefined ||
-      !(await findClient(ctx, grant.clientId))
-    )
-      return null;
-    return { scopes: grant.scopes, settings: await mcpSettingsFor(ctx, user._id) };
+    const active = await findActiveGrant(ctx, grantId);
+    if (!active) return null;
+    return {
+      scopes: active.grant.scopes,
+      settings: await mcpSettingsFor(ctx, active.user._id),
+    };
   },
 });

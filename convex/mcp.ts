@@ -423,6 +423,10 @@ export const listGroupMessages = query({
   },
 });
 
+/**
+ * @deprecated Use `api.social.queries.friends` instead. Retained as a compatibility alias
+ * until deployed-client rollout is verified.
+ */
 export const listFriends = query({
   args: {
     side: v.union(v.literal('low'), v.literal('high')),
@@ -651,6 +655,11 @@ export const searchPeople = query({
     return visible;
   },
 });
+
+/**
+ * @deprecated Use `api.analytics.queries.summary` instead. Retained as a compatibility alias
+ * until deployed-client rollout is verified.
+ */
 export const analyticsPreview = query({
   args: {
     startAt: v.number(),
@@ -730,6 +739,7 @@ export const analyticsPreview = query({
     };
   },
 });
+
 export const listGroupMembers = query({
   args: { groupId: v.id('groups'), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
