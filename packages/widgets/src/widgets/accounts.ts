@@ -7,8 +7,9 @@ type Account = {
   type: string;
   customType?: string;
   currency: string;
-  balanceMinor: Minor;
+  balanceMinor?: Minor;
   balanceFormatted?: string;
+  balanceStatus?: 'ready' | 'pending_migration';
   color?: string;
   isIncludedInTotal?: boolean;
 };
@@ -85,37 +86,72 @@ export const accountList = defineWidget<{ items?: Account[] }>({
           'wallet',
         ),
       );
-    const totals: Record<string, number> = {};
+    const totals: Record<string, { sum: number; ready: number; pending: number }> = {};
     items.forEach((a) => {
-      if (a.isIncludedInTotal !== false)
-        totals[a.currency] = (totals[a.currency] || 0) + k.num(a.balanceMinor);
+      if (a.isIncludedInTotal === false) return;
+      const entry = totals[a.currency] || (totals[a.currency] = { sum: 0, ready: 0, pending: 0 });
+      const pending =
+        a.balanceStatus === 'pending_migration' ||
+        (a.balanceMinor === undefined && !a.balanceFormatted);
+      if (pending) {
+        entry.pending += 1;
+      } else {
+        entry.sum += k.num(a.balanceMinor);
+        entry.ready += 1;
+      }
     });
     return k.page(
       k.header('Accounts', k.plural(items.length, 'account')),
       k.stats(
-        Object.keys(totals).map((c) => ({
-          label: 'Total ' + c,
-          value: k.money(totals[c], c),
-          tone: totals[c]! < 0 ? 'expense' : null,
-        })),
+        Object.keys(totals).map((c) => {
+          const entry = totals[c]!;
+          if (entry.pending === 0) {
+            return {
+              label: 'Total ' + c,
+              value: k.money(entry.sum, c),
+              tone: entry.sum < 0 ? ('expense' as const) : null,
+            };
+          }
+          const sub = k.plural(entry.pending, 'account') + ' updating';
+          return entry.ready > 0
+            ? {
+                label: 'Known subtotal ' + c,
+                value: k.money(entry.sum, c),
+                sub,
+                tone: 'muted' as const,
+              }
+            : {
+                label: 'Total ' + c,
+                value: 'Updating…',
+                sub,
+                tone: 'muted' as const,
+              };
+        }),
       ),
       k.list(
-        items.map((a) =>
-          k.row({
-            lead: k.accountIcon(a.type, k.num(a.balanceMinor) < 0 ? 'expense' : 'accent'),
+        items.map((a) => {
+          const pending =
+            a.balanceStatus === 'pending_migration' ||
+            (a.balanceMinor === undefined && !a.balanceFormatted);
+          return k.row({
+            lead: k.accountIcon(
+              a.type,
+              !pending && k.num(a.balanceMinor) < 0 ? 'expense' : 'accent',
+            ),
             title: a.name,
             sub: [
               a.customType || a.type,
               a.currency,
               a.isIncludedInTotal === false ? 'not in total' : '',
+              pending ? 'balance updating' : '',
             ]
               .filter(Boolean)
               .join(' · '),
-            value: k.amount(a, 'balance'),
-            valueTone: k.num(a.balanceMinor) < 0 ? 'expense' : null,
+            value: pending ? 'Updating…' : k.amount(a, 'balance'),
+            valueTone: !pending && k.num(a.balanceMinor) < 0 ? 'expense' : null,
             muted: a.isIncludedInTotal === false,
-          }),
-        ),
+          });
+        }),
       ),
     );
   },

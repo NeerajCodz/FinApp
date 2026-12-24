@@ -31,13 +31,23 @@ type Overview = {
   spentMinor: Minor;
   netMinor: Minor;
   spendingTrend?: number[];
-  totals?: Array<{ currency: string; balanceMinor: Minor }>;
+  totals?: Array<{ currency: string; balanceMinor: Minor; balanceFormatted?: string }>;
+  incompleteTotals?: Array<{
+    currency: string;
+    status?: 'pending_migration';
+    readyAccountCount?: number;
+    pendingAccountCount?: number;
+    knownSubtotalMinor?: Minor;
+    knownSubtotalFormatted?: string;
+  }>;
   accounts?: Array<{
     id: string;
     name: string;
     type: string;
     currency: string;
-    balanceMinor: Minor;
+    balanceMinor?: Minor;
+    balanceFormatted?: string;
+    balanceStatus?: 'ready' | 'pending_migration';
     isIncludedInTotal?: boolean;
   }>;
   categoryLimits?: Array<{
@@ -171,20 +181,49 @@ export const overview = defineWidget<Overview>({
         ...k
           .arr(d.totals)
           .map((t) => ({ label: 'Balance ' + t.currency, value: k.amount(t, 'balance') })),
+        ...k.arr(d.incompleteTotals).map((t) => {
+          const subtotal = k.amount(t, 'knownSubtotal');
+          const pendingCount = t.pendingAccountCount || 0;
+          const pendingLabel = pendingCount
+            ? k.plural(pendingCount, 'account') + ' updating'
+            : 'Balance updating';
+          return subtotal
+            ? {
+                label: 'Known subtotal ' + t.currency,
+                value: subtotal,
+                sub: pendingLabel,
+                tone: 'muted' as const,
+              }
+            : {
+                label: 'Balance ' + t.currency,
+                value: 'Updating…',
+                sub: pendingLabel,
+                tone: 'muted' as const,
+              };
+        }),
       ]),
       accounts.length
         ? k.section(
             'Accounts',
             k.list(
-              accounts.map((a) =>
-                k.row({
+              accounts.map((a) => {
+                const pending =
+                  a.balanceStatus === 'pending_migration' ||
+                  (a.balanceMinor === undefined && !a.balanceFormatted);
+                return k.row({
                   lead: k.accountIcon(a.type),
                   title: a.name,
-                  sub: a.type + (a.isIncludedInTotal === false ? ' · excluded from total' : ''),
-                  value: k.amount(a, 'balance'),
-                  valueTone: k.num(a.balanceMinor) < 0 ? 'expense' : null,
-                }),
-              ),
+                  sub: [
+                    a.type,
+                    a.isIncludedInTotal === false ? 'excluded from total' : '',
+                    pending ? 'balance updating' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                  value: pending ? 'Updating…' : k.amount(a, 'balance'),
+                  valueTone: !pending && k.num(a.balanceMinor) < 0 ? 'expense' : null,
+                });
+              }),
             ),
           )
         : '',

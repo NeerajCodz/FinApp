@@ -154,6 +154,10 @@ export default defineSchema({
     currency,
     openingBalanceMinor: v.int64(),
     balanceMinor: v.optional(v.int64()),
+    /** Version of the reconciled materialized balanceMinor; unset on unreconciled legacy accounts. */
+    balanceVersion: v.optional(v.number()),
+    /** Bumped when a write touches a large unreconciled account so in-flight paged reconciliation restarts safely. */
+    balanceReconcileGeneration: v.optional(v.number()),
     icon: optionalText,
     color: optionalText,
     isIncludedInTotal: v.boolean(),
@@ -254,6 +258,20 @@ export default defineSchema({
     .index('by_transferAccountId', ['transferAccountId'])
     .index('by_account_deletedAt_groupId', ['accountId', 'deletedAt', 'groupId'])
     .index('by_transferAccountId_deletedAt_groupId', ['transferAccountId', 'deletedAt', 'groupId'])
+    .index('by_owner_account_deletedAt_status_occurredAt', [
+      'ownerId',
+      'accountId',
+      'deletedAt',
+      'status',
+      'occurredAt',
+    ])
+    .index('by_owner_transferAccountId_deletedAt_status_occurredAt', [
+      'ownerId',
+      'transferAccountId',
+      'deletedAt',
+      'status',
+      'occurredAt',
+    ])
     .index('by_group_occurredAt', ['groupId', 'occurredAt'])
     .index('by_clientId', ['clientId']),
   transactionTags: defineTable({ transactionId: v.id('transactions'), tag: v.string() }).index(
