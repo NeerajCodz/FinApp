@@ -26,35 +26,6 @@ export const heartbeat = mutation({
     return null;
   },
 });
-export const setPrivacy = mutation({
-  args: { showActive: v.boolean(), showLastSeen: v.boolean() },
-  handler: async (ctx, { showActive, showLastSeen }) => {
-    const user = await requireUser(ctx);
-    if (!user) throw new Error('AUTH_REQUIRED');
-    const settings = await ctx.db
-      .query('userSettings')
-      .withIndex('by_user', (q) => q.eq('userId', user._id))
-      .unique();
-    const now = Date.now();
-    if (settings) await ctx.db.patch(settings._id, { showActive, showLastSeen, updatedAt: now });
-    else
-      await ctx.db.insert('userSettings', {
-        userId: user._id,
-        currency: user.defaultCurrency ?? 'INR',
-        timezone: user.timezone ?? 'Asia/Kolkata',
-        firstDayOfWeek: 1,
-        financialMonthStart: 1,
-        language: 'en',
-        appearance: 'system',
-        notificationPreferences: {},
-        appLockPreferences: { enabled: false, fallback: 'device-pin' },
-        showActive,
-        showLastSeen,
-        updatedAt: now,
-      });
-    return { showActive, showLastSeen };
-  },
-});
 
 export const setTyping = mutation({
   args: {

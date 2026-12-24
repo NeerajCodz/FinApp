@@ -227,31 +227,6 @@ export const setActive = mutation({
   },
 });
 
-export const update = mutation({
-  args: {
-    keyId: v.id('aiProviderKeys'),
-    label: v.optional(v.string()),
-    model: v.optional(v.string()),
-  },
-  handler: async (ctx, { keyId, label, model }) => {
-    const user = await requireUser(ctx);
-    if (!user) throw new Error('AUTH_REQUIRED');
-    const row = await ctx.db.get(keyId);
-    if (!row || row.userId !== user._id) throw new Error('KEY_NOT_FOUND');
-    const patch: { label?: string; model?: string } = {};
-    if (label !== undefined) {
-      if (!label.trim() || label.length > AI_KEY_LIMITS.label) throw new Error('INVALID_LABEL');
-      patch.label = label.trim();
-    }
-    if (model !== undefined) {
-      if (!model.trim() || model.length > AI_KEY_LIMITS.model) throw new Error('INVALID_MODEL');
-      patch.model = model.trim();
-    }
-    await ctx.db.patch(keyId, patch);
-    return null;
-  },
-});
-
 export const remove = mutation({
   args: { keyId: v.id('aiProviderKeys') },
   handler: async (ctx, { keyId }) => {
