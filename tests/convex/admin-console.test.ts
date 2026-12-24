@@ -413,6 +413,95 @@ describe('bans and suspensions', () => {
       true,
     );
   });
+
+  it('enforces staff role hierarchy when lifting restrictions', async () => {
+    const { owner, mod, ids, roles, t } = await bootstrapped();
+    const extra = await t.run(async (ctx) => {
+      const now = Date.now();
+      const adminId = await ctx.db.insert('users', {
+        email: 'admin@example.com',
+        username: 'adminuser',
+        displayName: 'adminuser',
+        emailVerificationTime: now,
+      });
+      const peerModId = await ctx.db.insert('users', {
+        email: 'peermod@example.com',
+        username: 'peermod',
+        displayName: 'peermod',
+        emailVerificationTime: now,
+      });
+      const peerModSession = await ctx.db.insert('authSessions', {
+        userId: peerModId,
+        expirationTime: now + 86_400_000,
+      });
+      return { adminId, peerModId, peerModSession };
+    });
+    await owner.mutation(api.admin.roles.assignRole, {
+      username: 'adminuser',
+      roleId: roles.Admin!.id,
+    });
+    await owner.mutation(api.admin.roles.assignRole, {
+      username: 'peermod',
+      roleId: roles.Moderator!.id,
+    });
+    const peerMod = t.withIdentity({ subject: `${extra.peerModId}|${extra.peerModSession}` });
+
+    // Owner bans an Admin; Moderator cannot lift the ban.
+    await owner.mutation(api.admin.users.restrict, {
+      userId: extra.adminId,
+      kind: 'ban',
+      reason: 'Compromised administrator account',
+    });
+    await expect(
+      mod.mutation(api.admin.users.liftRestriction, { userId: extra.adminId }),
+    ).rejects.toThrow(/ADMIN_ROLE_HIERARCHY/);
+    expect(await t.query(internal.admin.account.signInAllowed, { userId: extra.adminId })).toBe(
+      false,
+    );
+
+    // Owner bans a Moderator; an equal-ranked peer Moderator cannot lift the ban.
+    await owner.mutation(api.admin.users.restrict, {
+      userId: ids.modId,
+      kind: 'ban',
+      reason: 'Moderator policy violation',
+    });
+    await expect(
+      peerMod.mutation(api.admin.users.liftRestriction, { userId: ids.modId }),
+    ).rejects.toThrow(/ADMIN_ROLE_HIERARCHY/);
+    expect(await t.query(internal.admin.account.signInAllowed, { userId: ids.modId })).toBe(false);
+
+    // Lifting on a higher-ranked staff member with no active restrictions still throws.
+    await expect(
+      peerMod.mutation(api.admin.users.liftRestriction, { userId: ids.ownerId }),
+    ).rejects.toThrow(/ADMIN_ROLE_HIERARCHY/);
+
+    // Lifting on yourself throws ADMIN_CANNOT_TARGET_SELF.
+    await expect(
+      peerMod.mutation(api.admin.users.liftRestriction, { userId: extra.peerModId }),
+    ).rejects.toThrow(/ADMIN_CANNOT_TARGET_SELF/);
+
+    // Detail exposes canActOn aligned with the hierarchy rules.
+    const adminDetailForMod = await peerMod.query(api.admin.users.detail, {
+      userId: extra.adminId,
+    });
+    expect(adminDetailForMod!.permissions.canActOn).toBe(false);
+    const peerDetailForMod = await peerMod.query(api.admin.users.detail, { userId: ids.modId });
+    expect(peerDetailForMod!.permissions.canActOn).toBe(false);
+    const selfDetailForMod = await peerMod.query(api.admin.users.detail, {
+      userId: extra.peerModId,
+    });
+    expect(selfDetailForMod!.permissions.canActOn).toBe(false);
+    const supportDetailForMod = await peerMod.query(api.admin.users.detail, {
+      userId: ids.supportId,
+    });
+    expect(supportDetailForMod!.permissions.canActOn).toBe(true);
+
+    // Owner can still lift the Admin's ban.
+    await owner.mutation(api.admin.users.liftRestriction, { userId: extra.adminId });
+    expect(await t.query(internal.admin.account.signInAllowed, { userId: extra.adminId })).toBe(
+      true,
+    );
+  });
 });
 
 describe('usage tracking and analytics', () => {
