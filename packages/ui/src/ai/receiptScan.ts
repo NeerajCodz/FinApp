@@ -171,6 +171,100 @@ export function useReceiptScan({
   };
 }
 
+export type ReceiptScanReview = {
+  fields: ReceiptField[];
+  itemIds: string[];
+  warnings: string[];
+};
+
+export type ReceiptUploadFile = {
+  body: Blob;
+  mimeType?: string | null;
+  fileName?: string | null;
+  size: number;
+};
+
+export type UseReceiptUploadScannerOptions = UseReceiptScanOptions & {
+  /** The composer's currency (account or group); also the parser's fallback currency. */
+  currency: string;
+  onFields: (fields: ReceiptFormFields, review: ReceiptScanReview) => void;
+  /** Rescales current user-edited monetary values when currency precision changes. */
+  onCurrencyChange: (fromCurrency: string, toCurrency: string) => void;
+  /** Called with a fresh review when the composer's currency changes after a scan. */
+  onReview?: (review: ReceiptScanReview) => void;
+  /** Optional platform hook invoked right before `onFields` when a scan succeeds (e.g. haptics). */
+  onSuccess?: () => void;
+};
+
+/**
+ * Shared receipt upload + currency-change orchestration for mobile and web wrappers:
+ * validates the chosen file, uploads it via `fetch`, parses it with `useReceiptScan`, maps the
+ * resulting draft into composer fields, and refreshes review/precision when `currency` changes.
+ */
+export function useReceiptUploadScanner({
+  currency,
+  generateUploadUrl,
+  registerUpload,
+  parse,
+  onFields,
+  onCurrencyChange,
+  onReview,
+  onSuccess,
+}: UseReceiptUploadScannerOptions) {
+  const lastScan = useRef<{ draft: ReceiptDraft; currency: string } | null>(null);
+  const onCurrencyChangeRef = useRef(onCurrencyChange);
+  onCurrencyChangeRef.current = onCurrencyChange;
+  const onReviewRef = useRef(onReview);
+  onReviewRef.current = onReview;
+
+  useEffect(() => {
+    const last = lastScan.current;
+    if (!last || !currency || last.currency === currency) return;
+    const digitsChanged = (minorDigits(last.currency) ?? 2) !== (minorDigits(currency) ?? 2);
+    const previousCurrency = last.currency;
+    last.currency = currency;
+    const review = receiptReviewFor(last.draft, currency);
+    if (digitsChanged) onCurrencyChangeRef.current(previousCurrency, currency);
+    onReviewRef.current?.(review);
+  }, [currency]);
+
+  const scanner = useReceiptScan({ generateUploadUrl, registerUpload, parse });
+  const { scan, fail } = scanner;
+
+  const scanUpload = useCallback(
+    async (file: ReceiptUploadFile) => {
+      const mimeType = receiptMimeType(file.mimeType, file.fileName);
+      const problem = receiptFileProblem({ mimeType, size: file.size });
+      if (problem) {
+        fail(problem);
+        return null;
+      }
+      const draft = await scan(async (uploadUrl) => {
+        const response = await fetch(uploadUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': mimeType! },
+          body: file.body,
+        });
+        if (!response.ok) throw new Error('Upload failed');
+        return ((await response.json()) as { storageId: string }).storageId;
+      }, currency || undefined);
+      if (!draft) return null;
+      const fields = receiptDraftToForm(draft, currency || draft.currency);
+      lastScan.current = { draft, currency: currency || draft.currency };
+      onSuccess?.();
+      onFields(fields, {
+        fields: fields.review,
+        itemIds: fields.reviewItemIds,
+        warnings: fields.warnings,
+      });
+      return fields;
+    },
+    [currency, fail, onFields, onSuccess, scan],
+  );
+
+  return { ...scanner, scanUpload };
+}
+
 /** Minor units to an editable decimal in `currency` ("12050" INR → "120.50"). */
 export function minorToInput(amount: bigint, currency: string): string {
   const digits = minorDigits(currency) ?? 2;
