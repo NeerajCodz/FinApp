@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   HomeDashboard,
   buildHomeDashboard,
+  filterHomeRecentTransactions,
   formatHomeDateLabel,
   homeCopy,
   homePeriodRange,
@@ -164,7 +165,7 @@ export default function DashboardPage() {
   )
     ? selectedAccountId
     : '';
-  const data = React.useMemo(
+  const baseData = React.useMemo(
     () =>
       buildHomeDashboard({
         now,
@@ -173,7 +174,6 @@ export default function DashboardPage() {
         currency,
         timeZone,
         accountId: activeAccountId,
-        search,
         accounts,
         transactions,
         categories,
@@ -196,10 +196,40 @@ export default function DashboardPage() {
       range.endAt,
       range.startAt,
       recurringRules,
-      search,
       activeAccountId,
       transactions,
     ],
+  );
+  const filteredTransactions = React.useMemo(
+    () =>
+      search.trim()
+        ? filterHomeRecentTransactions({
+            currency,
+            timeZone,
+            accountId: activeAccountId,
+            search,
+            accounts,
+            transactions,
+            categories,
+          })
+        : baseData.transactions,
+    [
+      accounts,
+      activeAccountId,
+      baseData.transactions,
+      categories,
+      currency,
+      search,
+      timeZone,
+      transactions,
+    ],
+  );
+  const data = React.useMemo(
+    () =>
+      filteredTransactions === baseData.transactions
+        ? baseData
+        : { ...baseData, transactions: filteredTransactions },
+    [baseData, filteredTransactions],
   );
   const accountOptions = eligibleAccounts
     .map((account) => ({

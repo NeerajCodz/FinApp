@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import {
   HomeDashboard,
   buildHomeDashboard,
+  filterHomeRecentTransactions,
   formatHomeDateLabel,
   homeCopy,
   homePeriodRange,
@@ -127,7 +128,7 @@ export default function HomeScreen() {
     ? selectedAccountId
     : '';
 
-  const data = useMemo(
+  const baseData = useMemo(
     () =>
       buildHomeDashboard({
         now,
@@ -136,7 +137,6 @@ export default function HomeScreen() {
         currency,
         timeZone,
         accountId: activeAccountId,
-        search,
         accounts,
         transactions,
         categories,
@@ -158,11 +158,41 @@ export default function HomeScreen() {
       range.endAt,
       range.startAt,
       recurringRules,
-      search,
       activeAccountId,
       timeZone,
       transactions,
     ],
+  );
+  const filteredTransactions = useMemo(
+    () =>
+      search.trim()
+        ? filterHomeRecentTransactions({
+            currency,
+            timeZone,
+            accountId: activeAccountId,
+            search,
+            accounts,
+            transactions,
+            categories,
+          })
+        : baseData.transactions,
+    [
+      accounts,
+      activeAccountId,
+      baseData.transactions,
+      categories,
+      currency,
+      search,
+      timeZone,
+      transactions,
+    ],
+  );
+  const data = useMemo(
+    () =>
+      filteredTransactions === baseData.transactions
+        ? baseData
+        : { ...baseData, transactions: filteredTransactions },
+    [baseData, filteredTransactions],
   );
   const accountOptions = eligibleAccounts
     .map((account) => ({
