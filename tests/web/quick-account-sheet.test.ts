@@ -13,7 +13,7 @@ import { planExpenseCreate } from '../../packages/ui/src/finance/groupExpenseOut
 import { commitLocalWrite, getLocalRecord, listOutbox } from '@/lib/offline/repository';
 
 const withTheme = (node: React.ReactElement) =>
-  React.createElement(ThemeProvider, { initialMode: 'dark' }, node);
+  React.createElement(ThemeProvider, { forcedMode: 'dark', children: node });
 
 describe('QuickAccountSheet and inline account creation flows', () => {
   it('renders QuickAccountSheet with locked currency pill, default bank type, and zero opening balance copy', () => {
@@ -180,8 +180,8 @@ describe('QuickAccountSheet and inline account creation flows', () => {
       currency: 'EUR',
       occurredAt: Date.now(),
       participants: [
-        { userId, amountMinor: 2500n },
-        { userId: 'user-2', amountMinor: 2500n },
+        { userId, amountMinor: 2500n, method: 'equal' },
+        { userId: 'user-2', amountMinor: 2500n, method: 'equal' },
       ],
       payers: [{ userId, amountMinor: 5000n }],
     });

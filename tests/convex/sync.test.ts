@@ -1,4 +1,7 @@
+import assert from 'node:assert/strict';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ConvexHttpClient } from 'convex/browser';
+import type { FunctionReturnType } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import { financeTools } from '@finapp/mcp/tools/finance';
@@ -24,6 +27,11 @@ import {
 
 const modules = import.meta.glob('../../convex/**/*.ts');
 afterEach(() => vi.useRealTimers());
+
+function accountsPage(result: FunctionReturnType<typeof api.sync.queries.bootstrapSection>) {
+  assert(result.section === 'accounts', `Expected accounts bootstrap, got ${result.section}`);
+  return result.page;
+}
 
 async function makeAuthenticatedUser() {
   const t = convexTest(schema, modules);
@@ -1190,7 +1198,7 @@ describe('authenticated local-first sync contract', () => {
       ]),
     );
     expect(preDetailB?.balanceMinor).toBe(4_500n);
-    expect(new Map(preSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+    expect(new Map(accountsPage(preSynced).map((a) => [a._id, a.balanceMinor]))).toEqual(
       new Map([
         [accA, 6_000n],
         [accB, 4_500n],
@@ -1351,7 +1359,7 @@ describe('authenticated local-first sync contract', () => {
         [accTransferTarget, 5_500n],
       ]),
     );
-    expect(new Map(initialSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+    expect(new Map(accountsPage(initialSynced).map((a) => [a._id, a.balanceMinor]))).toEqual(
       new Map([
         [accTx, 8_000n],
         [accOpening, 3_800n],
@@ -1417,7 +1425,7 @@ describe('authenticated local-first sync contract', () => {
         [accTransferTarget, 4_000n],
       ]),
     );
-    expect(new Map(finalSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+    expect(new Map(accountsPage(finalSynced).map((a) => [a._id, a.balanceMinor]))).toEqual(
       new Map([
         [accTx, 7_000n],
         [accOpening, 5_800n],
@@ -1585,7 +1593,7 @@ describe('authenticated local-first sync contract', () => {
         [accStaleExact, 2_500n],
       ]),
     );
-    expect(new Map(initialSynced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
+    expect(new Map(accountsPage(initialSynced).map((a) => [a._id, a.balanceMinor]))).toEqual(
       new Map([
         [accStaleTx, 7_500n],
         [accStaleOpening, 3_800n],
@@ -2285,21 +2293,16 @@ describe('authenticated local-first sync contract', () => {
 
     // MCP finapp.finance.overview suppresses incomplete INR total while oversized accounts are
     // pending_migration and labels the ready accounts' sum as knownSubtotalMinor.
-    const overviewTool = financeTools({
-      query: (ref: never, args: never) => authenticated.query(ref, args),
-    } as never).find((tool) => tool.name === 'finapp.finance.overview')!;
-    const preOverview = (await overviewTool.run({} as never)) as {
-      totals: Array<{ currency: string; balanceMinor: bigint }>;
-      incompleteTotals: Array<{
-        currency: string;
-        status: string;
-        readyAccountCount: number;
-        pendingAccountCount: number;
-        knownSubtotalMinor?: bigint;
-      }>;
-    };
-    expect(preOverview.totals).toEqual([]);
-    expect(preOverview.incompleteTotals).toEqual([
+    const client = Object.assign(new ConvexHttpClient('https://test.convex.cloud'), {
+      query: authenticated.query,
+    });
+    const overviewTool = financeTools(client).find(
+      (tool) => tool.name === 'finapp.finance.overview',
+    );
+    assert(overviewTool, 'Expected the MCP finance overview tool');
+    const preOverview = await overviewTool.run({});
+    expect(preOverview).toHaveProperty('totals', []);
+    expect(preOverview).toHaveProperty('incompleteTotals', [
       {
         currency: 'INR',
         status: 'pending_migration',
@@ -2366,14 +2369,11 @@ describe('authenticated local-first sync contract', () => {
 
     // After rollout backfill completes, finapp.finance.overview restores the full INR total
     // and clears incompleteTotals.
-    const postOverview = (await overviewTool.run({} as never)) as {
-      totals: Array<{ currency: string; balanceMinor: bigint }>;
-      incompleteTotals: Array<unknown>;
-    };
-    expect(postOverview.totals).toEqual([
+    const postOverview = await overviewTool.run({});
+    expect(postOverview).toHaveProperty('totals', [
       { currency: 'INR', balanceMinor: 455_000n + 245_000n + 8_000n + 985_000n },
     ]);
-    expect(postOverview.incompleteTotals).toEqual([]);
+    expect(postOverview).toHaveProperty('incompleteTotals', []);
 
     const postBootstrap = await measure((c) =>
       bootstrapHandler(c, {
@@ -2472,8 +2472,9 @@ describe('authenticated local-first sync contract', () => {
       section: 'accounts',
       paginationOpts: { numItems: 20, cursor: null },
     });
-    expect(bootstrapBefore.page).toHaveLength(6);
-    const bootstrapBeforeById = new Map(bootstrapBefore.page.map((a) => [a._id, a]));
+    const beforePage = accountsPage(bootstrapBefore);
+    expect(beforePage).toHaveLength(6);
+    const bootstrapBeforeById = new Map(beforePage.map((a) => [a._id, a]));
     for (let a = 0; a < 4; a += 1) {
       expect(bootstrapBeforeById.get(accountIds[a]!)?.balanceStatus).toBe('ready');
       expect(bootstrapBeforeById.get(accountIds[a]!)?.balanceMinor).toBe(55_000n);
@@ -2506,9 +2507,10 @@ describe('authenticated local-first sync contract', () => {
       section: 'accounts',
       paginationOpts: { numItems: 20, cursor: null },
     });
-    expect(bootstrapAfter.page).toHaveLength(6);
+    const afterPage = accountsPage(bootstrapAfter);
+    expect(afterPage).toHaveLength(6);
     for (const id of accountIds) {
-      const item = bootstrapAfter.page.find((a) => a._id === id);
+      const item = afterPage.find((a) => a._id === id);
       expect(item?.balanceStatus).toBe('ready');
       expect(item?.balanceMinor).toBe(55_000n);
     }

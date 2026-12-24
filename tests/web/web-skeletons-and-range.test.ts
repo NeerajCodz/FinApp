@@ -131,7 +131,7 @@ describe('shared web skeleton primitives', () => {
     expect(markup).toContain('Syncing transactions for Aug 27…');
   });
 
-  it('renders CardListSkeleton and ListSkeleton with progressbar role and custom labels', () => {
+  it('exposes loading status and custom labels for card and list skeletons', () => {
     const cardMarkup = renderWithTheme(
       React.createElement(CardListSkeleton, { cards: 2, rows: 3, label: 'Loading analytics' }),
     );
@@ -142,8 +142,8 @@ describe('shared web skeleton primitives', () => {
     const listMarkup = renderWithTheme(
       React.createElement(ListSkeleton, { rows: 3, avatar: false, label: 'Loading deleted items' }),
     );
-    expect(listMarkup).toContain('role="progressbar"');
-    expect(listMarkup).toContain('aria-label="Loading deleted items"');
+    expect(listMarkup).toContain('role="status"');
+    expect(listMarkup).toContain('>Loading deleted items</span>');
     expect(listMarkup).toContain('aria-busy="true"');
   });
 });

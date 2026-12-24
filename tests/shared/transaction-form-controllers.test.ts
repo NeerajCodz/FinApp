@@ -16,6 +16,7 @@ import {
   resolveDefaultAccount,
   resolveDefaultCategory,
   toggleHasTimeTimestamp,
+  type CommitTransactionWrite,
   type PersonalAccountRecord,
   type PersonalCategoryRecord,
   type PersonalProfileRecord,
@@ -25,7 +26,7 @@ import { useTransactionCreateController } from '../../packages/ui/src/finance/us
 import { useTransactionEditController } from '../../packages/ui/src/finance/useTransactionEditController';
 
 /** Minimal synchronous hook harness for testing React controller hooks in Vitest's node environment. */
-function mountHook<T>(useHook: () => T) {
+function mountHook<T>(renderCallback: () => T) {
   const states: unknown[] = [];
   const refs: { current: unknown }[] = [];
   const effectDeps: (readonly unknown[] | undefined)[] = [];
@@ -70,7 +71,7 @@ function mountHook<T>(useHook: () => T) {
     stateIndex = 0;
     refIndex = 0;
     effectIndex = 0;
-    latest = useHook();
+    latest = renderCallback();
     return latest;
   };
   render();
@@ -166,8 +167,11 @@ describe('personalTransactionForm domain helpers', () => {
         merchant: 'Blue Bottle',
         occurredAt: 1_700_000_000_000,
         amount: '15.00',
-        rows: null,
+        rows: [],
         categoryId: 'local-cat-1',
+        review: [],
+        reviewItemIds: [],
+        warnings: [],
       },
       base,
       true,
@@ -261,7 +265,7 @@ describe('personalTransactionForm domain helpers', () => {
 describe('useTransactionCreateController', () => {
   it('validates transfer conflicts and non-finite dates, and prevents double submit', async () => {
     let resolveCommit!: (id: string) => void;
-    const commitWrite = vi.fn(
+    const commitWrite = vi.fn<CommitTransactionWrite>(
       () =>
         new Promise<string>((resolve) => {
           resolveCommit = resolve;
@@ -327,7 +331,7 @@ describe('useTransactionCreateController', () => {
 
 describe('useTransactionEditController', () => {
   it('hydrates existing transaction, validates errors inline, and saves updates', async () => {
-    const commitWrite = vi.fn(async () => 'tx-1');
+    const commitWrite = vi.fn<CommitTransactionWrite>(async () => 'tx-1');
     const commitAttachments = vi.fn(async () => undefined);
     const onSaved = vi.fn();
     const transactions: PersonalTransactionRecord[] = [
@@ -392,7 +396,7 @@ describe('useTransactionEditController', () => {
     expect(await hook.current.save()).toBe(true);
     expect(commitWrite).toHaveBeenCalledTimes(1);
     expect(commitWrite.mock.calls[0]![2]).toBe('transaction.update');
-    expect('note' in (commitWrite.mock.calls[0]![4] as Record<string, unknown>)).toBe(false);
+    expect('note' in commitWrite.mock.calls[0]![4]).toBe(false);
     expect(commitAttachments).toHaveBeenCalledWith({
       cloudId: 'cloud-tx-1',
       localId: 'tx-1',

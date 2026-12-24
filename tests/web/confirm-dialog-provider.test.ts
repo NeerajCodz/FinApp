@@ -147,6 +147,7 @@ const REPO_ROOT = resolve(__dirname, '../..');
 function collectSourceFiles(dir: string): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir)) {
+    if (entry === 'node_modules' || entry.startsWith('.')) continue;
     const full = join(dir, entry);
     const stat = statSync(full);
     if (stat.isDirectory()) {
@@ -171,11 +172,10 @@ describe('ConfirmDialogProvider and useConfirm', () => {
     }
 
     const html = renderToStaticMarkup(
-      React.createElement(
-        ConfirmDialogProvider,
-        { resetKey: '/transactions::user-1' },
-        React.createElement(Consumer),
-      ),
+      React.createElement(ConfirmDialogProvider, {
+        resetKey: '/transactions::user-1',
+        children: React.createElement(Consumer),
+      }),
     );
     expect(html).toContain('Delete transaction');
     expect(html).not.toContain('role="alertdialog"');
@@ -429,7 +429,8 @@ describe('ConfirmDialogProvider and useConfirm', () => {
   it('uses configured Trash retention copy across web and mobile delete screens while keeping permanent warnings on /trash', () => {
     const trashScreens = [
       'apps/web/app/(finance)/transaction/[id]/screen.tsx',
-      'apps/web/app/(finance)/transactions/screen.tsx',
+      'apps/web/app/(finance)/activity/screen.tsx',
+      'apps/mobile/app/(tabs)/activity.tsx',
       'apps/web/app/(finance)/recurring/[recurringId]/screen.tsx',
       'apps/web/app/(finance)/goals/[id]/edit/screen.tsx',
       'apps/web/components/finance/lists/ListScreens.tsx',
@@ -487,13 +488,13 @@ describe('ConfirmDialogProvider mounted React lifecycle', () => {
     }
 
     function Harness({ screen, actor }: { screen: string; actor: string }) {
-      return React.createElement(
-        ConfirmDialogProvider,
-        { resetKey: `${screen}::${actor}` },
-        screen === '/transactions'
-          ? React.createElement(SyntheticScreen, { screen })
-          : React.createElement('div', null, 'Destination screen'),
-      );
+      return React.createElement(ConfirmDialogProvider, {
+        resetKey: `${screen}::${actor}`,
+        children:
+          screen === '/transactions'
+            ? React.createElement(SyntheticScreen, { screen })
+            : React.createElement('div', null, 'Destination screen'),
+      });
     }
 
     const mounted = await mountReactTree(
@@ -543,13 +544,12 @@ describe('ConfirmDialogProvider mounted React lifecycle', () => {
     }
 
     function Harness({ showScreen }: { showScreen: boolean }) {
-      return React.createElement(
-        ConfirmDialogProvider,
-        { resetKey: '/lists::actor-1' },
-        showScreen
+      return React.createElement(ConfirmDialogProvider, {
+        resetKey: '/lists::actor-1',
+        children: showScreen
           ? React.createElement(OriginatingSubScreen)
           : React.createElement('span', null, 'Sub-screen closed'),
-      );
+      });
     }
 
     const mounted = await mountReactTree(React.createElement(Harness, { showScreen: true }));
@@ -593,11 +593,10 @@ describe('ConfirmDialogProvider mounted React lifecycle', () => {
     }
 
     function Harness({ actor }: { actor: string }) {
-      return React.createElement(
-        ConfirmDialogProvider,
-        { resetKey: `/transactions::${actor}` },
-        React.createElement(ActorScopedTrigger, { actor }),
-      );
+      return React.createElement(ConfirmDialogProvider, {
+        resetKey: `/transactions::${actor}`,
+        children: React.createElement(ActorScopedTrigger, { actor }),
+      });
     }
 
     const mounted = await mountReactTree(React.createElement(Harness, { actor: 'actor-1' }));
@@ -657,11 +656,10 @@ describe('ConfirmDialogProvider mounted React lifecycle', () => {
     }
 
     const mounted = await mountReactTree(
-      React.createElement(
-        ConfirmDialogProvider,
-        { resetKey: '/transactions::actor-1' },
-        React.createElement(SameActionTrigger),
-      ),
+      React.createElement(ConfirmDialogProvider, {
+        resetKey: '/transactions::actor-1',
+        children: React.createElement(SameActionTrigger),
+      }),
     );
 
     try {

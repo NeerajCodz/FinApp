@@ -587,6 +587,7 @@ describe('mcp guard helpers', () => {
       previousStartAt,
       paginationOpts: validPage,
     });
+    if (canonicalAnalytics === null) throw new Error('Expected a canonical analytics summary');
     expect(deprecatedAnalytics).toMatchObject({
       currency: canonicalAnalytics.currency,
       currentIncomeMinor: canonicalAnalytics.incomeMinor,

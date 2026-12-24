@@ -160,7 +160,7 @@ export function useGoalEditorViewModel(p: GoalEditorProps) {
   );
   const initialKey = JSON.stringify(p.initial);
   React.useEffect(() => {
-    setValues(initialGoalEditorValues(p.initial));
+    setValues(initialGoalEditorValues(initialKey ? JSON.parse(initialKey) : undefined));
   }, [initialKey]);
 
   const setField = <K extends keyof GoalEditorValues>(key: K, value: GoalEditorValues[K]) =>

@@ -179,6 +179,7 @@ export default function AnalyticsBreakdownPage() {
         <div style={{ display: 'grid', gap: 12 }}>
           <Empty
             title="Breakdown unavailable"
+            headingLevel={2}
             description="This selection or date range is no longer available."
           />
           <Button onPress={() => router.replace('/analytics')}>Back to analytics</Button>
@@ -281,6 +282,7 @@ export default function AnalyticsBreakdownPage() {
           ) : rangeError ? (
             <Empty
               title="Breakdown unavailable"
+              headingLevel={2}
               description="The selected transactions could not be loaded."
               action={
                 <Button onPress={() => router.replace('/analytics')}>Back to analytics</Button>

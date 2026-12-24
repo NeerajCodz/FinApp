@@ -75,11 +75,33 @@ describe('analytics range titles and filter options', () => {
     const monthEnd = Date.UTC(2026, 3, 1);
     const yearEnd = Date.UTC(2027, 0, 1);
 
-    expect(formatRangeTitle(start, weekEnd, 'week', 'UTC')).toBe('Mar 1 – Mar 7');
-    expect(formatRangeTitle(start, monthEnd, 'month', 'UTC')).toBe('March 2026');
-    expect(formatRangeTitle(Date.UTC(2026, 0, 1), yearEnd, 'year', 'UTC')).toBe('2026');
-    expect(formatCustomRangeTitle(start, weekEnd, 'UTC')).toBe('Mar 1, 2026 – Mar 7, 2026');
-    expect(formatCustomRangeTitle(start, Date.UTC(2026, 2, 2), 'UTC')).toBe('Mar 1, 2026');
+    const short = new Intl.DateTimeFormat(undefined, {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+    });
+    const full = new Intl.DateTimeFormat(undefined, {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const month = new Intl.DateTimeFormat(undefined, {
+      timeZone: 'UTC',
+      month: 'long',
+      year: 'numeric',
+    });
+    const year = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', year: 'numeric' });
+    const march7 = Date.UTC(2026, 2, 7);
+    expect(formatRangeTitle(start, weekEnd, 'week', 'UTC')).toBe(
+      `${short.format(start)} – ${short.format(march7)}`,
+    );
+    expect(formatRangeTitle(start, monthEnd, 'month', 'UTC')).toBe(month.format(start));
+    expect(formatRangeTitle(Date.UTC(2026, 0, 1), yearEnd, 'year', 'UTC')).toBe(year.format(start));
+    expect(formatCustomRangeTitle(start, weekEnd, 'UTC')).toBe(
+      `${full.format(start)} – ${full.format(march7)}`,
+    );
+    expect(formatCustomRangeTitle(start, Date.UTC(2026, 2, 2), 'UTC')).toBe(full.format(start));
   });
 
   it('derives sorted currency, non-archived account, and category filter options', () => {

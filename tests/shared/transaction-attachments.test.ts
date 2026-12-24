@@ -8,6 +8,7 @@ import {
   createAttachmentQueue,
   guessAttachmentMime,
   validatePickedAttachments,
+  type AttachmentQueueAdapter,
   type AttachmentQueueEntry,
   type BasePickedAttachment,
 } from '../../packages/ui/src/finance/transactionAttachmentQueue';
@@ -17,10 +18,11 @@ import {
   isCloudAttachmentId,
   useTransactionAttachments,
   useTransactionFiles,
+  type UseTransactionAttachmentsOptions,
 } from '../../packages/ui/src/finance/useTransactionAttachmentState';
 
 /** Minimal synchronous hook harness for testing React hooks in Vitest's node environment. */
-function mountHook<T>(useHook: () => T) {
+function mountHook<T>(renderCallback: () => T) {
   const states: unknown[] = [];
   const refs: { current: unknown }[] = [];
   const effectDeps: (readonly unknown[] | undefined)[] = [];
@@ -70,7 +72,7 @@ function mountHook<T>(useHook: () => T) {
     stateIndex = 0;
     refIndex = 0;
     effectIndex = 0;
-    latest = useHook();
+    latest = renderCallback();
     return latest;
   };
   render();
@@ -99,7 +101,9 @@ function createMemoryQueueHarness(initialNow = 1_700_000_000_000) {
   let reconnectListener: (() => void) | null = null;
   const mappedCloudIds = new Map<string, string>();
   const generateUploadUrl = vi.fn(async () => ({ uploadUrl: 'https://upload.test/slot' }));
-  const attachFile = vi.fn(async () => ({ ok: true }));
+  const attachFile = vi.fn<AttachmentQueueAdapter<{ id: string }, TestFile>['attachFile']>(
+    async () => ({ ok: true }),
+  );
   const fetchImpl = vi.fn(
     async () =>
       new Response(JSON.stringify({ storageId: 'storage-1' }), {
@@ -331,7 +335,7 @@ describe('transactionAttachmentQueue', () => {
       throw new Error('IDB_BLOCKED');
     });
     const localListeners = new Map<string, () => void>();
-    let reconnectListener: (() => void) | null = null;
+    const reconnect = { listener: null as (() => void) | null };
     const queue = createAttachmentQueue<{ id: string }, TestFile>({
       loadEntries,
       saveEntry: async () => undefined,
@@ -345,9 +349,9 @@ describe('transactionAttachmentQueue', () => {
         return () => localListeners.delete(userId);
       },
       subscribeReconnect: (onReconnect) => {
-        reconnectListener = onReconnect;
+        reconnect.listener = onReconnect;
         return () => {
-          reconnectListener = null;
+          reconnect.listener = null;
         };
       },
     });
@@ -364,7 +368,7 @@ describe('transactionAttachmentQueue', () => {
     expect(loadEntries.mock.calls.length).toBeGreaterThan(afterStart);
 
     const afterLocal = loadEntries.mock.calls.length;
-    reconnectListener?.();
+    reconnect.listener?.();
     await vi.advanceTimersByTimeAsync(0);
     expect(loadEntries.mock.calls.length).toBeGreaterThan(afterLocal);
 
@@ -374,7 +378,7 @@ describe('transactionAttachmentQueue', () => {
 
     queue.stopAttachmentSync('u1');
     expect(localListeners.has('u1')).toBe(false);
-    expect(reconnectListener).toBeNull();
+    expect(reconnect.listener).toBeNull();
   });
 });
 
@@ -448,7 +452,9 @@ describe('useTransactionFiles and useTransactionAttachments', () => {
   it('enforces the 10-file cap, dispatches cloud removals, and commits picked files', async () => {
     const startSync = vi.fn();
     const removeCloud = vi.fn(async () => undefined);
-    const queue = vi.fn(async () => undefined);
+    const queue = vi.fn<UseTransactionAttachmentsOptions<BasePickedAttachment>['queue']>(
+      async () => undefined,
+    );
     const onError = vi.fn();
     const revoked: string[] = [];
 
@@ -500,7 +506,7 @@ describe('useTransactionFiles and useTransactionAttachments', () => {
     hook.rerender();
     expect(queue).toHaveBeenCalledTimes(1);
     expect(queue.mock.calls[0]![1]).toEqual({ localId: 'tx-1' });
-    expect((queue.mock.calls[0]![2] as BasePickedAttachment[]).length).toBe(9);
+    expect(queue.mock.calls[0]![2]).toHaveLength(9);
     expect(hook.current.attachments).toHaveLength(0);
     expect(onError).not.toHaveBeenCalled();
 

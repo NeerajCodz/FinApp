@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
+import { bashPath, prependExecutablePath } from './workflow-shell';
 
 const root = join(__dirname, '..', '..');
 const workflowsDir = join(root, '.github', 'workflows');
@@ -37,6 +38,7 @@ type WorkflowJob = {
   strategy?: {
     matrix?: {
       workspace?: string[];
+      target?: string[];
     };
   };
   permissions?: Record<string, string>;
@@ -221,7 +223,7 @@ describe('workflow trigger and chaining contracts', () => {
     expect(ci.on).toMatchObject({
       push: { branches: ['main', 'prod'] },
       pull_request: null,
-      workflow_call: null,
+      workflow_call: { secrets: { CONVEX_DEPLOYMENT: { required: false } } },
     });
     expect(ci.permissions).toEqual({ contents: 'read' });
 
@@ -239,7 +241,7 @@ describe('workflow trigger and chaining contracts', () => {
       expect(wf.jobs.validate).toMatchObject({
         if: "github.event_name == 'workflow_dispatch'",
         uses: './.github/workflows/ci.yml',
-        secrets: 'inherit',
+        secrets: { CONVEX_DEPLOYMENT: '${{ secrets.CONVEX_DEPLOYMENT }}' },
       });
     }
 
@@ -275,8 +277,8 @@ describe('workflow trigger and chaining contracts', () => {
     });
   });
 
-  it('routes all workflow Bun installs through ./.github/actions/setup-bun-deps', () => {
-    const workflowFiles = ['ci.yml', 'convex-deploy.yml', 'release.yml', 'android-release.yml'];
+  it('uses shared Bun setup except when building historical Android release tags', () => {
+    const workflowFiles = ['ci.yml', 'convex-deploy.yml', 'release.yml'];
 
     for (const file of workflowFiles) {
       const raw = readFileSync(join(workflowsDir, file), 'utf8');
@@ -305,11 +307,15 @@ describe('workflow trigger and chaining contracts', () => {
     expect(
       release.jobs.tag?.steps?.some((step) => step.uses === './.github/actions/setup-bun-deps'),
     ).toBe(true);
-    expect(
-      androidRelease.jobs.build?.steps?.some(
-        (step) => step.uses === './.github/actions/setup-bun-deps',
-      ),
-    ).toBe(true);
+    const androidSteps = androidRelease.jobs.build?.steps ?? [];
+    const checkoutIndex = androidSteps.findIndex(
+      (step) => step.name === 'Check out the release tag',
+    );
+    const installIndex = androidSteps.findIndex(
+      (step) => step.run === 'bun install --frozen-lockfile',
+    );
+    expect(checkoutIndex).toBeGreaterThanOrEqual(0);
+    expect(installIndex).toBeGreaterThan(checkoutIndex);
   });
 
   it('checks out workflow_run.head_sha and gates all release steps behind the guard output', () => {
@@ -318,13 +324,13 @@ describe('workflow trigger and chaining contracts', () => {
 
     const convexDeploy = loadWorkflow('convex-deploy.yml');
     const verifySteps = convexDeploy.jobs.verify?.steps ?? [];
-    expect(verifySteps[0]?.uses).toBe('actions/checkout@v4');
+    expect(verifySteps[0]?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
     expect(verifySteps[0]?.with).toMatchObject({
       ref: expectedRefExpr,
       'persist-credentials': false,
     });
     const deploySteps = convexDeploy.jobs.deploy?.steps ?? [];
-    expect(deploySteps[0]?.uses).toBe('actions/checkout@v4');
+    expect(deploySteps[0]?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
     expect(deploySteps[0]?.with).toMatchObject({
       ref: expectedRefExpr,
       'persist-credentials': false,
@@ -334,7 +340,7 @@ describe('workflow trigger and chaining contracts', () => {
 
     const release = loadWorkflow('release.yml');
     const tagSteps = release.jobs.tag?.steps ?? [];
-    expect(tagSteps[0]?.uses).toBe('actions/checkout@v4');
+    expect(tagSteps[0]?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
     expect(tagSteps[0]?.with).toMatchObject({
       ref: expectedRefExpr,
       'fetch-depth': 0,
@@ -595,7 +601,10 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
     expect(convexValidationStep?.run).toContain('bunx convex codegen');
 
     const typecheckSteps = ci.jobs.typecheck?.steps ?? [];
-    expect(typecheckSteps.some((step) => step.run?.trim() === 'bun run typecheck')).toBe(true);
+    expect(ci.jobs.typecheck?.strategy?.matrix?.target).toContain('mobile');
+    expect(
+      typecheckSteps.some((step) => step.run?.trim() === 'bun run typecheck:${{ matrix.target }}'),
+    ).toBe(true);
     expect(pkg.scripts.typecheck).toContain('bun run typecheck:mobile');
 
     expect(ci.jobs.test?.strategy?.matrix?.workspace).toContain('apps/mobile');
@@ -613,7 +622,14 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
     expect(mobileVitestConfig).toContain('../../tests/**/*.test.ts');
     expect(mobileVitestConfig).not.toContain('tests/convex');
 
-    expect(ci.jobs.validate?.needs).toEqual(['checks', 'typecheck', 'lint', 'test', 'build']);
+    expect(ci.jobs.validate?.needs).toEqual([
+      'checks',
+      'typecheck',
+      'lint',
+      'test',
+      'build',
+      'docker',
+    ]);
     expect(ci.jobs.validate?.steps?.[0]?.run).toContain('CHECKS_RESULT');
     expect(ci.jobs.validate?.steps?.[0]?.run).toContain('TYPECHECK_RESULT');
     expect(ci.jobs.validate?.steps?.[0]?.run).toContain('TEST_RESULT');
@@ -633,12 +649,12 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
       writeFileSync(stubBunx, `#!/usr/bin/env bash\necho "$@" >> "${logFile}"\n`, 'utf8');
       chmodSync(stubBunx, 0o755);
 
-      const res = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
+      const res = spawnSync(bashPath, ['-euo', 'pipefail', '-c', script], {
         cwd: baseDir,
         encoding: 'utf8',
         env: {
           ...process.env,
-          PATH: `${binDir}:${process.env.PATH ?? ''}`,
+          PATH: prependExecutablePath(binDir),
           CONVEX_DEPLOYMENT: convexDeployment,
         },
       });
@@ -704,7 +720,7 @@ describe('release.yml guard script behavior without node_modules', () => {
     const outputFile = join(repoDir, '.github-output');
     writeFileSync(outputFile, '', 'utf8');
 
-    const result = spawnSync('bash', ['-euo', 'pipefail', '-c', guardScript], {
+    const result = spawnSync(bashPath, ['-euo', 'pipefail', '-c', guardScript], {
       cwd: repoDir,
       encoding: 'utf8',
       env: {
@@ -938,9 +954,12 @@ describe('convex-deploy.yml superseded-commit guard script behavior', () => {
     mkdirSync(workDir, { recursive: true });
     mkdirSync(binDir, { recursive: true });
 
-    const stubBunx = join(binDir, 'bunx');
-    writeFileSync(stubBunx, `#!/usr/bin/env bash\necho "$@" >> "${logFile}"\n`, 'utf8');
-    chmodSync(stubBunx, 0o755);
+    const startup = join(binDir, 'startup.sh');
+    writeFileSync(
+      startup,
+      `bunx() { printf '%s\\n' "$*" >> "$BUNX_TEST_LOG"; }\nbun() { printf '%s\\n' "$*" >> "$BUNX_TEST_LOG"; }\n`,
+      'utf8',
+    );
 
     runGit(originDir, ['init', '--bare', '-b', 'prod']);
     runGit(workDir, ['init', '-b', 'prod']);
@@ -958,28 +977,30 @@ describe('convex-deploy.yml superseded-commit guard script behavior', () => {
 
     runGit(workDir, ['push', 'origin', 'prod']);
 
-    return { workDir, binDir, logFile, firstSha, secondSha };
+    return { workDir, startup, logFile, firstSha, secondSha };
   }
 
   function runDeploy(
     workDir: string,
-    binDir: string,
+    startup: string,
+    logFile: string,
     env: { CONVEX_DEPLOY_KEY: string; TARGET_SHA: string },
   ) {
-    return spawnSync('bash', ['-euo', 'pipefail', '-c', deployScript], {
+    return spawnSync(bashPath, ['-euo', 'pipefail', '-c', deployScript], {
       cwd: workDir,
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
+        BASH_ENV: startup.replaceAll('\\', '/'),
+        BUNX_TEST_LOG: logFile.replaceAll('\\', '/'),
         ...env,
       },
     });
   }
 
   it('fails fast when CONVEX_DEPLOY_KEY is missing', () => {
-    const { workDir, binDir, logFile, secondSha } = createRepoWithOrigin();
-    const res = runDeploy(workDir, binDir, {
+    const { workDir, startup, logFile, secondSha } = createRepoWithOrigin();
+    const res = runDeploy(workDir, startup, logFile, {
       CONVEX_DEPLOY_KEY: '',
       TARGET_SHA: secondSha,
     });
@@ -990,8 +1011,8 @@ describe('convex-deploy.yml superseded-commit guard script behavior', () => {
   });
 
   it('skips deployment when TARGET_SHA is superseded by a newer prod commit', () => {
-    const { workDir, binDir, logFile, firstSha } = createRepoWithOrigin();
-    const res = runDeploy(workDir, binDir, {
+    const { workDir, startup, logFile, firstSha } = createRepoWithOrigin();
+    const res = runDeploy(workDir, startup, logFile, {
       CONVEX_DEPLOY_KEY: 'prod:dummy-key',
       TARGET_SHA: firstSha,
     });
@@ -1002,14 +1023,17 @@ describe('convex-deploy.yml superseded-commit guard script behavior', () => {
   });
 
   it('runs bunx convex deploy when TARGET_SHA matches origin/prod', () => {
-    const { workDir, binDir, logFile, secondSha } = createRepoWithOrigin();
-    const res = runDeploy(workDir, binDir, {
+    const { workDir, startup, logFile, secondSha } = createRepoWithOrigin();
+    const res = runDeploy(workDir, startup, logFile, {
       CONVEX_DEPLOY_KEY: 'prod:dummy-key',
       TARGET_SHA: secondSha,
     });
 
-    expect(res.status).toBe(0);
+    expect(res.status, res.stderr).toBe(0);
     expect(existsSync(logFile)).toBe(true);
-    expect(readFileSync(logFile, 'utf8').trim()).toBe('convex deploy');
+    expect(readFileSync(logFile, 'utf8').trim().split(/\r?\n/)).toEqual([
+      'convex deploy',
+      'run convex:backfill-account-balances',
+    ]);
   });
 });

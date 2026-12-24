@@ -249,6 +249,7 @@ describe('useSplitExpenseCreateController', () => {
           recordIds,
           createId: () => `id-${++idSeq}`,
           commitWrite,
+          commitAccount: vi.fn().mockResolvedValue('quick-account'),
           commitAttachments,
           onSaved,
           filterCategoriesByOwner,

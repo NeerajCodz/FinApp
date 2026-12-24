@@ -5,10 +5,7 @@ import {
   createOutboxEntryRunner,
   createOutboxMutationDispatcher,
 } from '../../packages/ui/src/finance/syncDispatcher';
-import type {
-  OfflineSyncEntity,
-  OfflineSyncRecord,
-} from '../../packages/ui/src/finance/syncOutbox';
+import type { OfflineSyncEntity } from '../../packages/ui/src/finance/syncOutbox';
 
 const MAPPED_IDS: Record<string, string> = {
   'account:local-acct': 'cloud-acct',
@@ -348,8 +345,12 @@ describe('shared syncDispatcher', () => {
       revision: 42n,
       updatedAt: 123456,
     }));
-    const run = createOutboxEntryRunner({
-      decodePayload: (payload: Record<string, unknown>) => payload,
+    const run = createOutboxEntryRunner<{
+      operation: string;
+      payload: Record<string, unknown>;
+      clientMutationId: string;
+    }>({
+      decodePayload: (payload) => payload,
       getMappedCloudId: async () => null,
       mutate,
       queryReceipt,
@@ -415,7 +416,7 @@ describe('shared syncDispatcher', () => {
         resolvedAt: null,
       },
     ]);
-    const getLocalRecord = vi.fn(async (): Promise<OfflineSyncRecord | null> => ({
+    const getLocalRecord = vi.fn(async () => ({
       id: 'txn-2',
       note: 'local fallback',
     }));

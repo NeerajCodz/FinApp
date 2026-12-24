@@ -253,7 +253,7 @@ describe('finance route heading outlines (11 routes)', () => {
           kind: 'expense',
           updatedAt: now,
         },
-        profile: { defaultCurrency: 'INR', timezone: 'UTC' },
+        profile: { timezone: 'UTC' },
         currency: 'INR',
         isDefaultExpense: false,
         isDefaultIncome: false,
@@ -347,11 +347,12 @@ describe('finance route heading outlines (11 routes)', () => {
     const markup = renderWithTheme(
       React.createElement(CategoryAnalyticsScreen, {
         defaultCurrency: 'INR',
-        categories: [{ id: 'cat-1', name: 'Food', kind: 'expense' }],
+        categories: [{ id: 'cat-1', name: 'Food', kind: 'expense', currency: 'INR' }],
         accounts: [{ id: 'acc-1', name: 'Primary Bank' }],
         transactions: [
           {
             id: 'tx-1',
+            title: 'Groceries',
             type: 'expense',
             amountMinor: 35000n,
             currency: 'INR',
@@ -382,7 +383,7 @@ describe('finance route heading outlines (11 routes)', () => {
           type: 'bank',
           customType: '',
           currency: 'INR',
-          balanceText: '',
+          openingBalance: '',
           isIncludedInTotal: true,
           color: '#7cd947',
           icon: 'landmark',
@@ -412,7 +413,7 @@ describe('finance route heading outlines (11 routes)', () => {
           type: 'bank',
           customType: '',
           currency: 'INR',
-          balanceText: '1000',
+          openingBalance: '1000',
           isIncludedInTotal: true,
           color: '#7cd947',
           icon: 'landmark',
@@ -436,12 +437,11 @@ describe('finance route heading outlines (11 routes)', () => {
 
   it('9. /analytics/breakdown/[dimension] (AnalyticsBreakdownPage)', () => {
     const originalUseState = React.useState;
-    let callIndex = 0;
     const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial?: unknown) => {
-      callIndex += 1;
-      if (callIndex === 1) {
+      if (initial === null) {
         return [
           {
+            dimension: 'category',
             key: 'cat-1',
             period: 'month',
             startAt: String(Date.UTC(2026, 3, 1, 0, 0, 0)),

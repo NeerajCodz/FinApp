@@ -7,6 +7,7 @@
     "skipLibCheck": true,
     "module": "esnext",
     "moduleResolution": "bundler",
+    "customConditions": ["react-native"],
     "isolatedModules": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
@@ -18,6 +19,11 @@
       "@finapp/mcp/*": ["./packages/mcp/src/*"]
     }
   },
-  "include": ["tests/**/*.ts", "tests/**/*.tsx", "convex/qrcode-core.d.ts"],
+  "include": [
+    "tests/**/*.ts",
+    "tests/**/*.tsx",
+    "convex/qrcode-core.d.ts",
+    "apps/mobile/global.d.ts"
+  ],
   "exclude": ["node_modules", "tests/web/**", "tests/widgets/**"]
 }

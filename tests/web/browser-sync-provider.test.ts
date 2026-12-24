@@ -1033,6 +1033,7 @@ describe('BrowserSyncProvider range coverage cache', () => {
       );
     let sync:
       | {
+          read: (entity: 'transaction') => Promise<repository.LocalRecord[]>;
           retryNow: () => Promise<void>;
           fetchTransactionRange: (
             startAt: number,

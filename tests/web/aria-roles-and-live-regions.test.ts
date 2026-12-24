@@ -187,11 +187,11 @@ describe('Tabs and TabPanel ARIA linkage', () => {
             { value: 'b', label: 'Details', id: 'sec-tab-b' },
           ],
         }),
-        React.createElement(
-          TabPanel,
-          { id: 'sec-panel', labelledBy: 'sec-tab-a' },
-          React.createElement('span', null, 'Overview content'),
-        ),
+        React.createElement(TabPanel, {
+          id: 'sec-panel',
+          labelledBy: 'sec-tab-a',
+          children: React.createElement('span', null, 'Overview content'),
+        }),
       ),
     );
 
@@ -277,6 +277,7 @@ describe('Skeleton and ListSkeleton live regions', () => {
 
 describe('SupportHomeScreen semantic list and unread label', () => {
   it('renders tickets inside ul/li wrapping native buttons with accessible unread text', () => {
+    const now = Date.now();
     const markup = renderWithTheme(
       React.createElement(SupportHomeScreen, {
         tickets: [
@@ -284,11 +285,11 @@ describe('SupportHomeScreen semantic list and unread label', () => {
             id: 't1',
             number: 101,
             subject: 'Sync issue',
-            category: 'bug',
             categoryLabel: 'Bug',
             status: 'open',
             unread: true,
-            lastMessageAt: Date.now(),
+            createdAt: now,
+            lastMessageAt: now,
           },
         ],
         onNewTicket: () => {},
@@ -414,9 +415,7 @@ describe('Labeled filter and finance containers expose semantic roles', () => {
         rangeLabel: 'Dec 2026',
         rangeStartDate: '2026-12-01',
         rangeEndDate: '2026-12-31',
-        presets: [
-          { value: 'period:month', label: 'Month', startDate: '2026-12-01', endDate: '2026-12-31' },
-        ],
+        presets: [{ value: 'period:month', label: 'Month' }],
         period: 'period:month',
         onPresetSelect: () => {},
         onRangeApply: () => {},

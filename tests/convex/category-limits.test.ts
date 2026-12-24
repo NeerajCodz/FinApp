@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { describe, expect, it } from 'vitest';
 import { convexTest } from 'convex-test';
 import { getFunctionName, type FunctionReference } from 'convex/server';
@@ -780,7 +781,8 @@ describe('MCP category limit tools', () => {
         },
       ],
     });
-    const summaryView = finaiResult.views[0] as { subtitle?: string };
+    const summaryView = finaiResult.views?.[0];
+    assert(summaryView?.kind === 'summary', 'Expected a FinAI overview summary view');
     expect(summaryView.subtitle).toContain('Balance ₹750.00');
     expect(summaryView.subtitle).toContain('Balance £40.00');
     expect(summaryView.subtitle).toContain('Known subtotal $100.00 (incomplete)');

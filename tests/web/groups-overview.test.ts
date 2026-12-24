@@ -53,7 +53,7 @@ function depsChanged(prev: readonly unknown[] | undefined, next: readonly unknow
   return false;
 }
 
-function mountHook<T>(useHook: () => T): HookHarness<T> {
+function mountHook<T>(renderCallback: () => T): HookHarness<T> {
   const slots: unknown[] = [];
   const effectSlots = new Map<
     number,
@@ -76,7 +76,7 @@ function mountHook<T>(useHook: () => T): HookHarness<T> {
   };
 
   const spies = [
-    vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+    vi.spyOn(React, 'useState').mockImplementation(((initial?: unknown) => {
       const idx = cursor++;
       if (!(idx in slots)) {
         slots[idx] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
@@ -128,7 +128,7 @@ function mountHook<T>(useHook: () => T): HookHarness<T> {
     cursor = 0;
     pendingEffects = [];
     renders += 1;
-    result = useHook();
+    result = renderCallback();
     const toRun = pendingEffects;
     pendingEffects = [];
     for (const { index, effect } of toRun) {
@@ -354,7 +354,7 @@ describe('web useGroupsOverview performance and correctness', () => {
 
     const state = harness.current();
     expect(state.groups[0]!.memberCount).toBe(1);
-    expect(state.groups[0]!.members.map((m) => m.name)).toEqual(['Me']);
+    expect(state.groups[0]!.members?.map((m) => m.name)).toEqual(['Me']);
     expect(state.activities.map((a) => a.title)).toEqual([
       'Alex Former paid You',
       'You paid @sam_left',

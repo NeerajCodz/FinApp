@@ -240,8 +240,6 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
         currency: 'USD',
         onCurrencyChange: () => {},
         currencies: ['USD'],
-        description: '',
-        onDescriptionChange: () => {},
         usernameInput: 'pri',
         onUsernameInputChange: () => {},
         query: 'pri',

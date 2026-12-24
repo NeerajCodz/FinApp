@@ -75,18 +75,18 @@ export default function RecurringDetailScreen() {
   const [actionError, setActionError] = React.useState<string | null>(null);
   const requestedId = Array.isArray(recurringId) ? recurringId[0] : recurringId;
   const rules = rulesState.data ?? [];
-  const accounts = accountsState.data ?? [];
-  const categories = categoriesState.data ?? [];
-  const transactions = transactionsState.data ?? [];
+  const accounts = accountsState.data;
+  const categories = categoriesState.data;
+  const transactions = transactionsState.data;
   const rule = rules.find((item) => aliases(item).includes(String(requestedId ?? '')));
   const accountId = String(rule?.template?.accountId ?? '');
-  const account = accounts.find((item) => aliases(item).includes(accountId));
+  const account = accounts?.find((item) => aliases(item).includes(accountId));
   const categoryId = String(rule?.template?.categoryId ?? '');
-  const category = categories.find((item) => aliases(item).includes(categoryId));
+  const category = categories?.find((item) => aliases(item).includes(categoryId));
 
   const ruleAliases = React.useMemo(() => new Set(aliases(rule)), [rule]);
   const linkedTransactions = React.useMemo<RecurringLinkedTransactionView[]>(() => {
-    if (!ruleAliases.size) return [];
+    if (!ruleAliases.size || !transactions) return [];
     return transactions
       .filter(
         (tx) =>
@@ -94,11 +94,12 @@ export default function RecurringDetailScreen() {
           typeof tx.recurringRuleId === 'string' &&
           ruleAliases.has(tx.recurringRuleId),
       )
-      .slice()
       .sort((a, b) => Number(b.occurredAt ?? 0) - Number(a.occurredAt ?? 0))
       .map((tx) => {
-        const txAccount = accounts.find((a) => aliases(a).includes(String(tx.accountId ?? '')));
-        const txCategory = categories.find((c) => aliases(c).includes(String(tx.categoryId ?? '')));
+        const txAccount = accounts?.find((a) => aliases(a).includes(String(tx.accountId ?? '')));
+        const txCategory = categories?.find((c) =>
+          aliases(c).includes(String(tx.categoryId ?? '')),
+        );
         return {
           id: idOf(tx),
           title: tx.title,
@@ -136,7 +137,7 @@ export default function RecurringDetailScreen() {
 
   async function update(values: RecurringUpdateValues): Promise<boolean> {
     if (!userId || !rule || pending) return false;
-    const targetAccount = accounts.find(
+    const targetAccount = accounts?.find(
       (item) => aliases(item).includes(values.accountId) && item.archivedAt === undefined,
     );
     if (!targetAccount) {
@@ -144,7 +145,7 @@ export default function RecurringDetailScreen() {
       return false;
     }
     const targetCategory = values.categoryId
-      ? categories.find(
+      ? categories?.find(
           (item) => aliases(item).includes(values.categoryId!) && item.archivedAt === undefined,
         )
       : undefined;
@@ -320,8 +321,8 @@ export default function RecurringDetailScreen() {
     <View style={{ flex: 1, backgroundColor: tokens.background }}>
       <RecurringDetailView
         rule={rule ? { ...rule, id: idOf(rule) } : null}
-        accounts={accounts.map((a) => ({ ...a, id: idOf(a) }))}
-        categories={categories.map((c) => ({ ...c, id: idOf(c) }))}
+        accounts={(accounts ?? []).map((a) => ({ ...a, id: idOf(a) }))}
+        categories={(categories ?? []).map((c) => ({ ...c, id: idOf(c) }))}
         transactions={linkedTransactions}
         accountName={account?.name}
         accountCurrency={account?.currency}

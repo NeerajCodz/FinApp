@@ -87,7 +87,9 @@ function findHardcodedColorDeclarations(css: string): string[] {
 function extractRuleBlock(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const blocks: string[] = [];
-  for (const match of css.matchAll(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, 'g'))) {
+  for (const match of css
+    .replaceAll('\r\n', '\n')
+    .matchAll(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, 'g'))) {
     if (match[1]) blocks.push(match[1]);
   }
   expect(blocks.length, `Expected CSS rule for "${selector}"`).toBeGreaterThan(0);

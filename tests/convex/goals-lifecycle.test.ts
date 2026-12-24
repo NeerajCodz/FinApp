@@ -288,7 +288,7 @@ describe('goals contribution lifecycle, overdue edits, and reminders', () => {
         .withIndex('by_recipient_createdAt', (q) => q.eq('recipientId', userId))
         .collect(),
     );
-    const reminderNotifs = notifications.filter((n) => n.eventKey.includes(':reminder:'));
+    const reminderNotifs = notifications.filter((n) => n.eventKey?.includes(':reminder:'));
     expect(reminderNotifs).toHaveLength(3);
     expect(reminderNotifs.map((n) => n.entityId).sort()).toEqual(
       [String(monthlyGoalId), String(weeklyGoalId), String(weeklyGoalId)].sort(),

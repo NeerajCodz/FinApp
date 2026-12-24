@@ -2,7 +2,7 @@
 
 import React, { useId } from 'react';
 import { Label } from './fields';
-import { Typography } from './typography';
+import { Heading, type HeadingLevel } from './typography';
 
 export function DropdownMenu({
   children,
@@ -76,12 +76,14 @@ export function Skeleton({
 
 export function Empty({
   title,
+  headingLevel = 3,
   description,
   action,
   icon,
   className,
 }: {
   title: string;
+  headingLevel?: HeadingLevel;
   description?: string;
   action?: React.ReactNode;
   icon?: React.ReactNode;
@@ -97,7 +99,9 @@ export function Empty({
           {icon}
         </div>
       )}
-      <Typography variant="heading">{title}</Typography>
+      <Heading level={headingLevel} variant="heading">
+        {title}
+      </Heading>
       {description && <p className="finapp-empty__description">{description}</p>}
       {action && <div className="finapp-empty__action">{action}</div>}
     </section>

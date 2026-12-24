@@ -14,10 +14,8 @@ vi.mock('react', async (importOriginal) => {
     activeHooks.useEffect
       ? activeHooks.useEffect(effect, deps)
       : actual.useEffect(effect, deps)) as typeof actual.useEffect;
-  const useMemo = (<T>(factory: () => T, deps?: readonly unknown[]) =>
-    activeHooks.useMemo
-      ? activeHooks.useMemo(factory, deps)
-      : actual.useMemo(factory, deps)) as typeof actual.useMemo;
+  const useMemo: typeof actual.useMemo = (factory, deps) =>
+    activeHooks.useMemo ? activeHooks.useMemo(factory, deps) : actual.useMemo(factory, deps);
   return {
     ...actual,
     default: { ...actual, useState, useEffect, useMemo },

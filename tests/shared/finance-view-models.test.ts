@@ -901,15 +901,16 @@ describe('deriveCategoryDetailViewModel', () => {
     id: 'cat-1',
     name: 'Groceries',
     kind: 'expense',
-    currency: 'USD',
+    limitCurrency: 'USD',
     monthlyLimitMinor: 10000n,
-    alertThresholdPercent: 80,
+    limitAlertPercent: 80,
   };
 
   it('nets refunds, clamps limitUsed at 100%, and aggregates top merchants', () => {
     const transactions: CategoryDetailTransaction[] = [
       {
         id: 't1',
+        title: 'Groceries',
         type: 'expense',
         status: 'posted',
         amountMinor: 9000n,
@@ -919,6 +920,7 @@ describe('deriveCategoryDetailViewModel', () => {
       },
       {
         id: 't2',
+        title: 'Groceries',
         type: 'expense',
         status: 'posted',
         amountMinor: 4000n,
@@ -928,6 +930,7 @@ describe('deriveCategoryDetailViewModel', () => {
       },
       {
         id: 't3',
+        title: 'Grocery refund',
         type: 'refund',
         status: 'posted',
         amountMinor: 1000n,
@@ -937,6 +940,7 @@ describe('deriveCategoryDetailViewModel', () => {
       },
       {
         id: 't4',
+        title: 'Pending groceries',
         type: 'expense',
         status: 'pending',
         amountMinor: 5000n,
@@ -971,6 +975,7 @@ describe('deriveCategoryDetailViewModel', () => {
       transactions: [
         {
           id: 't1',
+          title: 'Groceries',
           type: 'expense',
           status: 'posted',
           amountMinor: 5000n,
@@ -1001,6 +1006,7 @@ describe('deriveCategoryAnalyticsViewModel', () => {
   const transactions: AnalyticsTransaction[] = [
     {
       id: 't1',
+      title: 'Groceries',
       type: 'expense',
       status: 'posted',
       amountMinor: 9000n,
@@ -1011,6 +1017,7 @@ describe('deriveCategoryAnalyticsViewModel', () => {
     },
     {
       id: 't2',
+      title: 'Bonus',
       type: 'income',
       status: 'posted',
       amountMinor: 5000n,
@@ -1021,6 +1028,7 @@ describe('deriveCategoryAnalyticsViewModel', () => {
     },
     {
       id: 't3',
+      title: 'Freelance payment',
       type: 'income',
       status: 'posted',
       amountMinor: 5000n,
@@ -1031,6 +1039,7 @@ describe('deriveCategoryAnalyticsViewModel', () => {
     },
     {
       id: 't4',
+      title: 'Lunch',
       type: 'expense',
       status: 'posted',
       amountMinor: 3000n,
@@ -1072,8 +1081,8 @@ describe('deriveGroupDetailViewModel', () => {
         { id: 'u2', name: 'Bob' },
       ],
       [
-        { id: 'u2', name: 'Bob Duplicate' },
-        { id: 'u3', name: 'Charlie' },
+        { id: 'u2', name: 'Bob Duplicate', leftAt: 1000 },
+        { id: 'u3', name: 'Charlie', leftAt: 2000 },
       ],
     );
     expect(people.map((p) => p.id)).toEqual(['u1', 'u2', 'u3']);
@@ -1082,7 +1091,7 @@ describe('deriveGroupDetailViewModel', () => {
       {
         id: 'a1',
         title: 'Dinner',
-        payer: 'Alice',
+        date: 'Jan 1',
         category: 'Food',
         amountMinor: -6000n,
         currency: 'USD',
@@ -1091,7 +1100,7 @@ describe('deriveGroupDetailViewModel', () => {
       {
         id: 'a2',
         title: 'Cab',
-        payer: 'Bob',
+        date: 'Jan 1',
         category: 'Travel',
         amountMinor: 4000n,
         currency: 'USD',
@@ -1100,7 +1109,7 @@ describe('deriveGroupDetailViewModel', () => {
       {
         id: 'a3',
         title: 'Hotel',
-        payer: 'Alice',
+        date: 'Jan 1',
         category: 'Travel',
         amountMinor: 5000n,
         currency: 'EUR',
@@ -1145,7 +1154,7 @@ describe('deriveGroupDetailViewModel', () => {
         {
           id: 'a1',
           title: 'Dinner',
-          payer: 'Alice',
+          date: 'Jan 1',
           category: 'Food',
           amountMinor: 6000n,
           currency: 'USD',
@@ -1154,7 +1163,7 @@ describe('deriveGroupDetailViewModel', () => {
         {
           id: 'a2',
           title: 'Train',
-          payer: 'Bob',
+          date: 'Jan 1',
           category: 'Travel',
           amountMinor: 5000n,
           currency: 'EUR',
@@ -1281,14 +1290,14 @@ describe('deriveGroupExpenseFormViewModel blocked-state descriptors', () => {
       loading: false,
       groups: [],
       selectedGroupId: '',
-      onSelectGroup: vi.fn(),
+      onGroupChange: vi.fn(),
       members: [],
       accounts: [],
       categories: [],
       currency: 'USD',
       currentUserId: 'u1',
       composer: baseComposer,
-      submitting: false,
+      saving: false,
       onBack: backAction,
       onSignIn: signedOutAction,
       onSubmit: vi.fn(),

@@ -284,6 +284,8 @@ describe('audited components expose mounted ARIA live regions', () => {
       [
         'act-1',
         {
+          id: 'act-1',
+          title: 'Create expense',
           status: 'failed' as const,
           canDecide: true,
           errorCode: 'ACTION_FAILED',
@@ -293,9 +295,8 @@ describe('audited components expose mounted ARIA live regions', () => {
     const html = renderToStaticMarkup(
       React.createElement(
         FinaiActionsContext.Provider,
-        { value: { actions, busy: new Set(), onDecide: () => {} } },
+        { value: { actions, busy: new Set<string>(), onDecide: () => {} } },
         React.createElement(ActionCardView, {
-          component: 'ActionCard',
           actionId: 'act-1',
           title: 'Create expense',
           lines: [{ label: 'Amount', value: '₹450' }],
@@ -315,13 +316,14 @@ describe('audited components expose mounted ARIA live regions', () => {
         conversations: [],
         activeId: null,
         messages: [],
+        loading: false,
         draft: '',
         onDraftChange: () => {},
         onSend: () => {},
-        onSelectConversation: () => {},
-        onNewChat: () => {},
-        onDeleteConversation: () => {},
-        onDecide: () => {},
+        sending: false,
+        onSelect: () => {},
+        onDelete: () => {},
+        onDecide: async () => {},
       }),
     );
     expect(unconfiguredHtml).toContain('role="status"');
@@ -338,16 +340,18 @@ describe('audited components expose mounted ARIA live regions', () => {
             role: 'assistant',
             status: 'error',
             text: '',
+            createdAt: 0,
             errorCode: 'AI_ERROR',
           },
         ],
+        loading: false,
         draft: '',
         onDraftChange: () => {},
         onSend: () => {},
-        onSelectConversation: () => {},
-        onNewChat: () => {},
-        onDeleteConversation: () => {},
-        onDecide: () => {},
+        sending: false,
+        onSelect: () => {},
+        onDelete: () => {},
+        onDecide: async () => {},
       }),
     );
     expect(errorHtml).toContain('role="alert"');

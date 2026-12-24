@@ -23,7 +23,7 @@ import {
 } from '../../packages/ui/src/finance/developerSettings';
 
 /** Minimal synchronous hook harness for testing headless React controller hooks in Vitest's node environment. */
-function mountHook<T>(useHook: () => T) {
+function mountHook<T>(renderCallback: () => T) {
   const states: unknown[] = [];
   const refs: { current: unknown }[] = [];
   let stateIndex = 0;
@@ -50,7 +50,7 @@ function mountHook<T>(useHook: () => T) {
   const render = () => {
     stateIndex = 0;
     refIndex = 0;
-    latest = useHook();
+    latest = renderCallback();
     return latest;
   };
   render();
