@@ -3,13 +3,17 @@
 import * as React from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import type { ApiScope } from '@convex/publicApi/scopes';
-import { SettingsGroup, SettingsLink } from '@finapp/ui/finance';
+import {
+  EXPIRY_OPTIONS,
+  formatDeveloperTimestamp,
+  SettingsGroup,
+  SettingsLink,
+  useDeveloperTokensController,
+  type TokenExpiryOption,
+} from '@finapp/ui/finance';
 import { FormMessage, useConfirm } from '@finapp/ui/web';
-import { errorText, ScopeChips, ScopePicker, SecretReveal, when } from './shared';
+import { ScopeChips, ScopePicker, SecretReveal } from './shared';
 import styles from './developer.module.css';
-
-type Expiry = 'never' | '7d' | '30d' | '90d' | 'custom';
 
 export function TokensSection({ live }: { live: boolean }) {
   const confirm = useConfirm();
@@ -17,97 +21,85 @@ export function TokensSection({ live }: { live: boolean }) {
   const create = useMutation(api.pats.mutations.create);
   const revoke = useMutation(api.pats.mutations.revoke);
   const regenerate = useMutation(api.pats.mutations.regenerate);
-  const [creating, setCreating] = React.useState(false);
-  const [name, setName] = React.useState('');
-  const [scopes, setScopes] = React.useState<ApiScope[]>(['profile:read']);
-  const [expiry, setExpiry] = React.useState<Expiry>('30d');
-  const [customDate, setCustomDate] = React.useState('');
-  const [revealed, setRevealed] = React.useState<string | null>(null);
-  const [message, setMessage] = React.useState('');
-  const [busy, setBusy] = React.useState(false);
 
-  const active = list?.tokens.filter((token) => token.status === 'active') ?? [];
-  const inactive = list?.tokens.filter((token) => token.status !== 'active').slice(0, 10) ?? [];
+  const controller = useDeveloperTokensController({
+    tokens: list?.tokens,
+    limit: list?.limit,
+    customExpiryMode: 'date-string',
+    createToken: create,
+    regenerateToken: regenerate,
+    revokeToken: revoke,
+  });
 
-  async function submit(event: React.FormEvent) {
+  async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!name.trim() || !scopes.length) return setMessage('Add a name and at least one scope.');
-    setBusy(true);
-    setMessage('');
-    try {
-      const result = await create({
-        name,
-        scopes,
-        expiry:
-          expiry === 'custom'
-            ? { customAt: new Date(`${customDate}T23:59:59`).getTime() }
-            : { preset: expiry },
-      });
-      setRevealed(result.token);
-      setCreating(false);
-      setName('');
-      setScopes(['profile:read']);
-    } catch (cause) {
-      setMessage(errorText(cause, 'Could not create the token'));
-    } finally {
-      setBusy(false);
-    }
+    await controller.submit();
   }
 
   return (
     <SettingsGroup
       span
       title="Personal access tokens"
-      description={`Use a token as "Authorization: Bearer fa_pat_…" to call the API as yourself. Up to ${list?.limit ?? 25} active tokens.`}
+      description={`Use a token as "Authorization: Bearer fa_pat_…" to call the API as yourself. Up to ${controller.limit} active tokens.`}
     >
-      {revealed ? (
-        <SecretReveal label="Your new token" value={revealed} onDone={() => setRevealed(null)} />
+      {controller.revealed ? (
+        <SecretReveal
+          label="Your new token"
+          value={controller.revealed}
+          onDone={controller.clearRevealed}
+        />
       ) : null}
-      {creating ? (
-        <form className={styles.form} onSubmit={submit}>
+      {controller.creating ? (
+        <form className={styles.form} onSubmit={onSubmit}>
           <label className={styles.field}>
             <span>Name</span>
             <input
-              value={name}
+              value={controller.name}
               maxLength={80}
               placeholder="e.g. Spreadsheet sync"
-              onChange={(event) => setName(event.currentTarget.value)}
+              onChange={(event) => controller.setName(event.currentTarget.value)}
               required
             />
           </label>
           <label className={styles.field}>
             <span>Expires</span>
             <select
-              value={expiry}
-              onChange={(event) => setExpiry(event.currentTarget.value as Expiry)}
+              value={controller.expiry}
+              onChange={(event) =>
+                controller.setExpiry(event.currentTarget.value as TokenExpiryOption)
+              }
             >
-              <option value="7d">In 7 days</option>
-              <option value="30d">In 30 days</option>
-              <option value="90d">In 90 days</option>
-              <option value="custom">On a date…</option>
-              <option value="never">Never</option>
+              {EXPIRY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
-          {expiry === 'custom' ? (
+          {controller.expiry === 'custom' ? (
             <label className={styles.field}>
               <span>Expiry date (up to a year)</span>
               <input
                 type="date"
-                value={customDate}
-                onChange={(event) => setCustomDate(event.currentTarget.value)}
+                value={controller.customDate}
+                onChange={(event) => controller.setCustomDate(event.currentTarget.value)}
                 required
               />
             </label>
           ) : null}
           <div className={styles.field}>
             <span>Scopes</span>
-            <ScopePicker value={scopes} onChange={setScopes} />
+            <ScopePicker value={controller.scopes} onChange={controller.setScopes} />
           </div>
           <div className={styles.row}>
-            <button type="submit" className={styles.primary} disabled={busy}>
-              {busy ? 'Creating…' : 'Create token'}
+            <button type="submit" className={styles.primary} disabled={controller.busy}>
+              {controller.busy ? 'Creating…' : 'Create token'}
             </button>
-            <button type="button" className={styles.secondary} onClick={() => setCreating(false)}>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => controller.setCreating(false)}
+            >
               Cancel
             </button>
           </div>
@@ -119,7 +111,7 @@ export function TokensSection({ live }: { live: boolean }) {
               type="button"
               className={styles.primary}
               disabled={!live}
-              onClick={() => setCreating(true)}
+              onClick={() => controller.setCreating(true)}
             >
               New token
             </button>
@@ -127,12 +119,12 @@ export function TokensSection({ live }: { live: boolean }) {
         </div>
       )}
       <FormMessage variant="error" className={styles.message}>
-        {message}
+        {controller.message}
       </FormMessage>
       {list === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage tokens'} />
-      ) : active.length ? (
-        active.map((token) => (
+      ) : controller.active.length ? (
+        controller.active.map((token) => (
           <div key={token.id} className={styles.item}>
             <div className={styles.itemHead}>
               <strong>{token.name}</strong>
@@ -141,10 +133,11 @@ export function TokensSection({ live }: { live: boolean }) {
               </span>
             </div>
             <p className={styles.meta}>
-              <code>{token.tokenPrefix}…</code> · created {when(token.createdAt)} · expires{' '}
-              {token.expiresAt ? when(token.expiresAt) : 'never'} · last used{' '}
+              <code>{token.tokenPrefix}…</code> · created{' '}
+              {formatDeveloperTimestamp(token.createdAt)} · expires{' '}
+              {token.expiresAt ? formatDeveloperTimestamp(token.expiresAt) : 'never'} · last used{' '}
               {token.lastUsedAt
-                ? `${when(token.lastUsedAt)}${token.lastUsedIpFingerprint ? ` (from ${token.lastUsedIpFingerprint})` : ''}`
+                ? `${formatDeveloperTimestamp(token.lastUsedAt)}${token.lastUsedIpFingerprint ? ` (from ${token.lastUsedIpFingerprint})` : ''}`
                 : 'never'}
             </p>
             <ScopeChips scopes={token.scopes} />
@@ -153,19 +146,16 @@ export function TokensSection({ live }: { live: boolean }) {
                 type="button"
                 className={styles.ghost}
                 onClick={async () => {
-                  const confirmed = await confirm({
-                    title: `Regenerate "${token.name}"?`,
-                    description:
-                      'The current token value stops working immediately. This cannot be undone.',
-                    confirmLabel: 'Regenerate token',
-                    destructive: true,
-                  });
-                  if (!confirmed) return;
-                  try {
-                    setRevealed((await regenerate({ tokenId: token.id })).token);
-                  } catch (cause) {
-                    setMessage(errorText(cause, 'Could not regenerate the token'));
-                  }
+                  if (
+                    await confirm({
+                      title: `Regenerate "${token.name}"?`,
+                      description:
+                        'The current token value stops working immediately. This cannot be undone.',
+                      confirmLabel: 'Regenerate token',
+                      destructive: true,
+                    })
+                  )
+                    void controller.regenerate(token.id);
                 }}
               >
                 Regenerate
@@ -174,13 +164,15 @@ export function TokensSection({ live }: { live: boolean }) {
                 type="button"
                 className={styles.danger}
                 onClick={async () => {
-                  const confirmed = await confirm({
-                    title: `Revoke "${token.name}"?`,
-                    description: 'Apps using it lose access immediately. This cannot be undone.',
-                    confirmLabel: 'Revoke token',
-                    destructive: true,
-                  });
-                  if (confirmed) void revoke({ tokenId: token.id });
+                  if (
+                    await confirm({
+                      title: `Revoke "${token.name}"?`,
+                      description: 'Apps using it lose access immediately. This cannot be undone.',
+                      confirmLabel: 'Revoke token',
+                      destructive: true,
+                    })
+                  )
+                    void controller.revoke(token.id);
                 }}
               >
                 Revoke
@@ -191,10 +183,12 @@ export function TokensSection({ live }: { live: boolean }) {
       ) : (
         <SettingsLink title="No active tokens" description="Create one to start using the API." />
       )}
-      {inactive.length ? (
+      {controller.inactive.length ? (
         <details className={styles.item}>
-          <summary className={styles.meta}>Revoked and expired ({inactive.length})</summary>
-          {inactive.map((token) => (
+          <summary className={styles.meta}>
+            Revoked and expired ({controller.inactive.length})
+          </summary>
+          {controller.inactive.map((token) => (
             <p key={token.id} className={styles.meta}>
               {token.name} · <code>{token.tokenPrefix}…</code> · {token.status}
             </p>
