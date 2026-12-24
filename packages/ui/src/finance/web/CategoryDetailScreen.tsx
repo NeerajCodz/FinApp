@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { ArrowLeft, CalendarDays, Clock3, ReceiptText, TrendingUp } from 'lucide-react';
-import { Button, Empty, Input, Label, Sheet, Typography, useTheme } from '@finapp/ui/web';
+import { Button, Empty, Heading, Input, Label, Sheet, useTheme } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
 import { CategoryEmojiPicker } from './CategoryEmojiPicker';
@@ -264,7 +264,9 @@ export function CategoryDetailScreen({
               </button>
               <span>/</span>Category
             </small>
-            <Typography variant="title">{category?.name ?? 'Category'}</Typography>
+            <Heading level={1} variant="title">
+              {category?.name ?? 'Category'}
+            </Heading>
             <p>Track spending, limits, defaults, and recent activity.</p>
           </div>
         </div>
@@ -352,7 +354,9 @@ export function CategoryDetailScreen({
             <article className={styles.panel}>
               <div className={styles.panelHead}>
                 <div>
-                  <Typography variant="heading">Category analytics</Typography>
+                  <Heading level={2} variant="heading">
+                    Category analytics
+                  </Heading>
                   <p>
                     {category.name} · {periodLabel.toLowerCase()}
                   </p>
@@ -418,7 +422,9 @@ export function CategoryDetailScreen({
             <article className={styles.panel}>
               <div className={styles.panelHead}>
                 <div>
-                  <Typography variant="heading">Limit usage</Typography>
+                  <Heading level={2} variant="heading">
+                    Limit usage
+                  </Heading>
                   <p>Current calendar month</p>
                 </div>
                 <Clock3 size={18} aria-hidden="true" />
@@ -531,7 +537,9 @@ export function CategoryDetailScreen({
             <article className={styles.panel}>
               <div className={styles.panelHead}>
                 <div>
-                  <Typography variant="heading">Category details</Typography>
+                  <Heading level={2} variant="heading">
+                    Category details
+                  </Heading>
                   <p>Preferences and defaults</p>
                 </div>
                 <CalendarDays size={17} aria-hidden="true" />
@@ -588,7 +596,9 @@ export function CategoryDetailScreen({
             <article className={styles.panel}>
               <div className={styles.panelHead}>
                 <div>
-                  <Typography variant="heading">Top merchants</Typography>
+                  <Heading level={2} variant="heading">
+                    Top merchants
+                  </Heading>
                   <p>By posted expense in this period</p>
                 </div>
                 <TrendingUp size={17} aria-hidden="true" />
@@ -623,7 +633,9 @@ export function CategoryDetailScreen({
           <section className={styles.panel}>
             <div className={styles.panelHead}>
               <div>
-                <Typography variant="heading">Recent transactions</Typography>
+                <Heading level={2} variant="heading">
+                  Recent transactions
+                </Heading>
                 <p>
                   {inPeriod.length} posted {inPeriod.length === 1 ? 'transaction' : 'transactions'}{' '}
                   · {periodLabel.toLowerCase()}

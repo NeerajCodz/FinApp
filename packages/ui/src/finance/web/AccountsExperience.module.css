@@ -118,7 +118,7 @@
   color: var(--finapp-foreground-muted);
 }
 
-.summaryCopy :global(h3) {
+.summaryCopy .summaryValue {
   margin: 0;
   font-size: clamp(1.8rem, 2vw, 2.1rem);
   letter-spacing: -0.04em;

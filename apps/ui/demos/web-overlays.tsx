@@ -40,6 +40,7 @@ import {
   MessageScroller,
   NavigationMenu,
   OnboardingAvatarPicker,
+  PageHeader,
   Pagination,
   Popover,
   Progress,
@@ -68,6 +69,7 @@ import {
   View,
   type AlertVariant,
   type AttachmentState,
+  type HeadingVariant,
   type MessageStatus,
   type MessageType,
   type ThinkingOrbState,
@@ -867,6 +869,34 @@ function DeleteTransactionButton() {
         label={str(state, 'label') || undefined}
         defaultCollapsed={bool(state, 'defaultCollapsed')}
       />
+    ),
+  },
+  'page-header': {
+    code: `import { Button, PageHeader } from '@finapp/ui/web';
+
+<PageHeader
+  title="Categories"
+  subtitle="Organize your spending and income."
+  actions={<Button size="sm">Add category</Button>}
+/>`,
+    stretch: true,
+    Preview: () => (
+      <div className="sc-demo-col">
+        <PageHeader
+          title="Categories"
+          subtitle="Organize your spending and income."
+          actions={<Button size="sm">Add category</Button>}
+        />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-col">
+        <PageHeader
+          title={str(state, 'title', 'Categories')}
+          titleVariant={pick<HeadingVariant>(state, 'titleVariant', 'title')}
+          subtitle="Organize your spending and income."
+        />
+      </div>
     ),
   },
   'section-header': {

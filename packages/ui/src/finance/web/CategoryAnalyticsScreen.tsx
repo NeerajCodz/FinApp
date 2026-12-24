@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, BarChart3, Tag, AlertTriangle, Wallet } from 'lucide-react';
-import { SearchField, Select, Typography, useTheme } from '@finapp/ui/web';
+import { Heading, PageHeader, SearchField, Select, useTheme } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
 import { FinanceEmptyState } from './FinanceEmptyState';
@@ -320,60 +320,62 @@ export function CategoryAnalyticsScreen({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <Typography variant="title">Category analytics</Typography>
-          <p>See how spending and income move across your categories.</p>
-        </div>
-        <div className={styles.tools}>
-          <SearchField
-            className={styles.search}
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search categories"
-            accessibilityLabel="Search categories"
-            iconSize={16}
-          />
-          <Select
-            label="Period"
-            className={styles.selectLabel}
-            value={period}
-            onChange={(value) => setPeriod(value as Period)}
-            options={[
-              { value: 'week', label: 'This week' },
-              { value: 'month', label: 'This month' },
-              { value: 'year', label: 'This year' },
-            ]}
-          />
-          <Select
-            label="Account"
-            className={styles.selectLabel}
-            value={accountId}
-            onChange={setAccountId}
-            options={[
-              { value: 'all', label: 'All accounts' },
-              ...accounts.map((item) => ({ value: item.id, label: item.name })),
-            ]}
-          />
-          <Select
-            label="Category"
-            className={styles.selectLabel}
-            value={categoryId}
-            onChange={setCategoryId}
-            options={[
-              { value: 'all', label: 'All categories' },
-              ...categories.map((item) => ({ value: item.id, label: item.name })),
-            ]}
-          />
-          <Select
-            label="Currency"
-            className={styles.selectLabel}
-            value={currency}
-            onChange={setCurrency}
-            options={currencyOptions}
-          />
-        </div>
-      </header>
+      <PageHeader
+        className={styles.header}
+        title="Category analytics"
+        subtitle="See how spending and income move across your categories."
+        actionsClassName={styles.tools}
+        actions={
+          <>
+            <SearchField
+              className={styles.search}
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search categories"
+              accessibilityLabel="Search categories"
+              iconSize={16}
+            />
+            <Select
+              label="Period"
+              className={styles.selectLabel}
+              value={period}
+              onChange={(value) => setPeriod(value as Period)}
+              options={[
+                { value: 'week', label: 'This week' },
+                { value: 'month', label: 'This month' },
+                { value: 'year', label: 'This year' },
+              ]}
+            />
+            <Select
+              label="Account"
+              className={styles.selectLabel}
+              value={accountId}
+              onChange={setAccountId}
+              options={[
+                { value: 'all', label: 'All accounts' },
+                ...accounts.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+            />
+            <Select
+              label="Category"
+              className={styles.selectLabel}
+              value={categoryId}
+              onChange={setCategoryId}
+              options={[
+                { value: 'all', label: 'All categories' },
+                ...categories.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+            />
+            <Select
+              label="Currency"
+              className={styles.selectLabel}
+              value={currency}
+              onChange={setCurrency}
+              options={currencyOptions}
+            />
+          </>
+        }
+      />
       <div className={styles.toolbar} role="group" aria-label="Category type filter">
         {(
           [
@@ -760,7 +762,9 @@ function PanelHeading({ title, note }: { title: string; note: string }) {
   return (
     <div className={styles.panelHeading}>
       <div>
-        <Typography variant="heading">{title}</Typography>
+        <Heading level={2} variant="heading">
+          {title}
+        </Heading>
         <p>{note}</p>
       </div>
     </div>

@@ -195,6 +195,7 @@
 .finapp-typography--display,
 .finapp-typography--title,
 .finapp-typography--heading,
+.finapp-typography--metric,
 .finapp-typography--overline,
 .finapp-button {
   font-family: var(--finapp-font-brand);
@@ -267,6 +268,36 @@
   font-weight: 600;
   line-height: 1.28;
   letter-spacing: -0.015em;
+}
+
+.finapp-typography--metric {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.finapp-page-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.finapp-page-header__heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.finapp-page-header__subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--finapp-foreground-muted);
+}
+
+.finapp-page-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .finapp-typography--bodyLarge {

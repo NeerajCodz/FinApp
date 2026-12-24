@@ -3,7 +3,16 @@
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
-import { Button, CardListSkeleton, Empty, IconButton, Text, Typography } from '@finapp/ui/web';
+import {
+  Button,
+  CardListSkeleton,
+  Empty,
+  Heading,
+  IconButton,
+  PageHeader,
+  Text,
+  Typography,
+} from '@finapp/ui/web';
 import {
   CategoryIcon,
   FinanceEmptyState,
@@ -294,12 +303,15 @@ export default function AnalyticsBreakdownPage() {
 
   return (
     <div className="finance-page finance-page--wide" style={{ gap: 24 }}>
-      <header style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <IconButton label="Go back" variant="ghost" onPress={() => router.back()}>
-          <ArrowLeft size={21} aria-hidden="true" />
-        </IconButton>
-        <Typography variant="title">{dimensionTitle}</Typography>
-      </header>
+      <PageHeader
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 10 }}
+        leading={
+          <IconButton label="Go back" variant="ghost" onPress={() => router.back()}>
+            <ArrowLeft size={21} aria-hidden="true" />
+          </IconButton>
+        }
+        title={dimensionTitle}
+      />
 
       {unavailable ? (
         <div style={{ display: 'grid', gap: 12 }}>
@@ -345,11 +357,11 @@ export default function AnalyticsBreakdownPage() {
                     icon={typeof categoryIcon === 'string' ? categoryIcon : undefined}
                   />
                 )}
-                <Typography variant="heading" style={{ flex: 1 }}>
+                <Heading level={2} variant="heading" style={{ flex: 1 }}>
                   {result.item.label}
-                </Typography>
+                </Heading>
               </div>
-              <Typography variant="heading">
+              <Typography variant="metric">
                 {formatMinor(result.item.amountMinor, currency)}
               </Typography>
               <Typography variant="caption">
