@@ -1,8 +1,7 @@
 import {
   hasCompletedAccountSnapshotRepair,
   markAccountSnapshotRepairCompleted,
-  upsertAccountSnapshotPage,
-  upsertCloudPage,
+  upsertCloudPages,
   type LocalRecord,
 } from '../repository';
 
@@ -21,8 +20,14 @@ export async function refreshAccountSnapshots(
   let complete = true;
   while (true) {
     const page = await fetchPage(cursor);
-    if (!(await upsertAccountSnapshotPage(userId, page.page))) complete = false;
-    if (page.related.length) await upsertCloudPage(userId, 'accountMember', page.related);
+    if (
+      !(await upsertCloudPages(userId, [
+        { entityType: 'account', records: page.page },
+        { entityType: 'accountMember', records: page.related },
+      ]))
+    ) {
+      complete = false;
+    }
     if (page.isDone) return complete;
     if (!page.continueCursor || page.continueCursor === cursor)
       throw new Error('INVALID_SYNC_CURSOR');
