@@ -220,15 +220,16 @@ export function ListSkeleton({
   label?: string;
 }) {
   return (
-    <div className={styles.skeletonList} role="progressbar" aria-label={label} aria-busy="true">
+    <div className={styles.skeletonList} role="status" aria-busy="true">
+      <span className="finapp-sr-only">{label}</span>
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className={styles.skeletonRow}>
-          {avatar ? <Skeleton width={42} height={42} decorative /> : null}
+        <div key={index} className={styles.skeletonRow} aria-hidden="true">
+          {avatar ? <Skeleton width={42} height={42} /> : null}
           <div className={styles.skeletonLines}>
-            <Skeleton width={index % 2 ? '55%' : '70%'} height={14} decorative />
-            <Skeleton width="35%" height={11} decorative />
+            <Skeleton width={index % 2 ? '55%' : '70%'} height={14} />
+            <Skeleton width="35%" height={11} />
           </div>
-          <Skeleton width={64} height={14} decorative />
+          <Skeleton width={64} height={14} />
         </div>
       ))}
     </div>
@@ -240,40 +241,40 @@ export function ShellSkeleton({ label = 'Loading workspace' }: { label?: string 
     <div className={styles.skeletonStack} role="status" aria-label={label} aria-busy="true">
       <div className={styles.skeletonHeader}>
         <div className={styles.skeletonHeaderCopy}>
-          <Skeleton width={112} height={11} decorative />
-          <Skeleton width={180} height={30} decorative />
-          <Skeleton width={220} height={14} decorative />
+          <Skeleton width={112} height={11} />
+          <Skeleton width={180} height={30} />
+          <Skeleton width={220} height={14} />
         </div>
         <div className={styles.skeletonControls}>
-          <Skeleton width={128} height={38} decorative />
-          <Skeleton width={120} height={38} decorative />
+          <Skeleton width={128} height={38} />
+          <Skeleton width={120} height={38} />
         </div>
       </div>
       <div className={styles.skeletonMetricGrid}>
         {Array.from({ length: 4 }, (_, index) => (
           <div key={index} className={styles.skeletonCard}>
-            <Skeleton width="55%" height={13} decorative />
-            <Skeleton width={index % 2 ? '68%' : '78%'} height={28} decorative />
-            <Skeleton width="48%" height={12} decorative />
+            <Skeleton width="55%" height={13} />
+            <Skeleton width={index % 2 ? '68%' : '78%'} height={28} />
+            <Skeleton width="48%" height={12} />
           </div>
         ))}
       </div>
       <div className={styles.skeletonCard}>
         <div className={styles.skeletonCardHeader}>
-          <Skeleton width={160} height={18} decorative />
-          <Skeleton width={56} height={14} decorative />
+          <Skeleton width={160} height={18} />
+          <Skeleton width={56} height={14} />
         </div>
         <div className={styles.skeletonDividerList}>
           {Array.from({ length: 4 }, (_, index) => (
             <div key={index} className={styles.skeletonDividerRow}>
               <div className={styles.skeletonRow} style={{ flex: 1 }}>
-                <Skeleton width={40} height={40} decorative />
+                <Skeleton width={40} height={40} />
                 <div className={styles.skeletonLines}>
-                  <Skeleton width={index % 2 ? '48%' : '62%'} height={14} decorative />
-                  <Skeleton width="30%" height={11} decorative />
+                  <Skeleton width={index % 2 ? '48%' : '62%'} height={14} />
+                  <Skeleton width="30%" height={11} />
                 </div>
               </div>
-              <Skeleton width={72} height={14} decorative />
+              <Skeleton width={72} height={14} />
             </div>
           ))}
         </div>
@@ -308,9 +309,9 @@ export function DashboardSkeleton({
             <p className={styles.skeletonSubtitle}>Your money, clearly in view.</p>
           </div>
           <div className={styles.skeletonControls}>
-            <Skeleton width={132} height={38} decorative />
-            <Skeleton width={118} height={38} decorative />
-            <Skeleton width={180} height={38} decorative />
+            <Skeleton width={132} height={38} />
+            <Skeleton width={118} height={38} />
+            <Skeleton width={180} height={38} />
           </div>
         </div>
       ) : null}
@@ -319,27 +320,27 @@ export function DashboardSkeleton({
         {DASHBOARD_METRIC_LABELS.map((metricLabel, index) => (
           <div key={metricLabel} className={styles.skeletonCard}>
             <span className={styles.skeletonMetricLabel}>{metricLabel}</span>
-            <Skeleton width={index === 0 ? '78%' : '68%'} height={28} decorative />
-            <Skeleton width={index % 2 ? '54%' : '46%'} height={12} decorative />
+            <Skeleton width={index === 0 ? '78%' : '68%'} height={28} />
+            <Skeleton width={index % 2 ? '54%' : '46%'} height={12} />
           </div>
         ))}
       </div>
       <div className={styles.skeletonCard}>
         <div className={styles.skeletonCardHeader}>
           <h2 className={styles.skeletonCardTitle}>Recent transactions</h2>
-          <Skeleton width={60} height={14} decorative />
+          <Skeleton width={60} height={14} />
         </div>
         <div className={styles.skeletonDividerList}>
           {[42, 34, 46, 38].map((widthPct, index) => (
             <div key={index} className={styles.skeletonDividerRow}>
               <div className={styles.skeletonRow} style={{ flex: 1 }}>
-                <Skeleton width={40} height={40} decorative />
+                <Skeleton width={40} height={40} />
                 <div className={styles.skeletonLines}>
-                  <Skeleton width={`${widthPct}%`} height={14} decorative />
-                  <Skeleton width="26%" height={11} decorative />
+                  <Skeleton width={`${widthPct}%`} height={14} />
+                  <Skeleton width="26%" height={11} />
                 </div>
               </div>
-              <Skeleton width={index % 2 ? 68 : 80} height={14} decorative />
+              <Skeleton width={index % 2 ? 68 : 80} height={14} />
             </div>
           ))}
         </div>
@@ -348,19 +349,19 @@ export function DashboardSkeleton({
         <div className={styles.skeletonCard}>
           <div className={styles.skeletonCardHeader}>
             <h2 className={styles.skeletonCardTitle}>Recurring</h2>
-            <Skeleton width={52} height={14} decorative />
+            <Skeleton width={52} height={14} />
           </div>
           <div className={styles.skeletonDividerList}>
             {[50, 56, 44].map((widthPct, index) => (
               <div key={index} className={styles.skeletonDividerRow}>
                 <div className={styles.skeletonRow} style={{ flex: 1 }}>
-                  <Skeleton width={36} height={36} decorative />
+                  <Skeleton width={36} height={36} />
                   <div className={styles.skeletonLines}>
-                    <Skeleton width={`${widthPct}%`} height={14} decorative />
-                    <Skeleton width="32%" height={11} decorative />
+                    <Skeleton width={`${widthPct}%`} height={14} />
+                    <Skeleton width="32%" height={11} />
                   </div>
                 </div>
-                <Skeleton width={60} height={14} decorative />
+                <Skeleton width={60} height={14} />
               </div>
             ))}
           </div>
@@ -368,16 +369,16 @@ export function DashboardSkeleton({
         <div className={styles.skeletonCard}>
           <div className={styles.skeletonCardHeader}>
             <h2 className={styles.skeletonCardTitle}>Category limits</h2>
-            <Skeleton width={52} height={14} decorative />
+            <Skeleton width={52} height={14} />
           </div>
           <div className={styles.skeletonMeterList}>
             {[46, 54, 40].map((widthPct, index) => (
               <div key={index} className={styles.skeletonMeter}>
                 <div className={styles.skeletonMeterHead}>
-                  <Skeleton width={`${widthPct}%`} height={14} decorative />
-                  <Skeleton width={76} height={14} decorative />
+                  <Skeleton width={`${widthPct}%`} height={14} />
+                  <Skeleton width={76} height={14} />
                 </div>
-                <Skeleton width="100%" height={8} decorative />
+                <Skeleton width="100%" height={8} />
               </div>
             ))}
           </div>
@@ -414,19 +415,19 @@ export function CardListSkeleton({
         <div key={cardIndex} className={styles.skeletonCard}>
           {showHeader ? (
             <div className={styles.skeletonCardHeader}>
-              <Skeleton width={cardIndex % 2 ? '38%' : '46%'} height={18} decorative />
-              <Skeleton width={64} height={14} decorative />
+              <Skeleton width={cardIndex % 2 ? '38%' : '46%'} height={18} />
+              <Skeleton width={64} height={14} />
             </div>
           ) : null}
           <div className={styles.skeletonList}>
             {Array.from({ length: rows }, (_, rowIndex) => (
               <div key={rowIndex} className={styles.skeletonRow}>
-                {avatar ? <Skeleton width={38} height={38} decorative /> : null}
+                {avatar ? <Skeleton width={38} height={38} /> : null}
                 <div className={styles.skeletonLines}>
-                  <Skeleton width={rowIndex % 2 ? '52%' : '68%'} height={14} decorative />
-                  <Skeleton width="34%" height={11} decorative />
+                  <Skeleton width={rowIndex % 2 ? '52%' : '68%'} height={14} />
+                  <Skeleton width="34%" height={11} />
                 </div>
-                <Skeleton width={64} height={14} decorative />
+                <Skeleton width={64} height={14} />
               </div>
             ))}
           </div>

@@ -57,7 +57,7 @@ export function Menubar({
 
   return (
     <div
-      role="tablist"
+      role="menubar"
       aria-label={ariaLabel}
       aria-orientation={orientation}
       className={className}
@@ -82,8 +82,8 @@ export function Menubar({
               else refs.current.delete(item.value);
             }}
             type="button"
-            role="tab"
-            aria-selected={selected}
+            role="menuitemradio"
+            aria-checked={selected}
             aria-disabled={item.disabled || undefined}
             tabIndex={selected && !item.disabled ? 0 : -1}
             disabled={item.disabled}
