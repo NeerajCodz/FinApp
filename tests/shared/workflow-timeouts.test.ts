@@ -34,7 +34,7 @@ describe('workflow timeout policy check', () => {
     });
 
     expect(output).toContain('Checked 4 workflow file(s)');
-    expect(output).toContain('11 runner job(s)');
+    expect(output).toContain('12 runner job(s)');
   });
 
   it('fails and reports the workflow file and job ID when a runner job omits timeout-minutes', () => {

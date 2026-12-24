@@ -30,7 +30,7 @@ bunx lefthook run pre-commit
 
 ## Local CI Validation
 
-Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
+Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, `build`, and `docker` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
 
 ### 1. Core validation suite
 
@@ -70,13 +70,16 @@ NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:admin
 bun run build:ui
 ```
 
-### 3. Docker Compose validation (`checks` job)
+### 3. Docker validation (`checks` and `docker` jobs)
 
-Validate `docker-compose.yml` and Dockerfile workspace manifest parity:
+Validate `docker-compose.yml`, Dockerfile workspace manifest parity, and build all target stages in `infra/docker/Dockerfile`:
 
 ```sh
 docker compose config --quiet
 bun run docker:check
+docker build --target web -f infra/docker/Dockerfile .
+docker build --target mobileexpo -f infra/docker/Dockerfile .
+docker build --target convex -f infra/docker/Dockerfile .
 ```
 
 ### 4. Convex codegen validation (`checks` job)

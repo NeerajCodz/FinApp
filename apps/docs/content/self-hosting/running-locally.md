@@ -22,14 +22,14 @@ bun install
 
 `docker-compose.yml` defines four services:
 
-| Service            | Image or build                        | Host port(s)                               | Purpose                                                             |
-| ------------------ | ------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------- |
-| `convex`           | `ghcr.io/get-convex/convex-backend`   | `2608` (API), `2610` (site / HTTP actions) | Self-hosted Convex backend, data in the `finapp_convex_data` volume |
-| `convex-dashboard` | `ghcr.io/get-convex/convex-dashboard` | `2611`                                     | Convex dashboard for the local backend                              |
-| `web`              | `infra/docker/web.Dockerfile`         | `3000`                                     | Next.js dev server with the repo mounted                            |
-| `mobileexpo`       | `infra/docker/mobileexpo.Dockerfile`  | `2609` (Metro), `8081`, `2612` to `2614`   | Expo dev server for development builds (`--dev-client --host lan`)  |
+| Service            | Image or build                                       | Host port(s)                               | Purpose                                                             |
+| ------------------ | ---------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------- |
+| `convex`           | `ghcr.io/convex/convex-backend` (pinned by digest)   | `2608` (API), `2610` (site / HTTP actions) | Self-hosted Convex backend, data in the `finapp_convex_data` volume |
+| `convex-dashboard` | `ghcr.io/convex/convex-dashboard` (pinned by digest) | `2611`                                     | Convex dashboard for the local backend                              |
+| `web`              | `infra/docker/Dockerfile` (`target: web`)            | `3000`                                     | Next.js dev server with the repo mounted                            |
+| `mobileexpo`       | `infra/docker/Dockerfile` (`target: mobileexpo`)     | `2609` (Metro), `8081`, `2612` to `2614`   | Expo dev server for development builds (`--dev-client --host lan`)  |
 
-The `web` and `mobileexpo` services wait for the Convex backend's health check before starting, then run `bun install --frozen-lockfile` inside the container.
+The `web` and `mobileexpo` services wait for the Convex backend's health check before starting, then run `bun install --frozen-lockfile --ignore-scripts` inside the container. `infra/docker/Dockerfile` also defines a `convex` target stage for running `convex dev` inside a container.
 
 ### 1. Configure the environment
 
@@ -152,4 +152,4 @@ The Expo app reads `EXPO_PUBLIC_CONVEX_URL` (required) and `EXPO_PUBLIC_CONVEX_S
 | `bun run build:web`       | Production build of the web app              |
 | `bun run widgets:preview` | Preview the MCP Apps widgets                 |
 
-CI runs these on every pull request, plus `docker compose config --quiet` and a Convex codegen check.
+CI runs these on every pull request, plus `docker compose config --quiet`, Docker target builds for `infra/docker/Dockerfile` (`web`, `mobileexpo`, `convex`), and a Convex codegen check.
