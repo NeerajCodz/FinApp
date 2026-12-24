@@ -67,22 +67,23 @@ async function insertReply(
       ...(scope.expiresAt !== undefined ? { expiresAt: scope.expiresAt } : {}),
       ai: state,
     });
+    await ctx.db.patch(scope.id, { lastChatMessageAt: createdAt });
     if (scope.expiresAt !== undefined)
       await ctx.scheduler.runAt(scope.expiresAt, internal.groups.mutations.deleteExpiredMessage, {
         messageId: id,
       });
     return String(id);
   }
-  return String(
-    await ctx.db.insert('directMessages', {
-      conversationId: scope.id,
-      senderId: requesterId,
-      kind: 'ai',
-      text: '',
-      createdAt,
-      ai: state,
-    }),
-  );
+  const id = await ctx.db.insert('directMessages', {
+    conversationId: scope.id,
+    senderId: requesterId,
+    kind: 'ai',
+    text: '',
+    createdAt,
+    ai: state,
+  });
+  await ctx.db.patch(scope.id, { updatedAt: createdAt });
+  return String(id);
 }
 
 async function replyInProgress(ctx: MutationCtx, scope: Scope, now: number) {
