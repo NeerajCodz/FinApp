@@ -734,7 +734,9 @@ describe('migrated overlays, menus, view toggles, and mobile drawers across surf
       new URL('../../apps/docs/components/Search.tsx', import.meta.url),
       'utf8',
     );
-    expect(source).toContain("import { useModalFocusTrap } from '@finapp/ui/web'");
+    expect(source).toMatch(
+      /import\s*\{[^}]*\buseModalFocusTrap\b[^}]*\}\s*from\s*'@finapp\/ui\/web'/,
+    );
     expect(source).toContain('useModalFocusTrap({');
     expect(source).toContain('initialFocusRef: input');
     expect(source).not.toContain("event.key === 'Escape'");

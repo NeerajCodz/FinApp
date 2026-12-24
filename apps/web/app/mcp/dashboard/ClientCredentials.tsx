@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { useConfirm } from '@finapp/ui/web';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import { LiveRegion, useCopyStatus } from '@finapp/ui/web';
 import styles from './ClientCredentials.module.css';
 
 const CHATGPT_REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -17,23 +18,21 @@ type Created = {
 };
 
 function CopyField({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, message, copy } = useCopyStatus({
+    resetMs: 1500,
+    label,
+  });
   return (
     <div className={styles.field}>
       <span>{label}</span>
       <div className={styles.copyRow}>
         <code data-secret={secret || undefined}>{value}</code>
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(value).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            });
-          }}
-        >
+        <button type="button" aria-label={`Copy ${label}`} onClick={() => void copy(value)}>
           {copied ? 'Copied' : 'Copy'}
         </button>
+        <LiveRegion as="span" visuallyHidden>
+          {message}
+        </LiveRegion>
       </div>
     </div>
   );

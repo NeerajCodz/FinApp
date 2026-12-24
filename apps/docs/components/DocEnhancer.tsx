@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { LiveRegion, useCopyStatus } from '@finapp/ui/web';
 
 const TAB_KEY = 'finapp-docs-tab';
 
@@ -32,6 +33,14 @@ function saveTabPreference(label: string) {
  * that stay in sync across the page (and remember the reader's language).
  */
 export function DocEnhancer() {
+  const { message, copy } = useCopyStatus({
+    resetMs: 1500,
+    copiedMessage: 'Code copied to clipboard.',
+    failedMessage: 'Copy failed. Select and copy the code manually.',
+  });
+  const copyRef = useRef(copy);
+  copyRef.current = copy;
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem(TAB_KEY);
@@ -39,14 +48,27 @@ export function DocEnhancer() {
     } catch {
       // Storage unavailable: tabs still work for this page.
     }
+    const timers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
     const onClick = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
-      const copy = target.closest<HTMLButtonElement>('[data-copy]');
-      if (copy) {
-        const code = copy.closest('.code-block')?.querySelector('pre')?.textContent ?? '';
-        void navigator.clipboard?.writeText(code).then(() => {
-          copy.textContent = 'Copied';
-          window.setTimeout(() => (copy.textContent = 'Copy'), 1500);
+      const copyButton = target.closest<HTMLButtonElement>('[data-copy]');
+      if (copyButton) {
+        const baseLabel =
+          copyButton.getAttribute('aria-label') || copyButton.textContent?.trim() || 'Copy';
+        if (!copyButton.hasAttribute('aria-label')) {
+          copyButton.setAttribute('aria-label', baseLabel);
+        }
+        const code = copyButton.closest('.code-block')?.querySelector('pre')?.textContent ?? '';
+        void copyRef.current(code).then((ok) => {
+          if (!ok) return;
+          copyButton.textContent = 'Copied';
+          const existing = timers.get(copyButton);
+          if (existing !== undefined) clearTimeout(existing);
+          const timer = setTimeout(() => {
+            copyButton.textContent = 'Copy';
+            timers.delete(copyButton);
+          }, 1500);
+          timers.set(copyButton, timer);
         });
         return;
       }
@@ -84,7 +106,10 @@ export function DocEnhancer() {
     return () => {
       document.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKeyDown);
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
     };
   }, []);
-  return null;
+
+  return <LiveRegion visuallyHidden>{message}</LiveRegion>;
 }

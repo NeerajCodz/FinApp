@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
+import { LiveRegion } from '@finapp/ui/web';
 import {
   BarChart3,
   Clock3,
@@ -160,6 +161,11 @@ export function SearchDialog({
 
   let index = -1;
   const activeId = flat[active] ? `search-option-${active}` : undefined;
+  const statusMessage = query.trim()
+    ? flat.length === 0
+      ? `No results for “${query}”.`
+      : `${flat.length} ${flat.length === 1 ? 'result' : 'results'} for “${query}”.`
+    : '';
 
   return (
     <div
@@ -191,6 +197,9 @@ export function SearchDialog({
           />
           <kbd className="sc-kbd">Esc</kbd>
         </div>
+        <LiveRegion visuallyHidden debounceMs={300}>
+          {statusMessage}
+        </LiveRegion>
         <div className="sc-search__list" id="search-results" role="listbox" ref={listRef}>
           {flat.length === 0 ? (
             <p className="sc-search__empty">No results for “{query}”.</p>
