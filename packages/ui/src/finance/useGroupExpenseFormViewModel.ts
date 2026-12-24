@@ -2,6 +2,7 @@ import React from 'react';
 import { requiresPayerAccount, type GroupExpenseMethod } from './groupExpenseDraft';
 import type { ExpenseComposer } from './useExpenseComposer';
 import type { AttachSource, QuickAttachment, ReceiptReview } from './types';
+import type { QuickAccountCreateHandler } from './quickAccount';
 
 export type { GroupExpenseMethod } from './groupExpenseDraft';
 
@@ -52,6 +53,8 @@ export type GroupExpenseFormScreenProps = {
   onSubmit: () => void;
   onBack: () => void;
   onCreateGroup?: () => void;
+  /** Creates an active account in the group currency inline and returns its local ID. */
+  onCreateAccount?: QuickAccountCreateHandler;
   onSignIn?: () => void;
   /** Leaves the split for a personal expense / income / transfer (create mode). */
   onSwitchType?: (type: 'expense' | 'income' | 'transfer') => void;
@@ -68,7 +71,8 @@ export type GroupExpenseFormScreenProps = {
   onDismissReview?: () => void;
 };
 
-export type SheetKind = 'group' | 'paid' | 'split' | 'category' | 'account' | 'date' | null;
+export type SheetKind =
+  'group' | 'paid' | 'split' | 'category' | 'account' | 'new-account' | 'date' | null;
 
 export const splitMethodMeta: readonly { value: GroupExpenseMethod; label: string }[] = [
   { value: 'equal', label: 'Equal' },

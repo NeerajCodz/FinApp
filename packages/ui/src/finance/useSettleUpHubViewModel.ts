@@ -7,6 +7,8 @@ import {
   type SettleTransfer,
 } from './groupSettle';
 
+import type { QuickAccountCreateHandler } from './quickAccount';
+
 export type SettleUpHubProps = {
   groups: readonly { id: string; name: string; currency: string; icon?: string; color?: string }[];
   selectedGroupId?: string;
@@ -14,6 +16,8 @@ export type SettleUpHubProps = {
   accounts: readonly { id: string; name: string }[];
   selectedAccountId?: string;
   onSelectAccount: (id: string) => void;
+  /** Creates an active account in the group currency inline and returns its local ID. */
+  onCreateAccount?: QuickAccountCreateHandler;
   status: 'loading' | 'ready' | 'unavailable' | 'no-group';
   statusMessage?: string;
   onRetry?: () => void;
