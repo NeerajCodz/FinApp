@@ -5,10 +5,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useConvexAuth, useAuthToken } from '@convex-dev/auth/react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import { Button, ThemeProvider } from '@finapp/ui/web';
+import { Button } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 import { authorizationDenialUrl } from '@finapp/mcp/authorizationCallback';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import { AccessFrame } from '@/components/auth/AccessFrame';
 
 type AuthorizationRequest = {
   clientId: string;
@@ -239,9 +240,10 @@ export function McpAuthorizeScreen() {
   }
 
   return (
-    <ConsentFrame>
-      <div className="mcp-access-layout">
-        <aside className="mcp-access-story">
+    <ConsentFrame
+      asideLabel="About this connection request"
+      aside={
+        <>
           <p className="mcp-access-eyebrow">02 / REVIEW ACCESS</p>
           <h1 id="mcp-auth-title">
             A little access.
@@ -264,123 +266,135 @@ export function McpAuthorizeScreen() {
             Client registration is not an endorsement by Finapp. Only connect clients you recognize
             and trust.
           </p>
-        </aside>
-        <div className="mcp-access-bezel">
-          <section className="mcp-access-review" aria-labelledby="mcp-review-title">
-            <header className="mcp-access-client">
-              <span className="mcp-access-client-icon" aria-hidden="true">
-                ↗
-              </span>
-              <div>
-                <p className="mcp-access-eyebrow">REQUESTING CLIENT</p>
-                <h2 id="mcp-review-title">{registeredClient?.clientName}</h2>
-              </div>
-            </header>
-            <details className="mcp-access-details" open>
-              <summary>Client and return destination</summary>
-              <dl>
-                <dt>Client ID</dt>
-                <dd>
-                  <code dir="ltr">{request.clientId}</code>
-                </dd>
-                <dt>After approval, return to</dt>
-                <dd>
-                  <code dir="ltr">{request.redirectUri}</code>
-                </dd>
-              </dl>
-              <p>This is the client’s registered return address. Check it before approving.</p>
-            </details>
-            <div className="mcp-access-permissions">
-              <fieldset>
-                <legend>
-                  Read access <span>1 requested · 1 required</span>
-                </legend>
-                {scopeRow('finapp:read', true)}
-              </fieldset>
-              <fieldset>
-                <legend>
-                  Write access{' '}
-                  <span>
-                    {writeScopes.length} requested · {selectedWrites} selected
-                  </span>
-                </legend>
-                <p className="mcp-access-permission-note">
-                  Write access lets this client make changes on your behalf. All write permissions
-                  start off.
+        </>
+      }
+    >
+      <div className="mcp-access-bezel">
+        <section className="mcp-access-review" aria-labelledby="mcp-review-title">
+          <header className="mcp-access-client">
+            <span className="mcp-access-client-icon" aria-hidden="true">
+              ↗
+            </span>
+            <div>
+              <p className="mcp-access-eyebrow">REQUESTING CLIENT</p>
+              <h2 id="mcp-review-title">{registeredClient?.clientName}</h2>
+            </div>
+          </header>
+          <details className="mcp-access-details" open>
+            <summary>Client and return destination</summary>
+            <dl>
+              <dt>Client ID</dt>
+              <dd>
+                <code dir="ltr">{request.clientId}</code>
+              </dd>
+              <dt>After approval, return to</dt>
+              <dd>
+                <code dir="ltr">{request.redirectUri}</code>
+              </dd>
+            </dl>
+            <p>This is the client’s registered return address. Check it before approving.</p>
+          </details>
+          <div className="mcp-access-permissions">
+            <fieldset>
+              <legend>
+                Read access <span>1 requested · 1 required</span>
+              </legend>
+              {scopeRow('finapp:read', true)}
+            </fieldset>
+            <fieldset>
+              <legend>
+                Write access{' '}
+                <span>
+                  {writeScopes.length} requested · {selectedWrites} selected
+                </span>
+              </legend>
+              <p className="mcp-access-permission-note">
+                Write access lets this client make changes on your behalf. All write permissions
+                start off.
+              </p>
+              {writeScopes.length ? (
+                writeScopes.map((scope) => scopeRow(scope))
+              ) : (
+                <p className="mcp-access-no-write">
+                  This client has not requested permission to change your data.
                 </p>
-                {writeScopes.length ? (
-                  writeScopes.map((scope) => scopeRow(scope))
-                ) : (
-                  <p className="mcp-access-no-write">
-                    This client has not requested permission to change your data.
-                  </p>
-                )}
-              </fieldset>
+              )}
+            </fieldset>
+          </div>
+          {error && (
+            <p className="mcp-access-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="mcp-access-decision">
+            <p aria-live="polite">
+              Approving{' '}
+              <strong>
+                read access
+                {selectedWrites
+                  ? ` + ${selectedWrites} write permission${selectedWrites === 1 ? '' : 's'}`
+                  : ' only'}
+              </strong>
+              .
+            </p>
+            <div className="mcp-access-actions">
+              {pending ? (
+                <span className="mcp-access-decline" aria-disabled="true">
+                  Decline
+                </span>
+              ) : (
+                <a className="mcp-access-decline" href={denialUrl ?? '/mcp/dashboard'}>
+                  Decline
+                </a>
+              )}
+              <Button type="button" onClick={authorize} disabled={pending} aria-busy={pending}>
+                {pending ? 'Connecting…' : 'Approve access'}
+                <span aria-hidden="true">↗</span>
+              </Button>
             </div>
-            {error && (
-              <p className="mcp-access-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="mcp-access-decision">
-              <p aria-live="polite">
-                Approving{' '}
-                <strong>
-                  read access
-                  {selectedWrites
-                    ? ` + ${selectedWrites} write permission${selectedWrites === 1 ? '' : 's'}`
-                    : ' only'}
-                </strong>
-                .
-              </p>
-              <div className="mcp-access-actions">
-                {pending ? (
-                  <span className="mcp-access-decline" aria-disabled="true">
-                    Decline
-                  </span>
-                ) : (
-                  <a className="mcp-access-decline" href={denialUrl ?? '/mcp/dashboard'}>
-                    Decline
-                  </a>
-                )}
-                <Button type="button" onClick={authorize} disabled={pending} aria-busy={pending}>
-                  {pending ? 'Connecting…' : 'Approve access'}
-                  <span aria-hidden="true">↗</span>
-                </Button>
-              </div>
-              <small>You can revoke this connection later in your MCP dashboard.</small>
-            </div>
-          </section>
-        </div>
+            <small>You can revoke this connection later in your MCP dashboard.</small>
+          </div>
+        </section>
       </div>
     </ConsentFrame>
   );
 }
 
-function ConsentFrame({ children }: { children: ReactNode }) {
-  return (
-    <ThemeProvider syncDocumentRoot>
-      <main className="mcp-access-page">
-        <a className="mcp-access-skip" href="#mcp-access-content">
-          Skip to connection review
-        </a>
-        <header className="mcp-access-header">
-          <Link className="mcp-access-brand" href="/mcp/dashboard">
-            <FinappLogo size={42} decorative />
-            finapp<span>MCP</span>
-          </Link>
-          <Link className="mcp-access-back" href="/mcp/dashboard">
-            ← Connection dashboard
-          </Link>
-        </header>
-        <div id="mcp-access-content" tabIndex={-1}>
-          {children}
-        </div>
-        <footer className="mcp-access-footer">
-          Finapp MCP <span>Your permissions stay in your hands.</span>
-          <Link href="/privacy">Privacy notes ↗</Link>
-        </footer>
-      </main>
-    </ThemeProvider>
-  );
+function ConsentFrame({
+  aside,
+  asideLabel,
+  children,
+}:
+  | { aside: ReactNode; asideLabel: string; children: ReactNode }
+  | { aside?: undefined; asideLabel?: never; children: ReactNode }) {
+  const shared = {
+    skipLabel: 'Skip to connection review',
+    brand: (
+      <Link className="mcp-access-brand" href="/mcp/dashboard">
+        <FinappLogo size={42} decorative />
+        finapp<span>MCP</span>
+      </Link>
+    ),
+    headerAction: (
+      <Link className="mcp-access-back" href="/mcp/dashboard">
+        ← Connection dashboard
+      </Link>
+    ),
+    footer: (
+      <>
+        Finapp MCP <span>Your permissions stay in your hands.</span>
+        <Link href="/privacy">Privacy notes ↗</Link>
+      </>
+    ),
+  };
+
+  if (aside) {
+    return (
+      <AccessFrame {...shared} aside={aside} asideLabel={asideLabel}>
+        {children}
+      </AccessFrame>
+    );
+  }
+
+  return <AccessFrame {...shared}>{children}</AccessFrame>;
 }
