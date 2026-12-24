@@ -126,6 +126,11 @@ export { formatTransactionDate, resolveTransactionDateOptions } from './datetime
 export { deriveFormActivity } from './formActivity';
 export { transactionViews } from './transactionViews';
 export {
+  compareTransactionAmounts,
+  type TransactionComparison,
+  type TransactionComparisonPeriod,
+} from './transactionComparison';
+export {
   SETTLEMENT_NOTE_MAX,
   applyTransfers,
   balanceBarRatios,

@@ -129,7 +129,7 @@ export default function TransactionDetailRoute() {
               { transactionId: recordId },
               { recordId },
             )
-              .then(() => router.replace('/transactions' as never))
+              .then(() => router.replace('/(tabs)/activity'))
               .catch((cause: unknown) =>
                 setActionError(describeSyncError(cause, 'Could not delete transaction.')),
               )

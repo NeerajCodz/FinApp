@@ -178,7 +178,7 @@ export default function PersonalTransactionDetailPage() {
         { transactionId: id },
         { recordId: id },
       );
-      router.push('/transactions');
+      router.push('/activity');
     } catch (cause) {
       setActionError(describeSyncError(cause, 'Could not delete transaction.'));
     } finally {
@@ -264,7 +264,7 @@ export default function PersonalTransactionDetailPage() {
       deletePending={deletePending}
       actionError={actionError}
       onDelete={deleteTransaction}
-      onBack={() => router.push('/transactions')}
+      onBack={() => router.push('/activity')}
       onEdit={() => router.push(`/transaction/${encodeURIComponent(routeId)}/edit`)}
       onDuplicate={duplicate}
     />
