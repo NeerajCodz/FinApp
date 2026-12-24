@@ -4,9 +4,8 @@ import React from 'react';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from './BrowserSyncProvider';
 import {
-  isTransactionRangeCovered,
+  isRangeCovered,
   readLocal,
-  recordTransactionRangeCoverage,
   subscribeLocalData,
   type LocalEntity,
   type LocalRecord,
@@ -146,7 +145,7 @@ export function useWebTransactionRange(
         return;
       }
 
-      const alreadyCovered = await isTransactionRangeCovered(userId, startAt, endAt).catch(
+      const alreadyCovered = await isRangeCovered(userId, 'transactions', startAt, endAt).catch(
         () => false,
       );
       if (!active) return;
@@ -186,7 +185,6 @@ export function useWebTransactionRange(
 
       try {
         await fetchTransactionRange(startAt, endAt);
-        await recordTransactionRangeCoverage(userId, startAt, endAt).catch(() => undefined);
         if (active) {
           setState({
             scope,

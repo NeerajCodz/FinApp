@@ -10,10 +10,7 @@ import {
   ShellSkeleton,
   ThemeProvider,
 } from '@finapp/ui/web';
-import {
-  isTransactionRangeCovered,
-  recordTransactionRangeCoverage,
-} from '../../apps/web/lib/offline/repository';
+import { recordRangeCoverage } from '../../apps/web/lib/offline/repository';
 
 const { useBrowserSync } = vi.hoisted(() => ({
   useBrowserSync: vi.fn(),
@@ -186,8 +183,10 @@ describe('useWebTransactionRange', () => {
     harness.unmount();
   });
 
-  it('fetches older custom ranges when online, records coverage, and avoids refetching', async () => {
-    const fetchTransactionRange = vi.fn().mockResolvedValue(undefined);
+  it('fetches older custom ranges when online and reuses coverage saved by the sync provider', async () => {
+    const fetchTransactionRange = vi.fn((startAt: number, endAt: number) =>
+      recordRangeCoverage('user-range-1', 'transactions', startAt, endAt),
+    );
     useBrowserSync.mockReturnValue({
       userId: 'user-range-1',
       isConnected: true,
@@ -209,7 +208,6 @@ describe('useWebTransactionRange', () => {
     expect(loaded.covered).toBe(true);
     expect(loaded.refreshing).toBe(false);
     expect(loaded.offlineTruncated).toBe(false);
-    expect(await isTransactionRangeCovered('user-range-1', startAt, endAt)).toBe(true);
     harness.unmount();
 
     // A second mount for the same covered window must not refetch.
@@ -253,7 +251,7 @@ describe('useWebTransactionRange', () => {
   it('treats previously cached older ranges as covered even while offline', async () => {
     const startAt = now - 90 * DAY_MS;
     const endAt = now - 89 * DAY_MS;
-    await recordTransactionRangeCoverage('user-cached-offline', startAt, endAt);
+    await recordRangeCoverage('user-cached-offline', 'transactions', startAt, endAt);
     const fetchTransactionRange = vi.fn().mockResolvedValue(undefined);
     useBrowserSync.mockReturnValue({
       userId: 'user-cached-offline',
