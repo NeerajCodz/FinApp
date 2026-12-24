@@ -4,7 +4,6 @@ import React from 'react';
 import { api } from '@convex/_generated/api';
 import type { GroupSettlementRangeResult, GroupTransactionRangeResult } from '@convex/sync/types';
 import { useConvex, useConvexAuth, useConvexConnectionState, useQuery } from 'convex/react';
-import type { ConvexReactClient } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import type {
   LocalConflict,
@@ -13,10 +12,10 @@ import type {
   LocalSyncStatus,
   LocalSyncWindow,
   OutboxEntry,
-  SyncReceipt,
 } from './repository';
 import {
   applyCloudChanges,
+  clearRangeCoverage,
   discardFailedEntry,
   getMappedCloudId,
   getLocalRecord,
@@ -24,6 +23,8 @@ import {
   getSyncState,
   getSyncWindow,
   hasPendingSyncWindowBackfill,
+  isGroupRangeCovered,
+  isRangeCovered,
   markAccountSnapshotRefreshed,
   needsAccountSnapshotRefresh,
   markSyncWindowBackfillCompleted,
@@ -43,6 +44,7 @@ import {
   upsertCloudPage,
   upsertCloudPages,
   recordGroupRangeCoverage,
+  recordRangeCoverage,
 } from './repository';
 import { syncOutbox } from './sync';
 import { pullStart, revisionCursor } from '@finapp/ui/finance/sync-cursor';
@@ -53,6 +55,10 @@ import {
   runWithConcurrency,
 } from '@finapp/ui/finance/sync-concurrency';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import {
+  createConflictRecordResolver,
+  createOutboxEntryRunner,
+} from '@finapp/ui/finance/sync-dispatcher';
 import { createSyncStatusRefreshCoalescer } from '@finapp/ui/finance/sync-refresh-coalescer';
 import { legacyBudgetReceipt } from './legacyBudgetReceipt';
 import {
@@ -115,6 +121,10 @@ function syncWindowRange(days: LocalSyncWindow, now = Date.now()) {
   };
 }
 
+export type RangeFetchOptions = {
+  force?: boolean;
+};
+
 type BrowserSyncContextValue = {
   userId: string | null;
   identityReady: boolean;
@@ -132,8 +142,17 @@ type BrowserSyncContextValue = {
   resolveConflict: (conflictId: string, winner: 'local' | 'cloud') => Promise<void>;
   stopSyncBeforeSignOut: () => Promise<void>;
   resumeSyncAfterSignOutFailure: () => void;
-  fetchTransactionRange: (startAt: number, endAt: number) => Promise<void>;
-  fetchGroupRange: (groupId: string, startAt: number, endAt: number) => Promise<void>;
+  fetchTransactionRange: (
+    startAt: number,
+    endAt: number,
+    options?: RangeFetchOptions,
+  ) => Promise<void>;
+  fetchGroupRange: (
+    groupId: string,
+    startAt: number,
+    endAt: number,
+    options?: RangeFetchOptions,
+  ) => Promise<void>;
   read: <T extends LocalRecord = LocalRecord>(entityType: LocalEntity) => Promise<T[]>;
   /** Edits a group expense: direct when online, otherwise optimistic and queued. */
   updateGroupExpense: (request: GroupExpenseUpdateRequest) => Promise<GroupWriteResult>;
@@ -199,288 +218,6 @@ async function persistTransactionPage(
   ]);
 }
 
-async function sendMutation(
-  convex: ConvexReactClient,
-  userId: string,
-  entry: OutboxEntry,
-): Promise<void> {
-  const payload = entry.payload;
-  const mapId = async (entity: LocalEntity, id: unknown): Promise<string> => {
-    const value = String(id ?? '');
-    return (await getMappedCloudId(userId, entity, value)) ?? value;
-  };
-  switch (entry.operation) {
-    case 'account.create':
-      await convex.mutation(api.accounts.mutations.create, payload as never);
-      return;
-    case 'account.rename':
-      await convex.mutation(api.accounts.mutations.rename, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'account.updateDetails':
-      await convex.mutation(api.accounts.mutations.updateDetails, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'account.setIcon':
-      await convex.mutation(api.accounts.mutations.setIcon, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'account.setColor':
-      await convex.mutation(api.accounts.mutations.setColor, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'account.archive':
-      await convex.mutation(api.accounts.mutations.archive, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'category.create':
-      await convex.mutation(api.categories.mutations.create, {
-        ...payload,
-        ...(typeof payload.parentId === 'string'
-          ? { parentId: await mapId('category', payload.parentId) }
-          : {}),
-      } as never);
-      return;
-    case 'category.rename':
-      await convex.mutation(api.categories.mutations.rename, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-      return;
-    case 'category.setIcon':
-      await convex.mutation(api.categories.mutations.setIcon, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-      return;
-    case 'category.setPreferences':
-      await convex.mutation(api.categories.mutations.setPreferences, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-      return;
-    case 'category.setLimit':
-      await convex.mutation(api.categories.mutations.setLimit, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-      return;
-    case 'category.archive':
-      await convex.mutation(api.categories.mutations.archive, {
-        ...payload,
-        categoryId: await mapId('category', payload.categoryId),
-      } as never);
-      return;
-    // Budgets became category limits: budget changes queued by an older version are dropped.
-    case 'budget.create':
-    case 'budget.update':
-    case 'budget.archive':
-      return;
-    case 'transaction.create': {
-      const categoryId = typeof payload.categoryId === 'string' ? payload.categoryId : null;
-      const transferAccountId =
-        typeof payload.transferAccountId === 'string' ? payload.transferAccountId : null;
-      await convex.mutation(api.transactions.mutations.create, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-        ...(categoryId ? { categoryId: await mapId('category', categoryId) } : {}),
-        ...(transferAccountId
-          ? { transferAccountId: await mapId('account', transferAccountId) }
-          : {}),
-      } as never);
-      return;
-    }
-    case 'transaction.update': {
-      const categoryId = typeof payload.categoryId === 'string' ? payload.categoryId : null;
-      const transferAccountId =
-        typeof payload.transferAccountId === 'string' ? payload.transferAccountId : null;
-      await convex.mutation(api.transactions.mutations.update, {
-        ...payload,
-        transactionId: await mapId('transaction', payload.transactionId),
-        accountId: await mapId('account', payload.accountId),
-        ...(categoryId ? { categoryId: await mapId('category', categoryId) } : {}),
-        ...(transferAccountId
-          ? { transferAccountId: await mapId('account', transferAccountId) }
-          : {}),
-      } as never);
-      return;
-    }
-    case 'transaction.delete':
-      await convex.mutation(api.transactions.mutations.softDelete, {
-        ...payload,
-        transactionId: await mapId('transaction', String(payload.transactionId)),
-      } as never);
-      return;
-    case 'group.create':
-      await convex.mutation(api.groups.mutations.create, payload as never);
-      return;
-    case 'group.update':
-      await convex.mutation(api.groups.mutations.updateSettings, {
-        ...payload,
-        groupId: await mapId('group', payload.groupId),
-      } as never);
-      return;
-    case 'group.setMemberRole':
-      await convex.mutation(api.groups.mutations.setMemberRole, {
-        ...payload,
-        groupId: await mapId('group', payload.groupId),
-      } as never);
-      return;
-    case 'group.addExpense': {
-      const { accountId: rawAccountId, ...rest } = payload;
-      await convex.mutation(api.groups.mutations.addExpense, {
-        ...rest,
-        groupId: await mapId('group', payload.groupId),
-        ...(typeof rawAccountId === 'string' && rawAccountId
-          ? { accountId: await mapId('account', rawAccountId) }
-          : {}),
-        ...(typeof payload.categoryId === 'string'
-          ? { categoryId: await mapId('category', payload.categoryId) }
-          : {}),
-      } as never);
-      return;
-    }
-    case 'settlement.create':
-      await convex.mutation(api.settlements.mutations.create, {
-        ...payload,
-        groupId: await mapId('group', payload.groupId),
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'group.updateExpense': {
-      const { accountId: rawAccountId, ...rest } = payload;
-      await convex.mutation(api.groups.mutations.updateExpense, {
-        ...rest,
-        transactionId: await mapId('transaction', payload.transactionId),
-        ...(typeof rawAccountId === 'string' && rawAccountId
-          ? { accountId: await mapId('account', rawAccountId) }
-          : {}),
-        ...(typeof payload.categoryId === 'string'
-          ? { categoryId: await mapId('category', payload.categoryId) }
-          : {}),
-      } as never);
-      return;
-    }
-    case 'group.deleteExpense':
-      await convex.mutation(api.groups.mutations.deleteExpense, {
-        ...payload,
-        transactionId: await mapId('transaction', payload.transactionId),
-      } as never);
-      return;
-    case 'settlement.remove':
-      await convex.mutation(api.settlements.mutations.remove, {
-        ...payload,
-        settlementId: await mapId('settlement', payload.settlementId),
-      } as never);
-      return;
-    case 'goal.create':
-      await convex.mutation(api.goals.mutations.create, {
-        ...payload,
-        ...(typeof payload.accountId === 'string'
-          ? { accountId: await mapId('account', payload.accountId) }
-          : {}),
-      } as never);
-      return;
-    case 'goal.contribute':
-      await convex.mutation(api.goals.mutations.contribute, {
-        ...payload,
-        goalId: await mapId('goal', payload.goalId),
-      } as never);
-      return;
-    case 'goal.setIcon':
-      await convex.mutation(api.goals.mutations.setIcon, {
-        ...payload,
-        goalId: await mapId('goal', payload.goalId),
-      } as never);
-      return;
-    case 'goal.update':
-      await convex.mutation(api.goals.mutations.update, {
-        ...payload,
-        goalId: await mapId('goal', payload.goalId),
-        ...(typeof payload.accountId === 'string'
-          ? { accountId: await mapId('account', payload.accountId) }
-          : {}),
-      } as never);
-      return;
-    case 'goal.archive':
-      await convex.mutation(api.goals.mutations.archive, {
-        ...payload,
-        goalId: await mapId('goal', payload.goalId),
-      } as never);
-      return;
-    case 'recurring.create':
-      await convex.mutation(api.recurring.mutations.create, {
-        ...payload,
-        accountId: await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'recurring.setEnabled':
-      await convex.mutation(api.recurring.mutations.setEnabled, {
-        ...payload,
-        ruleId: await mapId('recurringRule', payload.ruleId),
-      } as never);
-      return;
-    case 'recurring.delete':
-      await convex.mutation(api.recurring.mutations.remove, {
-        ...payload,
-        ruleId: await mapId('recurringRule', payload.ruleId),
-      } as never);
-      return;
-    case 'notification.preferences':
-      await convex.mutation(api.notifications.mutations.setPreferences, payload as never);
-      return;
-    case 'notification.markRead':
-      await convex.mutation(api.notifications.mutations.markRead, {
-        ...payload,
-        notificationId: await mapId('notification', payload.notificationId),
-      } as never);
-      return;
-    case 'notification.markAllRead':
-      await convex.mutation(api.notifications.mutations.markAllRead, payload as never);
-      return;
-    case 'notification.markUnread':
-      await convex.mutation(api.notifications.mutations.markUnread, {
-        ...payload,
-        notificationId: await mapId('notification', payload.notificationId),
-      } as never);
-      return;
-    case 'notification.remove':
-      await convex.mutation(api.notifications.mutations.remove, {
-        ...payload,
-        notificationId: await mapId('notification', payload.notificationId),
-      } as never);
-      return;
-    case 'user.update':
-      await convex.mutation(api.users.mutations.update, payload as never);
-      return;
-    case 'user.defaultAccount':
-      await convex.mutation(api.users.mutations.setDefaultAccount, {
-        ...payload,
-        accountId: payload.accountId === null ? null : await mapId('account', payload.accountId),
-      } as never);
-      return;
-    case 'user.defaultCategory':
-      await convex.mutation(api.users.mutations.setDefaultCategory, {
-        ...payload,
-        categoryId:
-          payload.categoryId === null ? null : await mapId('category', payload.categoryId),
-      } as never);
-      return;
-    default:
-      throw new Error(`UNSUPPORTED_SYNC_OPERATION:${entry.operation}`);
-  }
-}
-
 export function BrowserSyncProvider({ children }: { children: React.ReactNode }) {
   const convex = useConvex();
   const auth = useConvexAuth();
@@ -501,6 +238,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   const signingOut = React.useRef(false);
   const activeSync = React.useRef<Promise<void> | null>(null);
   const syncWindowChangeDuringFlush = React.useRef(false);
+  const lastPullFailed = React.useRef(false);
   const rangeFetches = React.useRef(new Map<string, Promise<void>>());
   const isConnected = online && connection.isWebSocketConnected;
   const authenticatedUserId = typeof currentProfile?._id === 'string' ? currentProfile._id : null;
@@ -519,8 +257,14 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   );
   const remoteRevision = reactiveChanges?.latestRevision.toString();
   const scopedStatus = statusUserId === userId ? status : emptyStatus;
-  const scopedFailedEntries = statusUserId === userId ? failedEntries : [];
-  const scopedConflicts = statusUserId === userId ? conflicts : [];
+  const scopedFailedEntries = React.useMemo(
+    () => (statusUserId === userId ? failedEntries : []),
+    [failedEntries, statusUserId, userId],
+  );
+  const scopedConflicts = React.useMemo(
+    () => (statusUserId === userId ? conflicts : []),
+    [conflicts, statusUserId, userId],
+  );
 
   React.useEffect(() => {
     setOnline(navigator.onLine);
@@ -606,53 +350,83 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       if (start.kind === 'legacy') throw new Error('SYNC_SNAPSHOT_REQUIRED');
       let afterRevision = start.afterRevision;
       let accountSnapshotsStale = false;
-      while (true) {
-        // Resume by revision: a finished page's continueCursor never sees later changes.
-        const page: ChangesPage = await convex.query(api.sync.queries.changes, {
-          afterRevision,
-          paginationOpts: { numItems: 100, cursor: null },
-        });
-        accountSnapshotsStale ||= page.page.some((change) => change.entityType === 'transactions');
-        const changes = page.page.map((change) => {
-          const entityType = cloudEntity[change.entityType];
-          if (!entityType) throw new Error(`UNSUPPORTED_SYNC_ENTITY:${change.entityType}`);
-          return {
-            entityType,
-            documentId: String(change.documentId),
-            revision: change.revision.toString(),
-            updatedAt: change.updatedAt,
-            deletedAt: change.deletedAt,
-            document: change.document as LocalRecord | undefined,
-          };
-        });
-        const pulledThrough = page.page[page.page.length - 1]?.revision ?? afterRevision;
-        await applyCloudChanges(targetUserId, changes, revisionCursor(pulledThrough));
-        if (page.isDone) break;
-        if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
-        afterRevision = pulledThrough;
+      try {
+        while (true) {
+          // Resume by revision: a finished page's continueCursor never sees later changes.
+          const page: ChangesPage = await convex.query(api.sync.queries.changes, {
+            afterRevision,
+            paginationOpts: { numItems: 100, cursor: null },
+          });
+          accountSnapshotsStale ||= page.page.some(
+            (change) => change.entityType === 'transactions',
+          );
+          const changes = page.page.map((change) => {
+            const entityType = cloudEntity[change.entityType];
+            if (!entityType) throw new Error(`UNSUPPORTED_SYNC_ENTITY:${change.entityType}`);
+            return {
+              entityType,
+              documentId: String(change.documentId),
+              revision: change.revision.toString(),
+              updatedAt: change.updatedAt,
+              deletedAt: change.deletedAt,
+              document: change.document as LocalRecord | undefined,
+            };
+          });
+          const pulledThrough = page.page[page.page.length - 1]?.revision ?? afterRevision;
+          const pulledRevision = page.isDone
+            ? page.latestRevision > pulledThrough
+              ? page.latestRevision
+              : pulledThrough
+            : undefined;
+          await applyCloudChanges(targetUserId, changes, revisionCursor(pulledThrough), {
+            pullCompleted: page.isDone,
+            pulledRevision,
+          });
+          if (page.isDone) break;
+          if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
+          afterRevision = pulledThrough;
+        }
+        if (accountSnapshotsStale) await readAccountSnapshot(targetUserId);
+        lastPullFailed.current = false;
+      } catch (error) {
+        lastPullFailed.current = true;
+        throw error;
       }
-      if (accountSnapshotsStale) await readAccountSnapshot(targetUserId);
     },
     [convex, readAccountSnapshot],
   );
 
   const fetchTransactionRange = React.useCallback(
-    (startAt: number, endAt: number): Promise<void> => {
-      if (signingOut.current || !userId || !validatedOnline)
+    (startAt: number, endAt: number, options?: RangeFetchOptions): Promise<void> => {
+      if (signingOut.current || !userId)
         return Promise.reject(new Error('ONLINE_RANGE_SYNC_REQUIRED'));
       if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt >= endAt)
         return Promise.reject(new Error('INVALID_DATE_RANGE'));
-      const key = `${userId}:${startAt}:${endAt}`;
+      const force = Boolean(options?.force);
+      const key = `${userId}:${startAt}:${endAt}${force ? ':force' : ''}`;
       const existing = rangeFetches.current.get(key);
       if (existing) return existing;
 
       const request = (async () => {
+        const startedAt = Date.now();
+        const coverageOptions = {
+          allowLiveTail: validatedOnline && !lastPullFailed.current,
+          expectedRevision: remoteRevision,
+        };
+        if (
+          !force &&
+          (await isRangeCovered(userId, 'transactions', startAt, endAt, coverageOptions))
+        )
+          return;
+        if (!validatedOnline) throw new Error('ONLINE_RANGE_SYNC_REQUIRED');
+        const isLiveTail = endAt >= startedAt;
+        const queryEndAt = isLiveTail ? Math.max(endAt, Number.MAX_SAFE_INTEGER) : endAt;
         let cursor: string | null = null;
         while (true) {
           if (signingOut.current) throw new Error(SYNC_ABORTED_ERROR);
           const page: TransactionRangePage = await convex.query(api.sync.queries.transactionRange, {
             startAt,
-            endAt,
+            endAt: queryEndAt,
             paginationOpts: { numItems: 100, cursor },
           });
           await persistTransactionPage(userId, page);
@@ -661,6 +435,10 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
             throw new Error('INVALID_SYNC_CURSOR');
           cursor = page.continueCursor;
         }
+        await recordRangeCoverage(userId, 'transactions', startAt, queryEndAt, {
+          liveTail: isLiveTail ? true : undefined,
+          verifiedAt: startedAt,
+        });
       })();
       rangeFetches.current.set(key, request);
       const removeRequest = () => {
@@ -669,25 +447,45 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       void request.then(removeRequest, removeRequest);
       return request;
     },
-    [convex, userId, validatedOnline],
+    [convex, remoteRevision, userId, validatedOnline],
   );
   const fetchGroupRange = React.useCallback(
-    (groupId: string, startAt: number, endAt: number): Promise<void> => {
-      if (signingOut.current || !userId || !validatedOnline)
+    (
+      groupId: string,
+      startAt: number,
+      endAt: number,
+      options?: RangeFetchOptions,
+    ): Promise<void> => {
+      if (signingOut.current || !userId)
         return Promise.reject(new Error('ONLINE_RANGE_SYNC_REQUIRED'));
       if (!groupId || !Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt >= endAt)
         return Promise.reject(new Error('INVALID_DATE_RANGE'));
-      const key = `group:${userId}:${groupId}:${startAt}:${endAt}`;
+      const force = Boolean(options?.force);
+      const key = `group:${userId}:${groupId}:${startAt}:${endAt}${force ? ':force' : ''}`;
       const existing = rangeFetches.current.get(key);
       if (existing) return existing;
 
       const request = (async () => {
+        const startedAt = Date.now();
         const mappedGroupId = await getMappedCloudId(userId, 'group', groupId);
         const localGroup = await getLocalRecord(userId, 'group', groupId);
         const cloudGroupId =
           mappedGroupId ??
           (typeof localGroup?.cloudId === 'string' ? localGroup.cloudId : localGroup?._id) ??
           groupId;
+        const coverageOptions = {
+          allowLiveTail: validatedOnline && !lastPullFailed.current,
+          expectedRevision: remoteRevision,
+        };
+        if (!force) {
+          if (await isGroupRangeCovered(userId, groupId, startAt, endAt, coverageOptions)) return;
+          if (
+            cloudGroupId !== groupId &&
+            (await isGroupRangeCovered(userId, cloudGroupId, startAt, endAt, coverageOptions))
+          )
+            return;
+        }
+        if (!validatedOnline) throw new Error('ONLINE_RANGE_SYNC_REQUIRED');
         if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cloudGroupId))
           throw new Error('SYNC_PARENT_PENDING');
         const persistTransactionPage = async (page: GroupTransactionRangeResult) => {
@@ -709,6 +507,8 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           ]);
         };
 
+        const isLiveTail = endAt >= startedAt;
+        const queryEndAt = isLiveTail ? Math.max(endAt, Number.MAX_SAFE_INTEGER) : endAt;
         const fetchTransactions = async () => {
           let cursor: string | null = null;
           while (true) {
@@ -718,7 +518,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
               {
                 groupId: cloudGroupId as never,
                 startAt,
-                endAt,
+                endAt: queryEndAt,
                 paginationOpts: { numItems: 100, cursor },
               },
             );
@@ -738,7 +538,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
               {
                 groupId: cloudGroupId as never,
                 startAt,
-                endAt,
+                endAt: queryEndAt,
                 paginationOpts: { numItems: 100, cursor },
               },
             );
@@ -756,7 +556,10 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         );
         await Promise.all(
           [groupId, ...(cloudGroupId === groupId ? [] : [cloudGroupId])].map((coveredGroupId) =>
-            recordGroupRangeCoverage(userId, coveredGroupId, startAt, endAt),
+            recordGroupRangeCoverage(userId, coveredGroupId, startAt, queryEndAt, {
+              liveTail: isLiveTail ? true : undefined,
+              verifiedAt: startedAt,
+            }),
           ),
         );
       })();
@@ -767,7 +570,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       void request.then(removeRequest, removeRequest);
       return request;
     },
-    [convex, userId, validatedOnline],
+    [convex, remoteRevision, userId, validatedOnline],
   );
 
   const fetchGroupHistoryRange = React.useCallback(
@@ -777,6 +580,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       endAt: number,
       concurrency: number = groupSyncConcurrency(DEFAULT_SYNC_CONCURRENCY),
       shouldStop?: () => boolean,
+      options?: RangeFetchOptions,
     ) => {
       const groups = await readLocal<LocalRecord>(targetUserId, 'group');
       const tasks: (() => Promise<void>)[] = [];
@@ -784,7 +588,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         const groupId = String(group.id ?? group._id ?? group.cloudId ?? '');
         const cloudId = String(group.cloudId ?? group._id ?? '');
         if (groupId && cloudId) {
-          tasks.push(() => fetchGroupRange(groupId, startAt, endAt));
+          tasks.push(() =>
+            fetchGroupRange(groupId, startAt, Math.max(endAt, Date.now() + 1), options),
+          );
         }
       }
       await runWithConcurrency(
@@ -797,8 +603,9 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   );
   /** Reads the profile, every bootstrap section and the sync window's transactions. */
   const readSnapshot = React.useCallback(
-    async (targetUserId: string, syncWindow: LocalSyncWindow) => {
-      const { startAt, endAt } = syncWindowRange(syncWindow);
+    async (targetUserId: string, syncWindow: LocalSyncWindow, options?: RangeFetchOptions) => {
+      const startedAt = Date.now();
+      const { startAt, endAt } = syncWindowRange(syncWindow, startedAt);
       const tasks: (() => Promise<void>)[] = [
         async () => {
           if (signingOut.current) throw new Error(SYNC_ABORTED_ERROR);
@@ -868,7 +675,11 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         }),
       ];
       await runWithConcurrency(tasks, DEFAULT_SYNC_CONCURRENCY, () => signingOut.current);
-      await fetchGroupHistoryRange(targetUserId, startAt, endAt);
+      await recordRangeCoverage(targetUserId, 'transactions', startAt, endAt, {
+        liveTail: true,
+        verifiedAt: startedAt,
+      });
+      await fetchGroupHistoryRange(targetUserId, startAt, endAt, undefined, undefined, options);
     },
     [convex, fetchGroupHistoryRange],
   );
@@ -892,33 +703,44 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       const head: ChangesPage = await convex.query(api.sync.queries.changes, {
         paginationOpts: { numItems: 1, cursor: null },
       });
+      await clearRangeCoverage(targetUserId);
       const syncWindow = await getSyncWindow(targetUserId);
-      await readSnapshot(targetUserId, syncWindow);
+      await readSnapshot(targetUserId, syncWindow, { force: true });
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
-      await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
+      await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision), {
+        pullCompleted: false,
+      });
     },
     [convex, readSnapshot],
   );
 
-  const runOutboxEntry = React.useCallback(
-    async (targetUserId: string, entry: OutboxEntry): Promise<SyncReceipt> => {
-      if (entry.operation.startsWith('budget.')) {
-        // Budgets became category limits: an older version's queued budget change is dropped.
-        return legacyBudgetReceipt(targetUserId, entry.recordId ?? '');
-      }
-      await sendMutation(convex, targetUserId, entry);
-      const receipt = await convex.query(api.sync.queries.mutationReceipt, {
-        clientMutationId: entry.clientMutationId,
-      });
-      if (!receipt?.serverId || !receipt.revision || receipt.updatedAt === null)
-        throw new Error('SYNC_RECEIPT_REQUIRED');
-      return {
-        serverId: String(receipt.serverId),
-        revision: String(receipt.revision),
-        updatedAt: receipt.updatedAt,
-      };
-    },
+  const runOutboxEntry = React.useMemo(
+    () =>
+      createOutboxEntryRunner<OutboxEntry, LocalEntity>({
+        decodePayload: (payload) => payload,
+        getMappedCloudId,
+        mutate: (mutation, args) => convex.mutation(mutation as never, args as never),
+        queryReceipt: (clientMutationId) =>
+          convex.query(api.sync.queries.mutationReceipt, { clientMutationId }),
+        beforeMutation: async (targetUserId, entry) => {
+          if (entry.operation.startsWith('budget.')) {
+            // Budgets became category limits: an older version's queued budget change is dropped.
+            return legacyBudgetReceipt(targetUserId, entry.recordId ?? '');
+          }
+          return null;
+        },
+      }),
     [convex],
+  );
+
+  const resolveConflictRecord = React.useMemo(
+    () =>
+      createConflictRecordResolver<OutboxEntry, LocalRecord, LocalEntity>({
+        pullChanges,
+        readConflicts,
+        getLocalRecord,
+      }),
+    [pullChanges],
   );
 
   const flush = React.useCallback(async () => {
@@ -963,21 +785,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         }
         await pullChanges(userId);
         await syncOutbox(userId, (entry) => runOutboxEntry(userId, entry), {
-          resolveConflictRecord: async (entry) => {
-            if (!entry.entityType || !entry.recordId) return null;
-            try {
-              await pullChanges(userId);
-            } catch {
-              /* Fall back to local snapshot if pulling latest cloud record fails. */
-            }
-            const openConflicts = await readConflicts(userId);
-            const matched = openConflicts.find(
-              (conflict) =>
-                conflict.entityType === entry.entityType && conflict.recordId === entry.recordId,
-            );
-            if (matched) return matched.cloudRecord;
-            return getLocalRecord(userId, entry.entityType, entry.recordId);
-          },
+          resolveConflictRecord: (entry) => resolveConflictRecord(userId, entry),
         });
         await pullChanges(userId);
         await pruneSyncedOutbox(userId);
@@ -1008,6 +816,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
     pullChanges,
     readAccountSnapshot,
     resnapshotLegacyCursor,
+    resolveConflictRecord,
     runOutboxEntry,
     userId,
     validatedOnline,

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ThemeProvider } from '@finapp/ui/web';
+import { SkipLink, ThemeProvider } from '@finapp/ui/web';
 import { FinappLogo } from '@finapp/ui/finance';
 
 export function AuthFrame({
@@ -20,7 +20,8 @@ export function AuthFrame({
 }) {
   return (
     <ThemeProvider forcedMode="dark">
-      <main className="auth-layout">
+      <div className="auth-layout">
+        <SkipLink href="#main" />
         <header className="auth-header">
           <Link href="/welcome" className="auth-home-link">
             <span aria-hidden="true">←</span> Back to welcome
@@ -48,7 +49,7 @@ export function AuthFrame({
               PRIVATE BY DEFAULT <i aria-hidden="true" /> ALWAYS YOURS
             </span>
           </aside>
-          <section className="auth-content" aria-labelledby="auth-title">
+          <main id="main" tabIndex={-1} className="auth-content" aria-labelledby="auth-title">
             <div className="auth-card">
               <span className="auth-eyebrow">{eyebrow}</span>
               <h1 id="auth-title">{title}</h1>
@@ -56,12 +57,12 @@ export function AuthFrame({
               <div className="auth-form">{children}</div>
               <div className="auth-footer">{footer}</div>
             </div>
-          </section>
+          </main>
         </div>
         <footer className="auth-legal">
           Your account stays yours. <Link href="/privacy">Read our privacy notes</Link>
         </footer>
-      </main>
+      </div>
     </ThemeProvider>
   );
 }

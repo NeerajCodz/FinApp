@@ -35,7 +35,10 @@
     "typecheck:admin": "bun run --cwd apps/admin typecheck",
     "typecheck:widgets": "bun run --cwd packages/widgets typecheck",
     "typecheck:ui": "bun run --cwd apps/ui typecheck",
-    "typecheck": "bun run typecheck:mobile && bun run typecheck:web && bun run typecheck:admin && bun run typecheck:widgets && bun run typecheck:mcp && bun run typecheck:ui && bun run typecheck:docs",
+    "typecheck:packages-ui": "bun run --cwd packages/ui typecheck",
+    "typecheck:tests": "bunx tsc -p tsconfig.tests.json --noEmit && bunx tsc -p tsconfig.tests.web.json --noEmit",
+    "typecheck:scripts": "bunx tsc -p tsconfig.scripts.json --noEmit",
+    "typecheck": "bun run typecheck:mobile && bun run typecheck:web && bun run typecheck:admin && bun run typecheck:docs && bun run typecheck:ui && bun run typecheck:packages-ui && bun run typecheck:widgets && bun run typecheck:mcp && bun run typecheck:tests && bun run typecheck:scripts",
     "test": "bun run --cwd apps/mobile test && bun run test:web && bun run test:ui",
     "test:convex": "bun run --cwd apps/mobile test -- ../../tests/convex",
     "test:web": "bun run --cwd apps/web test",
@@ -47,6 +50,7 @@
     "validate": "bun run version:check && bun run workflows:check-timeouts && bun run typecheck && bun run test && bun run lint && bun run format:check && bun run expo:doctor",
     "generate:avatars": "bun scripts/generate-avatar-variants.ts",
     "cleanup:avatar-storage": "bun scripts/cleanup-avatar-storage.ts",
+    "convex:backfill-account-balances": "node scripts/backfill-account-balances.mjs",
     "version:show": "node scripts/version.mjs show",
     "version:sync": "node scripts/version.mjs sync",
     "version:check": "node scripts/version.mjs check",
@@ -58,7 +62,7 @@
     "typecheck:mcp": "bun run --cwd packages/mcp typecheck",
     "typecheck:docs": "bun run --cwd apps/docs typecheck",
     "build": "bun run build:web && bun run build:admin",
-    "prepare": "node scripts/prepare-hooks.mjs"
+    "prepare": "bun scripts/prepare-hooks.mjs"
   },
   "devDependencies": {
     "@ai-sdk/mcp": "2.0.113",

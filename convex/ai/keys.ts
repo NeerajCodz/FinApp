@@ -44,7 +44,7 @@ function hasValidBaseUrl(provider: AiProviderId, baseUrl: string | undefined): b
  * Node.js SSRF-safe egress action (`internal.ai.egress.validatedRequest`).
  */
 function createValidatedFetch(ctx: ActionCtx, timeoutMs?: number): typeof fetch {
-  return async (input, init) => {
+  const safeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method?.toUpperCase() ?? 'GET') === 'POST' ? 'POST' : 'GET';
@@ -65,13 +65,21 @@ function createValidatedFetch(ctx: ActionCtx, timeoutMs?: number): typeof fetch 
     });
     if (!result.ok) {
       if (result.reason === 'INVALID_BASE_URL') throw new Error('INVALID_BASE_URL');
+      if (result.reason === 'TIMEOUT') {
+        const error = new Error(result.detail ?? 'TIMEOUT');
+        error.name = 'TimeoutError';
+        throw error;
+      }
       throw new Error(result.detail ?? result.reason);
     }
-    return new Response(result.status === 204 || result.status === 304 ? null : result.body, {
+    const emptyBodyStatus = result.status === 204 || result.status === 205 || result.status === 304;
+    return new Response(emptyBodyStatus ? null : result.body, {
       status: result.status,
       headers: result.headers,
     });
-  };
+  }) as typeof fetch & { managesTimeouts?: boolean };
+  safeFetch.managesTimeouts = true;
+  return safeFetch;
 }
 
 /** Your keys, newest first, without the secret. */
@@ -215,31 +223,6 @@ export const setActive = mutation({
       const active = row._id === keyId;
       if (row.active !== active) await ctx.db.patch(row._id, { active });
     }
-    return null;
-  },
-});
-
-export const update = mutation({
-  args: {
-    keyId: v.id('aiProviderKeys'),
-    label: v.optional(v.string()),
-    model: v.optional(v.string()),
-  },
-  handler: async (ctx, { keyId, label, model }) => {
-    const user = await requireUser(ctx);
-    if (!user) throw new Error('AUTH_REQUIRED');
-    const row = await ctx.db.get(keyId);
-    if (!row || row.userId !== user._id) throw new Error('KEY_NOT_FOUND');
-    const patch: { label?: string; model?: string } = {};
-    if (label !== undefined) {
-      if (!label.trim() || label.length > AI_KEY_LIMITS.label) throw new Error('INVALID_LABEL');
-      patch.label = label.trim();
-    }
-    if (model !== undefined) {
-      if (!model.trim() || model.length > AI_KEY_LIMITS.model) throw new Error('INVALID_MODEL');
-      patch.model = model.trim();
-    }
-    await ctx.db.patch(keyId, patch);
     return null;
   },
 });

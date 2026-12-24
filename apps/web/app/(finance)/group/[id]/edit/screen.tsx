@@ -7,7 +7,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { ArrowRight } from 'lucide-react';
-import { Empty, ListSkeleton } from '@finapp/ui/web';
+import { Empty, ListSkeleton, useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
@@ -64,6 +64,7 @@ function canSettleWith(
 
 export default function GroupSettingsPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { id: routeId } = useParams<{ id: string }>();
   const { userId, isConnected } = useBrowserSync();
   const {
@@ -234,25 +235,23 @@ export default function GroupSettingsPage() {
           role: 'owner',
         },
       ];
+  const hasRemoteGroup = Boolean(remoteGroup);
+  const nextIcon = hasRemoteGroup
+    ? (remoteGroup?.icon ?? 'phosphor:UsersThree')
+    : typeof group?.icon === 'string'
+      ? group.icon
+      : 'phosphor:UsersThree';
+  const nextColor = hasRemoteGroup
+    ? remoteGroup?.color
+    : typeof group?.color === 'string'
+      ? group.color
+      : undefined;
+  const nextRetention = remoteGroup?.messageRetentionMs ?? null;
   React.useEffect(() => {
-    setIconDraft(
-      remoteGroup
-        ? (remoteGroup.icon ?? 'phosphor:UsersThree')
-        : typeof group?.icon === 'string'
-          ? group.icon
-          : 'phosphor:UsersThree',
-    );
-    setColorDraft(
-      remoteGroup ? remoteGroup.color : typeof group?.color === 'string' ? group.color : undefined,
-    );
-    setRetentionDraft(remoteGroup?.messageRetentionMs ?? null);
-  }, [
-    group?.color,
-    group?.icon,
-    remoteGroup?.color,
-    remoteGroup?.icon,
-    remoteGroup?.messageRetentionMs,
-  ]);
+    setIconDraft(nextIcon);
+    setColorDraft(nextColor);
+    setRetentionDraft(nextRetention);
+  }, [nextIcon, nextColor, nextRetention]);
 
   async function saveName(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -296,7 +295,12 @@ export default function GroupSettingsPage() {
     const memberId = localId(member);
     if (!memberUserId || !memberId) return;
     const name = String(member.displayName ?? member.name ?? 'this member');
-    if (!window.confirm(`Make ${name} the owner? You will stay in the group as an admin.`)) return;
+    const confirmed = await confirm({
+      title: `Make ${name} the owner?`,
+      description: 'You will stay in the group as an admin.',
+      confirmLabel: 'Transfer ownership',
+    });
+    if (!confirmed) return;
     actionLock.current = true;
     setSaving(memberId);
     setError('');

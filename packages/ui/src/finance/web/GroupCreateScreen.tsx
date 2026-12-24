@@ -51,7 +51,7 @@ export type GroupCreateScreenProps = {
   error?: string;
   busy: boolean;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
-} & import('./GroupMetadataFields').GroupMetadataProps;
+};
 export function GroupCreateScreen(p: GroupCreateScreenProps) {
   const { tokens } = useTheme();
   return (

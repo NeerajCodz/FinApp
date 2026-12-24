@@ -122,13 +122,15 @@ export function ThemeCustomizer() {
   const [tab, setTab] = React.useState<ExportTab>('css');
   const [applied, setApplied] = React.useState(false);
 
+  const initialSiteConfigRef = React.useRef<CustomThemeConfig>({
+    mode: site.isDark ? 'dark' : 'light',
+    accent: isValidAccent(site.accent) ? site.accent : 'volt',
+    density: prefs.density,
+  });
+
   // Start from whatever the site currently shows.
   React.useEffect(() => {
-    setConfig({
-      mode: site.isDark ? 'dark' : 'light',
-      accent: isValidAccent(site.accent) ? site.accent : 'volt',
-      density: prefs.density,
-    });
+    setConfig(initialSiteConfigRef.current);
     // Only on mount: later edits stay local until "Apply to the whole site".
   }, []);
 

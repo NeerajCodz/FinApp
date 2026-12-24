@@ -6,6 +6,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { SupportTicketScreen } from '@finapp/ui/support';
+import { useDocumentTitle } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 
@@ -19,6 +20,7 @@ export default function SupportTicketPage() {
   const close = useMutation(api.support.tickets.closeMine);
   const markRead = useMutation(api.support.tickets.markRead);
   const unread = ticket?.unread === true;
+  useDocumentTitle(ticket ? `Ticket #${ticket.number}` : undefined, 'Finapp', '—');
 
   useEffect(() => {
     if (unread) void markRead({ ticketId }).catch(() => undefined);

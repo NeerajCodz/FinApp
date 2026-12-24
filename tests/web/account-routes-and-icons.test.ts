@@ -1,7 +1,13 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { AccountDetailView, AccountsIndexView, SuggestedTransfers } from '@finapp/ui/finance';
+import {
+  AccountDetailView,
+  AccountFormScreen,
+  AccountsIndexView,
+  SuggestedTransfers,
+  type AccountFormValue,
+} from '@finapp/ui/finance';
 import { ThemeProvider } from '@finapp/ui/web';
 import { matchesRouteId, routeIdFor } from '../../apps/web/app/(finance)/_personal';
 
@@ -122,5 +128,75 @@ describe('account icons', () => {
 
     expect(active).toContain('Edit details');
     expect(archived).not.toContain('Edit details');
+  });
+});
+
+describe('account form optional color', () => {
+  const baseValue: AccountFormValue = {
+    name: 'HDFC Bank',
+    type: 'bank',
+    customType: '',
+    currency: 'USD',
+    openingBalance: '2500.00',
+    isIncludedInTotal: true,
+  };
+
+  it('enables Create account and labels color as optional with default theme preview when unset', () => {
+    const markup = renderWithTheme(
+      React.createElement(AccountFormScreen, {
+        title: 'New account',
+        subtitle: 'Add an account to track your money.',
+        value: baseValue,
+        currencies: ['USD', 'EUR'],
+        onChange: () => {},
+        onSubmit: () => {},
+        onBack: () => {},
+        submitLabel: 'Create account',
+      }),
+    );
+
+    expect(markup).toContain('Color (optional) · Default theme');
+    expect(markup).toContain('color:var(--finapp-primary)');
+    expect(markup).toMatch(/<button[^>]*type="submit"[^>]*>Create account<\/button>/);
+    expect(markup).not.toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Create account<\/button>/,
+    );
+  });
+
+  it('enables Save changes in edit mode for accounts without a saved color and preserves custom color when set', () => {
+    const withoutColor = renderWithTheme(
+      React.createElement(AccountFormScreen, {
+        mode: 'edit',
+        title: 'HDFC Bank',
+        subtitle: 'Update your account details and settings.',
+        value: baseValue,
+        currencies: ['USD', 'EUR'],
+        onChange: () => {},
+        onSubmit: () => {},
+        onBack: () => {},
+        submitLabel: 'Save changes',
+      }),
+    );
+    const withColor = renderWithTheme(
+      React.createElement(AccountFormScreen, {
+        mode: 'edit',
+        title: 'HDFC Bank',
+        subtitle: 'Update your account details and settings.',
+        value: { ...baseValue, color: '#5B8CFF' },
+        currencies: ['USD', 'EUR'],
+        onChange: () => {},
+        onSubmit: () => {},
+        onBack: () => {},
+        submitLabel: 'Save changes',
+      }),
+    );
+
+    expect(withoutColor).toContain('Color (optional) · Default theme');
+    expect(withoutColor).not.toMatch(
+      /<button[^>]*type="submit"[^>]*disabled=""[^>]*>Save changes<\/button>/,
+    );
+    expect(withColor).toContain('Color (optional)');
+    expect(withColor).not.toContain('Default theme');
+    expect(withColor).toContain('#5B8CFF');
   });
 });

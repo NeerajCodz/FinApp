@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { HomeDashboardData } from './model';
 
 export type HomeAccountOption = { id: string; name: string; currency: string };
+export type HomeOtherCurrencyAccounts = { currency: string; count: number };
 
 export type HomeDashboardProps = {
   data: HomeDashboardData;
@@ -10,6 +11,9 @@ export type HomeDashboardProps = {
   search: string;
   dateLabel: string;
   currency: string;
+  currencies?: readonly string[];
+  onCurrencyChange?: (currency: string) => void;
+  otherCurrencyAccounts?: readonly HomeOtherCurrencyAccounts[];
   onSearchChange: (value: string) => void;
   onAccountChange: (id: string) => void;
   onChooseDate: () => void;

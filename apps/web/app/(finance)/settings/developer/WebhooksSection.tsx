@@ -4,35 +4,40 @@ import * as React from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { WEBHOOK_EVENT_TYPES } from '@convex/publicApi/webhookEvents';
-import { SettingsGroup, SettingsLink, SettingsSwitch } from '@finapp/ui/finance';
-import { FormMessage } from '@finapp/ui/web';
-import { errorText, ScopeChips, SecretReveal, when } from './shared';
+import {
+  formatDeveloperTimestamp,
+  formatWebhookDeliverySummary,
+  formatWebhookStatus,
+  SettingsGroup,
+  SettingsLink,
+  SettingsSwitch,
+  useDeveloperWebhooksController,
+} from '@finapp/ui/finance';
+import { FormMessage, useConfirm } from '@finapp/ui/web';
+import { ScopeChips, SecretReveal } from './shared';
 import styles from './developer.module.css';
 
 export function WebhooksSection({ live }: { live: boolean }) {
+  const confirm = useConfirm();
   const endpoints = useQuery(api.publicApi.webhooks.listMine, live ? {} : 'skip');
   const create = useMutation(api.publicApi.webhooks.create);
   const update = useMutation(api.publicApi.webhooks.update);
   const remove = useMutation(api.publicApi.webhooks.remove);
   const rotate = useMutation(api.publicApi.webhooks.rotateSecret);
   const sendTest = useMutation(api.publicApi.webhooks.sendTest);
-  const [creating, setCreating] = React.useState(false);
-  const [url, setUrl] = React.useState('');
-  const [events, setEvents] = React.useState<string[]>(['transaction.created']);
-  const [revealed, setRevealed] = React.useState<string | null>(null);
-  const [message, setMessage] = React.useState('');
 
-  async function submit(event: React.FormEvent) {
+  const controller = useDeveloperWebhooksController({
+    endpoints,
+    createEndpoint: create,
+    updateEndpoint: update,
+    removeEndpoint: remove,
+    rotateSecret: rotate,
+    sendTestEvent: sendTest,
+  });
+
+  async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    setMessage('');
-    try {
-      const endpoint = await create({ url, events });
-      setRevealed(endpoint.secret);
-      setCreating(false);
-      setUrl('');
-    } catch (cause) {
-      setMessage(errorText(cause, 'Could not add the endpoint'));
-    }
+    await controller.submit();
   }
 
   return (
@@ -41,18 +46,22 @@ export function WebhooksSection({ live }: { live: boolean }) {
       title="Webhooks"
       description="FinApp POSTs signed JSON events to your HTTPS endpoint. Failed deliveries are retried with backoff; endpoints are paused after repeated failures."
     >
-      {revealed ? (
-        <SecretReveal label="Signing secret" value={revealed} onDone={() => setRevealed(null)} />
+      {controller.revealed ? (
+        <SecretReveal
+          label="Signing secret"
+          value={controller.revealed}
+          onDone={controller.clearRevealed}
+        />
       ) : null}
-      {creating ? (
-        <form className={styles.form} onSubmit={submit}>
+      {controller.creating ? (
+        <form className={styles.form} onSubmit={onSubmit}>
           <label className={styles.field}>
             <span>Endpoint URL (public HTTPS)</span>
             <input
               type="url"
-              value={url}
+              value={controller.url}
               placeholder="https://example.com/finapp/webhooks"
-              onChange={(event) => setUrl(event.currentTarget.value)}
+              onChange={(event) => controller.setUrl(event.currentTarget.value)}
               required
             />
           </label>
@@ -64,13 +73,9 @@ export function WebhooksSection({ live }: { live: boolean }) {
                   <span className={styles.row}>
                     <input
                       type="checkbox"
-                      checked={events.includes(type)}
+                      checked={controller.events.includes(type)}
                       onChange={(event) =>
-                        setEvents((current) =>
-                          event.currentTarget.checked
-                            ? [...current, type]
-                            : current.filter((value) => value !== type),
-                        )
+                        controller.toggleEvent(type, event.currentTarget.checked)
                       }
                     />
                     <code>{type}</code>
@@ -80,10 +85,14 @@ export function WebhooksSection({ live }: { live: boolean }) {
             </div>
           </div>
           <div className={styles.row}>
-            <button type="submit" className={styles.primary} disabled={!events.length}>
+            <button type="submit" className={styles.primary} disabled={!controller.canSubmit}>
               Add endpoint
             </button>
-            <button type="button" className={styles.secondary} onClick={() => setCreating(false)}>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => controller.setCreating(false)}
+            >
               Cancel
             </button>
           </div>
@@ -95,7 +104,7 @@ export function WebhooksSection({ live }: { live: boolean }) {
               type="button"
               className={styles.primary}
               disabled={!live}
-              onClick={() => setCreating(true)}
+              onClick={() => controller.setCreating(true)}
             >
               Add endpoint
             </button>
@@ -103,116 +112,113 @@ export function WebhooksSection({ live }: { live: boolean }) {
         </div>
       )}
       <FormMessage variant="error" className={styles.message}>
-        {message}
+        {controller.message}
       </FormMessage>
       {endpoints === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage webhooks'} />
       ) : endpoints.length ? (
-        endpoints.map((endpoint) => (
-          <div key={endpoint.id} className={styles.item}>
-            <div className={styles.itemHead}>
-              <strong>{endpoint.url}</strong>
-              <span className={styles.status} data-tone={endpoint.enabled ? 'positive' : 'danger'}>
-                {endpoint.enabled
-                  ? 'Enabled'
-                  : endpoint.disabledReason === 'too_many_failures'
-                    ? 'Paused after failures'
-                    : endpoint.disabledReason === 'endpoint_gone'
-                      ? 'Paused (410 Gone)'
-                      : 'Disabled'}
-              </span>
-            </div>
-            <p className={styles.meta}>
-              Secret <code>{endpoint.secretPrefix}…</code>
-              {endpoint.appName ? ` · created by ${endpoint.appName}` : ''} · added{' '}
-              {when(endpoint.createdAt)}
-              {endpoint.consecutiveFailures
-                ? ` · ${endpoint.consecutiveFailures} failed deliveries in a row`
-                : ''}
-            </p>
-            <ScopeChips scopes={endpoint.events} />
-            <SettingsSwitch
-              title="Deliver events"
-              description="Turning it back on resets the failure count."
-              checked={endpoint.enabled}
-              onChange={(enabled) => void update({ endpointId: endpoint.id, enabled })}
-            />
-            <div className={styles.row}>
-              <button
-                type="button"
-                className={styles.ghost}
-                onClick={() => void sendTest({ endpointId: endpoint.id })}
-              >
-                Send test event
-              </button>
-              <button
-                type="button"
-                className={styles.ghost}
-                onClick={async () => {
-                  if (
-                    !window.confirm(
-                      'Rotate the signing secret? The old secret keeps working for 24 hours.',
+        endpoints.map((endpoint) => {
+          const status = formatWebhookStatus(endpoint);
+          return (
+            <div key={endpoint.id} className={styles.item}>
+              <div className={styles.itemHead}>
+                <strong>{endpoint.url}</strong>
+                <span className={styles.status} data-tone={status.tone}>
+                  {status.label}
+                </span>
+              </div>
+              <p className={styles.meta}>
+                Secret <code>{endpoint.secretPrefix}…</code>
+                {endpoint.appName ? ` · created by ${endpoint.appName}` : ''} · added{' '}
+                {formatDeveloperTimestamp(endpoint.createdAt)}
+                {endpoint.consecutiveFailures
+                  ? ` · ${endpoint.consecutiveFailures} failed deliveries in a row`
+                  : ''}
+              </p>
+              <ScopeChips scopes={endpoint.events} />
+              <SettingsSwitch
+                title="Deliver events"
+                description="Turning it back on resets the failure count."
+                checked={endpoint.enabled}
+                onChange={(enabled) => void controller.toggleEnabled(endpoint.id, enabled)}
+              />
+              <div className={styles.row}>
+                <button
+                  type="button"
+                  className={styles.ghost}
+                  onClick={() => void controller.sendTest(endpoint.id)}
+                >
+                  Send test event
+                </button>
+                <button
+                  type="button"
+                  className={styles.ghost}
+                  onClick={async () => {
+                    if (
+                      await confirm({
+                        title: 'Rotate signing secret?',
+                        description:
+                          'The old secret keeps working for 24 hours before expiring permanently.',
+                        confirmLabel: 'Rotate secret',
+                        destructive: true,
+                      })
                     )
-                  )
-                    return;
-                  try {
-                    setRevealed((await rotate({ endpointId: endpoint.id })).secret);
-                  } catch (cause) {
-                    setMessage(errorText(cause, 'Could not rotate the secret'));
-                  }
-                }}
-              >
-                Rotate secret
-              </button>
-              <button
-                type="button"
-                className={styles.danger}
-                onClick={() => {
-                  if (window.confirm('Delete this endpoint?'))
-                    void remove({ endpointId: endpoint.id });
-                }}
-              >
-                Delete
-              </button>
-            </div>
-            {endpoint.deliveries.length ? (
-              <details>
-                <summary className={styles.meta}>Recent deliveries</summary>
-                <div className={styles.tableWrap}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th>Event</th>
-                        <th>Attempt</th>
-                        <th>Result</th>
-                        <th>When</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {endpoint.deliveries.map((delivery) => (
-                        <tr key={delivery.id}>
-                          <td>
-                            <code>{delivery.eventType}</code>
-                          </td>
-                          <td>{delivery.attempt}</td>
-                          <td>
-                            {delivery.status}
-                            {delivery.responseStatus ? ` · HTTP ${delivery.responseStatus}` : ''}
-                            {delivery.errorCode ? ` · ${delivery.errorCode}` : ''}
-                            {delivery.durationMs !== undefined
-                              ? ` · ${delivery.durationMs} ms`
-                              : ''}
-                          </td>
-                          <td>{when(delivery.createdAt)}</td>
+                      void controller.rotate(endpoint.id);
+                  }}
+                >
+                  Rotate secret
+                </button>
+                <button
+                  type="button"
+                  className={styles.danger}
+                  onClick={async () => {
+                    if (
+                      await confirm({
+                        title: 'Delete this endpoint?',
+                        description:
+                          'Webhook deliveries to this endpoint will stop permanently. This cannot be undone.',
+                        confirmLabel: 'Delete endpoint',
+                        destructive: true,
+                      })
+                    )
+                      void controller.remove(endpoint.id);
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+              {endpoint.deliveries.length ? (
+                <details>
+                  <summary className={styles.meta}>Recent deliveries</summary>
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table}>
+                      <thead>
+                        <tr>
+                          <th>Event</th>
+                          <th>Attempt</th>
+                          <th>Result</th>
+                          <th>When</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
-            ) : null}
-          </div>
-        ))
+                      </thead>
+                      <tbody>
+                        {endpoint.deliveries.map((delivery) => (
+                          <tr key={delivery.id}>
+                            <td>
+                              <code>{delivery.eventType}</code>
+                            </td>
+                            <td>{delivery.attempt}</td>
+                            <td>{formatWebhookDeliverySummary(delivery)}</td>
+                            <td>{formatDeveloperTimestamp(delivery.createdAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              ) : null}
+            </div>
+          );
+        })
       ) : (
         <SettingsLink title="No webhook endpoints" />
       )}

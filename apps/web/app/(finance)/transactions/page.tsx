@@ -1,10 +1,5 @@
-import type { Metadata } from 'next';
-import TransactionsScreen from './screen';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = {
-  title: 'Transactions',
-};
-
-export default function TransactionsPage() {
-  return <TransactionsScreen />;
+export default function TransactionsRedirectPage() {
+  redirect('/activity');
 }

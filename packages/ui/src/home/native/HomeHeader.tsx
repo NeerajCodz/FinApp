@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
-import { Bell, CalendarDays, MagnifyingGlass, ShieldCheck } from '@finapp/ui/icons/native';
+import { Bell, CalendarDays, Info, MagnifyingGlass, ShieldCheck } from '@finapp/ui/icons/native';
 import { Pressable } from '../../native/Pressable';
 import { Button, IconButton, Input, Sheet, Text, Typography, useTheme } from '@finapp/ui/native';
 import { homeCopy } from '../copy';
-import type { HomeAccountOption } from '../types';
+import type { HomeAccountOption, HomeOtherCurrencyAccounts } from '../types';
 
 const copy = homeCopy.header;
 
@@ -14,6 +14,10 @@ export function HomeHeader({
   selectedAccountId,
   search,
   dateLabel,
+  currency,
+  currencies,
+  onCurrencyChange,
+  otherCurrencyAccounts,
   onSearchChange,
   onAccountChange,
   onChooseDate,
@@ -27,6 +31,10 @@ export function HomeHeader({
   selectedAccountId: string;
   search: string;
   dateLabel: string;
+  currency: string;
+  currencies?: readonly string[];
+  onCurrencyChange?: (currency: string) => void;
+  otherCurrencyAccounts?: readonly HomeOtherCurrencyAccounts[];
   onSearchChange: (value: string) => void;
   onAccountChange: (id: string) => void;
   onChooseDate: () => void;
@@ -39,6 +47,13 @@ export function HomeHeader({
   const { tokens } = useTheme();
   const [accountOpen, setAccountOpen] = useState(false);
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
+  const showCurrencySwitcher = Boolean(currencies && currencies.length > 1 && onCurrencyChange);
+  const showCurrencyNotice = Boolean(
+    otherCurrencyAccounts && otherCurrencyAccounts.length > 0 && onCurrencyChange,
+  );
+  const allAccountsLabel = showCurrencySwitcher
+    ? copy.allAccountsInCurrency(currency)
+    : copy.allAccounts;
   // Web `.finance-home-filter`: 40px, 12px radius, hairline border on the panel colour.
   const filterStyle = {
     flex: 1,
@@ -126,6 +141,58 @@ export function HomeHeader({
           )}
         </View>
       </View>
+      {showCurrencySwitcher ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ alignItems: 'center' }}
+        >
+          <View
+            accessibilityLabel={copy.currencySwitcherLabel}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              padding: 3,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: tokens.border,
+              backgroundColor: tokens.card,
+              gap: 2,
+            }}
+          >
+            {currencies!.map((code) => {
+              const active = code === currency;
+              return (
+                <Pressable
+                  key={code}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => onCurrencyChange!(code)}
+                  style={{
+                    minHeight: 32,
+                    paddingHorizontal: 14,
+                    borderRadius: 999,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: active ? tokens.primary : 'transparent',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontFamily: active ? 'Manrope_600SemiBold' : 'Manrope_500Medium',
+                      fontSize: 13,
+                      lineHeight: 18,
+                      color: active ? tokens.primaryForeground : tokens.foregroundMuted,
+                    }}
+                  >
+                    {code}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 7, alignItems: 'center' }}>
         <Pressable
           accessibilityRole="button"
@@ -143,7 +210,7 @@ export function HomeHeader({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${copy.accountFilterLabel}, ${selectedAccount?.name ?? copy.allAccounts}`}
+          accessibilityLabel={`${copy.accountFilterLabel}, ${selectedAccount?.name ?? allAccountsLabel}`}
           onPress={() => setAccountOpen(true)}
           style={({ pressed }) => ({
             ...filterStyle,
@@ -151,7 +218,7 @@ export function HomeHeader({
           })}
         >
           <Text numberOfLines={1} style={[filterText, { flex: 1, color: tokens.foreground }]}>
-            {selectedAccount?.name ?? copy.allAccounts}
+            {selectedAccount?.name ?? allAccountsLabel}
           </Text>
           <ChevronDown size={14} color={tokens.foregroundMuted} />
         </Pressable>
@@ -169,6 +236,54 @@ export function HomeHeader({
           <MagnifyingGlass size={16} color={tokens.foregroundMuted} />
         </View>
       </View>
+      {showCurrencyNotice ? (
+        <View
+          accessibilityLiveRegion="polite"
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: tokens.borderSubtle,
+            backgroundColor: tokens.card,
+          }}
+        >
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 180 }}
+          >
+            <Info size={16} color={tokens.foregroundMuted} />
+            <Text style={{ flex: 1, color: tokens.foregroundMuted, fontSize: 13, lineHeight: 18 }}>
+              {copy.currencyNotice(currency, otherCurrencyAccounts!)}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {otherCurrencyAccounts!.map((group) => (
+              <Pressable
+                key={group.currency}
+                accessibilityRole="button"
+                onPress={() => onCurrencyChange!(group.currency)}
+                hitSlop={6}
+              >
+                <Text
+                  style={{
+                    color: tokens.primary,
+                    fontFamily: 'Manrope_600SemiBold',
+                    fontSize: 13,
+                    lineHeight: 18,
+                  }}
+                >
+                  {copy.switchToCurrency(group.currency)}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
       <Sheet
         visible={accountOpen}
         onClose={() => setAccountOpen(false)}
@@ -183,7 +298,7 @@ export function HomeHeader({
             }}
             style={{ justifyContent: 'flex-start' }}
           >
-            {copy.allAccounts}
+            {allAccountsLabel}
           </Button>
           {accounts.map((account) => (
             <Button

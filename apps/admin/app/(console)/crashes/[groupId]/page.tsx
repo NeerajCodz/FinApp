@@ -6,7 +6,13 @@ import { useParams } from 'next/navigation';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { ArrowLeft, Sparkles } from 'lucide-react';
-import { Button, Input, InteractiveTableRow, InteractiveTableRowAction } from '@finapp/ui/web';
+import {
+  Button,
+  Input,
+  InteractiveTableRow,
+  InteractiveTableRowAction,
+  useDocumentTitle,
+} from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import type { StackFrame } from '@convex/admin/crashDomain';
@@ -251,6 +257,7 @@ function Diagnosis({
 
 function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
   const group = useQuery(api.admin.crashes.groupDetail, { groupId });
+  useDocumentTitle(group?.name, 'Finapp Admin');
   const can = useCan();
   const [selected, setSelected] = useState<Id<'crashReports'> | null>(null);
   const occurrence = useQuery(

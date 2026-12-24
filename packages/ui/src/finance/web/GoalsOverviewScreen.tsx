@@ -4,6 +4,7 @@ import { Plus, ChevronRight, Calendar, Trophy } from 'lucide-react';
 import { Button, CustomSelect } from '@finapp/ui/web';
 import { EntityIcon } from './EntityIconPicker';
 import { formatMinor } from '../money';
+import { formatGoalReminderLabel } from '../goalForm';
 import { formatTransactionDate } from '../datetime';
 import { Bar, Ring, Legend, Metrics, Panel } from './GoalsParts';
 import s from './Goals.module.css';
@@ -255,7 +256,7 @@ export function GoalsOverviewScreen(p: GoalsOverviewScreenProps) {
                         {g.name}
                         <br />
                         <span className={s.muted}>
-                          {g.reminderFrequency ?? 'No reminder'} reminder
+                          {formatGoalReminderLabel(g.reminderFrequency)}
                         </span>
                       </span>
                       <strong>{formatMinor(g.monthlyContributionMinor!, g.currency)}</strong>

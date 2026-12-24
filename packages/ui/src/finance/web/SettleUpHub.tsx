@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowLeft, Check, Wallet } from 'lucide-react';
+import { ArrowLeft, Check, Plus, Wallet } from 'lucide-react';
 import { Button, IconTile, ListSkeleton } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { transferWith } from '../groupSettle';
@@ -15,12 +15,14 @@ import {
   SettleSuccess,
   SuggestedTransfers,
 } from './GroupSettleParts';
+import { QuickAccountSheet } from './QuickAccountSheet';
 import { SettlementEditor } from './SettlementEditor';
 import styles from './GroupSettle.module.css';
 
 export type { SettleUpHubProps } from '../useSettleUpHubViewModel';
 
 export function SettleUpHub(p: SettleUpHubProps) {
+  const [accountSheetOpen, setAccountSheetOpen] = React.useState(false);
   const {
     plan,
     selected,
@@ -32,6 +34,7 @@ export function SettleUpHub(p: SettleUpHubProps) {
     setChosenMemberId,
     selectGroup,
   } = useSettleUpHubViewModel(p);
+  const canAddAccount = Boolean(p.onCreateAccount) && !p.accounts.length;
   return (
     <div className={`${styles.page} ${styles.narrow}`}>
       <header className={styles.heading}>
@@ -194,28 +197,39 @@ export function SettleUpHub(p: SettleUpHubProps) {
               {plan.direction !== 'settled' && (
                 <div style={{ display: 'grid', gap: 8 }}>
                   <strong style={{ fontSize: 13 }}>Record in account · {p.currency}</strong>
-                  <div className={styles.chips} role="radiogroup" aria-label="Account">
-                    {p.accounts.map((account) => {
-                      const active = account.id === p.selectedAccountId;
-                      return (
-                        <button
-                          key={account.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          className={styles.chip}
-                          data-account
-                          data-active={active || undefined}
-                          onClick={() => p.onSelectAccount(account.id)}
-                        >
-                          <IconTile tone={active ? 'accent' : 'neutral'} size={28}>
-                            <Wallet size={15} />
-                          </IconTile>
-                          {account.name}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {p.accounts.length > 0 ? (
+                    <div className={styles.chips} role="radiogroup" aria-label="Account">
+                      {p.accounts.map((account) => {
+                        const active = account.id === p.selectedAccountId;
+                        return (
+                          <button
+                            key={account.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={styles.chip}
+                            data-account
+                            data-active={active || undefined}
+                            onClick={() => p.onSelectAccount(account.id)}
+                          >
+                            <IconTile tone={active ? 'accent' : 'neutral'} size={28}>
+                              <Wallet size={15} />
+                            </IconTile>
+                            {account.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : p.onCreateAccount ? (
+                    <button
+                      type="button"
+                      className={styles.addAccountBtn}
+                      onClick={() => setAccountSheetOpen(true)}
+                    >
+                      <Plus size={16} aria-hidden="true" />
+                      Add {p.currency} account
+                    </button>
+                  ) : null}
                   <p className={styles.muted}>
                     For your records only. No money moves from this account.
                   </p>
@@ -231,6 +245,17 @@ export function SettleUpHub(p: SettleUpHubProps) {
                     maxAmountMinor={selected.maxAmountMinor}
                     suggestedMinor={selected.suggestedMinor}
                     disabledReason={p.blockedReason}
+                    blockedAction={
+                      canAddAccount ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onPress={() => setAccountSheetOpen(true)}
+                        >
+                          Add {p.currency} account
+                        </Button>
+                      ) : undefined
+                    }
                     saving={p.saving}
                     error={p.error}
                     onSave={(amountMinor, note) =>
@@ -243,18 +268,34 @@ export function SettleUpHub(p: SettleUpHubProps) {
                 </SettleCard>
               )}
               {!selected && (p.blockedReason || p.error) && (
-                <p
+                <div
                   className={styles.notice}
                   data-tone={p.error ? 'error' : undefined}
                   role={p.error ? 'alert' : 'status'}
                 >
-                  {p.error ?? p.blockedReason}
-                </p>
+                  <div className={styles.noticeBody}>
+                    <span>{p.error ?? p.blockedReason}</span>
+                    {!p.error && canAddAccount ? (
+                      <Button size="sm" variant="outline" onPress={() => setAccountSheetOpen(true)}>
+                        Add {p.currency} account
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
               )}
             </>
           )}
         </>
       )}
+      {p.onCreateAccount ? (
+        <QuickAccountSheet
+          visible={accountSheetOpen}
+          currency={p.currency}
+          onClose={() => setAccountSheetOpen(false)}
+          onCreateAccount={p.onCreateAccount}
+          onCreated={(accountId) => p.onSelectAccount(accountId)}
+        />
+      ) : null}
     </div>
   );
 }

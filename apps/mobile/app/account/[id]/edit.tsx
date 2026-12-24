@@ -67,25 +67,29 @@ export default function EditAccountScreen() {
   });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const accountKey = account ? `${account.id ?? ''}:${account._id ?? ''}` : null;
+  const accountRef = React.useRef(account);
+  accountRef.current = account;
   useEffect(() => {
-    if (!account) return;
-    const currency = account.currency ?? '';
+    const currentAccount = accountRef.current;
+    if (!accountKey || !currentAccount) return;
+    const currency = currentAccount.currency ?? '';
     setForm({
-      name: account.name ?? '',
-      type: account.type ?? 'bank',
-      customType: account.customType ?? '',
+      name: currentAccount.name ?? '',
+      type: currentAccount.type ?? 'bank',
+      customType: currentAccount.customType ?? '',
       currency,
-      openingBalance: decimalAmount(account.openingBalanceMinor, currency),
-      icon: account.icon,
-      color: account.color,
-      isIncludedInTotal: account.isIncludedInTotal !== false,
-      notes: account.notes,
-      provider: account.provider,
-      accountNumber: account.accountNumber,
-      openedAt: account.openedAt,
-      includeInAnalytics: account.includeInAnalytics !== false,
+      openingBalance: decimalAmount(currentAccount.openingBalanceMinor, currency),
+      icon: currentAccount.icon,
+      color: currentAccount.color,
+      isIncludedInTotal: currentAccount.isIncludedInTotal !== false,
+      notes: currentAccount.notes,
+      provider: currentAccount.provider,
+      accountNumber: currentAccount.accountNumber,
+      openedAt: currentAccount.openedAt,
+      includeInAnalytics: currentAccount.includeInAnalytics !== false,
     });
-  }, [account?.id, account?._id]);
+  }, [accountKey]);
   async function save() {
     if (!userId || !account || saving) return;
     const name = form.name.trim();
@@ -94,7 +98,6 @@ export default function EditAccountScreen() {
     if (form.type === 'other' && !customType) return setFormError('Name your custom account type.');
     if (!(currencies as readonly string[]).includes(form.currency))
       return setFormError('Choose a supported currency.');
-    if (!form.color) return setFormError('Choose an account color.');
     const recordId = String(account.id ?? account._id ?? account.cloudId ?? '');
     const accountId = String(account._id ?? account.cloudId ?? account.id ?? '');
     if (!recordId || !accountId) return setFormError('This account has no saved identifier.');
@@ -137,7 +140,7 @@ export default function EditAccountScreen() {
           currency: form.currency,
           openingBalanceMinor,
           icon: form.icon ?? null,
-          color: form.color,
+          color: form.color ?? null,
           isIncludedInTotal: form.isIncludedInTotal,
           notes: form.notes?.trim() || null,
           provider: form.provider?.trim() || null,

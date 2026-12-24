@@ -23,7 +23,15 @@ import {
 } from 'lucide-react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button, CustomSelect, Dialog, Input, InputGroup, useTheme } from '@finapp/ui/web';
+import {
+  Button,
+  CustomSelect,
+  Dialog,
+  Input,
+  InputGroup,
+  useConfirm,
+  useTheme,
+} from '@finapp/ui/web';
 import { Illustration } from '@finapp/ui/illustrations';
 import { EntityIcon, formatTransactionDate } from '@finapp/ui/finance';
 import { formatMinor } from '@finapp/ui/finance/money';
@@ -371,6 +379,7 @@ export function ListTransactionSection({
   action?: ReactNode;
 }) {
   const vars = useListVars();
+  const confirm = useConfirm();
   const removeItem = useMutation(api.lists.mutations.removeItem);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -422,12 +431,13 @@ export function ListTransactionSection({
       (item) => item.canRemove && items.some((row) => row.id === item.id && row.canRemove),
     );
     if (!allowed.length) return;
-    if (
-      !window.confirm(
-        `Remove ${allowed.length === 1 ? `“${allowed[0].title}”` : `${allowed.length} transactions`} from this list? The underlying transactions will not be deleted.`,
-      )
-    )
-      return;
+    const confirmed = await confirm({
+      title: `Remove ${allowed.length === 1 ? `“${allowed[0].title}”` : `${allowed.length} transactions`} from this list?`,
+      description: 'The underlying transactions will not be deleted.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setPending(true);
     setError('');
     const results = await Promise.allSettled(

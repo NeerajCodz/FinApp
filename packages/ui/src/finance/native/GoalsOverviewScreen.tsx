@@ -5,6 +5,7 @@ import { Button, NativeSelect, Text, Typography, useTheme } from '@finapp/ui/nat
 import { CaretRight, Plus } from '@finapp/ui/icons/native';
 import { EntityIcon } from './EntityIconPicker';
 import { formatMinor } from '../money';
+import { formatGoalReminderLabel } from '../goalForm';
 import { formatTransactionDate } from '../datetime';
 import { Trophy } from 'lucide-react-native';
 import type { GoalsOverviewScreenProps } from '../web/GoalsOverviewScreen';
@@ -310,7 +311,7 @@ export function GoalsOverviewScreen(p: GoalsOverviewScreenProps) {
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={{ fontSize: 13 }}>{g.name}</Text>
                           <Text style={{ fontSize: 11, color: tokens.foregroundMuted }}>
-                            {g.reminderFrequency ?? 'No reminder'} reminder
+                            {formatGoalReminderLabel(g.reminderFrequency)}
                           </Text>
                         </View>
                         <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>

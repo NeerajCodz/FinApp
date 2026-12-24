@@ -65,6 +65,49 @@
 .controls input[type='month'] {
   width: auto;
 }
+.currencySwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 46px;
+  padding: 4px;
+  border: 1px solid var(--finance-line);
+  border-radius: 999px;
+  background: var(--finapp-surface);
+}
+.currencySwitch button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--finapp-foreground-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.currencySwitch button:hover {
+  color: var(--finapp-foreground);
+}
+.currencySwitch button.active {
+  background: var(--finapp-primary);
+  color: var(--finapp-primary-foreground);
+  font-weight: 600;
+}
+.currencyNotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--finance-line);
+  border-radius: 10px;
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground-muted);
+  font-size: 13px;
+}
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -373,7 +416,7 @@
   border-radius: 10px;
   border: 1px solid var(--finance-line);
 }
-.notePanel h3 {
+.notePanel h2 {
   margin: 0 0 10px;
   font-size: 16px;
 }

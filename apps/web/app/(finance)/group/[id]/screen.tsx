@@ -9,7 +9,7 @@ import type { Id } from '@convex/_generated/dataModel';
 import { ArrowRight } from 'lucide-react';
 import { projectGroupBalances } from '@convex/splits/domain';
 import { formatMinor } from '@convex/shared/money';
-import { Empty, ListSkeleton } from '@finapp/ui/web';
+import { Empty, ListSkeleton, useDocumentTitle } from '@finapp/ui/web';
 import { formatTransactionDate } from '@finapp/ui/finance';
 import {
   firstUnreadMessageId,
@@ -158,6 +158,12 @@ export default function GroupHomePage() {
     api.groups.queries.metadata,
     canUseGroupChat ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
+  const groupName = group?.name?.trim() || remoteGroup?.name?.trim();
+  useDocumentTitle(
+    groupName ? (standaloneChat ? `${groupName} chat` : groupName) : undefined,
+    'Finapp',
+    '—',
+  );
   // The detail page embeds a short preview; the chat route pages the full history.
   const chatMessages = useQuery(
     api.groups.queries.chatMessages,
@@ -244,7 +250,7 @@ export default function GroupHomePage() {
     );
 
   React.useEffect(() => {
-    if (!userId || !group) return;
+    if (!userId || !groupReady) return;
     let active = true;
     if (!isConnected) {
       void isGroupRangeCovered(userId, localGroupId, 0, rangeEndAt).then(
@@ -949,7 +955,7 @@ export default function GroupHomePage() {
         onRetry={() => {
           setCoveredScope('');
           setRangeStatus('idle');
-          void fetchGroupRange(localGroupId, 0, rangeEndAt).then(
+          void fetchGroupRange(localGroupId, 0, rangeEndAt, { force: true }).then(
             () => {
               setCoveredScope(ledgerScope);
               setRangeStatus('loaded');

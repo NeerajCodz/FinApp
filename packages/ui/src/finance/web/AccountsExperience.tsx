@@ -18,7 +18,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { FinanceEmptyState } from './FinanceEmptyState';
-import { Button, Input, Label, SearchField, Sheet, Typography } from '@finapp/ui/web';
+import { Button, Heading, Input, Label, SearchField, Sheet, Typography } from '@finapp/ui/web';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { Money } from './Money';
@@ -110,7 +110,9 @@ export function AccountsIndexView({
     <div className={styles.page}>
       <header className={styles.indexHeader}>
         <div className={styles.headingBlock}>
-          <Typography variant="hero">Accounts</Typography>
+          <Heading level={1} variant="hero">
+            Accounts
+          </Heading>
           <Typography variant="small">All your money, in one place.</Typography>
         </div>
         <div className={styles.headerActions}>
@@ -130,7 +132,12 @@ export function AccountsIndexView({
       </header>
 
       {loading ? (
-        <div className={styles.summaryGrid} aria-label="Loading accounts" aria-busy="true">
+        <div
+          className={styles.summaryGrid}
+          role="status"
+          aria-label="Loading accounts"
+          aria-busy="true"
+        >
           {[0, 1, 2].map((item) => (
             <div className={`${styles.summaryCard} ${styles.skeleton}`} key={item} />
           ))}
@@ -164,7 +171,9 @@ export function AccountsIndexView({
                     ))}
                   </div>
                 ) : (
-                  <Typography variant="title">No included balance</Typography>
+                  <Typography variant="title" as="p">
+                    No included balance
+                  </Typography>
                 )}
                 <Typography variant="caption">
                   Across {accounts.filter((account) => account.isIncludedInTotal).length} accounts
@@ -178,7 +187,9 @@ export function AccountsIndexView({
               </span>
               <div className={styles.summaryCopy}>
                 <Typography variant="small">Accounts</Typography>
-                <Typography variant="heading">{accounts.length}</Typography>
+                <Typography variant="metric" className={styles.summaryValue}>
+                  {accounts.length}
+                </Typography>
                 <Typography variant="caption">active accounts</Typography>
               </div>
             </div>
@@ -188,7 +199,9 @@ export function AccountsIndexView({
               </span>
               <div className={styles.summaryCopy}>
                 <Typography variant="small">Excluded</Typography>
-                <Typography variant="heading">{excludedCount}</Typography>
+                <Typography variant="metric" className={styles.summaryValue}>
+                  {excludedCount}
+                </Typography>
                 <Typography variant="caption">
                   {excludedCount === 1 ? 'account' : 'accounts'} not in total
                 </Typography>
@@ -211,9 +224,9 @@ export function AccountsIndexView({
             <section className={styles.accountsPanel} aria-labelledby="accounts-heading">
               <div className={styles.listHeader}>
                 <div className={styles.listTitle}>
-                  <Typography variant="title" id="accounts-heading">
+                  <Heading level={2} variant="title" id="accounts-heading">
                     Your accounts
-                  </Typography>
+                  </Heading>
                   <Typography variant="small">
                     {filtered.length} shown · {accounts.length} active
                   </Typography>
@@ -507,7 +520,11 @@ export function AccountDetailView({
         <div className={styles.balancePanel}>
           <Typography variant="small">Current balance</Typography>
           <Money amountMinor={account.balanceMinor} currency={account.currency} size="hero" />
-          <div className={styles.flowCards} aria-label="Account cash flow for the last 30 days">
+          <div
+            className={styles.flowCards}
+            role="region"
+            aria-label="Account cash flow for the last 30 days"
+          >
             <div>
               <span className={`${styles.flowIcon} ${styles.flowIn}`}>
                 <ArrowUpRight size={17} aria-hidden="true" />

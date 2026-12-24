@@ -73,9 +73,9 @@ describe('BrowserSyncProvider sign-out coordination', () => {
       expect(sync).toBeDefined();
 
       const rangeFetch = sync!.fetchTransactionRange(10, 20);
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(query).toHaveBeenCalledOnce();
+      await vi.waitFor(() => {
+        expect(query).toHaveBeenCalledOnce();
+      });
 
       const events: string[] = [];
       const operation = signOutAndClearLocalData(
@@ -149,8 +149,17 @@ describe('BrowserSyncProvider incremental pulls', () => {
       | {
           retryNow: () => Promise<void>;
           syncError: string | null;
-          fetchTransactionRange: (startAt: number, endAt: number) => Promise<void>;
-          fetchGroupRange: (groupId: string, startAt: number, endAt: number) => Promise<void>;
+          fetchTransactionRange: (
+            startAt: number,
+            endAt: number,
+            options?: { force?: boolean },
+          ) => Promise<void>;
+          fetchGroupRange: (
+            groupId: string,
+            startAt: number,
+            endAt: number,
+            options?: { force?: boolean },
+          ) => Promise<void>;
         }
       | undefined;
     function CaptureSync() {
@@ -564,7 +573,7 @@ describe('BrowserSyncProvider incremental pulls', () => {
       await sync!.fetchTransactionRange(10, 20);
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      expect(wildcardNotifications).toBe(1);
+      expect(wildcardNotifications).toBe(2);
       expect(transactionNotifications).toBe(1);
       expect(accountNotifications).toBe(0);
       expect(channelMessages).toEqual([
@@ -579,6 +588,10 @@ describe('BrowserSyncProvider incremental pulls', () => {
             'transactionTag',
             'receiptMetadata',
           ],
+        },
+        {
+          userId: batchUserId,
+          scopes: ['rangeCoverage'],
         },
       ]);
     } finally {
@@ -986,6 +999,558 @@ describe('BrowserSyncProvider incremental pulls', () => {
   });
 });
 
+describe('BrowserSyncProvider range coverage cache', () => {
+  const userId = 'user-range-coverage';
+  const emptyRelated = {
+    accounts: [],
+    categories: [],
+    groups: [],
+    payers: [],
+    participants: [],
+    tags: [],
+    receipts: [],
+  };
+
+  function renderProvider(
+    online: boolean,
+    query: (name: string, args: Record<string, unknown>) => unknown,
+    reactiveLatestRevision?: bigint,
+  ) {
+    useConvex.mockReturnValue({
+      query: vi.fn((reference: never, args: Record<string, unknown>) =>
+        Promise.resolve(query(getFunctionName(reference), args)),
+      ),
+    });
+    useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
+    useConvexConnectionState.mockReturnValue({ isWebSocketConnected: online });
+    useQuery.mockReset();
+    useQuery
+      .mockReturnValueOnce({ _id: userId })
+      .mockReturnValueOnce(
+        reactiveLatestRevision !== undefined
+          ? { latestRevision: reactiveLatestRevision }
+          : undefined,
+      );
+    let sync:
+      | {
+          read: (entity: 'transaction') => Promise<repository.LocalRecord[]>;
+          retryNow: () => Promise<void>;
+          fetchTransactionRange: (
+            startAt: number,
+            endAt: number,
+            options?: { force?: boolean },
+          ) => Promise<void>;
+          fetchGroupRange: (
+            groupId: string,
+            startAt: number,
+            endAt: number,
+            options?: { force?: boolean },
+          ) => Promise<void>;
+        }
+      | undefined;
+    function CaptureSync() {
+      sync = useBrowserSync();
+      return null;
+    }
+    const originalUseState = React.useState;
+    let stateCalls = 0;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+      stateCalls += 1;
+      return originalUseState(stateCalls === 3 ? online : (initial as never));
+    }) as typeof React.useState);
+    try {
+      renderToStaticMarkup(
+        React.createElement(BrowserSyncProvider, null, React.createElement(CaptureSync)),
+      );
+    } finally {
+      useStateSpy.mockRestore();
+    }
+    return sync!;
+  }
+
+  function makeBootstrapHandler(queries: string[], groupIds: readonly string[] = ['group-1']) {
+    return (name: string, args: Record<string, unknown>) => {
+      queries.push(name);
+      switch (name) {
+        case 'sync/queries:changes':
+          return { page: [], isDone: true, continueCursor: '', latestRevision: 1n };
+        case 'sync/queries:bootstrapIdentity':
+          return { profile: { _id: userId }, settings: null };
+        case 'sync/queries:bootstrapSection':
+          return {
+            section: args.section,
+            page: [],
+            related:
+              args.section === 'groupMemberships'
+                ? {
+                    groups: groupIds.map((id) => ({ _id: id, name: id, updatedAt: 1 })),
+                    members: [],
+                    invites: [],
+                    expenses: [],
+                    settlements: [],
+                  }
+                : [],
+            isDone: true,
+            continueCursor: '',
+          };
+        case 'sync/queries:bootstrapTransactions':
+        case 'sync/queries:transactionRange':
+          return { page: [], related: emptyRelated, isDone: true, continueCursor: '' };
+        case 'sync/queries:groupTransactionRange':
+          return {
+            group: null,
+            groupMembers: [],
+            transactions: { page: [], isDone: true, continueCursor: '' },
+            related: emptyRelated,
+          };
+        case 'sync/queries:groupSettlementRange':
+          return { settlements: { page: [], isDone: true, continueCursor: '' } };
+        default:
+          throw new Error(`UNEXPECTED_QUERY:${name}`);
+      }
+    };
+  }
+
+  it('skips covered transaction and group queries after bootstrap and caches analytics 60d->14d->60d toggles', async () => {
+    let now = Date.UTC(2026, 2, 15, 12, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const day = 86_400_000;
+      const queries: string[] = [];
+      const sync = renderProvider(true, makeBootstrapHandler(queries, ['group-1', 'group-2']));
+
+      // Initial bootstrap + pullChanges covers the 30d window for transactions and both groups.
+      await sync.retryNow();
+      expect(queries).toContain('sync/queries:bootstrapTransactions');
+      expect(queries).toContain('sync/queries:groupTransactionRange');
+      queries.length = 0;
+
+      // Advance clock slightly to simulate post-bootstrap navigation.
+      now += 10_000;
+      const navNow = Date.now();
+
+      // 1. /categories (month start .. future monthEndAt) extends past bootstrap's downloaded
+      // window (< baseTime), so it fetches once (verifying future horizon) and caches thereafter.
+      const monthStartAt = Date.UTC(2026, 2, 1, 0, 0, 0);
+      const monthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
+      await sync.fetchTransactionRange(monthStartAt, monthEndAt);
+      expect(queries).toEqual(['sync/queries:transactionRange']);
+      queries.length = 0;
+
+      // 2. /activity (last 7d) and /analytics Week (14d transactions + 7d groups) are now covered.
+      await sync.fetchTransactionRange(navNow - 7 * day, navNow + 1);
+      await sync.fetchTransactionRange(monthStartAt, monthEndAt);
+      await sync.fetchTransactionRange(navNow - 14 * day, navNow + 1);
+      await sync.fetchGroupRange('group-1', navNow - 7 * day, navNow + 1);
+      await sync.fetchGroupRange('group-2', navNow - 7 * day, navNow + 1);
+
+      expect(queries).toEqual([]);
+
+      // 4. /analytics Month (60d transactions + 30d groups): fetches 60d tx once, groups already covered.
+      const sixtyDayStart = Date.UTC(2026, 0, 15, 0, 0, 0);
+      await sync.fetchTransactionRange(sixtyDayStart, navNow + 1);
+      await sync.fetchGroupRange('group-1', monthStartAt, navNow + 1);
+      await sync.fetchGroupRange('group-2', monthStartAt, navNow + 1);
+      expect(queries).toEqual(['sync/queries:transactionRange']);
+      queries.length = 0;
+
+      // 5. Switch /analytics Month -> Week (14d) -> Month (60d) with advancing Date.now(): zero queries!
+      now = navNow + 30_000;
+      const laterNow = Date.now();
+      await sync.fetchTransactionRange(laterNow - 14 * day, laterNow + 1);
+      await sync.fetchGroupRange('group-1', laterNow - 7 * day, laterNow + 1);
+      await sync.fetchTransactionRange(sixtyDayStart, laterNow + 1);
+      await sync.fetchGroupRange('group-1', monthStartAt, laterNow + 1);
+      expect(queries).toEqual([]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('resolves strictly covered ranges offline and distinguishes incomplete offline ranges past the verified watermark', async () => {
+    const now = Date.UTC(2026, 2, 15, 12, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const day = 86_400_000;
+      const queries: string[] = [];
+      const onlineSync = renderProvider(true, makeBootstrapHandler(queries, ['group-1']));
+      await onlineSync.retryNow();
+      queries.length = 0;
+
+      const offlineSync = renderProvider(false, makeBootstrapHandler(queries, ['group-1']));
+
+      // Ranges within the verified pull watermark resolve cleanly offline.
+      await expect(
+        offlineSync.fetchTransactionRange(now - 7 * day, now + 1),
+      ).resolves.toBeUndefined();
+      await expect(
+        offlineSync.fetchGroupRange('group-1', now - 7 * day, now + 1),
+      ).resolves.toBeUndefined();
+      expect(queries).toEqual([]);
+
+      // Ranges extending past the verified pull watermark are incomplete offline and reject.
+      await expect(offlineSync.fetchTransactionRange(now - 7 * day, now + 5_000)).rejects.toThrow(
+        'ONLINE_RANGE_SYNC_REQUIRED',
+      );
+      await expect(
+        offlineSync.fetchGroupRange('group-1', now - 7 * day, now + 5_000),
+      ).rejects.toThrow('ONLINE_RANGE_SYNC_REQUIRED');
+
+      // Uncovered earlier ranges reject offline with ONLINE_RANGE_SYNC_REQUIRED.
+      await expect(offlineSync.fetchTransactionRange(now - 90 * day, now + 1)).rejects.toThrow(
+        'ONLINE_RANGE_SYNC_REQUIRED',
+      );
+      await expect(offlineSync.fetchGroupRange('group-1', now - 90 * day, now + 1)).rejects.toThrow(
+        'ONLINE_RANGE_SYNC_REQUIRED',
+      );
+      // Forced refresh while offline also rejects with ONLINE_RANGE_SYNC_REQUIRED.
+      await expect(
+        offlineSync.fetchGroupRange('group-1', now - 7 * day, now + 1, { force: true }),
+      ).rejects.toThrow('ONLINE_RANGE_SYNC_REQUIRED');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('does not skip wider range fetches after receipt-only progress followed by a failed or delayed pull', async () => {
+    let now = Date.UTC(2026, 2, 15, 12, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const day = 86_400_000;
+      const queries: string[] = [];
+      let failChangesPull = false;
+      let serverRevision = 1n;
+      const baseHandler = makeBootstrapHandler(queries, ['group-1']);
+      const handler = (name: string, args: Record<string, unknown>) => {
+        if (name === 'sync/queries:changes') {
+          queries.push(name);
+          if (failChangesPull) throw new Error('PULL_NETWORK_FAILED');
+          return { page: [], isDone: true, continueCursor: '', latestRevision: serverRevision };
+        }
+        return baseHandler(name, args);
+      };
+
+      const sync = renderProvider(true, handler, 1n);
+      await sync.retryNow();
+      queries.length = 0;
+
+      // 1. Receipt-only progress advances lastSyncedAt & revision while the next pull fails.
+      now += 60_000;
+      serverRevision = 2n;
+      await repository.markOperationSynced(userId, 'receipt-only-op', {
+        serverId: 'srv-tx-1',
+        revision: '2',
+        updatedAt: now,
+      });
+      failChangesPull = true;
+      await sync.retryNow();
+      queries.length = 0;
+
+      // Wider range past the old verified pull watermark MUST fetch instead of skipping.
+      await sync.fetchTransactionRange(now - 7 * day, now + 5_000);
+      await sync.fetchGroupRange('group-1', now - 7 * day, now + 5_000);
+      expect(queries).toEqual([
+        'sync/queries:transactionRange',
+        'sync/queries:groupTransactionRange',
+        'sync/queries:groupSettlementRange',
+      ]);
+      queries.length = 0;
+
+      // 2. Receipt-only progress followed by a delayed pull (remoteRevision ahead, pull not yet run).
+      failChangesPull = false;
+      await sync.retryNow();
+      queries.length = 0;
+
+      now += 60_000;
+      serverRevision = 3n;
+      await repository.markSynced(userId, 'receipt-only-op-2', 'transaction', 'tx-local-2', {
+        serverId: 'srv-tx-2',
+        revision: '3',
+        updatedAt: now,
+      });
+      const delayedSync = renderProvider(true, handler, 3n);
+      await delayedSync.fetchTransactionRange(now - 7 * day, now + 5_000);
+      await delayedSync.fetchGroupRange('group-1', now - 7 * day, now + 5_000);
+      expect(queries).toEqual([
+        'sync/queries:transactionRange',
+        'sync/queries:groupTransactionRange',
+        'sync/queries:groupSettlementRange',
+      ]);
+      queries.length = 0;
+
+      // 3. Once the delayed pull completes, subsequent live-tail navigation skips redundant fetches.
+      await delayedSync.retryNow();
+      queries.length = 0;
+      now += 10_000;
+      await delayedSync.fetchTransactionRange(now - 7 * day, now + 1);
+      await delayedSync.fetchGroupRange('group-1', now - 7 * day, now + 1);
+      expect(queries).toEqual([]);
+    } finally {
+      warnSpy.mockRestore();
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('fetches a future-dated transaction already present at bootstrap outside the downloaded window even when incremental replay is caught up', async () => {
+    let now = Date.UTC(2026, 2, 15, 12, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const baseTime = now;
+      const day = 86_400_000;
+      const futureOccurredAt = baseTime + 5 * day; // March 20, outside bootstrap's < March 15 window
+      const serverTransactions = [
+        {
+          _id: 'tx-past',
+          ownerId: userId,
+          title: 'Past coffee',
+          occurredAt: baseTime - 2 * day,
+          updatedAt: baseTime - 2 * day,
+        },
+        {
+          _id: 'tx-future-preexisting',
+          ownerId: userId,
+          title: 'Scheduled rent',
+          occurredAt: futureOccurredAt,
+          updatedAt: baseTime - 5 * day, // Already existed before bootstrap; not in incremental replay
+        },
+      ];
+      const queries: string[] = [];
+      const baseHandler = makeBootstrapHandler(queries, ['group-1']);
+      const handler = (name: string, args: Record<string, unknown>) => {
+        if (name === 'sync/queries:bootstrapTransactions') {
+          queries.push(name);
+          const windowDays = Number(args.windowDays);
+          const bootEndAt = Date.now();
+          const bootStartAt = windowDays === -1 ? 0 : bootEndAt - windowDays * day;
+          return {
+            page: serverTransactions.filter(
+              (tx) => tx.occurredAt >= bootStartAt && tx.occurredAt < bootEndAt,
+            ),
+            related: emptyRelated,
+            isDone: true,
+            continueCursor: '',
+          };
+        }
+        if (name === 'sync/queries:transactionRange') {
+          queries.push(name);
+          const startAt = Number(args.startAt);
+          const endAt = Number(args.endAt);
+          return {
+            page: serverTransactions.filter(
+              (tx) => tx.occurredAt >= startAt && tx.occurredAt < endAt,
+            ),
+            related: emptyRelated,
+            isDone: true,
+            continueCursor: '',
+          };
+        }
+        return baseHandler(name, args);
+      };
+
+      const sync = renderProvider(true, handler, 1n);
+      await sync.retryNow();
+      queries.length = 0;
+
+      // Bootstrap downloaded tx-past only; incremental replay from bootstrap cursor did not
+      // include tx-future-preexisting because it already existed prior to bootstrap.
+      expect((await sync.read('transaction')).map((row) => row.id)).toEqual(['tx-past']);
+
+      // Requesting a range covering the future-dated row MUST NOT be skipped by caught-up live-tail.
+      now = baseTime + 10_000;
+      const monthStartAt = Date.UTC(2026, 2, 1, 0, 0, 0);
+      const monthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
+      await sync.fetchTransactionRange(monthStartAt, monthEndAt);
+      expect(queries).toEqual(['sync/queries:transactionRange']);
+      expect((await sync.read('transaction')).map((row) => row.id).sort()).toEqual([
+        'tx-future-preexisting',
+        'tx-past',
+      ]);
+
+      // Subsequent visit to the same range is now covered by the verified horizon.
+      queries.length = 0;
+      now = baseTime + 20_000;
+      await sync.fetchTransactionRange(monthStartAt, monthEndAt);
+      expect(queries).toEqual([]);
+
+      // Even if a client stays on bootstrap-only coverage and time + pulls advance past the
+      // future-dated row's occurredAt, requesting a range covering it STILL fetches it because
+      // the bootstrap row's verified horizon was bounded to baseTime + 1.
+      await repository.clearLocalData(userId);
+      now = baseTime;
+      queries.length = 0;
+      const secondSync = renderProvider(true, handler, 1n);
+      await secondSync.retryNow();
+      queries.length = 0;
+      expect((await secondSync.read('transaction')).map((row) => row.id)).toEqual(['tx-past']);
+
+      now = baseTime + 6 * day; // March 21, after futureOccurredAt (March 20)
+      await secondSync.retryNow(); // Pull advances scopeWatermark to March 21 without replaying tx-future
+      queries.length = 0;
+      await secondSync.fetchTransactionRange(now - 7 * day, now + 1);
+      expect(queries).toEqual(['sync/queries:transactionRange']);
+      expect((await secondSync.read('transaction')).map((row) => row.id).sort()).toEqual([
+        'tx-future-preexisting',
+        'tx-past',
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('bypasses coverage cache when { force: true } is passed', async () => {
+    const queries: string[] = [];
+    const sync = renderProvider(true, makeBootstrapHandler(queries, ['group-1']));
+    await sync.retryNow();
+    queries.length = 0;
+
+    const now = Date.now();
+    const day = 86_400_000;
+    await sync.fetchGroupRange('group-1', now - 7 * day, now + 1);
+    expect(queries).toEqual([]);
+
+    await sync.fetchGroupRange('group-1', now - 7 * day, now + 1, { force: true });
+    expect(queries).toEqual([
+      'sync/queries:groupTransactionRange',
+      'sync/queries:groupSettlementRange',
+    ]);
+    queries.length = 0;
+
+    await sync.fetchTransactionRange(now - 7 * day, now + 1, { force: true });
+    expect(queries).toEqual(['sync/queries:transactionRange']);
+  });
+
+  it('clears stale rangeCoverage rows and forces group refresh during resnapshotLegacyCursor', async () => {
+    const day = 86_400_000;
+    const now = Date.now();
+    await repository.markBootstrapCompleted(userId);
+    await repository.markAccountSnapshotRefreshed(userId);
+    await repository.applyCloudChanges(userId, [], '_legacy_cursor');
+    await repository.recordRangeCoverage(userId, 'transactions', 0, now + 1);
+    await repository.recordGroupRangeCoverage(userId, 'group-1', 0, now + 1);
+
+    const queries: string[] = [];
+    const sync = renderProvider(true, makeBootstrapHandler(queries, ['group-1']));
+    await sync.retryNow();
+
+    // Legacy resnapshot forced group history refresh despite prior [0, now+1] coverage.
+    expect(queries).toContain('sync/queries:bootstrapTransactions');
+    expect(queries).toContain('sync/queries:groupTransactionRange');
+    expect(queries).toContain('sync/queries:groupSettlementRange');
+    // Stale [0, now+1] coverage was cleared and replaced by the 30d snapshot window.
+    expect(await repository.isRangeCovered(userId, 'transactions', 0, now - 60 * day)).toBe(false);
+    expect(await repository.isGroupRangeCovered(userId, 'group-1', 0, now - 60 * day)).toBe(false);
+    expect(await repository.isRangeCovered(userId, 'transactions', now - 7 * day, now + 1)).toBe(
+      true,
+    );
+    expect(await repository.isGroupRangeCovered(userId, 'group-1', now - 7 * day, now + 1)).toBe(
+      true,
+    );
+  });
+
+  it('reduces post-bootstrap navigation Convex queries by >90% and UI reload notifications by >85%', async () => {
+    let now = Date.UTC(2026, 2, 15, 12, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const day = 86_400_000;
+    const groups = ['group-1', 'group-2', 'group-3', 'group-4'];
+    const monthStartAt = Date.UTC(2026, 2, 1, 0, 0, 0);
+    const monthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
+    const sixtyDayStart = Date.UTC(2026, 0, 15, 0, 0, 0);
+
+    const runNavigationSteps = async (
+      sync: ReturnType<typeof renderProvider>,
+      force: boolean,
+    ): Promise<number> => {
+      const opts = force ? { force: true } : undefined;
+      let uiNotifications = 0;
+      const unsubscribe = repository.subscribeLocalData(userId, () => {
+        uiNotifications += 1;
+      }, ['transaction', 'group', 'settlement']);
+      try {
+        // 8-step post-bootstrap navigation flow across /activity, /categories, /analytics (Week & Month).
+        now += 5_000;
+        await sync.fetchTransactionRange(now - 7 * day, now + 1, opts); // 1. /activity 7d
+        now += 5_000;
+        await sync.fetchTransactionRange(monthStartAt, monthEndAt, opts); // 2. /categories month
+        now += 5_000;
+        await sync.fetchTransactionRange(now - 14 * day, now + 1, opts); // 3. /analytics Week
+        await Promise.all(
+          groups.map((groupId) => sync.fetchGroupRange(groupId, now - 7 * day, now + 1, opts)),
+        );
+        now += 5_000;
+        await sync.fetchTransactionRange(sixtyDayStart, now + 1, opts); // 4. /analytics Month (60d)
+        await Promise.all(
+          groups.map((groupId) => sync.fetchGroupRange(groupId, monthStartAt, now + 1, opts)),
+        );
+        now += 5_000;
+        await sync.fetchTransactionRange(now - 14 * day, now + 1, opts); // 5. /analytics Week again
+        await Promise.all(
+          groups.map((groupId) => sync.fetchGroupRange(groupId, now - 7 * day, now + 1, opts)),
+        );
+        now += 5_000;
+        await sync.fetchTransactionRange(sixtyDayStart, now + 1, opts); // 6. /analytics Month again
+        await Promise.all(
+          groups.map((groupId) => sync.fetchGroupRange(groupId, monthStartAt, now + 1, opts)),
+        );
+        now += 5_000;
+        await sync.fetchTransactionRange(now - 7 * day, now + 1, opts); // 7. /activity again
+        now += 5_000;
+        await sync.fetchTransactionRange(monthStartAt, monthEndAt, opts); // 8. /categories again
+        return uiNotifications;
+      } finally {
+        unsubscribe();
+      }
+    };
+
+    try {
+      const queries: string[] = [];
+      const sync = renderProvider(true, (name, args) => {
+        queries.push(name);
+        if (name === 'sync/queries:transactionRange') {
+          return {
+            page: [{ _id: 'tx-60d', updatedAt: 1 }],
+            related: emptyRelated,
+            isDone: true,
+            continueCursor: '',
+          };
+        }
+        if (name === 'sync/queries:groupTransactionRange') {
+          return {
+            group: null,
+            groupMembers: [],
+            transactions: {
+              page: [{ _id: `gtx-${String(args.groupId)}`, updatedAt: 1 }],
+              isDone: true,
+              continueCursor: '',
+            },
+            related: emptyRelated,
+          };
+        }
+        return makeBootstrapHandler([], groups)(name, args);
+      });
+
+      await sync.retryNow();
+      queries.length = 0;
+
+      const cachedNotifications = await runNavigationSteps(sync, false);
+      const cachedQueries = queries.length;
+
+      queries.length = 0;
+      const uncachedNotifications = await runNavigationSteps(sync, true);
+      const uncachedQueries = queries.length;
+
+      expect(cachedQueries).toBe(3);
+      expect(uncachedQueries).toBe(40);
+      expect(cachedQueries / uncachedQueries).toBeLessThan(0.1);
+      expect(cachedNotifications).toBe(3);
+      expect(uncachedNotifications).toBe(24);
+      expect(cachedNotifications / uncachedNotifications).toBeLessThan(0.15);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+});
+
 describe('BrowserSyncProvider coalesced syncStatus refreshes', () => {
   function mountSyncStatusEffect(userId: string) {
     useConvex.mockReturnValue({ query: vi.fn(), mutation: vi.fn() });
@@ -996,12 +1561,12 @@ describe('BrowserSyncProvider coalesced syncStatus refreshes', () => {
 
     const stateSetters: Array<ReturnType<typeof vi.fn>> = [];
     const originalUseState = React.useState;
-    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial?: unknown) => {
       const [value] = originalUseState(initial as never);
       const setter = vi.fn();
       stateSetters.push(setter);
       return [value, setter];
-    }) as typeof React.useState);
+    }) as unknown as typeof React.useState);
 
     const effects: Array<{ effect: React.EffectCallback; deps?: React.DependencyList }> = [];
     const useEffectSpy = vi.spyOn(React, 'useEffect').mockImplementation((effect, deps) => {

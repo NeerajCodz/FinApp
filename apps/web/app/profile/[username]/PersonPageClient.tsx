@@ -92,7 +92,7 @@ const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 export default function PersonPage({ handle, profile, profileUnavailable }: PersonPageProps) {
   const router = useRouter();
   const { userId, isConnected, fetchGroupRange } = useBrowserSync();
-  const endAt = Date.now() + 1;
+  const endAt = React.useMemo(() => Date.now() + 1, []);
   const startAt = endAt - NINETY_DAYS_MS;
   const person = profile?.username.toLowerCase() === handle ? profile : null;
   const staffBadge = useQuery(api.admin.roles.staffBadge, person ? { username: handle } : 'skip');
@@ -191,17 +191,15 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
       aliases(group).some((id) => memberGroupIds.has(id) && viewerGroupIds.has(id)),
     );
   }, [groups, members, personId, userId]);
-  const rangeKey = sharedGroups
-    .map((group) => idOf(group))
-    .sort()
-    .join('|');
+  const rangeKey = JSON.stringify(sharedGroups.map((group) => idOf(group)).sort());
 
   React.useEffect(() => {
     if (!userId || !personId) {
       setRangeState('loaded');
       return;
     }
-    if (!sharedGroups.length) {
+    const sharedGroupIds = JSON.parse(rangeKey) as string[];
+    if (!sharedGroupIds.length) {
       setRangeState('loaded');
       return;
     }
@@ -216,7 +214,7 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
     setRangeState('loading');
     setRangeError('');
     void Promise.all(
-      sharedGroups.map((group) => fetchGroupRange(idOf(group), startAt, endAt)),
+      sharedGroupIds.map((groupId) => fetchGroupRange(groupId, startAt, endAt)),
     ).then(
       () => {
         if (active) setRangeState('loaded');
@@ -233,7 +231,7 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
     return () => {
       active = false;
     };
-  }, [fetchGroupRange, isConnected, rangeKey, userId, personId]);
+  }, [endAt, fetchGroupRange, isConnected, personId, rangeKey, startAt, userId]);
 
   const groupIdAliases = new Set(sharedGroups.flatMap(aliases));
   const expenses =

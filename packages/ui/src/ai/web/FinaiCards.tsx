@@ -7,6 +7,8 @@
  */
 import React from 'react';
 import { ArrowRight, CheckCircle, CopySimple, Sparkle, XCircle } from '@phosphor-icons/react';
+import { useCopyStatus } from '../../web/CopyButton';
+import { LiveRegion } from '../../web/LiveRegion';
 import { ThinkingOrb } from '../../web/ThinkingOrb';
 import {
   actionStatusLabel,
@@ -193,7 +195,14 @@ export function ActionCardView({
   onConfirm,
   onCancel,
 }: Props<'ActionCard'> & { onConfirm?: () => void; onCancel?: () => void }) {
-  const [copied, setCopied] = React.useState(false);
+  const {
+    copied,
+    message: copyMessage,
+    copy,
+  } = useCopyStatus({
+    copiedMessage: 'Share link copied to clipboard.',
+    failedMessage: 'Copy failed. Select and copy the link manually.',
+  });
   const { actions, busy, onDecide } = React.useContext(FinaiActionsContext);
   const state = actions.get(actionId);
   const status = state?.status ?? 'pending';
@@ -212,9 +221,9 @@ export function ActionCardView({
           )}
         </span>
         <h4>{title}</h4>
-        <span className={styles.badge} data-status={status}>
+        <LiveRegion as="span" politeness="polite" className={styles.badge} data-status={status}>
           {actionStatusLabel[status]}
-        </span>
+        </LiveRegion>
       </header>
       <dl className={styles.lines}>
         {lines.map((line) => (
@@ -224,9 +233,14 @@ export function ActionCardView({
           </div>
         ))}
       </dl>
-      {status === 'failed' ? (
-        <p className={styles.actionError}>{finaiErrorMessage(state?.errorCode)}</p>
-      ) : null}
+      <LiveRegion
+        as="p"
+        politeness="assertive"
+        className={status === 'failed' ? styles.actionError : undefined}
+        visuallyHidden={status !== 'failed'}
+      >
+        {status === 'failed' ? finaiErrorMessage(state?.errorCode) : null}
+      </LiveRegion>
       {working ? (
         <ThinkingOrb state="working" size={18} caption="Saving…" label="Saving" />
       ) : decidable ? (
@@ -272,14 +286,10 @@ export function ActionCardView({
             <button
               type="button"
               className={styles.secondary}
-              onClick={() => {
-                void navigator.clipboard
-                  .writeText(state.resultUrl!)
-                  .then(() => setCopied(true))
-                  .catch(() => setCopied(false));
-              }}
+              aria-label="Copy link"
+              onClick={() => void copy(state.resultUrl!)}
             >
-              <CopySimple size={16} weight="bold" /> {copied ? 'Copied' : 'Copy link'}
+              <CopySimple size={16} weight="bold" aria-hidden /> {copied ? 'Copied' : 'Copy link'}
             </button>
             <a
               className={styles.primary}
@@ -298,6 +308,9 @@ export function ActionCardView({
           </div>
         </div>
       ) : null}
+      <LiveRegion as="span" visuallyHidden>
+        {copyMessage}
+      </LiveRegion>
     </section>
   );
 }

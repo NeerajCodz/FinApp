@@ -21,13 +21,19 @@ const nativeAnalyticsExports = valueExports(
 /** Non-component helpers exported next to the primitives. */
 const WEB_HELPERS = new Set([
   'getTouchTargetStyle',
+  'useCopyStatus',
   'useRovingFocus',
   'useGridNavigation',
   'useDialogFocus',
+  'createHoverFocusPopupController',
+  'DEFAULT_HOVER_CLOSE_DELAY_MS',
+  'useHoverFocusPopup',
   'useModalFocusTrap',
   'usePopoverDismiss',
   'useRovingMenu',
   'useResponsiveDrawer',
+  'formatDocumentTitle',
+  'useDocumentTitle',
 ]);
 const CHART_COMPONENTS = [...chartExports].filter((name) => /^[A-Z]/.test(name));
 

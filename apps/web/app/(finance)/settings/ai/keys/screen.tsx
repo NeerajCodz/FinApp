@@ -15,6 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useConfirm } from '@finapp/ui/web';
 import { SettingsGroup, SettingsHero, SettingsLink, SettingsShell } from '@finapp/ui/finance';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -26,6 +27,7 @@ const messageFor = (cause: unknown) =>
 /** Bring your own key: FinAI runs on your OpenAI, Anthropic, Gemini, OpenRouter… account. */
 export default function ApiKeysPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const data = useQuery(api.ai.keys.list, live ? {} : 'skip');
@@ -169,13 +171,14 @@ export default function ApiKeysPage() {
                   aria-label={`Remove ${key.label}`}
                   title="Remove"
                   data-danger
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Remove ${key.label}? FinAI switches back to the built-in model if it was active.`,
-                      )
-                    )
-                      void removeKey({ keyId: key.id });
+                  onClick={async () => {
+                    const confirmed = await confirm({
+                      title: `Remove ${key.label}?`,
+                      description: 'FinAI switches back to the built-in model if it was active.',
+                      confirmLabel: 'Remove key',
+                      destructive: true,
+                    });
+                    if (confirmed) void removeKey({ keyId: key.id });
                   }}
                 >
                   <Trash2 size={15} />

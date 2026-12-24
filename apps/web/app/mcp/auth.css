@@ -17,7 +17,7 @@
     var(--finapp-background, #050505);
   font-family: var(--font-space-grotesk), sans-serif;
 }
-.mcp-access-page a {
+.mcp-access-page a:not(.finapp-skip-link) {
   color: inherit;
   text-decoration: none;
 }
@@ -36,19 +36,6 @@
 .mcp-access-page button:not(:disabled):active,
 .mcp-access-primary:active {
   transform: translateY(1px);
-}
-.mcp-access-skip {
-  position: absolute;
-  top: 12px;
-  left: 20px;
-  z-index: 2;
-  padding: 12px 20px;
-  background: var(--access-volt);
-  color: var(--finapp-primary-foreground, #000000) !important;
-  transform: translateY(-160%);
-}
-.mcp-access-skip:focus {
-  transform: translateY(0);
 }
 .mcp-access-header {
   max-width: 1200px;
@@ -161,6 +148,9 @@
 .mcp-access-story > .mcp-access-trust-note {
   font-size: 12px !important;
   line-height: 1.7 !important;
+}
+.mcp-access-main {
+  min-width: 0;
 }
 .mcp-access-bezel {
   min-width: 0;

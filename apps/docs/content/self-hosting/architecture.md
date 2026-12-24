@@ -29,7 +29,7 @@ Finapp is a Bun monorepo with two client apps, three shared packages and a Conve
 | `packages/mcp`         | The MCP server: tool registry, scope and access checks, OAuth and JWT helpers, discovery metadata                                                         |
 | `packages/widgets`     | Self-contained MCP Apps widgets rendered inside ChatGPT and Claude                                                                                        |
 | `convex/`              | The backend: schema, queries, mutations, actions, HTTP routes, cron jobs and auth configuration                                                           |
-| `infra/docker`         | Dockerfiles for local development containers                                                                                                              |
+| `infra/docker`         | Multi-stage Dockerfile for local development containers                                                                                                   |
 | `integrations/chatgpt` | ChatGPT app package for the MCP server                                                                                                                    |
 | `scripts/`             | Versioning, release notes and avatar asset scripts                                                                                                        |
 | `tests/`               | Cross-package tests (web, mobile, Convex, widgets, integration)                                                                                           |

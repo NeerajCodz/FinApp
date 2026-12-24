@@ -22,13 +22,16 @@ import {
   Card,
   Carousel,
   Chart,
+  CopyButton,
   DataTable,
+  Heading,
   HeroCard,
   IconTile,
   InteractiveTableRow,
   InteractiveTableRowAction,
   Item,
   Kbd,
+  LiveRegion,
   Marker,
   ReorderableList,
   Separator,
@@ -38,6 +41,12 @@ import {
   Table,
   Text,
   Typography,
+  type ButtonSize,
+  type ButtonVariant,
+  type HeadingLevel,
+  type HeadingVariant,
+  type LiveRegionElement,
+  type LiveRegionPoliteness,
   type MarkerVariant,
   type TypographyVariant,
   type VisualTone,
@@ -435,6 +444,7 @@ export const displayDemos: Record<string, Demo> = {
             'display',
             'title',
             'heading',
+            'metric',
             'bodyLarge',
             'body',
             'small',
@@ -455,6 +465,31 @@ export const displayDemos: Record<string, Demo> = {
       <Typography variant={pick<TypographyVariant>(state, 'variant', 'body')}>
         {str(state, 'children', 'Money, in sync')}
       </Typography>
+    ),
+  },
+  heading: {
+    code: `import { Heading } from '@finapp/ui/web';
+
+<Heading level={1} variant="title">Categories</Heading>
+<Heading level={2} variant="heading">Your categories</Heading>`,
+    stretch: true,
+    Preview: () => (
+      <div className="sc-stack">
+        <Heading level={2} variant="title">
+          Categories
+        </Heading>
+        <Heading level={3} variant="heading">
+          Your categories
+        </Heading>
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <Heading
+        level={Number(state.level ?? 2) as HeadingLevel}
+        variant={pick<HeadingVariant>(state, 'variant', 'heading')}
+      >
+        {str(state, 'children', 'Your categories')}
+      </Heading>
     ),
   },
   separator: {
@@ -701,6 +736,50 @@ export const displayDemos: Record<string, Demo> = {
     Preview: () => <AvatarStack people={people} max={4} size={36} />,
     Playground: ({ state }) => (
       <AvatarStack people={people} max={num(state, 'max', 4)} size={num(state, 'size', 30)} />
+    ),
+  },
+  'copy-button': {
+    code: `import { CopyButton } from '@finapp/ui/web';
+
+<CopyButton value="https://fin.neeraj.fyi/share/demo" label="Copy link" />`,
+    Preview: () => (
+      <div className="sc-row">
+        <CopyButton value="https://fin.neeraj.fyi/share/demo" label="Copy link" />
+        <CopyButton value="finapp_pk_demo_1234" label="Copy key" variant="secondary" />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <CopyButton
+        value={str(state, 'value', 'https://fin.neeraj.fyi/share/demo')}
+        label={str(state, 'label', 'Copy')}
+        copiedLabel={str(state, 'copiedLabel', 'Copied')}
+        variant={pick<ButtonVariant>(state, 'variant', 'outline')}
+        size={pick<ButtonSize>(state, 'size', 'sm')}
+        disabled={bool(state, 'disabled', false)}
+      />
+    ),
+  },
+  'live-region': {
+    code: `import { LiveRegion } from '@finapp/ui/web';
+
+<LiveRegion politeness="polite">3 results found.</LiveRegion>
+<LiveRegion politeness="assertive">Could not save changes.</LiveRegion>`,
+    Preview: () => (
+      <div className="sc-stack">
+        <LiveRegion politeness="polite">3 matching transactions found.</LiveRegion>
+        <LiveRegion politeness="assertive">Sync failed. Try again.</LiveRegion>
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <LiveRegion
+        politeness={pick<LiveRegionPoliteness>(state, 'politeness', 'polite')}
+        atomic={bool(state, 'atomic', true)}
+        visuallyHidden={bool(state, 'visuallyHidden', false)}
+        debounceMs={num(state, 'debounceMs', 0)}
+        as={pick<LiveRegionElement>(state, 'as', 'div')}
+      >
+        {str(state, 'message', '3 matching transactions found.')}
+      </LiveRegion>
     ),
   },
 };

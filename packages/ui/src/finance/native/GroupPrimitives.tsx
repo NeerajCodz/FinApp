@@ -326,22 +326,3 @@ export function GroupMetadataFields(p: GroupMetadataFieldsProps & { disabled?: b
     </View>
   );
 }
-
-export function GroupMetadataSummary({ group }: { group: GroupMetadata }) {
-  const dates = [group.startAt, group.endAt]
-    .filter((date): date is number => date !== undefined && Number.isFinite(date))
-    .map((date) => new Date(date).toLocaleDateString());
-  if (!group.description && !group.groupType && !group.purpose && !group.location && !dates.length)
-    return null;
-  return (
-    <View style={{ gap: 6 }}>
-      {!!group.description && <Typography variant="small">{group.description}</Typography>}
-      {!!group.groupType && (
-        <Typography variant="caption">Group type · {group.groupType}</Typography>
-      )}
-      {!!group.purpose && <Typography variant="caption">Purpose · {group.purpose}</Typography>}
-      {!!group.location && <Typography variant="caption">Location · {group.location}</Typography>}
-      {!!dates.length && <Typography variant="caption">Dates · {dates.join(' – ')}</Typography>}
-    </View>
-  );
-}

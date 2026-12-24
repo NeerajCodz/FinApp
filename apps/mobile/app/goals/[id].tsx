@@ -1,6 +1,10 @@
 import React from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
+  activeGoalAccounts,
+  buildGoalContributionCreateWrite,
+  buildGoalContributionRemoveWrite,
+  buildGoalContributionUpdateWrite,
   GoalDetailScreen,
   type GoalHistoryItem,
   type GoalDetailScreenProps,
@@ -8,7 +12,6 @@ import {
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
-import { parseMinor } from '@/lib/money';
 import type { LocalRecord } from '@/local/repository';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
@@ -31,13 +34,21 @@ type Goal = LocalRecord & {
   updatedAt?: number;
   cloudId?: string;
 };
-type GoalAccount = LocalRecord & { name?: string; cloudId?: string };
+type GoalAccount = LocalRecord & {
+  name?: string;
+  currency?: string;
+  archivedAt?: number;
+  cloudId?: string;
+};
 type Contribution = LocalRecord & {
   id?: string;
   goalId?: string;
   amountMinor?: bigint | number | string;
   occurredAt?: number;
   accountId?: string;
+  deletedAt?: number;
+  cloudId?: string;
+  updatedAt?: number;
 };
 const toMinor = (value: unknown): bigint => {
   if (typeof value === 'bigint') return value;
@@ -62,7 +73,12 @@ export default function GoalDetailScreenRoute() {
     : [routeId];
   const localId = String(goal?.id ?? goal?._id ?? goal?.cloudId ?? '');
   const historyRecords = (contributions.data ?? [])
-    .filter((entry) => typeof entry.goalId === 'string' && aliases.includes(entry.goalId))
+    .filter(
+      (entry) =>
+        entry.deletedAt === undefined &&
+        typeof entry.goalId === 'string' &&
+        aliases.includes(entry.goalId),
+    )
     .sort((left, right) => Number(right.occurredAt ?? 0) - Number(left.occurredAt ?? 0));
   const saved = historyRecords.reduce((sum, entry) => sum + toMinor(entry.amountMinor), 0n);
   const target = toMinor(goal?.targetAmountMinor);
@@ -87,7 +103,7 @@ export default function GoalDetailScreenRoute() {
     currency,
     percent,
     targetDate: goal?.targetDate,
-    completed: goal?.completedAt !== undefined,
+    completed: target > 0n && saved >= target,
   };
   const history: GoalHistoryItem[] = historyRecords.map((entry) => ({
     id: String(entry.id ?? entry._id ?? ''),
@@ -98,32 +114,95 @@ export default function GoalDetailScreenRoute() {
   const available = Boolean(goal && goal.archivedAt === undefined);
   const loading = goals.loading || contributions.loading || accounts.loading;
   const loadError = goals.error || contributions.error || accounts.error;
+  const accountOptions = activeGoalAccounts(accounts.data ?? [], currency);
 
-  async function contribute(amount: string) {
-    if (!userId || !goal || !available || saving) return;
+  async function contribute(amount: string, accountId?: string): Promise<boolean> {
+    if (!userId || !goal || !available || saving) return false;
     setSaving(true);
     setActionError('');
     try {
-      const amountMinor = parseMinor(amount, currency);
-      if (amountMinor <= 0n) throw new Error('Enter a positive contribution amount.');
-      const now = Date.now();
+      const built = buildGoalContributionCreateWrite({
+        userId,
+        goal,
+        amount,
+        accountId,
+        accounts: accounts.data ?? [],
+      });
       await commitLocalWrite(
         userId,
         'goalContribution',
         'goal.contribute',
-        {
-          goalId: localId,
-          ownerId: userId,
-          amountMinor,
-          currency,
-          occurredAt: now,
-          createdAt: now,
-        },
-        { goalId: localId, amountMinor },
-        { dependencies: goal._id || goal.cloudId ? [] : [`goal:${localId}`] },
+        built.record,
+        built.payload,
+        built.options,
       );
+      return true;
     } catch (cause) {
       setActionError(describeSyncError(cause, 'Could not record contribution.'));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updateContribution(
+    contributionId: string,
+    patch: { amount: string; accountId?: string },
+  ): Promise<boolean> {
+    if (!userId || !goal || !available || saving) return false;
+    const entry = historyRecords.find((item) =>
+      [item.id, item._id, item.cloudId].includes(contributionId),
+    );
+    if (!entry) return false;
+    setSaving(true);
+    setActionError('');
+    try {
+      const built = buildGoalContributionUpdateWrite({
+        goal,
+        contribution: entry,
+        amount: patch.amount,
+        accountId: patch.accountId,
+        accounts: accounts.data ?? [],
+      });
+      await commitLocalWrite(
+        userId,
+        'goalContribution',
+        'goal.updateContribution',
+        built.record,
+        built.payload,
+        built.options,
+      );
+      return true;
+    } catch (cause) {
+      setActionError(describeSyncError(cause, 'Could not update contribution.'));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeContribution(contributionId: string): Promise<boolean> {
+    if (!userId || !goal || !available || saving) return false;
+    const entry = historyRecords.find((item) =>
+      [item.id, item._id, item.cloudId].includes(contributionId),
+    );
+    if (!entry) return false;
+    setSaving(true);
+    setActionError('');
+    try {
+      const built = buildGoalContributionRemoveWrite(entry);
+      await commitLocalWrite(
+        userId,
+        'goalContribution',
+        'goal.removeContribution',
+        built.record,
+        built.payload,
+        built.options,
+      );
+      return true;
+    } catch (cause) {
+      setActionError(describeSyncError(cause, 'Could not remove contribution.'));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -163,11 +242,14 @@ export default function GoalDetailScreenRoute() {
         .filter((value): value is string => typeof value === 'string')
         .map((id) => ({ id, name: account.name ?? 'Account' })),
     ),
+    accountOptions,
     loading,
     error: loadError ? 'Saved goal details could not be loaded.' : undefined,
     actionError: actionError || undefined,
     saving,
-    onContribute: (amount) => void contribute(amount),
+    onContribute: (amount, accountId) => contribute(amount, accountId),
+    onUpdateContribution: (contributionId, patch) => updateContribution(contributionId, patch),
+    onRemoveContribution: (contributionId) => removeContribution(contributionId),
     onIconChange: (icon) => void saveIcon(icon),
     onBack: () => router.back(),
     onRetry: () => {

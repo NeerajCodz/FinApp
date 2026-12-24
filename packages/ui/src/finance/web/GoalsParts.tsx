@@ -1,7 +1,9 @@
 'use client';
 import React from 'react';
 import { Target, Wallet, TrendingUp, Calendar, Flag, PieChart, Check } from 'lucide-react';
+import { Button, CustomSelect, Input } from '@finapp/ui/web';
 import { formatMinor } from '../money';
+import { goalTargetInput } from '../goalEditor';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import s from './Goals.module.css';
 import { ColumnChart, DonutChart, LineChart, compactMoney, fullMoney } from '../../charts/web';
@@ -341,39 +343,188 @@ export function ContributionTable({
   history,
   currency,
   accounts = [],
+  accountOptions,
+  saving = false,
+  onUpdateContribution,
+  onRemoveContribution,
 }: {
   history: readonly { id: string; occurredAt: number; amount: bigint; accountId?: string }[];
   currency: string;
   accounts?: readonly { id: string; name: string }[];
+  accountOptions?: readonly { id: string; name: string }[];
+  saving?: boolean;
+  onUpdateContribution?: (
+    contributionId: string,
+    patch: { amount: string; accountId?: string },
+  ) => boolean | void | Promise<boolean | void>;
+  onRemoveContribution?: (contributionId: string) => boolean | void | Promise<boolean | void>;
 }) {
-  return history.length ? (
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editAmount, setEditAmount] = React.useState('');
+  const [editAccountId, setEditAccountId] = React.useState('');
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const pickerOptions = React.useMemo(() => {
+    if (accountOptions) return accountOptions;
+    const seen = new Set<string>();
+    return accounts.filter((account) => {
+      if (seen.has(account.id)) return false;
+      seen.add(account.id);
+      return true;
+    });
+  }, [accountOptions, accounts]);
+
+  const hasActions = Boolean(onUpdateContribution || onRemoveContribution);
+  const sorted = React.useMemo(
+    () => [...history].sort((a, b) => b.occurredAt - a.occurredAt),
+    [history],
+  );
+
+  function resolveOptionId(accountId?: string): string {
+    if (!accountId) return '';
+    if (pickerOptions.some((a) => a.id === accountId)) return accountId;
+    const matched = accounts.find((a) => a.id === accountId);
+    if (!matched) return '';
+    return pickerOptions.find((a) => a.name === matched.name)?.id ?? '';
+  }
+
+  function startEdit(row: { id: string; amount: bigint; accountId?: string }) {
+    setEditingId(row.id);
+    setEditAmount(goalTargetInput(row.amount, currency));
+    setEditAccountId(resolveOptionId(row.accountId));
+  }
+
+  async function saveEdit(contributionId: string) {
+    if (!onUpdateContribution || !editAmount.trim() || saving || busyId !== null) return;
+    setBusyId(contributionId);
+    try {
+      const ok = await onUpdateContribution(contributionId, {
+        amount: editAmount,
+        accountId: editAccountId || undefined,
+      });
+      if (ok !== false) {
+        setEditingId(null);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function removeRow(contributionId: string) {
+    if (!onRemoveContribution || saving || busyId !== null) return;
+    setBusyId(contributionId);
+    try {
+      const ok = await onRemoveContribution(contributionId);
+      if (ok !== false && editingId === contributionId) {
+        setEditingId(null);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return sorted.length ? (
     <div className={s.tableWrap}>
       <table className={s.table}>
         <thead>
           <tr>
-            <th>#</th>
             <th>Date</th>
             <th>Source / Account</th>
-            <th>Description</th>
             <th>Amount</th>
+            {hasActions && <th>Actions</th>}
           </tr>
         </thead>
         <tbody>
-          {[...history]
-            .sort((a, b) => b.occurredAt - a.occurredAt)
-            .slice(0, 8)
-            .map((r, i) => (
-              <tr key={r.id}>
-                <td>{i + 1}</td>
+          {sorted.map((r) => {
+            const isEditing = editingId === r.id;
+            const rowBusy = saving || busyId !== null;
+            return (
+              <tr key={r.id} className={isEditing ? s.tableEditRow : undefined}>
                 <td>{new Date(r.occurredAt).toLocaleDateString()}</td>
                 <td>
-                  {accounts.find((a) => a.id === r.accountId)?.name ??
-                    (r.accountId ? 'Unavailable account' : 'Manual contribution')}
+                  {isEditing ? (
+                    <CustomSelect
+                      aria-label="Edit source account"
+                      className={s.tableEditSelect}
+                      value={editAccountId}
+                      onChange={(event) => setEditAccountId(event.currentTarget.value)}
+                    >
+                      <option value="">Manual contribution</option>
+                      {pickerOptions.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name}
+                        </option>
+                      ))}
+                    </CustomSelect>
+                  ) : (
+                    (accounts.find((a) => a.id === r.accountId)?.name ??
+                    (r.accountId ? 'Unavailable account' : 'Manual contribution'))
+                  )}
                 </td>
-                <td>Recorded contribution</td>
-                <td className={s.positive}>+{formatMinor(r.amount, currency)}</td>
+                <td className={isEditing ? undefined : s.positive}>
+                  {isEditing ? (
+                    <Input
+                      aria-label={`Edit amount in ${currency}`}
+                      className={s.tableEditInput}
+                      inputMode="decimal"
+                      value={editAmount}
+                      onChangeText={setEditAmount}
+                    />
+                  ) : (
+                    `+${formatMinor(r.amount, currency)}`
+                  )}
+                </td>
+                {hasActions && (
+                  <td>
+                    <div className={s.tableActions}>
+                      {isEditing ? (
+                        <>
+                          <Button
+                            size="sm"
+                            disabled={rowBusy || !editAmount.trim()}
+                            onPress={() => void saveEdit(r.id)}
+                          >
+                            {busyId === r.id ? 'Saving…' : 'Save'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={rowBusy}
+                            onPress={() => setEditingId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          {onUpdateContribution && (
+                            <button
+                              type="button"
+                              className={s.tableActionButton}
+                              disabled={rowBusy}
+                              onClick={() => startEdit(r)}
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {onRemoveContribution && (
+                            <button
+                              type="button"
+                              className={`${s.tableActionButton} ${s.tableActionDanger}`}
+                              disabled={rowBusy}
+                              onClick={() => void removeRow(r.id)}
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </td>
+                )}
               </tr>
-            ))}
+            );
+          })}
         </tbody>
       </table>
     </div>

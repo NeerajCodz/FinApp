@@ -1,9 +1,15 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { Scrypt } from 'lucia';
 import { describe, expect, it, vi } from 'vitest';
+import { convexTest } from 'convex-test';
 import { ConvexError } from 'convex/values';
 import { getFunctionName } from 'convex/server';
 import { signIn } from '../../convex/auth';
-import { internal } from '../../convex/_generated/api';
+import { api, internal } from '../../convex/_generated/api';
+import schema from '../../convex/schema';
 import { requireIdentity, getOptionalUser } from '../../convex/shared/auth';
+
+const modules = import.meta.glob('../../convex/**/*.ts');
 
 type SignInHandler = (
   ctx: unknown,
@@ -226,5 +232,204 @@ describe('password reset and email verification security guards', () => {
     expect(result.tokens?.token).toBe('live-jwt-token');
     expect(storeCalls.some((call) => call.type === 'signIn')).toBe(true);
     expect(recordSignInCalls).toEqual([{ userId: 'user_1', ok: true }]);
+  });
+});
+
+function isConvexErrorCode(error: unknown, expectedCode: string): boolean {
+  return (
+    error instanceof ConvexError &&
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    (error.data as { code?: unknown }).code === expectedCode
+  );
+}
+
+describe('sign-in credential verification before account status checks', () => {
+  async function seedAccounts() {
+    const t = convexTest(schema, modules);
+    const password = 'correct-password-123';
+    const secret = await new Scrypt().hash(password);
+
+    const seed = async ({
+      email,
+      username,
+      verified,
+      twoFactorEnabled,
+    }: {
+      email: string;
+      username?: string;
+      verified: boolean;
+      twoFactorEnabled: boolean;
+    }) => {
+      const userId = await t.run((ctx) =>
+        ctx.db.insert('users', {
+          email,
+          ...(username ? { username } : {}),
+          ...(verified ? { emailVerificationTime: 1 } : {}),
+          signupTwoFactorEnabled: twoFactorEnabled,
+        }),
+      );
+      await t.run((ctx) =>
+        ctx.db.insert('authAccounts', {
+          userId,
+          provider: 'password',
+          providerAccountId: email,
+          secret,
+          ...(verified ? { emailVerified: '1' } : {}),
+        }),
+      );
+      await t.run((ctx) =>
+        ctx.db.insert('userSettings', {
+          userId,
+          currency: 'USD',
+          timezone: 'UTC',
+          firstDayOfWeek: 1,
+          financialMonthStart: 1,
+          language: 'en',
+          appearance: 'system',
+          notificationPreferences: {},
+          appLockPreferences: {},
+          twoFactorEnabled,
+          updatedAt: Date.now(),
+        }),
+      );
+      return userId;
+    };
+
+    const verified2faId = await seed({
+      email: 'verified_2fa@example.test',
+      username: 'verified2fa',
+      verified: true,
+      twoFactorEnabled: true,
+    });
+    const verifiedNo2faId = await seed({
+      email: 'verified_no2fa@example.test',
+      username: 'verifiedno2fa',
+      verified: true,
+      twoFactorEnabled: false,
+    });
+    const unverifiedId = await seed({
+      email: 'unverified@example.test',
+      verified: false,
+      twoFactorEnabled: false,
+    });
+
+    return { t, password, verified2faId, verifiedNo2faId, unverifiedId };
+  }
+
+  it('rejects wrong passwords with INVALID_CREDENTIALS across all account states and flows', async () => {
+    const { t } = await seedAccounts();
+    const probe = (flow: string, email: string, password: unknown = 'not-the-password') =>
+      t.action(api.auth.signIn, {
+        provider: 'password',
+        params: {
+          flow,
+          email,
+          ...(password !== undefined ? { password } : {}),
+        },
+      });
+
+    const cases: Array<[string, string]> = [
+      ['verification-required', 'verified_2fa@example.test'],
+      ['verification-required', 'verified_no2fa@example.test'],
+      ['verification-required', 'unverified@example.test'],
+      ['verification-required', 'nobody@example.test'],
+      ['signIn', 'verified_2fa@example.test'],
+      ['signIn', 'verified_no2fa@example.test'],
+      ['signIn', 'unverified@example.test'],
+      ['signIn', 'nobody@example.test'],
+    ];
+
+    for (const [flow, email] of cases) {
+      await expect(probe(flow, email)).rejects.toSatisfy((error: unknown) =>
+        isConvexErrorCode(error, 'INVALID_CREDENTIALS'),
+      );
+    }
+
+    // Missing password must also fail with INVALID_CREDENTIALS rather than skipping secret verification.
+    await expect(probe('signIn', 'verified_2fa@example.test', undefined)).rejects.toSatisfy(
+      (error: unknown) => isConvexErrorCode(error, 'INVALID_CREDENTIALS'),
+    );
+    await expect(
+      probe('verification-required', 'verified_2fa@example.test', undefined),
+    ).rejects.toSatisfy((error: unknown) => isConvexErrorCode(error, 'INVALID_CREDENTIALS'));
+
+    const failedEvents = await t.run((ctx) =>
+      ctx.db
+        .query('securityEvents')
+        .filter((q) => q.eq(q.field('kind'), 'signin.failed'))
+        .collect(),
+    );
+    expect(failedEvents).toHaveLength(cases.length + 2);
+  });
+
+  it('still blocks 2FA sign-in and already-verified verification-required after valid credentials', async () => {
+    const { t, password } = await seedAccounts();
+
+    await expect(
+      t.action(api.auth.signIn, {
+        provider: 'password',
+        params: { flow: 'signIn', email: 'verified_2fa@example.test', password },
+      }),
+    ).rejects.toThrow('Use the email second-factor sign-in flow.');
+
+    await expect(
+      t.action(api.auth.signIn, {
+        provider: 'password',
+        params: { flow: 'signIn', email: '@verified2fa', password },
+      }),
+    ).rejects.toThrow('Use the email second-factor sign-in flow.');
+
+    await expect(
+      t.action(api.auth.signIn, {
+        provider: 'password',
+        params: { flow: 'verification-required', email: 'verified_2fa@example.test', password },
+      }),
+    ).rejects.toThrow('Use the email second-factor sign-in flow.');
+
+    await expect(
+      t.action(api.auth.signIn, {
+        provider: 'password',
+        params: { flow: 'verification-required', email: 'verified_no2fa@example.test', password },
+      }),
+    ).rejects.toThrow('Use the email second-factor sign-in flow.');
+  });
+
+  it('issues tokens for valid non-2FA sign-in and enforces ACCOUNT_SUSPENDED after valid credentials', async () => {
+    const { t, password, verifiedNo2faId } = await seedAccounts();
+    const previousPrivateKey = process.env.JWT_PRIVATE_KEY;
+    const previousSiteUrl = process.env.CONVEX_SITE_URL;
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    process.env.JWT_PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    process.env.CONVEX_SITE_URL = 'https://unit-test.convex.site';
+    try {
+      const signedIn = await t.action(api.auth.signIn, {
+        provider: 'password',
+        params: { flow: 'signIn', email: '@verifiedno2fa', password },
+      });
+      expect(signedIn.tokens?.token).toBeTruthy();
+
+      await t.run((ctx) =>
+        ctx.db.insert('accountRestrictions', {
+          userId: verifiedNo2faId,
+          kind: 'suspension',
+          reason: 'policy violation',
+          createdAt: Date.now(),
+          createdBy: verifiedNo2faId,
+        }),
+      );
+
+      await expect(
+        t.action(api.auth.signIn, {
+          provider: 'password',
+          params: { flow: 'signIn', email: 'verified_no2fa@example.test', password },
+        }),
+      ).rejects.toSatisfy((error: unknown) => isConvexErrorCode(error, 'ACCOUNT_SUSPENDED'));
+    } finally {
+      if (previousPrivateKey === undefined) delete process.env.JWT_PRIVATE_KEY;
+      else process.env.JWT_PRIVATE_KEY = previousPrivateKey;
+      if (previousSiteUrl === undefined) delete process.env.CONVEX_SITE_URL;
+      else process.env.CONVEX_SITE_URL = previousSiteUrl;
+    }
   });
 });

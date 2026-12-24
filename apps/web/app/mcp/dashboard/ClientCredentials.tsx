@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
+import { useConfirm } from '@finapp/ui/web';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import { LiveRegion, useCopyStatus } from '@finapp/ui/web';
 import styles from './ClientCredentials.module.css';
 
 const CHATGPT_REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect';
@@ -16,23 +18,21 @@ type Created = {
 };
 
 function CopyField({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, message, copy } = useCopyStatus({
+    resetMs: 1500,
+    label,
+  });
   return (
     <div className={styles.field}>
       <span>{label}</span>
       <div className={styles.copyRow}>
         <code data-secret={secret || undefined}>{value}</code>
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(value).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            });
-          }}
-        >
+        <button type="button" aria-label={`Copy ${label}`} onClick={() => void copy(value)}>
           {copied ? 'Copied' : 'Copy'}
         </button>
+        <LiveRegion as="span" visuallyHidden>
+          {message}
+        </LiveRegion>
       </div>
     </div>
   );
@@ -44,6 +44,7 @@ function CopyField({ label, value, secret }: { label: string; value: string; sec
  * (Dynamic Client Registration) or use its hosted client document (CIMD); no setup needed.
  */
 export function ClientCredentials({ origin, endpoint }: { origin: string; endpoint: string }) {
+  const confirm = useConfirm();
   const clients = useQuery(api.mcpOAuth.listMyClients, {});
   const createClient = useMutation(api.mcpOAuth.createStaticClient);
   const deleteClient = useMutation(api.mcpOAuth.deleteMyClient);
@@ -165,13 +166,14 @@ export function ClientCredentials({ origin, endpoint }: { origin: string; endpoi
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Delete ${client.clientName}? Apps connected with it will be disconnected.`,
-                      )
-                    )
-                      void deleteClient({ clientId: client.clientId });
+                  onClick={async () => {
+                    const confirmed = await confirm({
+                      title: `Delete ${client.clientName}?`,
+                      description: 'Apps connected with it will be disconnected.',
+                      confirmLabel: 'Delete client',
+                      destructive: true,
+                    });
+                    if (confirmed) void deleteClient({ clientId: client.clientId });
                   }}
                 >
                   Delete

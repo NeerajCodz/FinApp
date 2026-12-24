@@ -29,11 +29,13 @@ import {
   Avatar,
   Button,
   Checkbox,
+  CopyButton,
   Dialog,
   Input,
   InputGroup,
   Switch,
   Textarea,
+  useConfirm,
   usePopoverDismiss,
   useRovingMenu,
   useTheme,
@@ -43,7 +45,10 @@ import {
   EntityColorPicker,
   EntityIconPicker,
   OfflineStateNotice,
+  resolveListTrashRetentionDays,
   resolveOnlineQueryState,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
 } from '@finapp/ui/finance';
 import {
   isListShared,
@@ -53,6 +58,7 @@ import {
 } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
+import { useLocalRecords } from '@/lib/offline/hooks';
 import {
   EmptyState,
   IconTile,
@@ -206,8 +212,11 @@ function MoreMenu({
 
 export function ListsIndexScreen() {
   const vars = useListVars();
+  const confirm = useConfirm();
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const lists = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
   const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const trash = useMutation(api.lists.mutations.remove);
@@ -340,12 +349,20 @@ export function ListsIndexScreen() {
                             label: 'Move to Trash',
                             icon: <Trash2 size={15} />,
                             destructive: true,
-                            onSelect: () => {
-                              if (
-                                window.confirm(
-                                  `Move “${list.name}” to Trash? Transactions stay in their owners’ records.`,
-                                )
-                              )
+                            onSelect: async () => {
+                              const confirmed = await confirm({
+                                title: `Move “${list.name}” to Trash?`,
+                                description: trashMoveDescription(
+                                  'list',
+                                  resolveListTrashRetentionDays({
+                                    isShared: shared,
+                                    actorRetentionDays: trashRetentionDays,
+                                  }),
+                                ),
+                                confirmLabel: 'Move to Trash',
+                                destructive: true,
+                              });
+                              if (confirmed)
                                 void runRowAction(
                                   () => trash({ listId: list.id as ListId }),
                                   'trash',
@@ -366,8 +383,15 @@ export function ListsIndexScreen() {
                           {
                             label: 'Remove for me',
                             icon: <UserMinus size={15} />,
-                            onSelect: () => {
-                              if (window.confirm(`Remove “${list.name}” from your shared lists?`))
+                            onSelect: async () => {
+                              const confirmed = await confirm({
+                                title: `Remove “${list.name}” from your shared lists?`,
+                                description:
+                                  'You will no longer see this list in your shared directory.',
+                                confirmLabel: 'Remove',
+                                destructive: true,
+                              });
+                              if (confirmed)
                                 void runRowAction(
                                   () => removeForMe({ listId: list.id as ListId }),
                                   'remove',
@@ -774,6 +798,7 @@ function ShareDialog({
   onClose: () => void;
 }) {
   const vars = useListVars();
+  const confirm = useConfirm();
   const { tokens } = useTheme();
   const listId = list.id as ListId;
   const setMember = useMutation(api.lists.mutations.setMember);
@@ -790,7 +815,6 @@ function ShareDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [copiedToken, setCopiedToken] = useState('');
   const members = (list.members ?? [
     { displayName: list.ownerName, role: 'owner' as const, isSelf: true, isPrimaryOwner: true },
     ...(list.recipients ?? []).map((member) => ({
@@ -845,16 +869,6 @@ function ShareDialog({
       return false;
     } finally {
       setPending(false);
-    }
-  }
-
-  async function copy(token: string) {
-    try {
-      await navigator.clipboard.writeText(sharedUrl(token));
-      setCopiedToken(token);
-      window.setTimeout(() => setCopiedToken(''), 1600);
-    } catch {
-      setError('Copy failed. Try copying the link again.');
     }
   }
 
@@ -983,8 +997,14 @@ function ShareDialog({
                   size="sm"
                   aria-label={`Remove ${name}`}
                   disabled={pending || locked}
-                  onPress={() => {
-                    if (window.confirm(`Remove ${name} from this list?`))
+                  onPress={async () => {
+                    const confirmed = await confirm({
+                      title: `Remove ${name} from this list?`,
+                      description: 'They will immediately lose access to this list.',
+                      confirmLabel: 'Remove member',
+                      destructive: true,
+                    });
+                    if (confirmed)
                       void perform(
                         () => removeMember({ listId, recipient: identity }),
                         `${name} removed.`,
@@ -1047,8 +1067,7 @@ function ShareDialog({
                 link={link}
                 active={active}
                 disabled={pending}
-                copied={copiedToken === link.token}
-                onCopy={() => void copy(link.token)}
+                onCopyError={() => setError('Copy failed. Try copying the link again.')}
                 onMutate={perform}
                 rotateLink={rotateLink}
                 revokeLink={revokeLink}
@@ -1062,10 +1081,18 @@ function ShareDialog({
                 <strong className={s.linkName}>Legacy view link</strong>
                 <small className={s.linkMeta}>Viewer · no expiry</small>
               </span>
-              <Button variant="outline" size="sm" onPress={() => void copy(list.publicToken!)}>
-                <Copy size={14} />
-                {copiedToken === list.publicToken ? 'Copied' : 'Copy'}
-              </Button>
+              <CopyButton
+                value={sharedUrl(list.publicToken!)}
+                label="Copy"
+                aria-label="Copy legacy share link"
+                copiedMessage="Share link copied to clipboard."
+                failedMessage="Copy failed. Try copying the link again."
+                resetMs={1600}
+                icon={<Copy size={14} aria-hidden />}
+                variant="outline"
+                size="sm"
+                onError={() => setError('Copy failed. Try copying the link again.')}
+              />
               <Button
                 variant="outline"
                 size="sm"
@@ -1102,8 +1129,7 @@ function LinkAccessRow({
   link,
   active,
   disabled,
-  copied,
-  onCopy,
+  onCopyError,
   onMutate,
   rotateLink,
   revokeLink,
@@ -1112,8 +1138,7 @@ function LinkAccessRow({
   link: { id: string; token: string; role: LinkRole; expiresAt?: number; revokedAt?: number };
   active: boolean;
   disabled: boolean;
-  copied: boolean;
-  onCopy: () => void;
+  onCopyError: () => void;
   onMutate: (task: () => Promise<unknown>, success: string) => Promise<boolean>;
   rotateLink: (args: {
     listId: ListId;
@@ -1162,10 +1187,19 @@ function LinkAccessRow({
         disabled={!active || disabled}
         min={localDateInput(Date.now() + 60_000)}
       />
-      <Button variant="outline" size="sm" disabled={!active} onPress={onCopy}>
-        <Copy size={14} />
-        {copied ? 'Copied' : 'Copy'}
-      </Button>
+      <CopyButton
+        value={sharedUrl(link.token)}
+        label="Copy"
+        aria-label={`Copy ${link.role} share link`}
+        copiedMessage="Share link copied to clipboard."
+        failedMessage="Copy failed. Try copying the link again."
+        resetMs={1600}
+        icon={<Copy size={14} aria-hidden />}
+        variant="outline"
+        size="sm"
+        disabled={!active}
+        onError={onCopyError}
+      />
       <Button
         variant="outline"
         size="sm"
@@ -1455,8 +1489,11 @@ function AddTransactionsDialog({
 
 export function ListDetailScreen({ listId, linkToken }: { listId: string; linkToken?: string }) {
   const vars = useListVars();
+  const confirm = useConfirm();
   const router = useRouter();
   const { isConnected, retryNow } = useBrowserSync();
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const id = listId as ListId;
   const list = useQuery(
     api.lists.queries.get,
@@ -1509,12 +1546,20 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   );
 
   async function ownerTrash() {
-    if (
-      !window.confirm(
-        `Move “${list?.name ?? 'this list'}” to Trash? The transactions stay in their owners’ records.`,
-      )
-    )
-      return;
+    if (pending) return;
+    const confirmed = await confirm({
+      title: `Move “${list?.name ?? 'this list'}” to Trash?`,
+      description: trashMoveDescription(
+        'list',
+        resolveListTrashRetentionDays({
+          members: list?.members,
+          actorRetentionDays: trashRetentionDays,
+        }),
+      ),
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setPending(true);
     setError('');
     try {
@@ -1528,7 +1573,14 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
   }
 
   async function leaveList() {
-    if (!window.confirm('Leave this list? Another owner must remain.')) return;
+    if (pending) return;
+    const confirmed = await confirm({
+      title: 'Leave this list?',
+      description: 'You will lose access to this list. Another owner must remain.',
+      confirmLabel: 'Leave list',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setPending(true);
     setError('');
     try {
@@ -1634,12 +1686,22 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
                       icon: <UserMinus size={15} />,
                       destructive: true,
                       onSelect: async () => {
-                        if (!window.confirm('Remove this list from your shared directory?')) return;
+                        if (pending) return;
+                        const confirmed = await confirm({
+                          title: 'Remove this list from your shared directory?',
+                          description: 'You will no longer see this list in your shared directory.',
+                          confirmLabel: 'Remove',
+                          destructive: true,
+                        });
+                        if (!confirmed) return;
+                        setPending(true);
                         try {
                           await removeForMe({ listId: id });
                           router.replace('/lists');
                         } catch {
                           setError('Could not remove this list from your directory.');
+                        } finally {
+                          setPending(false);
                         }
                       },
                     },

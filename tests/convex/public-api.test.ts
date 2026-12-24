@@ -751,13 +751,14 @@ describe('webhooks', () => {
 
   it('grandfathers delivery for pre-existing endpoints on legacy HTTPS ports while blocking private IPs and rejecting high-port URL updates', async () => {
     const { t, userId, pat, call } = await setup();
-    const { token } = await pat(ALL);
+    const { token, id: tokenId } = await pat(ALL);
     const now = Date.now();
 
     // Seed an endpoint registered under the prior policy (HTTPS port >= 1024).
     const endpointId = await t.run((ctx) =>
       ctx.db.insert('webhookEndpoints', {
         userId,
+        tokenId: tokenId as never,
         url: 'https://hooks.example.com:8080/legacy-port',
         events: ['account.created'],
         enabled: true,
@@ -839,10 +840,12 @@ describe('webhooks', () => {
   it('aborts delivery when DNS resolves to loopback, RFC 1918, IPv4-mapped IPv6, or mixed dual-stack addresses without opening a socket', async () => {
     const { t, user, pat, call } = await setup();
     const { token } = await pat(ALL);
-    const created = await user.mutation(api.publicApi.webhooks.create, {
+    const createdRes = await call(token, 'POST', '/webhooks', {
       url: 'https://private-target.example.test:8443/hook',
       events: ['transaction.created'],
     });
+    expect(createdRes.status).toBe(201);
+    const created = createdRes.json.data as { id: string };
 
     let tcpConnections = 0;
     const server = net.createServer((socket) => {
@@ -1036,6 +1039,213 @@ describe('webhooks', () => {
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(deliveries).toHaveLength(0);
   });
+
+  it('rejects PAT webhook subscriptions outside token scopes and isolates PAT-owned endpoints', async () => {
+    const { user, pat, call } = await setup('webhook-pat-scope-user');
+
+    // A webhooks:manage-only PAT cannot subscribe to transaction.created.
+    const narrowPat = await pat(['webhooks:manage']);
+    const rejectedCreate = await call(narrowPat.token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/narrow',
+      events: ['transaction.created'],
+    });
+    expect(rejectedCreate.status).toBe(403);
+    expect(rejectedCreate.json.error.code).toBe('insufficient_scope');
+
+    // A PAT with accounts:read can register account.created, but cannot PATCH in transaction.created.
+    const accountPat = await pat(['webhooks:manage', 'accounts:read']);
+    const accountEp = await call(accountPat.token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/pat-accounts',
+      events: ['account.created'],
+    });
+    expect(accountEp.status).toBe(201);
+    const rejectedPatch = await call(
+      accountPat.token,
+      'PATCH',
+      `/webhooks/${accountEp.json.data.id}`,
+      { events: ['account.created', 'transaction.created'] },
+    );
+    expect(rejectedPatch.status).toBe(403);
+    expect(rejectedPatch.json.error.code).toBe('insufficient_scope');
+
+    // A second PAT cannot view or manage endpoints bound to the first PAT.
+    const txPat = await pat(['webhooks:manage', 'transactions:read']);
+    const txEp = await call(txPat.token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/pat-tx',
+      events: ['transaction.created'],
+    });
+    expect(txEp.status).toBe(201);
+
+    const txList = await call(txPat.token, 'GET', '/webhooks');
+    expect(txList.status).toBe(200);
+    expect(txList.json.data.map((ep: { id: string }) => ep.id)).toEqual([txEp.json.data.id]);
+
+    const crossGet = await call(txPat.token, 'GET', `/webhooks/${accountEp.json.data.id}`);
+    expect(crossGet.status).toBe(404);
+    const crossPatch = await call(txPat.token, 'PATCH', `/webhooks/${accountEp.json.data.id}`, {
+      description: 'hijack',
+    });
+    expect(crossPatch.status).toBe(404);
+    const crossDelete = await call(txPat.token, 'DELETE', `/webhooks/${accountEp.json.data.id}`);
+    expect(crossDelete.status).toBe(404);
+
+    // The signed-in user in Settings UI can still view and manage all endpoints.
+    const mine = await user.query(api.publicApi.webhooks.listMine, {});
+    expect(mine.map((ep) => ep.id).sort()).toEqual(
+      [accountEp.json.data.id, txEp.json.data.id].sort(),
+    );
+    await user.mutation(api.publicApi.webhooks.remove, { endpointId: accountEp.json.data.id });
+    const afterDelete = await user.query(api.publicApi.webhooks.listMine, {});
+    expect(afterDelete.map((ep) => ep.id)).toEqual([txEp.json.data.id]);
+  });
+
+  it('binds PAT webhooks to token lifecycle: delivers while live and after regenerate, stops on revoke or expiry', async () => {
+    const { t, user, pat, call } = await setup('webhook-pat-lifecycle-user');
+    const writerPat = await pat(ALL);
+    const txPat = await user.mutation(api.pats.mutations.create, {
+      name: 'Tx Watcher',
+      scopes: ['webhooks:manage', 'transactions:read'],
+      expiry: { preset: '7d' },
+    });
+
+    // Register two endpoints under the same PAT to exercise tokenMayReceive memoization.
+    const ep1 = await call(txPat.token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/pat-1',
+      events: ['transaction.created'],
+    });
+    const ep2 = await call(txPat.token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/pat-2',
+      events: ['transaction.created'],
+    });
+    expect(ep1.status).toBe(201);
+    expect(ep2.status).toBe(201);
+
+    const stored = await t.run((ctx) => ctx.db.query('webhookEndpoints').collect());
+    expect(stored.every((ep) => ep.tokenId === txPat.id)).toBe(true);
+
+    const deliveries: { url: string; type: string }[] = [];
+    mockWebhookHttps(204, ({ url, headers }) => {
+      deliveries.push({ url, type: headers['FinApp-Event-Type']! });
+    });
+
+    const account = await call(writerPat.token, 'POST', '/accounts', {
+      name: 'Checking',
+      type: 'bank',
+      currency: 'INR',
+      openingBalanceMinor: '0',
+    });
+    expect(account.status).toBe(201);
+
+    // 1. Live PAT receives transaction.created on both endpoints.
+    const tx1 = await call(writerPat.token, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '1000',
+      currency: 'INR',
+      title: 'Coffee',
+      occurredAt: Date.now(),
+    });
+    expect(tx1.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(2);
+    expect(deliveries.map((d) => d.url).sort()).toEqual([
+      'https://hooks.example.com/pat-1',
+      'https://hooks.example.com/pat-2',
+    ]);
+
+    // 2. Regenerating the PAT preserves its _id, so linked webhooks keep delivering.
+    deliveries.length = 0;
+    const regenerated = await user.mutation(api.pats.mutations.regenerate, { tokenId: txPat.id });
+    expect(regenerated.id).toBe(txPat.id);
+    const tx2 = await call(writerPat.token, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '2000',
+      currency: 'INR',
+      title: 'Lunch',
+      occurredAt: Date.now(),
+    });
+    expect(tx2.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(2);
+
+    // 3. Revoking the PAT skips already-queued deliveries in deliveryContext and blocks new events.
+    deliveries.length = 0;
+    const txQueued = await call(writerPat.token, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '3000',
+      currency: 'INR',
+      title: 'Queued Before Revoke',
+      occurredAt: Date.now(),
+    });
+    expect(txQueued.status).toBe(201);
+    await user.mutation(api.pats.mutations.revoke, { tokenId: txPat.id });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(0);
+
+    const txAfterRevoke = await call(writerPat.token, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '4000',
+      currency: 'INR',
+      title: 'After Revoke',
+      occurredAt: Date.now(),
+    });
+    expect(txAfterRevoke.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(0);
+
+    const pingRevoked = await user.mutation(api.publicApi.webhooks.sendTest, {
+      endpointId: ep1.json.data.id,
+    });
+    expect(pingRevoked.eventId).toBeNull();
+
+    // 4. Expired PAT skips already-queued deliveries and stops receiving new events.
+    const expiringPat = await user.mutation(api.pats.mutations.create, {
+      name: 'Expiring Watcher',
+      scopes: ['webhooks:manage', 'transactions:read'],
+      expiry: { preset: '7d' },
+    });
+    const expiringEp = await call(expiringPat.token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/pat-expiring',
+      events: ['transaction.created'],
+    });
+    expect(expiringEp.status).toBe(201);
+
+    // Queue a delivery, then expire the PAT before delivery runs.
+    const txBeforeExpiry = await call(writerPat.token, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '5000',
+      currency: 'INR',
+      title: 'Queued Before Expiry',
+      occurredAt: Date.now(),
+    });
+    expect(txBeforeExpiry.status).toBe(201);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(expiringPat.id, { expiresAt: Date.now() - 1_000 });
+    });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(0);
+
+    const txAfterExpiry = await call(writerPat.token, 'POST', '/transactions', {
+      accountId: account.json.data.id,
+      type: 'expense',
+      amountMinor: '6000',
+      currency: 'INR',
+      title: 'After Expiry',
+      occurredAt: Date.now(),
+    });
+    expect(txAfterExpiry.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(deliveries).toHaveLength(0);
+
+    const pingExpired = await user.mutation(api.publicApi.webhooks.sendTest, {
+      endpointId: expiringEp.json.data.id,
+    });
+    expect(pingExpired.eventId).toBeNull();
+  });
 });
 
 describe('OAuth apps', () => {
@@ -1114,7 +1324,7 @@ describe('OAuth apps', () => {
     expect(connected).toHaveLength(0);
   });
 
-  it('tracks activeUsers, narrows only active grants on updateApp, and revokes only active grants on deleteApp', async () => {
+  it('tracks activeUsers and revokes only active grants on deleteApp', async () => {
     const { t, user } = await setup('app-owner');
     const app = (await user.mutation(api.publicApi.oauthApps.createApp, {
       name: 'Analytics',
@@ -1178,19 +1388,6 @@ describe('OAuth apps', () => {
     const listed = await user.query(api.publicApi.oauthApps.listMyApps, {});
     expect(listed).toHaveLength(1);
     expect(listed[0]!.activeUsers).toBe(2);
-
-    // updateApp narrows scopes on active grants only, leaving revoked grants untouched.
-    await user.mutation(api.publicApi.oauthApps.updateApp, {
-      appId: app.id,
-      scopes: ['profile:read'],
-    });
-    const afterUpdate = await t.run((ctx) => ctx.db.query('developerAppGrants').collect());
-    const revokedAfterUpdate = afterUpdate.find((g) => g._id === user3Grant!._id)!;
-    expect(revokedAfterUpdate.scopes).toEqual(['profile:read', 'accounts:read']);
-    for (const active of afterUpdate.filter((g) => g._id !== user3Grant!._id)) {
-      expect(active.revokedAt).toBeUndefined();
-      expect(active.scopes.every((s) => s === 'profile:read')).toBe(true);
-    }
 
     // deleteApp revokes remaining active grants without overwriting already-revoked timestamps.
     vi.advanceTimersByTime(5_000);

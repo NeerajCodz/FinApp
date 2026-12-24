@@ -158,11 +158,11 @@ function main() {
   }
 
   const dockerfiles = readdirSync(dockerDir)
-    .filter((entry) => entry.endsWith('.Dockerfile'))
+    .filter((entry) => entry === 'Dockerfile' || entry.endsWith('.Dockerfile'))
     .sort();
 
   if (dockerfiles.length === 0) {
-    console.error('Error: no *.Dockerfile files found under infra/docker/.');
+    console.error('Error: no Dockerfile or *.Dockerfile files found under infra/docker/.');
     process.exit(1);
   }
 
@@ -191,8 +191,9 @@ function main() {
     process.exit(1);
   }
 
+  const label = dockerfiles.length === 1 ? 'Dockerfile copies' : 'Dockerfiles copy';
   console.log(
-    `OK: all ${dockerfiles.length} Dockerfiles copy all ${workspaces.length} workspace package.json manifests before \`bun install --frozen-lockfile\`.`,
+    `OK: ${dockerfiles.length} ${label} all ${workspaces.length} workspace package.json manifests before \`bun install --frozen-lockfile\`.`,
   );
 }
 

@@ -160,6 +160,8 @@ describe('ARIA widget markup', () => {
         ThemeProvider,
         null,
         React.createElement(ChatThread, {
+          mode: 'group',
+          loading: false,
           messages: [],
           composer: {
             draft: '@fin',

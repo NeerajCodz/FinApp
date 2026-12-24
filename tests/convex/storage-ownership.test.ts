@@ -306,8 +306,9 @@ describe('cross-table storage ownership checks', () => {
   });
 
   it('omits raw avatarStorageId from relatedTransactionData people', async () => {
-    const { t, userAId, userBId, userATxId } = await setup();
+    const { t, userAId, userBId, userATxId, groupId } = await setup();
     await t.run(async (ctx) => {
+      await ctx.db.patch(userATxId, { groupId: String(groupId) });
       await ctx.db.insert('expensePayers', {
         transactionId: userATxId,
         userId: userBId,

@@ -17,7 +17,7 @@ import {
   type GeminiContentPart,
   type GeminiFunctionCall,
 } from './geminiChat';
-import { AI_PROVIDERS, type AiProviderId } from '../shared/aiProviders';
+import { AI_PROVIDERS, validCustomBaseUrl, type AiProviderId } from '../shared/aiProviders';
 
 export type ProviderConfig = {
   provider: AiProviderId;
@@ -25,7 +25,7 @@ export type ProviderConfig = {
   model: string;
   /** Overrides the provider default (required for `custom`). */
   baseUrl?: string;
-  /** Optional custom fetch implementation (used to route custom baseUrls through validated egress). */
+  /** DNS-validated, IP-pinned fetch required whenever `baseUrl` is set. */
   fetchImpl?: typeof fetch;
 };
 
@@ -83,6 +83,7 @@ async function openStream(
   init: RequestInit,
   options: ChatStreamOptions,
   timeoutMs: number,
+  customBaseUrl?: string,
 ): Promise<{
   response: Response;
   controller: AbortController;
@@ -90,6 +91,13 @@ async function openStream(
   stop: () => void;
 }> {
   const fetchImpl = options.fetchImpl ?? fetch;
+  if (
+    customBaseUrl &&
+    (!validCustomBaseUrl(customBaseUrl) || !options.fetchImpl || options.fetchImpl === fetch)
+  ) {
+    throw aiError('AI_UNAVAILABLE');
+  }
+  const managesTimeouts = Boolean((fetchImpl as { managesTimeouts?: boolean }).managesTimeouts);
   const sleep = options.sleep ?? defaultSleep;
   let lastFailure: 'busy' | 'unavailable' | 'timeout' = 'unavailable';
   for (let attempt = 0; attempt <= aiRetry.retries; attempt++) {
@@ -103,12 +111,16 @@ async function openStream(
       firstChunkMs,
       options.connectTimeoutMs ?? aiGeneration.chat.connectTimeoutMs ?? firstChunkMs,
     );
-    let timer = setTimeout(() => controller.abort(), connectMs);
+    let timer: ReturnType<typeof setTimeout> | undefined = managesTimeouts
+      ? undefined
+      : setTimeout(() => controller.abort(), connectMs);
     const restart = () => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       timer = setTimeout(() => controller.abort(), timeoutMs);
     };
-    const stop = () => clearTimeout(timer);
+    const stop = () => {
+      if (timer) clearTimeout(timer);
+    };
     let response: Response;
     try {
       response = await fetchImpl(url, { ...init, redirect: 'error', signal: controller.signal });
@@ -117,7 +129,10 @@ async function openStream(
       if (cause instanceof Error && cause.message === 'INVALID_BASE_URL') {
         throw aiError('AI_UNAVAILABLE');
       }
-      lastFailure = controller.signal.aborted ? 'timeout' : 'unavailable';
+      lastFailure =
+        controller.signal.aborted || (cause instanceof Error && cause.name === 'TimeoutError')
+          ? 'timeout'
+          : 'unavailable';
       console.warn('[ai] BYOK request failed', lastFailure, String(cause).slice(0, 200));
       if (attempt < aiRetry.retries) await sleep(backoff(attempt, null));
       continue;
@@ -307,6 +322,7 @@ async function openAiChat(
     { method: 'POST', headers, body: JSON.stringify(body) },
     { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl },
     options.timeoutMs ?? defaults.timeoutMs,
+    config.baseUrl,
   );
   let text = '';
   let finishReason = 'stop';
@@ -459,6 +475,7 @@ async function anthropicChat(
     },
     { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl },
     options.timeoutMs ?? defaults.timeoutMs,
+    config.baseUrl,
   );
   let text = '';
   let stopReason = 'end_turn';
@@ -530,7 +547,9 @@ async function anthropicChat(
 /** The chat function for a BYOK configuration. */
 export function providerChat(config: ProviderConfig): ChatFn {
   const api = AI_PROVIDERS[config.provider].api;
-  if (api === 'anthropic') return (options) => anthropicChat(config, options);
+  if (api === 'anthropic')
+    return (options) =>
+      anthropicChat(config, { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl });
   if (api === 'gemini')
     return (options) =>
       streamChat({
@@ -540,17 +559,26 @@ export function providerChat(config: ProviderConfig): ChatFn {
         baseUrl: config.baseUrl,
         fetchImpl: options.fetchImpl ?? config.fetchImpl,
       });
-  return (options) => openAiChat(config, options);
+  return (options) =>
+    openAiChat(config, { ...options, fetchImpl: options.fetchImpl ?? config.fetchImpl });
 }
 
 /**
  * Checks a key by listing models (cheap, no tokens spent). Returns null when the key works, or
- * an error code: AI_KEY_INVALID (rejected), AI_UNAVAILABLE (couldn't reach the provider).
+ * an error code: AI_KEY_INVALID (rejected), INVALID_BASE_URL (SSRF/DNS blocked), or
+ * AI_UNAVAILABLE (couldn't reach the provider).
  */
 export async function checkProviderKey(
   config: Omit<ProviderConfig, 'model'>,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl?: typeof fetch,
 ): Promise<null | 'AI_KEY_INVALID' | 'AI_UNAVAILABLE' | 'INVALID_BASE_URL'> {
+  const resolvedFetch = fetchImpl ?? config.fetchImpl ?? fetch;
+  if (
+    config.baseUrl &&
+    (!validCustomBaseUrl(config.baseUrl) || !resolvedFetch || resolvedFetch === fetch)
+  ) {
+    return 'INVALID_BASE_URL';
+  }
   const api = AI_PROVIDERS[config.provider].api;
   const base = baseUrlOf({ ...config, model: '' });
   const request: { url: string; headers: Record<string, string> } =
@@ -565,7 +593,7 @@ export async function checkProviderKey(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await fetchImpl(request.url, {
+    const response = await resolvedFetch(request.url, {
       headers: request.headers,
       redirect: 'error',
       signal: controller.signal,

@@ -250,6 +250,91 @@ describe('staff RBAC', () => {
     ).rejects.toThrow(/ADMIN_FORBIDDEN/);
   });
 
+  it('blocks assigning lower-ranked roles with unheld permissions while allowing revocation', async () => {
+    const { owner, ids, t } = await bootstrapped();
+    const { staffUserId, staffSessionId, highPrivRoleId } = await t.run(async (ctx) => {
+      const now = Date.now();
+      const staffUserId = await ctx.db.insert('users', {
+        email: 'staff_assigner@example.com',
+        username: 'staff_assigner',
+        displayName: 'staff_assigner',
+        emailVerificationTime: now,
+      });
+      const staffSessionId = await ctx.db.insert('authSessions', {
+        userId: staffUserId,
+        expirationTime: now + 86_400_000,
+      });
+      const assignerRoleId = await ctx.db.insert('adminRoles', {
+        name: 'Role Assigner',
+        color: '#0090ff',
+        position: 25,
+        permissions: ['ASSIGN_ROLES'],
+        hoist: false,
+        mentionable: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const highPrivRoleId = await ctx.db.insert('adminRoles', {
+        name: 'Privileged Ops',
+        color: '#e5484d',
+        position: 20,
+        permissions: ['BAN_USERS', 'MANAGE_SETTINGS', 'ADMINISTRATOR'],
+        hoist: false,
+        mentionable: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert('adminMembers', {
+        userId: staffUserId,
+        roleIds: [assignerRoleId],
+        addedBy: ids.ownerId,
+        addedAt: now,
+      });
+      return { staffUserId, staffSessionId, highPrivRoleId };
+    });
+    const staff = t.withIdentity({ subject: `${staffUserId}|${staffSessionId}` });
+
+    const visibleRoles = await staff.query(api.admin.roles.listRoles, {});
+    expect(visibleRoles.find((role) => role.id === highPrivRoleId)).toMatchObject({
+      assignable: false,
+      unassignable: true,
+    });
+
+    await expect(
+      staff.mutation(api.admin.roles.assignRole, {
+        username: 'staff_assigner',
+        roleId: highPrivRoleId,
+      }),
+    ).rejects.toThrow(/ADMIN_PERMISSION_NOT_GRANTABLE/);
+    await expect(
+      staff.mutation(api.admin.roles.assignRole, {
+        username: 'member',
+        roleId: highPrivRoleId,
+      }),
+    ).rejects.toThrow(/ADMIN_PERMISSION_NOT_GRANTABLE/);
+
+    const after = await staff.query(api.admin.roles.me, {});
+    expect(after.staff).toBe(true);
+    if (after.staff) expect(after.permissions).toEqual(['ASSIGN_ROLES']);
+
+    // Higher-ranked staff can still revoke the lower-ranked role from a lower-ranked member.
+    await owner.mutation(api.admin.roles.assignRole, {
+      username: 'member',
+      roleId: highPrivRoleId,
+    });
+    await staff.mutation(api.admin.roles.unassignRole, {
+      userId: ids.memberId,
+      roleId: highPrivRoleId,
+    });
+    const memberEntry = await t.run((ctx) =>
+      ctx.db
+        .query('adminMembers')
+        .withIndex('by_user', (q) => q.eq('userId', ids.memberId))
+        .unique(),
+    );
+    expect(memberEntry).toBeNull();
+  });
+
   it('shows the hoisted staff badge publicly', async () => {
     const { member, ids } = await bootstrapped();
     expect(await member.query(api.admin.roles.staffBadge, { username: 'moddy' })).toMatchObject({
@@ -325,6 +410,95 @@ describe('bans and suspensions', () => {
       });
     });
     expect(await t.query(internal.admin.account.signInAllowed, { userId: ids.memberId })).toBe(
+      true,
+    );
+  });
+
+  it('enforces staff role hierarchy when lifting restrictions', async () => {
+    const { owner, mod, ids, roles, t } = await bootstrapped();
+    const extra = await t.run(async (ctx) => {
+      const now = Date.now();
+      const adminId = await ctx.db.insert('users', {
+        email: 'admin@example.com',
+        username: 'adminuser',
+        displayName: 'adminuser',
+        emailVerificationTime: now,
+      });
+      const peerModId = await ctx.db.insert('users', {
+        email: 'peermod@example.com',
+        username: 'peermod',
+        displayName: 'peermod',
+        emailVerificationTime: now,
+      });
+      const peerModSession = await ctx.db.insert('authSessions', {
+        userId: peerModId,
+        expirationTime: now + 86_400_000,
+      });
+      return { adminId, peerModId, peerModSession };
+    });
+    await owner.mutation(api.admin.roles.assignRole, {
+      username: 'adminuser',
+      roleId: roles.Admin!.id,
+    });
+    await owner.mutation(api.admin.roles.assignRole, {
+      username: 'peermod',
+      roleId: roles.Moderator!.id,
+    });
+    const peerMod = t.withIdentity({ subject: `${extra.peerModId}|${extra.peerModSession}` });
+
+    // Owner bans an Admin; Moderator cannot lift the ban.
+    await owner.mutation(api.admin.users.restrict, {
+      userId: extra.adminId,
+      kind: 'ban',
+      reason: 'Compromised administrator account',
+    });
+    await expect(
+      mod.mutation(api.admin.users.liftRestriction, { userId: extra.adminId }),
+    ).rejects.toThrow(/ADMIN_ROLE_HIERARCHY/);
+    expect(await t.query(internal.admin.account.signInAllowed, { userId: extra.adminId })).toBe(
+      false,
+    );
+
+    // Owner bans a Moderator; an equal-ranked peer Moderator cannot lift the ban.
+    await owner.mutation(api.admin.users.restrict, {
+      userId: ids.modId,
+      kind: 'ban',
+      reason: 'Moderator policy violation',
+    });
+    await expect(
+      peerMod.mutation(api.admin.users.liftRestriction, { userId: ids.modId }),
+    ).rejects.toThrow(/ADMIN_ROLE_HIERARCHY/);
+    expect(await t.query(internal.admin.account.signInAllowed, { userId: ids.modId })).toBe(false);
+
+    // Lifting on a higher-ranked staff member with no active restrictions still throws.
+    await expect(
+      peerMod.mutation(api.admin.users.liftRestriction, { userId: ids.ownerId }),
+    ).rejects.toThrow(/ADMIN_ROLE_HIERARCHY/);
+
+    // Lifting on yourself throws ADMIN_CANNOT_TARGET_SELF.
+    await expect(
+      peerMod.mutation(api.admin.users.liftRestriction, { userId: extra.peerModId }),
+    ).rejects.toThrow(/ADMIN_CANNOT_TARGET_SELF/);
+
+    // Detail exposes canActOn aligned with the hierarchy rules.
+    const adminDetailForMod = await peerMod.query(api.admin.users.detail, {
+      userId: extra.adminId,
+    });
+    expect(adminDetailForMod!.permissions.canActOn).toBe(false);
+    const peerDetailForMod = await peerMod.query(api.admin.users.detail, { userId: ids.modId });
+    expect(peerDetailForMod!.permissions.canActOn).toBe(false);
+    const selfDetailForMod = await peerMod.query(api.admin.users.detail, {
+      userId: extra.peerModId,
+    });
+    expect(selfDetailForMod!.permissions.canActOn).toBe(false);
+    const supportDetailForMod = await peerMod.query(api.admin.users.detail, {
+      userId: ids.supportId,
+    });
+    expect(supportDetailForMod!.permissions.canActOn).toBe(true);
+
+    // Owner can still lift the Admin's ban.
+    await owner.mutation(api.admin.users.liftRestriction, { userId: extra.adminId });
+    expect(await t.query(internal.admin.account.signInAllowed, { userId: extra.adminId })).toBe(
       true,
     );
   });

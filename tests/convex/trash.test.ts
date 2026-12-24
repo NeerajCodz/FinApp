@@ -151,7 +151,8 @@ describe('Trash', () => {
     const tool = manageTools.find((candidate) => candidate.name === 'list_trash')!;
     const ctx = {
       run: {
-        runQuery: (ref: never, args: never) => owner.as.query(ref, args),
+        runQuery: (ref: unknown, args: unknown) =>
+          (owner.as.query as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
       } as never,
       userId: owner.userId,
       scope: { type: 'assistant' as const, id: 'conversation' },
@@ -828,12 +829,13 @@ describe('Trash', () => {
     const emptied = await owner.as.mutation(api.trash.empty, {});
     expect(emptied).toMatchObject({ more: false, inProgress: true });
     expect(
-      await t.run((ctx) =>
-        ctx.db
+      await t.run(async (ctx) => {
+        const rows = await ctx.db
           .query('transactions')
-          .withIndex('by_owner_deletedAt', (q) => q.eq('ownerId', owner.userId).gt('deletedAt', 0))
-          .collect(),
-      ),
+          .withIndex('by_owner_occurredAt', (q) => q.eq('ownerId', owner.userId))
+          .collect();
+        return rows.filter((row) => (row.deletedAt ?? 0) > 0);
+      }),
     ).toHaveLength(0);
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
     expect(await t.run((ctx) => ctx.db.get(ids.accountId))).toBeNull();

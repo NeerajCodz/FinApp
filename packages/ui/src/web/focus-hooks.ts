@@ -239,6 +239,21 @@ export function attachModalFocusTrap({
 
     if (previousFocus && previousFocus.isConnected) {
       previousFocus.focus();
+      if (
+        typeof requestAnimationFrame === 'function' &&
+        (previousFocus as HTMLButtonElement).disabled
+      ) {
+        requestAnimationFrame(() => {
+          if (
+            activeOverlayStack.length === 0 &&
+            previousFocus.isConnected &&
+            !(previousFocus as HTMLButtonElement).disabled &&
+            (document.activeElement === document.body || document.activeElement === null)
+          ) {
+            previousFocus.focus();
+          }
+        });
+      }
     }
   };
 }
@@ -400,6 +415,8 @@ export function usePopoverDismiss({
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  const hasOnClose = Boolean(onClose);
+
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const popoverElement = popoverRef.current;
@@ -407,13 +424,13 @@ export function usePopoverDismiss({
 
     return attachPopoverDismiss({
       popoverElement,
-      onClose: onClose ? () => onCloseRef.current?.() : undefined,
+      onClose: hasOnClose ? () => onCloseRef.current?.() : undefined,
       triggerElement: triggerRef?.current ?? null,
       role,
       autoFocus,
       ignoreTriggerOutsideClick,
     });
-  }, [open, popoverRef, triggerRef, role, autoFocus, ignoreTriggerOutsideClick, Boolean(onClose)]);
+  }, [open, popoverRef, triggerRef, role, autoFocus, ignoreTriggerOutsideClick, hasOnClose]);
 }
 
 export function getVisibleMenuItems(

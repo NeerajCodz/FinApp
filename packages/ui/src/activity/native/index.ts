@@ -7,3 +7,4 @@ export { ActivityTopCategories, type ActivityCategoryItem } from './ActivityTopC
 export { ActivityTransactionList, type ActivityTransactionItem } from './ActivityTransactionList';
 export { DateRangePopover } from './DateRangePopover';
 export type { DateRangePreset } from '../dateRangeCalendar';
+export { getActivityComparisonRange, type ActivityComparisonRange } from '../comparison';

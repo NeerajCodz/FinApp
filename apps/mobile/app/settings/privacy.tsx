@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
@@ -14,7 +14,7 @@ import {
   UserPlus,
   TriangleAlert,
 } from 'lucide-react-native';
-import { Button } from '@finapp/ui/native';
+import { Button, Text, useTheme } from '@finapp/ui/native';
 import {
   SettingsChoice,
   SettingsGroup,
@@ -26,7 +26,7 @@ import {
   useSettingsToneColor,
 } from '@finapp/ui/finance';
 import { toast } from '@/lib/toast';
-import { writeExportBundle } from '@/lib/export';
+import { shareExportBundle } from '@/lib/export';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import type { LocalRecord } from '@/local/repository';
@@ -38,8 +38,12 @@ type PrivacyPatch = {
   friendRequests?: 'everyone' | 'nobody';
 };
 
+type ExportStatus =
+  { kind: 'idle' } | { kind: 'shared'; filename: string } | { kind: 'error'; message: string };
+
 /** Who can see and reach you, what Finapp keeps on this phone, and your data. */
 export default function PrivacySettingsScreen() {
+  const { tokens } = useTheme();
   const tone = useSettingsToneColor();
   const { userId, isConnected } = useLocalSync();
   const stored = useQuery(api.security.privacy, isConnected ? {} : 'skip');
@@ -47,17 +51,32 @@ export default function PrivacySettingsScreen() {
   const requestDeletion = useMutation(api.security.requestDeletion);
   const [local, setLocal] = React.useState<typeof stored>(undefined);
   const [exporting, setExporting] = React.useState(false);
+  const [exportStatus, setExportStatus] = React.useState<ExportStatus>({ kind: 'idle' });
   React.useEffect(() => {
     if (stored) setLocal(stored);
   }, [stored]);
   const settings = local ?? stored;
 
-  const transactions = useLocalRecords<LocalRecord>(userId, 'transaction');
   const accounts = useLocalRecords<LocalRecord>(userId, 'account');
+  const transactions = useLocalRecords<LocalRecord>(userId, 'transaction');
   const categories = useLocalRecords<LocalRecord>(userId, 'category');
   const groups = useLocalRecords<LocalRecord>(userId, 'group');
   const settlements = useLocalRecords<LocalRecord>(userId, 'settlement');
-  const records = [transactions, accounts, categories, groups, settlements];
+  const budgets = useLocalRecords<LocalRecord>(userId, 'budget');
+  const goals = useLocalRecords<LocalRecord>(userId, 'goal');
+  const goalContributions = useLocalRecords<LocalRecord>(userId, 'goalContribution');
+  const recurringRules = useLocalRecords<LocalRecord>(userId, 'recurringRule');
+  const records = [
+    accounts,
+    transactions,
+    categories,
+    groups,
+    settlements,
+    budgets,
+    goals,
+    goalContributions,
+    recurringRules,
+  ];
   const ready =
     !!userId &&
     records.every((state) => !state.loading && !state.error && state.data !== undefined);
@@ -79,21 +98,45 @@ export default function PrivacySettingsScreen() {
   const exportData = async () => {
     if (exporting || !ready) return;
     setExporting(true);
+    setExportStatus({ kind: 'idle' });
     try {
-      await writeExportBundle({
-        transactions: transactions.data!,
+      const archive = await shareExportBundle({
         accounts: accounts.data!,
+        transactions: transactions.data!,
         categories: categories.data!,
         groups: groups.data!,
         settlements: settlements.data!,
+        budgets: budgets.data!,
+        goals: goals.data!,
+        goal_contributions: goalContributions.data!,
+        recurring_rules: recurringRules.data!,
       });
-      toast.success('Export ready');
-    } catch {
-      toast.error('Export failed');
+      setExportStatus({ kind: 'shared', filename: archive.filename });
+    } catch (cause) {
+      const message =
+        cause instanceof Error && cause.message
+          ? cause.message
+          : 'Couldn’t export your backup. Try again.';
+      setExportStatus({ kind: 'error', message });
+      toast.error(message);
     } finally {
       setExporting(false);
     }
   };
+
+  const summaryItems = ready
+    ? [
+        { count: accounts.data!.length, label: 'accounts', fullWidth: false },
+        { count: transactions.data!.length, label: 'transactions', fullWidth: false },
+        { count: categories.data!.length, label: 'categories', fullWidth: false },
+        { count: groups.data!.length, label: 'groups', fullWidth: false },
+        { count: settlements.data!.length, label: 'settlements', fullWidth: false },
+        { count: budgets.data!.length, label: 'budgets', fullWidth: false },
+        { count: goals.data!.length, label: 'goals', fullWidth: false },
+        { count: goalContributions.data!.length, label: 'contributions', fullWidth: false },
+        { count: recurringRules.data!.length, label: 'recurring rules', fullWidth: true },
+      ]
+    : [];
 
   const disabled = !isConnected || !settings;
   const back = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
@@ -153,46 +196,135 @@ export default function PrivacySettingsScreen() {
       </SettingsGroup>
 
       <SettingsGroup title="Your data">
-        <SettingsItem
-          icon={
-            readErrors ? (
-              <TriangleAlert size={19} color={tone('warning')} />
+        <View style={{ paddingHorizontal: 12, paddingVertical: 14, gap: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: readErrors ? `${tone('warning')}26` : `${tone('primary')}26`,
+              }}
+            >
+              {readErrors ? (
+                <TriangleAlert size={19} color={tone('warning')} />
+              ) : (
+                <Download size={19} color={tone('primary')} />
+              )}
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={{ color: tokens.foreground, fontSize: 15, fontWeight: '600' }}>
+                Export your data
+              </Text>
+              <Text style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
+                ZIP archive · 9 CSV files · Opens share sheet
+              </Text>
+            </View>
+          </View>
+
+          <View
+            style={{
+              borderRadius: 12,
+              backgroundColor: tokens.surfaceSubtle,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+            }}
+          >
+            {ready ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 }}>
+                {summaryItems.map((item) => (
+                  <View
+                    key={item.label}
+                    style={{
+                      width: item.fullWidth ? '100%' : '50%',
+                      paddingRight: item.fullWidth ? 0 : 8,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: tokens.foregroundMuted,
+                        fontSize: 13,
+                        lineHeight: 18,
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      <Text style={{ color: tokens.foreground, fontWeight: '600' }}>
+                        {item.count}
+                      </Text>{' '}
+                      {item.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
             ) : (
-              <Download size={19} color={tone('primary')} />
-            )
-          }
-          tone="primary"
-          title="Export your data"
-          description={
-            ready
-              ? `CSV files: ${accounts.data!.length} accounts, ${transactions.data!.length} transactions, ${categories.data!.length} categories, ${groups.data!.length} groups, ${settlements.data!.length} settlements`
-              : readErrors
-                ? 'Your saved data couldn’t be read. Try again.'
-                : userId
-                  ? 'Counting your records…'
-                  : 'Sign in to count your records.'
-          }
-          trailing={
-            readErrors ? (
+              <Text style={{ color: tokens.foregroundMuted, fontSize: 13, lineHeight: 18 }}>
+                {readErrors
+                  ? 'Your saved data couldn’t be read. Try again.'
+                  : userId
+                    ? 'Counting your records…'
+                    : 'Sign in to count your records.'}
+              </Text>
+            )}
+          </View>
+
+          {readErrors ? (
+            <Button
+              variant="outline"
+              style={{ width: '100%' }}
+              onPress={() => records.forEach((state) => state.error && state.retry())}
+            >
+              Retry
+            </Button>
+          ) : (
+            <View style={{ gap: 8 }}>
               <Button
-                size="sm"
-                variant="outline"
-                onPress={() => records.forEach((state) => state.error && state.retry())}
-              >
-                Retry
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
+                variant="primary"
+                style={{ width: '100%' }}
                 disabled={!ready || exporting}
                 onPress={() => void exportData()}
               >
-                {exporting ? 'Preparing…' : 'Export'}
+                {exporting ? 'Preparing archive…' : 'Export backup'}
               </Button>
-            )
-          }
-        />
+              {exportStatus.kind === 'error' ? (
+                <View style={{ gap: 8, alignItems: 'center' }}>
+                  <Text
+                    style={{
+                      color: tokens.expense,
+                      fontSize: 12,
+                      lineHeight: 17,
+                      textAlign: 'center',
+                    }}
+                  >
+                    {exportStatus.message}
+                  </Text>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!ready || exporting}
+                    onPress={() => void exportData()}
+                  >
+                    Retry
+                  </Button>
+                </View>
+              ) : (
+                <Text
+                  style={{
+                    color: tokens.foregroundMuted,
+                    fontSize: 12,
+                    lineHeight: 17,
+                    textAlign: 'center',
+                  }}
+                >
+                  {exportStatus.kind === 'shared'
+                    ? `Opened share sheet for ${exportStatus.filename}.`
+                    : 'Saves locally first, then opens your system share sheet.'}
+                </Text>
+              )}
+            </View>
+          )}
+        </View>
         <SettingsItem
           icon={<HardDrive size={19} color={tone()} />}
           title="Copy on this phone"

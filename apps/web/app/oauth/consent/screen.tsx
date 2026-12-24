@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useConvexAuth } from '@convex-dev/auth/react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { isApiScope, SCOPE_DESCRIPTIONS, type ApiScope } from '@convex/publicApi/scopes';
-import { Button, ThemeProvider } from '@finapp/ui/web';
+import { Button } from '@finapp/ui/web';
 import { authorizationDenialUrl, currentIssuer } from '@finapp/mcp/authorizationCallback';
+import { AccessFrame } from '@/components/auth/AccessFrame';
 
 type ConsentRequest = {
   clientId: string;
@@ -26,6 +27,7 @@ export function AppConsentScreen() {
   const [selected, setSelected] = useState<ApiScope[]>([]);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [loginUrl, setLoginUrl] = useState('/mcp/login');
   const profile = useQuery(api.mcpOAuth.currentUser, isAuthenticated ? {} : 'skip');
   const app = useQuery(
     api.publicApi.oauthApps.publicApp,
@@ -34,6 +36,9 @@ export function AppConsentScreen() {
   const authorize = useMutation(api.publicApi.oauthApps.authorize);
 
   useEffect(() => {
+    setLoginUrl(
+      `/mcp/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`,
+    );
     const params = new URLSearchParams(window.location.search);
     const scopes = (params.get('scope') ?? '').split(/\s+/).filter(Boolean);
     const next = {
@@ -59,11 +64,6 @@ export function AppConsentScreen() {
     // Reads start selected; writes start off and must be opted into.
     setSelected(next.scopes.filter((scope) => !isWrite(scope)));
   }, []);
-
-  const loginUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '/mcp/login';
-    return `/mcp/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`;
-  }, [request]);
 
   const mismatch = Boolean(
     request && app !== undefined && (!app || !app.redirectUris.includes(request.redirectUri)),
@@ -153,9 +153,10 @@ export function AppConsentScreen() {
     );
 
   return (
-    <Frame>
-      <div className="mcp-access-layout">
-        <aside className="mcp-access-story">
+    <Frame
+      asideLabel="About this app access request"
+      aside={
+        <>
           <p className="mcp-access-eyebrow">02 / REVIEW ACCESS</p>
           <h1 id="consent-title">
             {app.name}
@@ -176,122 +177,137 @@ export function AppConsentScreen() {
             Registered by {app.developer}. Apps are not reviewed or endorsed by Finapp; only connect
             apps you trust.
           </p>
-        </aside>
-        <div className="mcp-access-bezel">
-          <section className="mcp-access-review" aria-labelledby="consent-app">
-            <header className="mcp-access-client">
-              <span className="mcp-access-client-icon" aria-hidden="true">
-                {app.logoUrl ? (
-                  <img src={app.logoUrl} alt="" width={28} height={28} />
-                ) : (
-                  app.name.slice(0, 1).toUpperCase()
-                )}
-              </span>
-              <div>
-                <p className="mcp-access-eyebrow">REQUESTING APP</p>
-                <h2 id="consent-app">{app.name}</h2>
-              </div>
-            </header>
-            {app.description ? <p>{app.description}</p> : null}
-            <details className="mcp-access-details">
-              <summary>App and return destination</summary>
-              <dl>
-                <dt>Client ID</dt>
-                <dd>
-                  <code dir="ltr">{app.clientId}</code>
-                </dd>
-                <dt>After approval, return to</dt>
-                <dd>
-                  <code dir="ltr">{request.redirectUri}</code>
-                </dd>
-                {app.homepageUrl ? (
-                  <>
-                    <dt>Website</dt>
-                    <dd>
-                      <code dir="ltr">{app.homepageUrl}</code>
-                    </dd>
-                  </>
-                ) : null}
-              </dl>
-            </details>
-            <div className="mcp-access-permissions">
-              <fieldset>
-                <legend>
-                  Permissions{' '}
-                  <span>
-                    {request.scopes.length} requested · {selected.length} selected
-                  </span>
-                </legend>
-                <p className="mcp-access-permission-note">
-                  Permissions that change your data start off.
-                </p>
-                {request.scopes.map((scope) => {
-                  const on = selected.includes(scope);
-                  return (
-                    <label key={scope} className={`mcp-access-scope${on ? ' is-selected' : ''}`}>
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        disabled={pending}
-                        onChange={() => toggle(scope)}
-                      />
-                      <span className="mcp-access-scope-copy">
-                        <span className="mcp-access-scope-heading">
-                          <strong>
-                            <code>{scope}</code>
-                          </strong>
-                          <span>{isWrite(scope) ? 'Changes data' : 'Read only'}</span>
-                        </span>
-                        <small>{SCOPE_DESCRIPTIONS[scope]}</small>
-                      </span>
-                    </label>
-                  );
-                })}
-              </fieldset>
+        </>
+      }
+    >
+      <div className="mcp-access-bezel">
+        <section className="mcp-access-review" aria-labelledby="consent-app">
+          <header className="mcp-access-client">
+            <span className="mcp-access-client-icon" aria-hidden="true">
+              {app.logoUrl ? (
+                <img src={app.logoUrl} alt="" width={28} height={28} />
+              ) : (
+                app.name.slice(0, 1).toUpperCase()
+              )}
+            </span>
+            <div>
+              <p className="mcp-access-eyebrow">REQUESTING APP</p>
+              <h2 id="consent-app">{app.name}</h2>
             </div>
-            {error ? (
-              <p className="mcp-access-error" role="alert">
-                {error}
+          </header>
+          {app.description ? <p>{app.description}</p> : null}
+          <details className="mcp-access-details">
+            <summary>App and return destination</summary>
+            <dl>
+              <dt>Client ID</dt>
+              <dd>
+                <code dir="ltr">{app.clientId}</code>
+              </dd>
+              <dt>After approval, return to</dt>
+              <dd>
+                <code dir="ltr">{request.redirectUri}</code>
+              </dd>
+              {app.homepageUrl ? (
+                <>
+                  <dt>Website</dt>
+                  <dd>
+                    <code dir="ltr">{app.homepageUrl}</code>
+                  </dd>
+                </>
+              ) : null}
+            </dl>
+          </details>
+          <div className="mcp-access-permissions">
+            <fieldset>
+              <legend>
+                Permissions{' '}
+                <span>
+                  {request.scopes.length} requested · {selected.length} selected
+                </span>
+              </legend>
+              <p className="mcp-access-permission-note">
+                Permissions that change your data start off.
               </p>
-            ) : null}
-            <div className="mcp-access-decision">
-              <div className="mcp-access-actions">
-                <a className="mcp-access-decline" href={denial ?? '/'}>
-                  Decline
-                </a>
-                <Button
-                  type="button"
-                  onClick={approve}
-                  disabled={pending || !selected.length}
-                  aria-busy={pending}
-                >
-                  {pending ? 'Connecting…' : 'Approve access'}
-                </Button>
-              </div>
-              <small>Manage connected apps in Settings → Developer.</small>
+              {request.scopes.map((scope) => {
+                const on = selected.includes(scope);
+                return (
+                  <label key={scope} className={`mcp-access-scope${on ? ' is-selected' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={pending}
+                      onChange={() => toggle(scope)}
+                    />
+                    <span className="mcp-access-scope-copy">
+                      <span className="mcp-access-scope-heading">
+                        <strong>
+                          <code>{scope}</code>
+                        </strong>
+                        <span>{isWrite(scope) ? 'Changes data' : 'Read only'}</span>
+                      </span>
+                      <small>{SCOPE_DESCRIPTIONS[scope]}</small>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          </div>
+          {error ? (
+            <p className="mcp-access-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="mcp-access-decision">
+            <div className="mcp-access-actions">
+              <a className="mcp-access-decline" href={denial ?? '/'}>
+                Decline
+              </a>
+              <Button
+                type="button"
+                onClick={approve}
+                disabled={pending || !selected.length}
+                aria-busy={pending}
+              >
+                {pending ? 'Connecting…' : 'Approve access'}
+              </Button>
             </div>
-          </section>
-        </div>
+            <small>Manage connected apps in Settings → Developer.</small>
+          </div>
+        </section>
       </div>
     </Frame>
   );
 }
 
-function Frame({ children }: { children: ReactNode }) {
-  return (
-    <ThemeProvider syncDocumentRoot>
-      <main className="mcp-access-page">
-        <header className="mcp-access-header">
-          <Link className="mcp-access-brand" href="/">
-            finapp<span>API</span>
-          </Link>
-        </header>
-        <div id="consent-content">{children}</div>
-        <footer className="mcp-access-footer">
-          Finapp API <span>Your permissions stay in your hands.</span>
-          <Link href="/privacy">Privacy notes ↗</Link>
-        </footer>
-      </main>
-    </ThemeProvider>
-  );
+function Frame({
+  aside,
+  asideLabel,
+  children,
+}:
+  | { aside: ReactNode; asideLabel: string; children: ReactNode }
+  | { aside?: undefined; asideLabel?: never; children: ReactNode }) {
+  const shared = {
+    skipLabel: 'Skip to consent',
+    brand: (
+      <Link className="mcp-access-brand" href="/">
+        finapp<span>API</span>
+      </Link>
+    ),
+    footer: (
+      <>
+        Finapp API <span>Your permissions stay in your hands.</span>
+        <Link href="/privacy">Privacy notes ↗</Link>
+      </>
+    ),
+  };
+
+  if (aside) {
+    return (
+      <AccessFrame {...shared} aside={aside} asideLabel={asideLabel}>
+        {children}
+      </AccessFrame>
+    );
+  }
+
+  return <AccessFrame {...shared}>{children}</AccessFrame>;
 }

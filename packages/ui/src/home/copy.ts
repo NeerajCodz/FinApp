@@ -10,7 +10,23 @@ export const homeCopy = {
     title: financeDestinations.home.label,
     subtitle: 'Your money, clearly in view.',
     allAccounts: 'All accounts',
+    allAccountsInCurrency: (currency: string) => `All ${currency} accounts`,
     accountFilterLabel: 'Filter by account',
+    currencySwitcherLabel: 'Currency switcher',
+    currencyNotice: (
+      activeCurrency: string,
+      others: readonly { currency: string; count: number }[],
+    ) => {
+      const parts = others.map(
+        ({ currency, count }) => `${count} ${currency} ${count === 1 ? 'account' : 'accounts'}`,
+      );
+      const summary =
+        parts.length <= 1
+          ? (parts[0] ?? '')
+          : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+      return `Showing ${activeCurrency} accounts and activity. ${summary} also available.`;
+    },
+    switchToCurrency: (currency: string) => `Switch to ${currency}`,
     searchLabel: 'Search transactions',
     searchPlaceholder: 'Search',
     syncLabel: 'Open sync status',

@@ -4,6 +4,8 @@ import {
   TransactionDetailScreen,
   transactionViews,
   formatTransactionDate,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
   type SemanticType,
   type TransactionType,
 } from '@finapp/ui/finance';
@@ -30,7 +32,9 @@ export default function TransactionDetailRoute() {
   const accountState = useLocalRecords<LocalRecord>(userId, 'account');
   const categoryState = useLocalRecords<LocalRecord>(userId, 'category');
   const profileState = useLocalRecords<LocalRecord>(userId, 'profile');
+  const settingsState = useLocalRecords<LocalRecord>(userId, 'settings');
   const tagState = useLocalRecords<LocalRecord>(userId, 'transactionTag');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [deletePending, setDeletePending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const record = transactionState.data?.find((item) => id && recordIds(item).includes(id));
@@ -105,31 +109,35 @@ export default function TransactionDetailRoute() {
   );
   function deleteTransaction() {
     if (!canDelete || !record || !userId || !id || deletePending) return;
-    Alert.alert('Delete transaction?', 'This transaction will be removed from your ledger.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          const recordId = String(record.id ?? record._id ?? record.cloudId ?? id);
-          setDeletePending(true);
-          setActionError(null);
-          void commitLocalWrite(
-            userId,
-            'transaction',
-            'transaction.delete',
-            { ...record, deletedAt: Date.now() },
-            { transactionId: recordId },
-            { recordId },
-          )
-            .then(() => router.replace('/transactions' as never))
-            .catch((cause: unknown) =>
-              setActionError(describeSyncError(cause, 'Could not delete transaction.')),
+    Alert.alert(
+      'Move transaction to Trash?',
+      trashMoveDescription('transaction', trashRetentionDays),
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Move to Trash',
+          style: 'destructive',
+          onPress: () => {
+            const recordId = String(record.id ?? record._id ?? record.cloudId ?? id);
+            setDeletePending(true);
+            setActionError(null);
+            void commitLocalWrite(
+              userId,
+              'transaction',
+              'transaction.delete',
+              { ...record, deletedAt: Date.now() },
+              { transactionId: recordId },
+              { recordId },
             )
-            .finally(() => setDeletePending(false));
+              .then(() => router.replace('/(tabs)/activity'))
+              .catch((cause: unknown) =>
+                setActionError(describeSyncError(cause, 'Could not delete transaction.')),
+              )
+              .finally(() => setDeletePending(false));
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
   const files = useTransactionFiles(
     userId,

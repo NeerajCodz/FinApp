@@ -21,20 +21,26 @@ import {
   Button,
   Collapsible,
   Command,
+  ConfirmDialogProvider,
   ContextMenu,
   Dialog,
+  useConfirm,
   Direction,
   Drawer,
   DropdownMenu,
   Empty,
   HoverCard,
   Input,
+  CardListSkeleton,
+  DashboardSkeleton,
   ListSkeleton,
+  ShellSkeleton,
   Menubar,
   Message,
   MessageScroller,
   NavigationMenu,
   OnboardingAvatarPicker,
+  PageHeader,
   Pagination,
   Popover,
   Progress,
@@ -53,6 +59,7 @@ import {
   Skeleton,
   Spinner,
   Tabs,
+  TabPanel,
   Text,
   ThinkingOrb,
   Toast,
@@ -62,6 +69,7 @@ import {
   View,
   type AlertVariant,
   type AttachmentState,
+  type HeadingVariant,
   type MessageStatus,
   type MessageType,
   type ThinkingOrbState,
@@ -179,6 +187,27 @@ export const overlayDemos: Record<string, Demo> = {
         <Skeleton height={num(state, 'height', 18)} />
         <ListSkeleton rows={num(state, 'rows', 4)} avatar={bool(state, 'avatar', true)} />
       </div>
+    ),
+  },
+  'page-skeletons': {
+    code: `import { CardListSkeleton, DashboardSkeleton, ShellSkeleton } from '@finapp/ui/web';
+
+<DashboardSkeleton />
+<ShellSkeleton />
+<CardListSkeleton cards={2} rows={3} />`,
+    Preview: () => (
+      <div className="sc-demo-col">
+        <DashboardSkeleton showHeader={false} />
+        <ShellSkeleton />
+        <CardListSkeleton cards={2} rows={2} />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <CardListSkeleton
+        cards={num(state, 'cards', 3)}
+        rows={num(state, 'rows', 3)}
+        label={str(state, 'label') || 'Loading'}
+      />
     ),
   },
   spinner: {
@@ -384,6 +413,67 @@ import { ThemedFrame } from '@/components/docs/themed-frame';
       );
     },
   },
+  'confirm-dialog-provider': {
+    code: `import { Button, ConfirmDialogProvider, useConfirm } from '@finapp/ui/web';
+
+function DeleteTransactionButton() {
+  const confirm = useConfirm();
+  return (
+    <Button
+      variant="destructive"
+      onPress={async () => {
+        const ok = await confirm({
+          title: 'Move transaction to Trash?',
+          description:
+            'This transaction will move to Trash and stay recoverable for 30 days before permanent removal.',
+          confirmLabel: 'Move to Trash',
+          destructive: true,
+        });
+        if (ok) {
+          // soft-delete transaction
+        }
+      }}
+    >
+      Delete transaction
+    </Button>
+  );
+}
+
+<ConfirmDialogProvider>
+  <DeleteTransactionButton />
+</ConfirmDialogProvider>`,
+    Preview: () => {
+      function DemoInner() {
+        const confirm = useConfirm();
+        const [result, setResult] = React.useState<string>('No confirmation yet');
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <Button
+              variant="destructive"
+              onPress={async () => {
+                const confirmed = await confirm({
+                  title: 'Move transaction to Trash?',
+                  description:
+                    'This transaction will move to Trash and stay recoverable for 30 days before permanent removal.',
+                  confirmLabel: 'Move to Trash',
+                  destructive: true,
+                });
+                setResult(confirmed ? 'Moved to Trash' : 'Cancelled');
+              }}
+            >
+              Delete transaction
+            </Button>
+            <span style={{ fontSize: 13, color: 'var(--finapp-foreground-muted)' }}>{result}</span>
+          </div>
+        );
+      }
+      return (
+        <ConfirmDialogProvider>
+          <DemoInner />
+        </ConfirmDialogProvider>
+      );
+    },
+  },
   'dropdown-menu': {
     code: `import { Button, DropdownMenu } from '@finapp/ui/web';
 
@@ -558,6 +648,50 @@ import { ThemedFrame } from '@/components/docs/themed-frame';
         />
       );
     },
+  },
+  'tab-panel': {
+    code: `import { TabPanel, Tabs } from '@finapp/ui/web';
+
+<Tabs
+  label="Period"
+  idPrefix="period"
+  panelId="period-panel"
+  value={period}
+  onChange={setPeriod}
+  tabs={[{ label: 'Week', value: 'week', id: 'period-tab-week' }, { label: 'Month', value: 'month', id: 'period-tab-month' }]}
+/>
+<TabPanel id="period-panel" labelledBy={\`period-tab-\${period}\`}>
+  Showing {period} summary.
+</TabPanel>`,
+    Preview: () => {
+      const [value, setValue] = React.useState('week');
+      return (
+        <div className="sc-demo-col">
+          <Tabs
+            label="Period"
+            idPrefix="demo-period"
+            panelId="demo-period-panel"
+            value={value}
+            onChange={setValue}
+            tabs={[
+              { label: 'Week', value: 'week', id: 'demo-period-tab-week' },
+              { label: 'Month', value: 'month', id: 'demo-period-tab-month' },
+            ]}
+          />
+          <TabPanel id="demo-period-panel" labelledBy={`demo-period-tab-${value}`}>
+            <Text>Showing {value} summary.</Text>
+          </TabPanel>
+        </div>
+      );
+    },
+    Playground: ({ state }) => (
+      <TabPanel
+        id={str(state, 'id', 'demo-panel') || 'demo-panel'}
+        labelledBy={str(state, 'labelledBy', 'demo-tab') || 'demo-tab'}
+      >
+        <Text>{str(state, 'children', 'Active tab panel content.')}</Text>
+      </TabPanel>
+    ),
   },
   breadcrumb: {
     code: `import { Breadcrumb } from '@finapp/ui/web';
@@ -735,6 +869,34 @@ import { ThemedFrame } from '@/components/docs/themed-frame';
         label={str(state, 'label') || undefined}
         defaultCollapsed={bool(state, 'defaultCollapsed')}
       />
+    ),
+  },
+  'page-header': {
+    code: `import { Button, PageHeader } from '@finapp/ui/web';
+
+<PageHeader
+  title="Categories"
+  subtitle="Organize your spending and income."
+  actions={<Button size="sm">Add category</Button>}
+/>`,
+    stretch: true,
+    Preview: () => (
+      <div className="sc-demo-col">
+        <PageHeader
+          title="Categories"
+          subtitle="Organize your spending and income."
+          actions={<Button size="sm">Add category</Button>}
+        />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-col">
+        <PageHeader
+          title={str(state, 'title', 'Categories')}
+          titleVariant={pick<HeadingVariant>(state, 'titleVariant', 'title')}
+          subtitle="Organize your spending and income."
+        />
+      </div>
     ),
   },
   'section-header': {

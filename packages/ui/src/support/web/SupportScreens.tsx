@@ -84,27 +84,32 @@ export function SupportHomeScreen({
             </div>
           </div>
         ) : (
-          <div className={styles.list} role="list">
+          <ul className={styles.list}>
             {tickets.map((ticket) => (
-              <button
-                key={ticket.id}
-                type="button"
-                role="listitem"
-                className={styles.ticket}
-                onClick={() => onOpenTicket(ticket.id)}
-              >
-                <strong>
-                  {ticket.unread ? <span className={styles.unread} aria-label="New reply" /> : null}
-                  {ticket.subject}
-                </strong>
-                <StatusPill status={ticket.status} />
-                <small>
-                  #{ticket.number} · {ticket.categoryLabel} ·{' '}
-                  {formatSupportTime(ticket.lastMessageAt)}
-                </small>
-              </button>
+              <li key={ticket.id}>
+                <button
+                  type="button"
+                  className={styles.ticket}
+                  onClick={() => onOpenTicket(ticket.id)}
+                >
+                  <strong>
+                    {ticket.unread ? (
+                      <>
+                        <span className={styles.unread} aria-hidden="true" />
+                        <span className={styles.srOnly}>New reply: </span>
+                      </>
+                    ) : null}
+                    {ticket.subject}
+                  </strong>
+                  <StatusPill status={ticket.status} />
+                  <small>
+                    #{ticket.number} · {ticket.categoryLabel} ·{' '}
+                    {formatSupportTime(ticket.lastMessageAt)}
+                  </small>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
         <div className={styles.card}>
           <div className={styles.actions}>

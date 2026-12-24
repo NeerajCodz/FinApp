@@ -3,8 +3,9 @@ import { query, type QueryCtx } from '../_generated/server';
 import type { Doc, Id } from '../_generated/dataModel';
 import { getAnalyticsDayRange } from '../analytics/domain';
 import { getOptionalUser } from '../shared/auth';
-import { loadReadPointer, type ChatScope } from '../shared/chat';
+import { legacyReadAt, loadUserReadPointers, readPointerKey, type ChatScope } from '../shared/chat';
 import { avatarUrlForUser } from '../avatars/helpers';
+import { privacyFor } from '../security';
 
 const safeProfile = (user: Doc<'users'>) => ({
   id: user._id,
@@ -157,34 +158,51 @@ export const suggestions = query({
       }
     }
 
-    const rankedIds = [...mutualsByCandidate.entries()]
-      .sort((left, right) => right[1] - left[1])
-      .slice(0, 36);
-    const candidates = await Promise.all(rankedIds.map(([id]) => ctx.db.get(id)));
-    const profiles = await Promise.all(
-      candidates.map(async (user, index) => {
-        if (
-          !user ||
-          user.deletedAt !== undefined ||
-          user.emailVerificationTime === undefined ||
-          !user.username
-        )
-          return null;
-        return {
-          ...safeProfile(user),
-          avatarUrl: await avatarUrlForUser(ctx, user),
-          mutualFriendCount: rankedIds[index]?.[1] ?? 0,
-        };
-      }),
-    );
-    return profiles
-      .filter((profile) => profile !== null)
+    const SUGGESTION_LIMIT = 12;
+    const SUGGESTION_BATCH_SIZE = 36;
+    const rankedIds = [...mutualsByCandidate.entries()].sort((left, right) => right[1] - left[1]);
+    const eligibleProfiles: Array<
+      ReturnType<typeof safeProfile> & {
+        avatarUrl: Awaited<ReturnType<typeof avatarUrlForUser>>;
+        mutualFriendCount: number;
+      }
+    > = [];
+    for (
+      let batchStart = 0;
+      batchStart < rankedIds.length && eligibleProfiles.length < SUGGESTION_LIMIT;
+      batchStart += SUGGESTION_BATCH_SIZE
+    ) {
+      const batch = rankedIds.slice(batchStart, batchStart + SUGGESTION_BATCH_SIZE);
+      const candidates = await Promise.all(batch.map(([id]) => ctx.db.get(id)));
+      const profiles = await Promise.all(
+        candidates.map(async (user, index) => {
+          if (
+            !user ||
+            user.deletedAt !== undefined ||
+            user.emailVerificationTime === undefined ||
+            !user.username
+          )
+            return null;
+          const privacy = await privacyFor(ctx, user._id);
+          if (!privacy.discoverable || privacy.friendRequests === 'nobody') return null;
+          return {
+            ...safeProfile(user),
+            avatarUrl: await avatarUrlForUser(ctx, user),
+            mutualFriendCount: batch[index]?.[1] ?? 0,
+          };
+        }),
+      );
+      for (const profile of profiles) {
+        if (profile !== null) eligibleProfiles.push(profile);
+      }
+    }
+    return eligibleProfiles
       .sort(
         (left, right) =>
           right.mutualFriendCount - left.mutualFriendCount ||
           left.displayName.localeCompare(right.displayName),
       )
-      .slice(0, 12);
+      .slice(0, SUGGESTION_LIMIT);
   },
 });
 
@@ -330,7 +348,7 @@ export const peopleHub = query({
     if (!actor || actor.deletedAt !== undefined) return { people: [], truncated: false };
     const sourceLimit = PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT + 1;
     const conversationLimit = PEOPLE_HUB_CONVERSATION_SCAN_LIMIT + 1;
-    const [friendLow, friendHigh, convLow, convHigh] = await Promise.all([
+    const [friendLow, friendHigh, convLow, convHigh, readPointers] = await Promise.all([
       ctx.db
         .query('friendships')
         .withIndex('by_low', (q) => q.eq('userLowId', actor._id))
@@ -349,6 +367,7 @@ export const peopleHub = query({
         .withIndex('by_high_updatedAt', (q) => q.eq('userHighId', actor._id))
         .order('desc')
         .take(conversationLimit),
+      loadUserReadPointers(ctx, actor._id),
     ]);
     const candidatesTruncated =
       friendLow.length > PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT ||
@@ -369,26 +388,23 @@ export const peopleHub = query({
       ...conversationByPeer.keys(),
     ]);
     const candidates = [...peerIds];
-    const usersByPeer = new Map<string, Doc<'users'>>();
-    await Promise.all(
-      candidates.map(async (rawId) => {
-        const user = await ctx.db.get(rawId as Id<'users'>);
-        if (user && user.deletedAt === undefined) usersByPeer.set(rawId, user);
-      }),
-    );
     const now = Date.now();
     const unreadByPeer = new Map<string, { count: number; capped: boolean }>();
+    const potentiallyUnreadPeers = candidates.filter((rawId) => {
+      const conversation = conversationByPeer.get(rawId);
+      if (!conversation) return false;
+      const pointer = readPointers.get(readPointerKey({ type: 'direct', id: conversation._id }));
+      return pointer === undefined || conversation.updatedAt > pointer;
+    });
     await Promise.all(
-      candidates.map(async (rawId) => {
-        const conversation = conversationByPeer.get(rawId);
-        if (!conversation || !usersByPeer.has(rawId)) return;
+      potentiallyUnreadPeers.map(async (rawId) => {
+        const conversation = conversationByPeer.get(rawId)!;
         const peerId =
           conversation.userLowId === actor._id ? conversation.userHighId : conversation.userLowId;
-        const lastReadAt = await loadReadPointer(
-          ctx,
-          { type: 'direct', id: conversation._id },
-          actor._id,
-        );
+        const scope: ChatScope = { type: 'direct', id: conversation._id };
+        const pointer = readPointers.get(readPointerKey(scope));
+        const lastReadAt =
+          pointer !== undefined ? pointer : ((await legacyReadAt(ctx, scope, actor._id)) ?? 0);
         const messages = await ctx.db
           .query('directMessages')
           .withIndex('by_conversation_sender_createdAt', (q) =>
@@ -410,25 +426,37 @@ export const peopleHub = query({
         });
       }),
     );
-    const rankedCandidates = candidates
-      .filter((rawId) => usersByPeer.has(rawId))
-      .sort((a, b) => {
-        const conversationA = conversationByPeer.get(a);
-        const conversationB = conversationByPeer.get(b);
-        return (
-          Number((unreadByPeer.get(b)?.count ?? 0) > 0) -
-            Number((unreadByPeer.get(a)?.count ?? 0) > 0) ||
-          (conversationB?.updatedAt ?? 0) - (conversationA?.updatedAt ?? 0)
-        );
-      });
-    const selectedCandidates = rankedCandidates.slice(0, PEOPLE_HUB_LIMIT);
+    const rankedCandidates = [...candidates].sort((a, b) => {
+      const conversationA = conversationByPeer.get(a);
+      const conversationB = conversationByPeer.get(b);
+      return (
+        Number((unreadByPeer.get(b)?.count ?? 0) > 0) -
+          Number((unreadByPeer.get(a)?.count ?? 0) > 0) ||
+        (conversationB?.updatedAt ?? 0) - (conversationA?.updatedAt ?? 0)
+      );
+    });
+    const selectedEntries: Array<{ rawId: string; user: Doc<'users'> }> = [];
+    let cursor = 0;
+    while (selectedEntries.length < PEOPLE_HUB_LIMIT && cursor < rankedCandidates.length) {
+      const needed = PEOPLE_HUB_LIMIT - selectedEntries.length;
+      const batchIds = rankedCandidates.slice(cursor, cursor + needed);
+      cursor += batchIds.length;
+      const fetchedUsers = await Promise.all(
+        batchIds.map((rawId) => ctx.db.get(rawId as Id<'users'>)),
+      );
+      for (let index = 0; index < batchIds.length; index += 1) {
+        const user = fetchedUsers[index];
+        if (user && user.deletedAt === undefined) {
+          selectedEntries.push({ rawId: batchIds[index]!, user });
+        }
+      }
+    }
     const rows = await Promise.all(
-      selectedCandidates.map(async (rawId) => {
+      selectedEntries.map(async ({ rawId, user }) => {
         const userId = rawId as Id<'users'>;
         const conversation = conversationByPeer.get(rawId);
         const unread = unreadByPeer.get(rawId);
-        const user = usersByPeer.get(rawId)!;
-        const [settings, presence] = await Promise.all([
+        const [settings, presence, avatarUrl] = await Promise.all([
           ctx.db
             .query('userSettings')
             .withIndex('by_user', (q) => q.eq('userId', userId))
@@ -437,12 +465,13 @@ export const peopleHub = query({
             .query('presence')
             .withIndex('by_user', (q) => q.eq('userId', userId))
             .unique(),
+          avatarUrlForUser(ctx, user),
         ]);
         const showActive = settings?.showActive ?? true;
         const showLastSeen = settings?.showLastSeen ?? true;
         return {
           ...safeProfile(user),
-          avatarUrl: await avatarUrlForUser(ctx, user),
+          avatarUrl,
           conversationId: conversation?._id ?? null,
           lastMessageAt: conversation?.updatedAt ?? null,
           unreadCount: unread?.count ?? 0,
@@ -452,14 +481,12 @@ export const peopleHub = query({
         };
       }),
     );
-    const people = rows
-      .filter((row): row is NonNullable<typeof row> => row !== null)
-      .sort(
-        (a, b) =>
-          Number(b.unreadCount > 0) - Number(a.unreadCount > 0) ||
-          (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0) ||
-          a.displayName.localeCompare(b.displayName),
-      );
+    const people = rows.sort(
+      (a, b) =>
+        Number(b.unreadCount > 0) - Number(a.unreadCount > 0) ||
+        (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0) ||
+        a.displayName.localeCompare(b.displayName),
+    );
     return {
       people,
       truncated: candidatesTruncated || candidates.length > PEOPLE_HUB_LIMIT,
@@ -495,7 +522,7 @@ export const peopleHubUnreadTotal = query({
     const actor = await getOptionalUser(ctx);
     if (!actor || actor.deletedAt !== undefined) return { count: 0, capped: false };
     const sourceLimit = PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT + 1;
-    const [convLow, convHigh, memberships] = await Promise.all([
+    const [convLow, convHigh, memberships, readPointers] = await Promise.all([
       ctx.db
         .query('directConversations')
         .withIndex('by_low_updatedAt', (q) => q.eq('userLowId', actor._id))
@@ -510,6 +537,7 @@ export const peopleHubUnreadTotal = query({
         .query('groupMembers')
         .withIndex('by_user_group', (q) => q.eq('userId', actor._id))
         .take(sourceLimit),
+      loadUserReadPointers(ctx, actor._id),
     ]);
     let capped =
       convLow.length > PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT ||
@@ -519,22 +547,47 @@ export const peopleHubUnreadTotal = query({
       ...convLow.slice(0, PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT),
       ...convHigh.slice(0, PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT),
     ];
-    const peerUsers = await Promise.all(
-      conversations.map((conversation) =>
-        ctx.db.get(
-          conversation.userLowId === actor._id ? conversation.userHighId : conversation.userLowId,
+    const activeMemberships = memberships.slice(0, PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT);
+    const candidateConversations = conversations.filter((conversation) => {
+      const pointer = readPointers.get(readPointerKey({ type: 'direct', id: conversation._id }));
+      return pointer === undefined || conversation.updatedAt > pointer;
+    });
+    const [peerUsers, groupDocs] = await Promise.all([
+      Promise.all(
+        candidateConversations.map((conversation) =>
+          ctx.db.get(
+            conversation.userLowId === actor._id ? conversation.userHighId : conversation.userLowId,
+          ),
         ),
       ),
-    );
+      Promise.all(
+        activeMemberships.map((membership) => {
+          const pointer = readPointers.get(
+            readPointerKey({ type: 'group', id: membership.groupId }),
+          );
+          return pointer !== undefined
+            ? ctx.db.get(membership.groupId)
+            : Promise.resolve(undefined);
+        }),
+      ),
+    ]);
     const scopes: ChatScope[] = [
-      ...conversations.flatMap((conversation, index) =>
+      ...candidateConversations.flatMap((conversation, index) =>
         peerUsers[index] && peerUsers[index]!.deletedAt === undefined
           ? [{ type: 'direct' as const, id: conversation._id }]
           : [],
       ),
-      ...memberships
-        .slice(0, PEOPLE_HUB_CANDIDATE_SOURCE_LIMIT)
-        .map((membership) => ({ type: 'group' as const, id: membership.groupId })),
+      ...activeMemberships.flatMap((membership, index) => {
+        const scope: ChatScope = { type: 'group', id: membership.groupId };
+        const pointer = readPointers.get(readPointerKey(scope));
+        if (pointer === undefined) return [scope];
+        const group = groupDocs[index];
+        if (!group) return [];
+        if (group.lastChatMessageAt !== undefined && group.lastChatMessageAt <= pointer) {
+          return [];
+        }
+        return [scope];
+      }),
     ];
     const now = Date.now();
     let count = 0;
@@ -555,7 +608,9 @@ export const peopleHubUnreadTotal = query({
       );
       const batchResults = await Promise.all(
         batch.map(async (scope) => {
-          const lastReadAt = await loadReadPointer(ctx, scope, actor._id);
+          const pointer = readPointers.get(readPointerKey(scope));
+          const lastReadAt =
+            pointer !== undefined ? pointer : ((await legacyReadAt(ctx, scope, actor._id)) ?? 0);
           const messages = await queryUnreadScopeMessages(ctx, scope, lastReadAt, probeBudget + 1);
           return { scope, lastReadAt, messages };
         }),

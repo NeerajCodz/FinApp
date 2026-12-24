@@ -85,17 +85,16 @@ export default function EditProfileScreen() {
   const removeUploadedAvatar = useMutation(api.users.mutations.removeUploadedAvatar);
   const username = useUsernameStatus(profile?.username, live);
   const timezones = React.useMemo(() => timezoneList(), []);
-  const initial = React.useMemo(
-    () =>
-      profile
-        ? profileDraftFrom(
-            { ...profile, timezone: profile.timezone ?? settings?.timezone },
-            deviceTimezone(),
-          )
-        : undefined,
-    // The editor keeps its own draft once loaded; only the first snapshot matters.
-    [Boolean(profile)],
+  const initialSnapshotRef = React.useRef<ReturnType<typeof profileDraftFrom> | undefined>(
+    undefined,
   );
+  if (!initialSnapshotRef.current && profile) {
+    initialSnapshotRef.current = profileDraftFrom(
+      { ...profile, timezone: profile.timezone ?? settings?.timezone },
+      deviceTimezone(),
+    );
+  }
+  const initial = initialSnapshotRef.current;
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace('/(tabs)/profile' as never);
 

@@ -5,16 +5,7 @@ import { useAction, useMutation } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { ReceiptScanCard, type ReceiptReview } from '@finapp/ui/finance';
-import {
-  receiptDraftToForm,
-  receiptReviewFor,
-  receiptFileProblem,
-  receiptMimeType,
-  useReceiptScan,
-  type ReceiptFormFields,
-} from '@finapp/ui/ai/receipt-scan';
-import type { ReceiptDraft } from '@convex/ai/receiptDomain';
-import { minorDigits } from '@convex/shared/money';
+import { useReceiptUploadScanner, type ReceiptFormFields } from '@finapp/ui/ai/receipt-scan';
 
 /**
  * "Scan receipt" for the web composers: takes a file (picker, camera capture or drag-and-drop),
@@ -40,53 +31,24 @@ export function useReceiptScanner({
   const generateUploadUrl = useMutation(api.ai.receipts.generateUploadUrl);
   const registerUpload = useMutation(api.ai.receipts.registerUpload);
   const parse = useAction(api.ai.receipts.parse);
-  // The last scan, so switching account / group re-checks the bill's currency.
-  const lastScan = React.useRef<{ draft: ReceiptDraft; currency: string } | null>(null);
-  const onReviewRef = React.useRef(onReview);
-  onReviewRef.current = onReview;
-  const onCurrencyChangeRef = React.useRef(onCurrencyChange);
-  onCurrencyChangeRef.current = onCurrencyChange;
-  React.useEffect(() => {
-    const last = lastScan.current;
-    if (!last || !currency || last.currency === currency) return;
-    const digitsChanged = (minorDigits(last.currency) ?? 2) !== (minorDigits(currency) ?? 2);
-    const previousCurrency = last.currency;
-    last.currency = currency;
-    const review = receiptReviewFor(last.draft, currency);
-    if (digitsChanged) onCurrencyChangeRef.current(previousCurrency, currency);
-    onReviewRef.current?.(review);
-  }, [currency]);
-  const scanner = useReceiptScan({
+
+  const scanner = useReceiptUploadScanner({
+    currency,
     generateUploadUrl: () => generateUploadUrl({}),
     registerUpload: (args) =>
       registerUpload({ ticket: args.ticket, storageId: args.storageId as Id<'_storage'> }),
     parse: (args) => parse({ ...args, storageId: args.storageId as Id<'_storage'> }),
+    onFields,
+    onCurrencyChange,
+    onReview,
   });
-  const { scan, fail } = scanner;
 
-  async function scanFile(file: File) {
-    const mimeType = receiptMimeType(file.type, file.name);
-    const problem = receiptFileProblem({ mimeType, size: file.size });
-    if (problem) {
-      fail(problem);
-      return;
-    }
-    const draft = await scan(async (uploadUrl) => {
-      const response = await fetch(uploadUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': mimeType! },
-        body: file,
-      });
-      if (!response.ok) throw new Error('Upload failed');
-      return ((await response.json()) as { storageId: string }).storageId;
-    }, currency || undefined);
-    if (!draft) return;
-    const fields = receiptDraftToForm(draft, currency || draft.currency);
-    lastScan.current = { draft, currency: currency || draft.currency };
-    onFields(fields, {
-      fields: fields.review,
-      itemIds: fields.reviewItemIds,
-      warnings: fields.warnings,
+  function scanFile(file: File) {
+    return scanner.scanUpload({
+      body: file,
+      mimeType: file.type,
+      fileName: file.name,
+      size: file.size,
     });
   }
 

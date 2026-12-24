@@ -11,9 +11,11 @@ import { formatMinor } from '@convex/shared/money';
 import { ArrowRight } from 'lucide-react';
 import { ListSkeleton } from '@finapp/ui/web';
 import {
+  buildQuickAccountCreateWrite,
   groupErrorMessage,
   isValidTransferSequence,
   SettleUpHub,
+  type QuickAccountInput,
   type SettlePerson,
   type SettleTransfer,
 } from '@finapp/ui/finance';
@@ -143,6 +145,26 @@ function NewSettlementForm() {
         : `Add an active ${currency} account to record settlements.`
       : undefined;
 
+  async function createAccount(input: QuickAccountInput): Promise<string> {
+    if (!userId || !currency) throw new Error('Choose a group with a currency first.');
+    const write = buildQuickAccountCreateWrite({
+      ownerId: userId,
+      name: input.name,
+      type: input.type,
+      currency,
+    });
+    const id = await commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      write.record,
+      write.payload,
+    );
+    setAccountId(id);
+    setError('');
+    return id;
+  }
+
   async function record(transfers: SettleTransfer[], note?: string) {
     if (saveLock.current) return;
     if (!userId || !group || !groupId || !balances || !chosenAccount || blockedReason) {
@@ -249,6 +271,7 @@ function NewSettlementForm() {
         setAccountId(id);
         setError('');
       }}
+      onCreateAccount={!accountsLoading && currency ? createAccount : undefined}
       status={status}
       statusMessage={
         status === 'unavailable'

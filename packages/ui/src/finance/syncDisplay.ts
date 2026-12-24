@@ -60,6 +60,8 @@ const OPERATION_LABELS: Record<string, string> = {
   'goal.update': 'Goal edit',
   'goal.setIcon': 'Goal icon change',
   'goal.contribute': 'Goal contribution',
+  'goal.updateContribution': 'Goal contribution edit',
+  'goal.removeContribution': 'Remove goal contribution',
   'goal.archive': 'Archive goal',
   'recurring.create': 'New recurring rule',
   'recurring.setEnabled': 'Recurring rule change',

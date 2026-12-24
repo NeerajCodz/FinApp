@@ -776,7 +776,7 @@ textarea {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--finapp-border-control);
   background: var(--finapp-surface-subtle);
   font-size: 18px;
 }

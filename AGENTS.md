@@ -30,7 +30,7 @@ bunx lefthook run pre-commit
 
 ## Local CI Validation
 
-Every pull request, push to `main`, production Convex deployment (`.github/workflows/convex-deploy.yml`), and GitHub release (`.github/workflows/release.yml`) runs the reusable `.github/workflows/ci.yml` workflow (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). Reproduce all CI checks locally before opening or merging a pull request.
+Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, `build`, and `docker` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
 
 ### 1. Core validation suite
 
@@ -55,7 +55,7 @@ EXPO_PUBLIC_CONVEX_URL=https://keen-corgi-894.convex.cloud \
   bun run expo:doctor
 ```
 
-- **Typecheck** (`typecheck` job — all 7 workspaces): `bun run typecheck` (or per-workspace: `typecheck:mobile`, `typecheck:web`, `typecheck:admin`, `typecheck:widgets`, `typecheck:mcp`, `typecheck:ui`, `typecheck:docs`).
+- **Typecheck** (`typecheck` matrix job — all 8 workspaces plus `tests/` and `scripts/`): `bun run typecheck` runs every target locally (or per-target: `typecheck:mobile`, `typecheck:web`, `typecheck:admin`, `typecheck:docs`, `typecheck:ui`, `typecheck:packages-ui`, `typecheck:widgets`, `typecheck:mcp`, `typecheck:tests`, `typecheck:scripts`). The four Next.js app targets (`typecheck:web`, `typecheck:admin`, `typecheck:docs`, `typecheck:ui`) run `next typegen` automatically before `tsc --noEmit` so generated `.next/types` route types are checked on clean checkouts.
 - **Lint** (`lint` job — all 8 workspaces): `bun run lint` checks `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`; generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`. The custom `finapp/no-raw-error-message` rule is enforced at `error` severity across `apps/web/**/*.{ts,tsx}`, `apps/mobile/**/*.{ts,tsx}`, `apps/admin/**/*.{ts,tsx}`, and `packages/ui/src/**/*.{ts,tsx}` (in both `bun run lint` and `bunx lefthook run pre-commit`), requiring UI error translation via `describeSyncError` (or `errorText` in `apps/admin`).
 - **Tests** (`test` matrix job): `bun run test`, or run individual suites with `bun run --cwd apps/mobile test`, `bun run test:web`, and `bun run test:ui`.
 
@@ -70,13 +70,16 @@ NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:2608 bun run build:admin
 bun run build:ui
 ```
 
-### 3. Docker Compose validation (`checks` job)
+### 3. Docker validation (`checks` and `docker` jobs)
 
-Validate `docker-compose.yml` and Dockerfile workspace manifest parity:
+Validate `docker-compose.yml`, Dockerfile workspace manifest parity, and build all target stages in `infra/docker/Dockerfile`:
 
 ```sh
 docker compose config --quiet
 bun run docker:check
+docker build --target web -f infra/docker/Dockerfile .
+docker build --target mobileexpo -f infra/docker/Dockerfile .
+docker build --target convex -f infra/docker/Dockerfile .
 ```
 
 ### 4. Convex codegen validation (`checks` job)
@@ -103,7 +106,7 @@ bun run workflows:check-timeouts
 
 ### Backend pre-deploy checks
 
-Before pushing or merging Convex backend changes, also run:
+Before pushing or merging Convex backend changes, also run these backend pre-deploy checks locally (all four run in `.github/workflows/ci.yml` as well as in the independent `verify` job that gates production deployment in `.github/workflows/convex-deploy.yml`):
 
 ```sh
 bun run version:check

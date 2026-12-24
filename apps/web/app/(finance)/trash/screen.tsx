@@ -25,7 +25,7 @@ import {
   SettingsShell,
   resolveOnlineQueryState,
 } from '@finapp/ui/finance';
-import { useRovingFocus } from '@finapp/ui/web';
+import { ListSkeleton, useConfirm, useRovingFocus } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -73,6 +73,7 @@ const FILTER_KINDS = [
 /** Trash: restore or permanently delete finance records and transaction lists. */
 export default function TrashPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected, retryNow } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const [filter, setFilter] = React.useState<Kind | 'all'>('all');
@@ -167,9 +168,16 @@ export default function TrashPage() {
               type="button"
               className={styles.danger}
               disabled={busy !== null || !live}
-              onClick={() => {
-                if (!window.confirm('Delete everything in Trash for good? This can’t be undone.'))
-                  return;
+              onClick={async () => {
+                if (busy !== null || !live) return;
+                const confirmed = await confirm({
+                  title: 'Empty Trash?',
+                  description:
+                    'Everything in Trash will be deleted permanently. This cannot be undone.',
+                  confirmLabel: 'Empty Trash',
+                  destructive: true,
+                });
+                if (!confirmed) return;
                 void act(
                   'empty',
                   async () => {
@@ -255,9 +263,9 @@ export default function TrashPage() {
             compact
           />
         ) : trashState === 'loading' ? (
-          <p className={styles.empty} role="status">
-            Loading…
-          </p>
+          <div style={{ padding: '16px 18px' }}>
+            <ListSkeleton rows={4} label="Loading deleted items" />
+          </div>
         ) : visible.length ? (
           visible.map((item) => {
             const Icon = KIND_ICON[item.kind as Kind] ?? Trash2;
@@ -292,21 +300,23 @@ export default function TrashPage() {
                     data-danger
                     aria-label={`Delete ${item.title} for good`}
                     disabled={busy !== null}
-                    onClick={() => {
+                    onClick={async () => {
+                      if (busy !== null) return;
                       const extra =
                         item.kind === 'account'
-                          ? ' Its transactions are deleted too.'
+                          ? 'Its transactions are deleted too. '
                           : item.kind === 'goal'
-                            ? ' Its contributions are deleted too.'
+                            ? 'Its contributions are deleted too. '
                             : item.kind === 'list'
-                              ? ' The transactions themselves will remain.'
+                              ? 'The transactions themselves will remain. '
                               : '';
-                      if (
-                        !window.confirm(
-                          `Delete “${item.title}” for good?${extra} This can’t be undone.`,
-                        )
-                      )
-                        return;
+                      const confirmed = await confirm({
+                        title: `Delete “${item.title}” permanently?`,
+                        description: `${extra}This cannot be undone.`,
+                        confirmLabel: 'Delete permanently',
+                        destructive: true,
+                      });
+                      if (!confirmed) return;
                       void act(
                         key,
                         () => purge({ kind: item.kind, id: item.id }),

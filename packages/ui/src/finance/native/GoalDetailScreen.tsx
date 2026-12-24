@@ -1,11 +1,23 @@
 import React from 'react';
 import { View } from 'react-native';
-import { Button, Input, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
+import {
+  Button,
+  Input,
+  NativeSelect,
+  Pressable,
+  Text,
+  Typography,
+  useTheme,
+} from '@finapp/ui/native';
 import { ArrowLeft, NotePencil, Plus } from '@finapp/ui/icons/native';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { formatMinor } from '../money';
+import { formatGoalReminderLabel } from '../goalForm';
 import { buildGoalAnalyticsModel } from '../goalAnalytics';
-import type { GoalDetailScreenProps as WebProps } from '../web/GoalDetailScreen';
+import type {
+  ContributionUpdateInput,
+  GoalDetailScreenProps as WebProps,
+} from '../web/GoalDetailScreen';
 import {
   Page,
   Columns,
@@ -18,11 +30,85 @@ import {
 } from './GoalsParts';
 export type { GoalHistoryItem } from '../web/GoalDetailScreen';
 export type GoalDetailScreenProps = WebProps & { onBack: () => void };
+function resolvePickerAccountId(
+  accountId: string | undefined,
+  pickerOptions: readonly { id: string; name: string }[],
+  allAccounts: readonly { id: string; name: string }[],
+): string {
+  if (!accountId) return '';
+  if (pickerOptions.some((a) => a.id === accountId)) return accountId;
+  const matched = allAccounts.find((a) => a.id === accountId);
+  if (!matched) return '';
+  return pickerOptions.find((a) => a.name === matched.name)?.id ?? '';
+}
 export function GoalDetailScreen(p: GoalDetailScreenProps) {
   const { tokens } = useTheme();
-  const [amount, setAmount] = React.useState('');
-  const [contribute, setContribute] = React.useState(false);
   const g = p.goal;
+  const pickerAccounts = React.useMemo(() => {
+    if (p.accountOptions) return p.accountOptions;
+    const seen = new Set<string>();
+    return (p.accounts ?? []).filter((account) => {
+      if (seen.has(account.id)) return false;
+      seen.add(account.id);
+      return true;
+    });
+  }, [p.accountOptions, p.accounts]);
+  const defaultAccountId = React.useMemo(
+    () => resolvePickerAccountId(g.accountId, pickerAccounts, p.accounts ?? []),
+    [g.accountId, pickerAccounts, p.accounts],
+  );
+  const [amount, setAmount] = React.useState('');
+  const [sourceAccountId, setSourceAccountId] = React.useState(defaultAccountId);
+  const [contribute, setContribute] = React.useState(false);
+  const [feedback, setFeedback] = React.useState('');
+
+  React.useEffect(() => {
+    if (!contribute) {
+      setSourceAccountId(defaultAccountId);
+    }
+  }, [defaultAccountId, contribute]);
+
+  async function handleContribute() {
+    if (p.saving || !amount.trim()) return;
+    setFeedback('');
+    const result = await p.onContribute(amount, sourceAccountId || undefined);
+    if (result !== false) {
+      setAmount('');
+      setSourceAccountId(defaultAccountId);
+      setContribute(false);
+      setFeedback('Contribution recorded.');
+    }
+  }
+
+  async function handleUpdateContribution(
+    contributionId: string,
+    patch: ContributionUpdateInput,
+  ): Promise<boolean> {
+    if (!p.onUpdateContribution) return false;
+    setFeedback('');
+    const result = await p.onUpdateContribution(contributionId, patch);
+    if (result !== false) {
+      setFeedback('Contribution updated.');
+      return true;
+    }
+    return false;
+  }
+
+  async function handleRemoveContribution(contributionId: string): Promise<boolean> {
+    if (!p.onRemoveContribution) return false;
+    setFeedback('');
+    const result = await p.onRemoveContribution(contributionId);
+    if (result !== false) {
+      setFeedback('Contribution removed.');
+      return true;
+    }
+    return false;
+  }
+
+  const selectOptions = [
+    { value: '', label: 'Manual contribution' },
+    ...pickerAccounts.map((account) => ({ value: account.id, label: account.name })),
+  ];
   const m = buildGoalAnalyticsModel({
     contributions: p.history,
     accounts: p.accounts ?? [],
@@ -88,7 +174,12 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
               <NotePencil size={16} color={tokens.foreground} />
               {'Edit goal'}
             </Button>
-            <Button onPress={() => setContribute((v) => !v)}>
+            <Button
+              onPress={() => {
+                setFeedback('');
+                setContribute((v) => !v);
+              }}
+            >
               <Plus size={16} color={tokens.primaryForeground} />
               {'Add contribution'}
             </Button>
@@ -99,6 +190,11 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
           {!!p.actionError && (
             <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
               {p.actionError}
+            </Text>
+          )}
+          {!!feedback && !p.actionError && (
+            <Text accessibilityLiveRegion="polite" style={{ color: tokens.primary }}>
+              {feedback}
             </Text>
           )}
           {!!contribute && (
@@ -113,7 +209,13 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                 onChangeText={setAmount}
                 placeholder={`Amount · ${g.currency}`}
               />
-              <Button disabled={p.saving || !amount.trim()} onPress={() => p.onContribute(amount)}>
+              <NativeSelect
+                label="Source account"
+                value={sourceAccountId}
+                onChange={setSourceAccountId}
+                options={selectOptions}
+              />
+              <Button disabled={p.saving || !amount.trim()} onPress={() => void handleContribute()}>
                 {p.saving ? 'Saving…' : 'Add contribution'}
               </Button>
             </Panel>
@@ -183,11 +285,28 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                   rows={m.milestones}
                 />
               </Panel>
-              <Panel title="Contribution history">
+              <Panel
+                title="Contribution history"
+                action={
+                  p.history.length > 0 ? (
+                    <Text style={{ fontSize: 12, color: tokens.foregroundMuted }}>
+                      {p.history.length} {p.history.length === 1 ? 'entry' : 'entries'}
+                    </Text>
+                  ) : undefined
+                }
+              >
                 <ContributionTable
                   history={p.history}
                   currency={g.currency}
                   accounts={p.accounts}
+                  accountOptions={pickerAccounts}
+                  saving={p.saving}
+                  onUpdateContribution={
+                    p.onUpdateContribution ? handleUpdateContribution : undefined
+                  }
+                  onRemoveContribution={
+                    p.onRemoveContribution ? handleRemoveContribution : undefined
+                  }
                 />
               </Panel>
             </View>
@@ -215,7 +334,7 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                     'Target date',
                     g.targetDate ? new Date(g.targetDate).toLocaleDateString() : 'Not set',
                   ],
-                  ['Reminder preference', g.reminderFrequency ?? 'None'],
+                  ['Reminder preference', formatGoalReminderLabel(g.reminderFrequency)],
                   ['Priority', g.priority ?? 'Not set'],
                   ['Notes', g.notes ?? 'No notes'],
                 ].map(([label, value]) => (

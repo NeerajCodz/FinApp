@@ -1,5 +1,7 @@
+import assert from 'node:assert/strict';
 import { describe, expect, it } from 'vitest';
 import { convexTest } from 'convex-test';
+import { getFunctionName, type FunctionReference } from 'convex/server';
 import { api, internal } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import schema from '../../convex/schema';
@@ -17,6 +19,8 @@ import { assistantTools } from '../../convex/ai/assistantTools';
 import { manageTools } from '../../convex/ai/manageTools';
 import { FINAI_SCOPE_TOOLS } from '../../convex/shared/finaiSettings';
 import { financeTools } from '@finapp/mcp/tools/finance';
+import { presentResult } from '@finapp/mcp/toolkit';
+import { renderWidget } from '@finapp/widgets';
 
 const modules = import.meta.glob('../../convex/**/*.ts');
 
@@ -262,6 +266,15 @@ describe('category limits', () => {
         paginationOpts,
       }),
     ).toMatchObject({ spentMinor: 5000n, incomeMinor: 5000n });
+    const week = 7 * 86_400_000;
+    expect(
+      await owner.as.query(api.analytics.queries.summary, {
+        period: 'week',
+        previousStartAt: now - week - 1,
+        startAt: now - 1,
+        endAt: now - 1 + week,
+      }),
+    ).toMatchObject({ spentMinor: 5000n, incomeMinor: 5000n });
     expect(
       await owner.as.query(api.mcp.analyticsPreview, {
         previousStartAt: now - 2,
@@ -448,8 +461,10 @@ describe('FinAI category limit tools', () => {
   it('lists limits and proposes a confirmed limit change', async () => {
     const { t, owner, food, spend } = await setup();
     const run = {
-      runQuery: (ref: never, args: never) => owner.as.query(ref, args),
-      runMutation: (ref: never, args: never) => owner.as.mutation(ref, args),
+      runQuery: (ref: unknown, args: unknown) =>
+        (owner.as.query as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
+      runMutation: (ref: unknown, args: unknown) =>
+        (owner.as.mutation as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
     };
     const ctx = {
       run: run as never,
@@ -497,8 +512,10 @@ describe('MCP category limit tools', () => {
   it('lists limits and sets one with an alert level, with no budget tools left', async () => {
     const { t, owner, food } = await setup();
     const client = {
-      query: (ref: never, args: never) => owner.as.query(ref, args),
-      mutation: (ref: never, args: never) => owner.as.mutation(ref, args),
+      query: (ref: unknown, args: unknown) =>
+        (owner.as.query as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
+      mutation: (ref: unknown, args: unknown) =>
+        (owner.as.mutation as (r: unknown, a: unknown) => Promise<unknown>)(ref, args),
     };
     const tools = financeTools(client as never);
     expect(tools.filter((candidate) => candidate.name.includes('budget'))).toEqual([]);
@@ -520,5 +537,257 @@ describe('MCP category limit tools', () => {
       categoryLimits: { categoryId: string; limitMinor: bigint }[];
     };
     expect(overview.categoryLimits).toMatchObject([{ categoryId: food, limitMinor: 20_000n }]);
+  });
+
+  it('suppresses incomplete currency totals, labels known subtotals, and preserves completed and excluded-account semantics in finapp.finance.overview', async () => {
+    const mockSummary = {
+      currency: 'INR',
+      incomeMinor: 50_000n,
+      spentMinor: 12_000n,
+      chart: [],
+      recent: [],
+    };
+    const mockAccounts = [
+      // Mixed ready/pending in USD: ready included ($100.00) + pending included
+      {
+        id: 'usd-ready',
+        name: 'USD Checking',
+        type: 'bank',
+        currency: 'USD',
+        balanceMinor: 10_000n,
+        balanceStatus: 'ready' as const,
+        isIncludedInTotal: true,
+      },
+      {
+        id: 'usd-pending',
+        name: 'USD Legacy Savings',
+        type: 'bank',
+        currency: 'USD',
+        balanceMinor: undefined,
+        balanceStatus: 'pending_migration' as const,
+        isIncludedInTotal: true,
+      },
+      // All-pending in EUR: two pending included accounts
+      {
+        id: 'eur-pending-1',
+        name: 'EUR Main',
+        type: 'bank',
+        currency: 'EUR',
+        balanceMinor: undefined,
+        balanceStatus: 'pending_migration' as const,
+        isIncludedInTotal: true,
+      },
+      {
+        id: 'eur-pending-2',
+        name: 'EUR Card',
+        type: 'card',
+        currency: 'EUR',
+        balanceMinor: undefined,
+        balanceStatus: 'pending_migration' as const,
+        isIncludedInTotal: true,
+      },
+      // Fully-ready in INR: two ready included accounts (₹500.00 + ₹250.00 = ₹750.00)
+      {
+        id: 'inr-ready-1',
+        name: 'INR Bank',
+        type: 'bank',
+        currency: 'INR',
+        balanceMinor: 50_000n,
+        balanceStatus: 'ready' as const,
+        isIncludedInTotal: true,
+      },
+      {
+        id: 'inr-ready-2',
+        name: 'INR Cash',
+        type: 'cash',
+        currency: 'INR',
+        balanceMinor: 25_000n,
+        balanceStatus: 'ready' as const,
+        isIncludedInTotal: true,
+      },
+      // Excluded-pending alongside ready included in GBP: GBP must remain a completed total (£40.00)
+      {
+        id: 'gbp-ready',
+        name: 'GBP Current',
+        type: 'bank',
+        currency: 'GBP',
+        balanceMinor: 4_000n,
+        balanceStatus: 'ready' as const,
+        isIncludedInTotal: true,
+      },
+      {
+        id: 'gbp-excluded-pending',
+        name: 'GBP Excluded Legacy',
+        type: 'bank',
+        currency: 'GBP',
+        balanceMinor: undefined,
+        balanceStatus: 'pending_migration' as const,
+        isIncludedInTotal: false,
+      },
+      // Excluded-pending only in JPY: JPY must not appear in totals or incompleteTotals
+      {
+        id: 'jpy-excluded-pending',
+        name: 'JPY Excluded Legacy',
+        type: 'bank',
+        currency: 'JPY',
+        balanceMinor: undefined,
+        balanceStatus: 'pending_migration' as const,
+        isIncludedInTotal: false,
+      },
+    ];
+    const client = {
+      query: async (ref: FunctionReference<'query'>) => {
+        const name = getFunctionName(ref);
+        if (name === getFunctionName(api.dashboard.queries.summary)) return mockSummary;
+        if (name === getFunctionName(api.accounts.queries.list)) return mockAccounts;
+        if (name === getFunctionName(api.categories.queries.limits)) return [];
+        throw new Error(`Unexpected query: ${name}`);
+      },
+    };
+    const overviewTool = financeTools(client as never).find(
+      (candidate) => candidate.name === 'finapp.finance.overview',
+    )!;
+    const raw = (await overviewTool.run({} as never)) as {
+      totals: Array<{ currency: string; balanceMinor: bigint }>;
+      incompleteTotals: Array<{
+        currency: string;
+        status: string;
+        readyAccountCount: number;
+        pendingAccountCount: number;
+        knownSubtotalMinor?: bigint;
+      }>;
+      accounts: Array<{
+        id: string;
+        balanceMinor?: bigint;
+        balanceStatus: string;
+        isIncludedInTotal: boolean;
+      }>;
+    };
+
+    // Completed totals preserved (INR fully-ready, GBP ready + excluded-pending); incomplete & excluded-only suppressed
+    expect(raw.totals).toEqual([
+      { currency: 'INR', balanceMinor: 75_000n },
+      { currency: 'GBP', balanceMinor: 4_000n },
+    ]);
+
+    // Incomplete totals explicitly marked; mixed USD has labeled knownSubtotalMinor, all-pending EUR omits it
+    expect(raw.incompleteTotals).toEqual([
+      {
+        currency: 'USD',
+        status: 'pending_migration',
+        readyAccountCount: 1,
+        pendingAccountCount: 1,
+        knownSubtotalMinor: 10_000n,
+      },
+      {
+        currency: 'EUR',
+        status: 'pending_migration',
+        readyAccountCount: 0,
+        pendingAccountCount: 2,
+      },
+    ]);
+
+    // Summary text notes incomplete currencies without presenting them as complete
+    expect(overviewTool.summarize?.(raw)).toContain(
+      'Balance totals for USD, EUR are incomplete while account balances finish updating.',
+    );
+
+    // Presented MCP payload formats knownSubtotalFormatted and omits it for all-pending EUR
+    const presented = presentResult(raw) as {
+      totals: Array<{ currency: string; balanceMinor: string; balanceFormatted: string }>;
+      incompleteTotals: Array<{
+        currency: string;
+        status: string;
+        readyAccountCount: number;
+        pendingAccountCount: number;
+        knownSubtotalMinor?: string;
+        knownSubtotalFormatted?: string;
+      }>;
+    };
+    expect(presented.totals).toEqual([
+      { currency: 'INR', balanceMinor: '75000', balanceFormatted: '₹750.00' },
+      { currency: 'GBP', balanceMinor: '4000', balanceFormatted: '£40.00' },
+    ]);
+    expect(presented.incompleteTotals).toEqual([
+      {
+        currency: 'USD',
+        status: 'pending_migration',
+        readyAccountCount: 1,
+        pendingAccountCount: 1,
+        knownSubtotalMinor: '10000',
+        knownSubtotalFormatted: '$100.00',
+      },
+      {
+        currency: 'EUR',
+        status: 'pending_migration',
+        readyAccountCount: 0,
+        pendingAccountCount: 2,
+      },
+    ]);
+
+    // Overview widget consumer renders completed totals as Balance, mixed as Known subtotal, all-pending as Updating…, and omits JPY
+    const html = renderWidget('overview', presented);
+    expect(html).toContain('Balance INR');
+    expect(html).toContain('₹750.00');
+    expect(html).toContain('Balance GBP');
+    expect(html).toContain('£40.00');
+    expect(html).toContain('Known subtotal USD');
+    expect(html).toContain('$100.00');
+    expect(html).toContain('1 account updating');
+    expect(html).not.toContain('Balance USD');
+    expect(html).toContain('Balance EUR');
+    expect(html).toContain('2 accounts updating');
+    expect(html).toContain('Updating…');
+    expect(html).not.toContain('€0.00');
+    expect(html).not.toContain('Balance JPY');
+    expect(html).not.toContain('Known subtotal JPY');
+    expect(html).toContain('balance updating');
+
+    // FinAI get_overview consumer mirrors the exact same incomplete/completed/excluded semantics
+    const getOverviewTool = assistantTools.find((candidate) => candidate.name === 'get_overview')!;
+    const finaiResult = await getOverviewTool.run(
+      {
+        defaultCurrency: 'INR',
+        run: {
+          runQuery: async (ref: FunctionReference<'query'>) => {
+            const name = getFunctionName(ref);
+            if (name === getFunctionName(api.dashboard.queries.summary)) return mockSummary;
+            if (name === getFunctionName(api.accounts.queries.list)) return mockAccounts;
+            if (name === getFunctionName(api.categories.queries.limits)) return [];
+            throw new Error(`Unexpected query: ${name}`);
+          },
+        },
+      } as never,
+      { days: 30 },
+    );
+    expect(finaiResult.data).toMatchObject({
+      totals: [
+        { currency: 'INR', balanceMinor: 75_000n },
+        { currency: 'GBP', balanceMinor: 4_000n },
+      ],
+      incompleteTotals: [
+        {
+          currency: 'USD',
+          status: 'pending_migration',
+          readyAccountCount: 1,
+          pendingAccountCount: 1,
+          knownSubtotalMinor: 10_000n,
+        },
+        {
+          currency: 'EUR',
+          status: 'pending_migration',
+          readyAccountCount: 0,
+          pendingAccountCount: 2,
+        },
+      ],
+    });
+    const summaryView = finaiResult.views?.[0];
+    assert(summaryView?.kind === 'summary', 'Expected a FinAI overview summary view');
+    expect(summaryView.subtitle).toContain('Balance ₹750.00');
+    expect(summaryView.subtitle).toContain('Balance £40.00');
+    expect(summaryView.subtitle).toContain('Known subtotal $100.00 (incomplete)');
+    expect(summaryView.subtitle).toContain('Balance EUR updating');
+    expect(summaryView.subtitle).not.toContain('Balance $100.00');
+    expect(summaryView.subtitle).not.toContain('JPY');
   });
 });

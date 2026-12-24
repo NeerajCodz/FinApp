@@ -1,25 +1,29 @@
 import { createHash } from 'node:crypto';
 import { ConvexError } from 'convex/values';
-import { api } from '@convex/_generated/api';
+import { internal } from '@convex/_generated/api';
 import { isTokenEndpointAuthMethod } from '@convex/shared/mcpClients';
-import { convexClient } from '@finapp/mcp/oauth';
+import { convexAdminClient } from '@finapp/mcp/oauth';
 
 export const runtime = 'nodejs';
 
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
+const FALLBACK_CALLER_KEY = createHash('sha256').update('mcp:dcr:untrusted-caller').digest('hex');
 
-function clientIp(request: Request): string | null {
-  return (
-    request.headers.get('cf-connecting-ip')?.trim() ||
-    request.headers.get('x-real-ip')?.trim() ||
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    null
-  );
+function trustedClientIp(request: Request): string | null {
+  const headerName = process.env.MCP_DCR_TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (!headerName) return null;
+  const raw = request.headers.get(headerName);
+  if (!raw) return null;
+  const parts = raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.at(-1) ?? null;
 }
 
-function hashCallerIp(request: Request): string | undefined {
-  const ip = clientIp(request);
-  if (!ip) return undefined;
+function hashCallerIp(request: Request): string {
+  const ip = trustedClientIp(request);
+  if (!ip) return FALLBACK_CALLER_KEY;
   return createHash('sha256').update(ip).digest('hex');
 }
 
@@ -99,16 +103,22 @@ export async function POST(request: Request) {
   ) {
     return Response.json({ error: 'invalid_client_metadata' }, { status: 400 });
   }
+  let adminClient: ReturnType<typeof convexAdminClient>;
+  try {
+    adminClient = convexAdminClient();
+  } catch {
+    return Response.json({ error: 'server_error' }, { status: 503 });
+  }
   try {
     const callerKey = hashCallerIp(request);
-    const client = await convexClient().mutation(api.mcpOAuth.registerClient, {
+    const client = await adminClient.mutation(internal.mcpOAuth.registerClient, {
       clientName,
       redirectUris: metadata.redirect_uris,
       ...(isTokenEndpointAuthMethod(metadata.token_endpoint_auth_method)
         ? { tokenEndpointAuthMethod: metadata.token_endpoint_auth_method }
         : {}),
       ...(typeof metadata.jwks_uri === 'string' ? { jwksUri: metadata.jwks_uri } : {}),
-      ...(callerKey ? { callerKey } : {}),
+      callerKey,
     });
     return Response.json(client, {
       status: 201,

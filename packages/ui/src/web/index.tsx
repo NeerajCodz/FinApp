@@ -3,11 +3,16 @@
 export { ThemeProvider, useTheme } from './ThemeProvider';
 export {
   getTouchTargetStyle,
+  Heading,
   Text,
   Typography,
   type Appearance,
+  type HeadingLevel,
+  type HeadingProps,
+  type HeadingVariant,
   type TypographyVariant,
 } from './typography';
+export { PageHeader, type PageHeaderProps } from './PageHeader';
 export {
   Button,
   IconButton,
@@ -30,6 +35,7 @@ export {
   type FormMessageProps,
   type FormMessageVariant,
   type InputProps,
+  type SectionHeaderProps,
 } from './fields';
 export { PasswordField } from './PasswordField';
 export { SearchField, type SearchFieldProps } from './SearchField';
@@ -38,8 +44,12 @@ export {
   RadioGroup,
   Switch,
   Tabs,
+  TabPanel,
   Select,
   CustomSelect,
+  type TabItem,
+  type TabsProps,
+  type TabPanelProps,
   type SelectOption,
   type SelectProps,
   type CustomSelectProps,
@@ -60,6 +70,16 @@ export {
 } from './useGridNavigation';
 export { useDialogFocus, type UseDialogFocusOptions } from './useDialogFocus';
 export {
+  createHoverFocusPopupController,
+  DEFAULT_HOVER_CLOSE_DELAY_MS,
+  useHoverFocusPopup,
+  type ClosePopupOptions,
+  type HoverFocusPopupController,
+  type HoverFocusPopupControllerConfig,
+  type UseHoverFocusPopupOptions,
+  type UseHoverFocusPopupResult,
+} from './useHoverFocusPopup';
+export {
   useModalFocusTrap,
   usePopoverDismiss,
   useResponsiveDrawer,
@@ -67,7 +87,15 @@ export {
   type UseResponsiveDrawerOptions,
   type UseResponsiveDrawerResult,
 } from './focus-hooks';
+export { formatDocumentTitle, useDocumentTitle } from './useDocumentTitle';
 export { Popover, Sheet, Dialog, AlertDialog, Drawer, type AlertDialogProps } from './overlay';
+export {
+  ConfirmDialogProvider,
+  useConfirm,
+  type ConfirmDialogProviderProps,
+  type ConfirmFn,
+  type ConfirmOptions,
+} from './ConfirmDialogProvider';
 export { FilterOptionPopover, type FilterOptionPopoverOption } from './FilterOptionPopover';
 export { Textarea, InputOTP, type TextareaProps, type InputOTPProps } from './text-entry';
 export { DropdownMenu, Calendar, Skeleton, Empty, ScrollArea, Slider } from './display';
@@ -81,6 +109,20 @@ export { Bubble, type BubbleAlignment, type BubbleProps } from './Bubble';
 export { Carousel, type CarouselProps } from './Carousel';
 export { Combobox, type ComboboxOption, type ComboboxProps } from './Combobox';
 export { ContextMenu, type ContextMenuItem, type ContextMenuProps } from './ContextMenu';
+export {
+  CopyButton,
+  useCopyStatus,
+  type CopyButtonProps,
+  type CopyStatus,
+  type UseCopyStatusOptions,
+  type UseCopyStatusResult,
+} from './CopyButton';
+export {
+  LiveRegion,
+  type LiveRegionElement,
+  type LiveRegionPoliteness,
+  type LiveRegionProps,
+} from './LiveRegion';
 export { MessageScroller, type MessageScrollerProps } from './MessageScroller';
 export { NativeSelect, type NativeSelectOption, type NativeSelectProps } from './NativeSelect';
 export { Chart, type ChartDataPoint, type ChartProps } from './Chart';
@@ -146,9 +188,12 @@ export type { ThemeTokens } from '../tokens';
 export { Tooltip, type TooltipPlacement, type TooltipProps } from './Tooltip';
 export {
   AvatarStack,
+  CardListSkeleton,
+  DashboardSkeleton,
   HeroCard,
   IconTile,
   ListSkeleton,
+  ShellSkeleton,
   Sparkline,
   StatTile,
   StatusPill,

@@ -3,54 +3,41 @@
 import * as React from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import type { ApiScope } from '@convex/publicApi/scopes';
-import { SettingsGroup, SettingsLink } from '@finapp/ui/finance';
-import { FormMessage } from '@finapp/ui/web';
-import { errorText, ScopeChips, ScopePicker, SecretReveal, when } from './shared';
+import {
+  CLIENT_TYPES,
+  formatDeveloperTimestamp,
+  SettingsGroup,
+  SettingsLink,
+  useDeveloperAppsController,
+  type OAuthClientType,
+} from '@finapp/ui/finance';
+import { FormMessage, useConfirm } from '@finapp/ui/web';
+import { ScopeChips, ScopePicker, SecretReveal } from './shared';
 import styles from './developer.module.css';
 
 /** OAuth apps you build (developer side). */
 export function AppsSection({ live }: { live: boolean }) {
+  const confirm = useConfirm();
   const apps = useQuery(api.publicApi.oauthApps.listMyApps, live ? {} : 'skip');
   const createApp = useMutation(api.publicApi.oauthApps.createApp);
   const rotate = useMutation(api.publicApi.oauthApps.rotateAppSecret);
   const remove = useMutation(api.publicApi.oauthApps.deleteApp);
-  const [creating, setCreating] = React.useState(false);
-  const [form, setForm] = React.useState({
-    name: '',
-    description: '',
-    logoUrl: '',
-    homepageUrl: '',
-    redirectUris: '',
-    clientType: 'confidential' as 'confidential' | 'public',
-  });
-  const [scopes, setScopes] = React.useState<ApiScope[]>(['profile:read']);
-  const [revealed, setRevealed] = React.useState<{ label: string; value: string } | null>(null);
-  const [message, setMessage] = React.useState('');
-  const set = (key: keyof typeof form) => (event: { currentTarget: { value: string } }) =>
-    setForm((current) => ({ ...current, [key]: event.currentTarget.value }));
 
-  async function submit(event: React.FormEvent) {
+  const controller = useDeveloperAppsController({
+    apps,
+    createApp,
+    rotateAppSecret: rotate,
+    deleteApp: remove,
+  });
+
+  const setText =
+    (key: Exclude<keyof typeof controller.form, 'clientType'>) =>
+    (event: { currentTarget: { value: string } }) =>
+      controller.setField(key, event.currentTarget.value);
+
+  async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    setMessage('');
-    try {
-      const app = await createApp({
-        name: form.name,
-        description: form.description || undefined,
-        logoUrl: form.logoUrl || undefined,
-        homepageUrl: form.homepageUrl || undefined,
-        redirectUris: form.redirectUris.split(/\s+/).filter(Boolean),
-        scopes,
-        clientType: form.clientType,
-      });
-      setCreating(false);
-      setRevealed({
-        label: `Client ID ${app.clientId}${app.clientSecret ? ' — client secret' : ''}`,
-        value: app.clientSecret ?? app.clientId,
-      });
-    } catch (cause) {
-      setMessage(errorText(cause, 'Could not register the app'));
-    }
+    await controller.submit();
   }
 
   return (
@@ -59,51 +46,80 @@ export function AppsSection({ live }: { live: boolean }) {
       title="Your OAuth apps"
       description="Let other people connect their FinApp to your app with OAuth 2.1 (authorization code + PKCE). You get a client id and, for server-side apps, a secret."
     >
-      {revealed ? (
+      {controller.revealed ? (
         <SecretReveal
-          label={revealed.label}
-          value={revealed.value}
-          onDone={() => setRevealed(null)}
+          label={controller.revealed.label}
+          value={controller.revealed.value}
+          onDone={controller.clearRevealed}
         />
       ) : null}
-      {creating ? (
-        <form className={styles.form} onSubmit={submit}>
+      {controller.creating ? (
+        <form className={styles.form} onSubmit={onSubmit}>
           <label className={styles.field}>
             <span>App name</span>
-            <input value={form.name} maxLength={80} onChange={set('name')} required />
+            <input
+              value={controller.form.name}
+              maxLength={80}
+              onChange={setText('name')}
+              required
+            />
           </label>
           <label className={styles.field}>
             <span>Description (shown on the consent screen)</span>
-            <textarea value={form.description} maxLength={300} onChange={set('description')} />
+            <textarea
+              value={controller.form.description}
+              maxLength={300}
+              onChange={setText('description')}
+            />
           </label>
           <label className={styles.field}>
             <span>Logo URL (https)</span>
-            <input value={form.logoUrl} type="url" onChange={set('logoUrl')} />
+            <input value={controller.form.logoUrl} type="url" onChange={setText('logoUrl')} />
           </label>
           <label className={styles.field}>
             <span>Website (https)</span>
-            <input value={form.homepageUrl} type="url" onChange={set('homepageUrl')} />
+            <input
+              value={controller.form.homepageUrl}
+              type="url"
+              onChange={setText('homepageUrl')}
+            />
           </label>
           <label className={styles.field}>
             <span>Redirect URIs (one per line; https, or http://localhost for development)</span>
-            <textarea value={form.redirectUris} onChange={set('redirectUris')} required />
+            <textarea
+              value={controller.form.redirectUris}
+              onChange={setText('redirectUris')}
+              required
+            />
           </label>
           <label className={styles.field}>
             <span>Client type</span>
-            <select value={form.clientType} onChange={set('clientType')}>
-              <option value="confidential">Confidential (server-side, has a secret)</option>
-              <option value="public">Public (mobile or single-page app, PKCE only)</option>
+            <select
+              value={controller.form.clientType}
+              onChange={(event) =>
+                controller.setField('clientType', event.currentTarget.value as OAuthClientType)
+              }
+            >
+              {CLIENT_TYPES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </label>
           <div className={styles.field}>
             <span>Maximum scopes the app may request</span>
-            <ScopePicker value={scopes} onChange={setScopes} />
+            <ScopePicker value={controller.scopes} onChange={controller.setScopes} />
           </div>
           <div className={styles.row}>
-            <button type="submit" className={styles.primary}>
+            <button type="submit" className={styles.primary} disabled={controller.busy}>
               Register app
             </button>
-            <button type="button" className={styles.secondary} onClick={() => setCreating(false)}>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => controller.setCreating(false)}
+            >
               Cancel
             </button>
           </div>
@@ -115,7 +131,7 @@ export function AppsSection({ live }: { live: boolean }) {
               type="button"
               className={styles.primary}
               disabled={!live}
-              onClick={() => setCreating(true)}
+              onClick={() => controller.setCreating(true)}
             >
               Register an app
             </button>
@@ -123,7 +139,7 @@ export function AppsSection({ live }: { live: boolean }) {
         </div>
       )}
       <FormMessage variant="error" className={styles.message}>
-        {message}
+        {controller.message}
       </FormMessage>
       {apps === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to manage apps'} />
@@ -144,7 +160,7 @@ export function AppsSection({ live }: { live: boolean }) {
                   · secret <code>{app.clientSecretPrefix}…</code>
                 </>
               ) : null}{' '}
-              · created {when(app.createdAt)}
+              · created {formatDeveloperTimestamp(app.createdAt)}
             </p>
             <p className={styles.meta}>Redirects: {app.redirectUris.join(', ')}</p>
             <ScopeChips scopes={app.scopes} />
@@ -154,14 +170,16 @@ export function AppsSection({ live }: { live: boolean }) {
                   type="button"
                   className={styles.ghost}
                   onClick={async () => {
-                    if (!window.confirm('Rotate the client secret? The old one stops working.'))
-                      return;
-                    try {
-                      const result = await rotate({ appId: app.id });
-                      setRevealed({ label: 'New client secret', value: result.clientSecret });
-                    } catch (cause) {
-                      setMessage(errorText(cause, 'Could not rotate the secret'));
-                    }
+                    if (
+                      await confirm({
+                        title: 'Rotate client secret?',
+                        description:
+                          'The old secret stops working immediately. This cannot be undone.',
+                        confirmLabel: 'Rotate secret',
+                        destructive: true,
+                      })
+                    )
+                      void controller.rotateSecret(app.id);
                   }}
                 >
                   Rotate secret
@@ -170,13 +188,17 @@ export function AppsSection({ live }: { live: boolean }) {
               <button
                 type="button"
                 className={styles.danger}
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    window.confirm(
-                      `Delete ${app.name}? Every user's connection and token for it stops working.`,
-                    )
+                    await confirm({
+                      title: `Delete ${app.name}?`,
+                      description:
+                        "Every user's connection and token for it stops working. This cannot be undone.",
+                      confirmLabel: 'Delete app',
+                      destructive: true,
+                    })
                   )
-                    void remove({ appId: app.id });
+                    void controller.removeApp(app.id);
                 }}
               >
                 Delete app
@@ -193,6 +215,7 @@ export function AppsSection({ live }: { live: boolean }) {
 
 /** Apps you've authorized to use your account. */
 export function ConnectedAppsSection({ live }: { live: boolean }) {
+  const confirm = useConfirm();
   const connected = useQuery(api.publicApi.oauthApps.listConnectedApps, live ? {} : 'skip');
   const revoke = useMutation(api.publicApi.oauthApps.revokeConnectedApp);
   return (
@@ -210,16 +233,22 @@ export function ConnectedAppsSection({ live }: { live: boolean }) {
               <button
                 type="button"
                 className={styles.danger}
-                onClick={() => {
-                  if (window.confirm(`Disconnect ${grant.appName}? It loses access right away.`))
-                    void revoke({ grantId: grant.grantId });
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: `Disconnect ${grant.appName}?`,
+                    description: 'It loses access right away.',
+                    confirmLabel: 'Disconnect',
+                    destructive: true,
+                  });
+                  if (confirmed) void revoke({ grantId: grant.grantId });
                 }}
               >
                 Disconnect
               </button>
             </div>
             <p className={styles.meta}>
-              Since {when(grant.createdAt)} · last used {when(grant.lastUsedAt)}
+              Since {formatDeveloperTimestamp(grant.createdAt)} · last used{' '}
+              {formatDeveloperTimestamp(grant.lastUsedAt)}
             </p>
             <ScopeChips scopes={grant.scopes} />
           </div>

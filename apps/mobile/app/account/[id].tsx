@@ -5,7 +5,7 @@ import { AccountDetailView } from '@finapp/ui/finance';
 import type { AccountActivityEntry } from '@finapp/ui/finance';
 import { formatTransactionDate } from '@finapp/ui/finance';
 import type { TransactionType } from '@finapp/ui/finance';
-import { Button, Empty, Typography, useTheme } from '@finapp/ui/native';
+import { Empty, Typography, useTheme } from '@finapp/ui/native';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
@@ -274,54 +274,45 @@ export default function AccountDetailScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: tokens.background }}>
-      {account.archivedAt === undefined ? (
-        <Button
-          variant="outline"
-          onPress={() =>
-            router.push(`/account/${encodeURIComponent(String(accountLocalId))}/edit` as never)
-          }
-        >
-          Edit details
-        </Button>
-      ) : null}
-      <AccountDetailView
-        account={{
-          id: String(accountLocalId),
-          name: account.name,
-          type: account.type,
-          customType: account.customType,
-          currency: account.currency,
-          balanceMinor,
-          icon: account.icon,
-          color: account.color,
-          isIncludedInTotal: account.isIncludedInTotal === true,
-          archivedAt: account.archivedAt,
-        }}
-        activity={activity}
-        flowActivity={flowActivity}
-        isBusy={pending}
-        error={error}
-        rangeNotice={
-          transactionRange.error
-            ? describeSyncError(transactionRange.error, 'Could not load older transactions.')
-            : undefined
-        }
-        topInset={insets.top}
-        bottomInset={insets.bottom}
-        onRename={renameAccount}
-        onArchive={archiveAccount}
-        onSetIcon={(icon) => void setAccountIcon(icon)}
-        onSetColor={(color) => void setAccountColor(color)}
-        onBack={() => router.back()}
-        onAddTransaction={() =>
-          router.push({ pathname: '/transaction/new', params: { accountId: id } } as never)
-        }
-        onOpenTransaction={(transactionId) =>
-          router.push(`/transaction/${encodeURIComponent(transactionId)}` as never)
-        }
-      />
-    </View>
+    <AccountDetailView
+      account={{
+        id: String(accountLocalId),
+        name: account.name,
+        type: account.type,
+        customType: account.customType,
+        currency: account.currency,
+        balanceMinor,
+        icon: account.icon,
+        color: account.color,
+        isIncludedInTotal: account.isIncludedInTotal === true,
+        archivedAt: account.archivedAt,
+      }}
+      activity={activity}
+      flowActivity={flowActivity}
+      isBusy={pending}
+      error={error}
+      rangeNotice={
+        transactionRange.error
+          ? describeSyncError(transactionRange.error, 'Could not load older transactions.')
+          : undefined
+      }
+      topInset={insets.top}
+      bottomInset={insets.bottom}
+      onEdit={() =>
+        router.push(`/account/${encodeURIComponent(String(accountLocalId))}/edit` as never)
+      }
+      onRename={renameAccount}
+      onArchive={archiveAccount}
+      onSetIcon={(icon) => void setAccountIcon(icon)}
+      onSetColor={(color) => void setAccountColor(color)}
+      onBack={() => router.back()}
+      onAddTransaction={() =>
+        router.push({ pathname: '/transaction/new', params: { accountId: id } } as never)
+      }
+      onOpenTransaction={(transactionId) =>
+        router.push(`/transaction/${encodeURIComponent(transactionId)}` as never)
+      }
+    />
   );
 }
 

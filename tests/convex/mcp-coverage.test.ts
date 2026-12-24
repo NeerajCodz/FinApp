@@ -528,4 +528,71 @@ describe('mcp guard helpers', () => {
       first.query(api.mcp.getTransaction, { transactionId: deletedPersonalTxId }),
     ).rejects.toThrow('TRANSACTION_UNAVAILABLE');
   });
+
+  it('keeps deprecated listFriends and analyticsPreview compatibility aliases in parity with canonical queries', async () => {
+    const {
+      t,
+      first,
+      second,
+      ids: { firstId, secondId },
+      now,
+    } = await guardFixture();
+    const [userLowId, userHighId] =
+      String(firstId) < String(secondId) ? [firstId, secondId] : [secondId, firstId];
+    const firstSide = userLowId === firstId ? 'low' : 'high';
+    const otherSide = firstSide === 'low' ? 'high' : 'low';
+    await t.run(async (ctx) => {
+      await ctx.db.insert('friendships', {
+        userLowId,
+        userHighId,
+        createdAt: now,
+      });
+    });
+
+    const canonicalFriends = await first.query(api.social.queries.friends, {});
+    const deprecatedFriends = await first.query(api.mcp.listFriends, {
+      side: firstSide,
+      paginationOpts: validPage,
+    });
+    const emptyOtherSide = await first.query(api.mcp.listFriends, {
+      side: otherSide,
+      paginationOpts: validPage,
+    });
+    expect(deprecatedFriends.items.map((item) => item.id)).toEqual(
+      canonicalFriends.map((friend) => friend.id),
+    );
+    expect(deprecatedFriends.isDone).toBe(true);
+    expect(emptyOtherSide.items).toEqual([]);
+
+    const secondSide = userLowId === secondId ? 'low' : 'high';
+    const reverseFriends = await second.query(api.mcp.listFriends, {
+      side: secondSide,
+      paginationOpts: validPage,
+    });
+    expect(reverseFriends.items.map((item) => item.id)).toEqual([firstId]);
+
+    const week = 7 * DAY;
+    const startAt = now - 3 * DAY;
+    const endAt = startAt + week;
+    const previousStartAt = startAt - week;
+    const canonicalAnalytics = await first.query(api.analytics.queries.summary, {
+      period: 'week',
+      startAt,
+      endAt,
+      previousStartAt,
+    });
+    const deprecatedAnalytics = await first.query(api.mcp.analyticsPreview, {
+      startAt,
+      endAt,
+      previousStartAt,
+      paginationOpts: validPage,
+    });
+    if (canonicalAnalytics === null) throw new Error('Expected a canonical analytics summary');
+    expect(deprecatedAnalytics).toMatchObject({
+      currency: canonicalAnalytics.currency,
+      currentIncomeMinor: canonicalAnalytics.incomeMinor,
+      currentSpentMinor: canonicalAnalytics.spentMinor,
+      isDone: true,
+    });
+  });
 });

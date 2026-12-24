@@ -59,11 +59,15 @@ export function useGoalCreateController({
       const { record, payload, options, initialSavedMinor } = built;
       const goalId = await commitWrite(userId, 'goal', 'goal.create', record, payload, options);
       if (initialSavedMinor > 0n) {
+        const accountId = typeof payload.accountId === 'string' ? payload.accountId : undefined;
+        const accountDependency = options.dependencies?.find((dep) => dep.startsWith('account:'));
         const contribution = buildGoalInitialContributionWrite({
           userId,
           goalId,
           amountMinor: initialSavedMinor,
           currency,
+          accountId,
+          accountDependency,
         });
         await commitWrite(
           userId,

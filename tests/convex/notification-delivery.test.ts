@@ -457,6 +457,9 @@ describe('payment reminders', () => {
       expectedVersion: expense!.version ?? 1,
     });
     const after = (await as('owner').query(api.accounts.queries.list, {}))[0]!.balanceMinor;
+    if (before === undefined || after === undefined) {
+      throw new Error('Expected owner account balances before and after the expense update');
+    }
     // The account was charged 3000 before; now only the owner's 1000.
     expect(after - before).toBe(2000n);
   });

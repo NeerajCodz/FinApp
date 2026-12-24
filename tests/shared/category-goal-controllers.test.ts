@@ -13,11 +13,15 @@ import {
 import {
   activeGoalAccounts,
   buildGoalArchiveWrite,
+  buildGoalContributionCreateWrite,
+  buildGoalContributionRemoveWrite,
+  buildGoalContributionUpdateWrite,
   buildGoalCreateWrite,
   buildGoalEditorInitial,
   buildGoalInitialContributionWrite,
   buildGoalUpdateWrite,
   deriveGoalHistory,
+  formatGoalReminderLabel,
   type GoalAccountRecord,
   type GoalRecord,
 } from '../../packages/ui/src/finance/goalForm';
@@ -68,20 +72,20 @@ function mountHook<T>(useHook: () => T) {
       }
     });
 
-  const render = () => {
+  const RenderHook = () => {
     stateIndex = 0;
     refIndex = 0;
     effectIndex = 0;
     latest = useHook();
     return latest;
   };
-  render();
+  RenderHook();
 
   return {
     get current() {
       return latest;
     },
-    rerender: render,
+    rerender: RenderHook,
     unmount() {
       useStateSpy.mockRestore();
       useRefSpy.mockRestore();
@@ -437,11 +441,117 @@ describe('goalForm domain logic', () => {
       baseUpdatedAt: 2000,
     });
   });
+
+  it('preserves unchanged past targetDate, formats reminder labels, and builds contribution lifecycle writes', () => {
+    const pastDate = new Date('2026-01-15T23:59:59.000Z').getTime();
+    const overdueGoal: GoalRecord = {
+      id: 'local-goal-overdue',
+      name: 'Overdue Goal',
+      targetAmountMinor: 50000n,
+      currency: 'INR',
+      targetDate: pastDate,
+      completedAt: now - 1000,
+      updatedAt: 2000,
+    };
+
+    // Unchanged past targetDate is preserved and raising target clears completedAt locally.
+    const updated = buildGoalUpdateWrite({
+      goal: overdueGoal,
+      accounts,
+      savedMinor: 50000n,
+      now,
+      values: {
+        name: 'Overdue Goal Edited',
+        target: '800',
+        targetDate: '2026-01-15',
+        notes: 'Keep saving',
+      },
+    });
+    expect(updated.payload.targetDate).toBe(pastDate);
+    expect(updated.record.completedAt).toBeUndefined();
+
+    // Entering a new past targetDate is rejected.
+    expect(() =>
+      buildGoalUpdateWrite({
+        goal: overdueGoal,
+        accounts,
+        now,
+        values: {
+          name: 'Overdue Goal Edited',
+          target: '800',
+          targetDate: '2026-01-10',
+        },
+      }),
+    ).toThrow('Choose a future target date.');
+
+    // Reminder label formatting.
+    expect(formatGoalReminderLabel('weekly')).toBe('Weekly reminder');
+    expect(formatGoalReminderLabel('monthly')).toBe('Monthly reminder');
+    expect(formatGoalReminderLabel('none')).toBe('No reminder');
+    expect(formatGoalReminderLabel(undefined)).toBe('No reminder');
+
+    // Contribution create, update, remove write builders & tombstone filtering.
+    const createContrib = buildGoalContributionCreateWrite({
+      userId: 'u1',
+      goal: overdueGoal,
+      amount: '150',
+      accountId: 'acc-local',
+      accounts,
+      now,
+    });
+    expect(createContrib.payload).toEqual({
+      goalId: 'local-goal-overdue',
+      amountMinor: 15000n,
+      accountId: 'acc-local',
+    });
+    expect(createContrib.options.dependencies).toEqual([
+      'goal:local-goal-overdue',
+      'account:acc-local',
+    ]);
+
+    const updateContrib = buildGoalContributionUpdateWrite({
+      goal: overdueGoal,
+      contribution: { id: 'c-local', goalId: 'local-goal-overdue', amountMinor: 15000n },
+      amount: '200',
+      accountId: undefined,
+      accounts,
+      now,
+    });
+    expect(updateContrib.payload).toEqual({
+      contributionId: 'c-local',
+      amountMinor: 20000n,
+      accountId: null,
+    });
+    expect(updateContrib.options.dependencies).toEqual(['goalContribution:c-local']);
+
+    const removeContrib = buildGoalContributionRemoveWrite(
+      { id: 'c-local', goalId: 'local-goal-overdue', amountMinor: 20000n },
+      now,
+    );
+    expect(removeContrib.record.deletedAt).toBe(now);
+    expect(removeContrib.payload).toEqual({ contributionId: 'c-local' });
+
+    const { history, saved } = deriveGoalHistory(
+      [
+        { id: 'c1', goalId: 'local-goal-overdue', amountMinor: 10000n, occurredAt: 100 },
+        {
+          id: 'c2',
+          goalId: 'local-goal-overdue',
+          amountMinor: 20000n,
+          occurredAt: 200,
+          deletedAt: now,
+        },
+      ],
+      overdueGoal,
+    );
+    expect(history.map((h) => h.id)).toEqual(['c1']);
+    expect(saved).toBe(10000n);
+  });
 });
 
 describe('shared controller hooks', () => {
   it('useCategoryCreateController validates icon and navigates after category.create', async () => {
-    const commitWrite = vi.fn(async () => 'cat-new');
+    const commitWrite = vi.fn(async (..._args: unknown[]) => 'cat-new');
     const onCreated = vi.fn();
     const hook = mountHook(() =>
       useCategoryCreateController({
@@ -470,7 +580,7 @@ describe('shared controller hooks', () => {
   });
 
   it('useCategoryEditController computes net-of-refund spentMinor and runs write sequence', async () => {
-    const commitWrite = vi.fn(async () => 'cat-1');
+    const commitWrite = vi.fn(async (..._args: unknown[]) => 'cat-1');
     const onSaved = vi.fn();
     const now = Date.now();
     const hook = mountHook(() =>
@@ -523,7 +633,7 @@ describe('shared controller hooks', () => {
   it('useGoalCreateController writes goal.create + goal.contribute and prevents double submission', async () => {
     let resolveFirst!: (id: string) => void;
     const commitWrite = vi.fn(
-      (_userId: string, _entity: string, operation: string) =>
+      (_userId: string, _entity: string, operation: string, ..._rest: unknown[]) =>
         new Promise<string>((resolve) => {
           if (operation === 'goal.create') resolveFirst = resolve;
           else resolve('contrib-1');
@@ -566,7 +676,7 @@ describe('shared controller hooks', () => {
   });
 
   it('useGoalEditController respects archive confirmation and surfaces errors', async () => {
-    const commitWrite = vi.fn(async () => 'goal-1');
+    const commitWrite = vi.fn(async (..._args: unknown[]) => 'goal-1');
     const onSaved = vi.fn();
     const onArchived = vi.fn();
     let shouldConfirm = false;

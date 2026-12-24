@@ -3,7 +3,16 @@
 import React from 'react';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from './BrowserSyncProvider';
-import { readLocal, subscribeLocalData, type LocalEntity, type LocalRecord } from './repository';
+import {
+  isRangeCovered,
+  readLocal,
+  subscribeLocalData,
+  type LocalEntity,
+  type LocalRecord,
+  type LocalSyncWindow,
+} from './repository';
+
+const DAY_MS = 86_400_000;
 
 type LocalSnapshot<T> = {
   userId: string | null;
@@ -19,9 +28,11 @@ export function useLocalRecords<T extends LocalRecord = LocalRecord>(
   records: T[];
   loading: boolean;
   error: string | null;
+  retry: () => void;
 } {
   const { userId } = useBrowserSync();
   const [snapshot, setSnapshot] = React.useState<LocalSnapshot<T> | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     if (!userId) {
@@ -54,12 +65,201 @@ export function useLocalRecords<T extends LocalRecord = LocalRecord>(
       active = false;
       unsubscribe();
     };
-  }, [entityType, userId]);
+  }, [attempt, entityType, userId]);
+
+  const retry = React.useCallback(() => {
+    setAttempt((current) => current + 1);
+  }, []);
 
   const visible = snapshot?.userId === userId && snapshot.entityType === entityType;
   return {
     records: visible ? snapshot.records : [],
     loading: Boolean(userId) && (!visible || snapshot.loading),
     error: visible ? snapshot.error : null,
+    retry,
+  };
+}
+
+export type WebTransactionRangeState = {
+  loading: boolean;
+  refreshing: boolean;
+  covered: boolean;
+  offlineTruncated: boolean;
+  error: string | null;
+  retry: () => void;
+};
+
+type RangeHookSnapshot = {
+  scope: string;
+  loading: boolean;
+  refreshing: boolean;
+  covered: boolean;
+  offlineTruncated: boolean;
+  error: string | null;
+};
+
+export function isRangeWithinSyncWindow(
+  startAt: number,
+  syncWindow: LocalSyncWindow,
+  now = Date.now(),
+): boolean {
+  if (syncWindow === 'all') return true;
+  return startAt >= now - syncWindow * DAY_MS;
+}
+
+export function useWebTransactionRange(
+  startAt: number,
+  endAt: number,
+  options?: { enabled?: boolean; now?: number },
+): WebTransactionRangeState {
+  const { userId, isConnected, syncWindow, fetchTransactionRange } = useBrowserSync();
+  const enabled = options?.enabled ?? true;
+  const referenceNow = options?.now;
+  const valid =
+    enabled &&
+    Boolean(userId) &&
+    Number.isFinite(startAt) &&
+    Number.isFinite(endAt) &&
+    startAt < endAt;
+  const scope = valid ? `${userId}:${startAt}:${endAt}:${syncWindow}` : '';
+  const [state, setState] = React.useState<RangeHookSnapshot | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!valid || !userId) return;
+    let active = true;
+
+    const run = async () => {
+      const withinWindow = isRangeWithinSyncWindow(startAt, syncWindow, referenceNow ?? Date.now());
+      if (withinWindow) {
+        if (active) {
+          setState({
+            scope,
+            loading: false,
+            refreshing: false,
+            covered: true,
+            offlineTruncated: false,
+            error: null,
+          });
+        }
+        return;
+      }
+
+      const alreadyCovered = await isRangeCovered(userId, 'transactions', startAt, endAt).catch(
+        () => false,
+      );
+      if (!active) return;
+
+      if (alreadyCovered) {
+        setState({
+          scope,
+          loading: false,
+          refreshing: false,
+          covered: true,
+          offlineTruncated: false,
+          error: null,
+        });
+        return;
+      }
+
+      if (!isConnected) {
+        setState({
+          scope,
+          loading: false,
+          refreshing: false,
+          covered: false,
+          offlineTruncated: true,
+          error: null,
+        });
+        return;
+      }
+
+      setState({
+        scope,
+        loading: false,
+        refreshing: true,
+        covered: false,
+        offlineTruncated: false,
+        error: null,
+      });
+
+      try {
+        await fetchTransactionRange(startAt, endAt);
+        if (active) {
+          setState({
+            scope,
+            loading: false,
+            refreshing: false,
+            covered: true,
+            offlineTruncated: false,
+            error: null,
+          });
+        }
+      } catch (cause: unknown) {
+        if (active) {
+          setState({
+            scope,
+            loading: false,
+            refreshing: false,
+            covered: false,
+            offlineTruncated: false,
+            error: describeSyncError(cause, 'Could not load transactions for this period.'),
+          });
+        }
+      }
+    };
+
+    void run();
+    return () => {
+      active = false;
+    };
+  }, [
+    attempt,
+    endAt,
+    fetchTransactionRange,
+    isConnected,
+    referenceNow,
+    scope,
+    startAt,
+    syncWindow,
+    userId,
+    valid,
+  ]);
+
+  const retry = React.useCallback(() => {
+    setAttempt((current) => current + 1);
+  }, []);
+
+  if (!valid) {
+    return {
+      loading: false,
+      refreshing: false,
+      covered: false,
+      offlineTruncated: false,
+      error: null,
+      retry,
+    };
+  }
+
+  const scoped = state?.scope === scope ? state : null;
+  if (!scoped) {
+    const withinWindow = isRangeWithinSyncWindow(startAt, syncWindow, referenceNow ?? Date.now());
+    return {
+      loading: !withinWindow,
+      refreshing: false,
+      covered: withinWindow,
+      offlineTruncated: !withinWindow && !isConnected,
+      error: null,
+      retry,
+    };
+  }
+
+  return {
+    loading: scoped.loading,
+    refreshing: scoped.refreshing,
+    covered: scoped.covered,
+    offlineTruncated: scoped.offlineTruncated,
+    error: scoped.error,
+    retry,
   };
 }

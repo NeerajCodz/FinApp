@@ -335,6 +335,9 @@ describe('QuickForm and GroupExpenseFormScreen accessibility', () => {
         sheet: null,
         setSheet: vi.fn(),
         tried: true,
+        setTried: vi.fn(),
+        extras: { note: false, merchant: false },
+        setExtras: vi.fn(),
         toggleExtra: vi.fn(),
         submit: vi.fn(),
       }));

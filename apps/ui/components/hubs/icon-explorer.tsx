@@ -86,6 +86,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { categoryEmojiOptions } from '@finapp/ui/category-emoji';
+import { LiveRegion } from '@finapp/ui/web';
 import {
   FINAPP_ICONS,
   ICON_WEIGHTS,
@@ -342,6 +343,13 @@ export function IconExplorer() {
           })}
         </div>
         {icons.length === 0 ? <p className="sc-muted">No icons match “{query}”.</p> : null}
+        <LiveRegion visuallyHidden debounceMs={300}>
+          {query.trim()
+            ? icons.length === 0
+              ? `No icons match “${query}”.`
+              : `${icons.length} ${icons.length === 1 ? 'icon' : 'icons'} matching “${query}”.`
+            : ''}
+        </LiveRegion>
       </Section>
 
       <Section id="icon-inspector" title={`Inspector: ${selected.name}`}>
@@ -403,15 +411,26 @@ export function IconExplorer() {
             </span>
           ))}
         </div>
-        <p className="sc-subtle" style={{ margin: 0 }}>
-          Showing {emoji.length} of{' '}
-          {
-            categoryEmojiOptions.filter(
-              ([, text]) => !emojiQ || text.toLowerCase().includes(emojiQ),
-            ).length
-          }
-          .
-        </p>
+        {(() => {
+          const totalEmojiMatches = categoryEmojiOptions.filter(
+            ([, text]) => !emojiQ || text.toLowerCase().includes(emojiQ),
+          ).length;
+          const emojiStatus = emojiQ
+            ? totalEmojiMatches === 0
+              ? `No emoji match “${emojiQuery}”.`
+              : `Showing ${emoji.length} of ${totalEmojiMatches} emoji.`
+            : '';
+          return (
+            <>
+              <p className="sc-subtle" style={{ margin: 0 }}>
+                Showing {emoji.length} of {totalEmojiMatches}.
+              </p>
+              <LiveRegion visuallyHidden debounceMs={300}>
+                {emojiStatus}
+              </LiveRegion>
+            </>
+          );
+        })()}
       </Section>
     </>
   );
