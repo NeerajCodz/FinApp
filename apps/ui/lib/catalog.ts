@@ -1131,8 +1131,31 @@ export const CATALOG: readonly CatalogEntry[] = [
       opt('onConfirm', '() => void | Promise<void>', 'Confirm handler.'),
     ],
     a11y: ['role="alertdialog" with the same focus trap and Escape handling as Dialog.'],
-    related: ['dialog'],
+    related: ['dialog', 'confirm-dialog-provider'],
     native: true,
+  },
+  {
+    slug: 'confirm-dialog-provider',
+    title: 'Confirm Dialog Provider',
+    exports: ['ConfirmDialogProvider', 'useConfirm'],
+    category: 'Overlays',
+    kind: 'component',
+    importPath: '@finapp/ui/web',
+    source: web('ConfirmDialogProvider.tsx'),
+    description:
+      'Promise-based confirmation provider and useConfirm() hook built on AlertDialog with single-flight protection and scope-based dismissal.',
+    props: [
+      req('children', 'React.ReactNode', 'The application subtree that calls useConfirm().'),
+      opt(
+        'resetKey',
+        'string | number | null',
+        'Dismisses any open confirmation (resolving false) whenever this scope key changes (e.g. route or user session).',
+      ),
+    ],
+    a11y: [
+      'Renders AlertDialog with role="alertdialog", aria-modal="true", focus trap, and initial focus on Cancel.',
+    ],
+    related: ['alert-dialog', 'dialog'],
   },
   {
     slug: 'dropdown-menu',

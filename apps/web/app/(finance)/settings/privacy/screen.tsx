@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import { Button } from '@finapp/ui/web';
+import { Button, useConfirm } from '@finapp/ui/web';
 import {
   SettingsChoice,
   SettingsGroup,
@@ -41,6 +41,7 @@ type PrivacyPatch = {
 /** Who can see and reach you, what Finapp keeps, and your data. */
 export default function PrivacySettingsPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected } = useBrowserSync();
   const live = Boolean(userId && isConnected);
   const stored = useQuery(api.security.privacy, live ? {} : 'skip');
@@ -234,13 +235,15 @@ export default function PrivacySettingsPage() {
             onPress={
               disabled
                 ? undefined
-                : () => {
-                    if (
-                      !window.confirm(
-                        'Request permanent deletion of your Finapp account and all its data? Export anything you want to keep first.',
-                      )
-                    )
-                      return;
+                : async () => {
+                    const confirmed = await confirm({
+                      title: 'Request account deletion?',
+                      description:
+                        'Request permanent deletion of your Finapp account and all its data. Export anything you want to keep first.',
+                      confirmLabel: 'Request deletion',
+                      destructive: true,
+                    });
+                    if (!confirmed) return;
                     void requestDeletion({})
                       .then(() => setMessage('Deletion requested. You can cancel it here.'))
                       .catch(() => setMessage('Couldn’t send the request. Try again.'));

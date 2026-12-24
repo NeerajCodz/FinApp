@@ -2,7 +2,13 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { resolveTransactionDateOptions, TransactionsScreen } from '@finapp/ui/finance';
+import {
+  resolveTransactionDateOptions,
+  resolveTrashRetentionDays,
+  TransactionsScreen,
+  trashMoveDescription,
+} from '@finapp/ui/finance';
+import { useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, readLocal, type LocalRecord } from '@/lib/offline/repository';
@@ -27,11 +33,14 @@ type Profile = LocalRecord & { timezone?: string; defaultCurrency?: string };
 
 export default function TransactionsPage() {
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId, isConnected, fetchTransactionRange } = useBrowserSync();
   const transactionState = useLocalRecords<Transaction>('transaction');
   const accountState = useLocalRecords<Entity>('account');
   const categoryState = useLocalRecords<Entity>('category');
   const profileState = useLocalRecords<Profile>('profile');
+  const settingsState = useLocalRecords('settings');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [query, setQuery] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState('all');
   const [rangeError, setRangeError] = React.useState('');
@@ -146,7 +155,14 @@ export default function TransactionsPage() {
   }, [selectableIds]);
   async function deleteSelected() {
     if (!userId || deletePending || selectedIds.length === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected transaction(s)?`)) return;
+    const count = selectedIds.length;
+    const confirmed = await confirm({
+      title: `Move ${count} selected ${count === 1 ? 'transaction' : 'transactions'} to Trash?`,
+      description: trashMoveDescription('transactions', trashRetentionDays),
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setDeletePending(true);
     setActionError(null);
     try {

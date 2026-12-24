@@ -21,8 +21,10 @@ import {
   Button,
   Collapsible,
   Command,
+  ConfirmDialogProvider,
   ContextMenu,
   Dialog,
+  useConfirm,
   Direction,
   Drawer,
   DropdownMenu,
@@ -381,6 +383,67 @@ import { ThemedFrame } from '@/components/docs/themed-frame';
             onConfirm={() => setOpen(false)}
           />
         </>
+      );
+    },
+  },
+  'confirm-dialog-provider': {
+    code: `import { Button, ConfirmDialogProvider, useConfirm } from '@finapp/ui/web';
+
+function DeleteTransactionButton() {
+  const confirm = useConfirm();
+  return (
+    <Button
+      variant="destructive"
+      onPress={async () => {
+        const ok = await confirm({
+          title: 'Move transaction to Trash?',
+          description:
+            'This transaction will move to Trash and stay recoverable for 30 days before permanent removal.',
+          confirmLabel: 'Move to Trash',
+          destructive: true,
+        });
+        if (ok) {
+          // soft-delete transaction
+        }
+      }}
+    >
+      Delete transaction
+    </Button>
+  );
+}
+
+<ConfirmDialogProvider>
+  <DeleteTransactionButton />
+</ConfirmDialogProvider>`,
+    Preview: () => {
+      function DemoInner() {
+        const confirm = useConfirm();
+        const [result, setResult] = React.useState<string>('No confirmation yet');
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <Button
+              variant="destructive"
+              onPress={async () => {
+                const confirmed = await confirm({
+                  title: 'Move transaction to Trash?',
+                  description:
+                    'This transaction will move to Trash and stay recoverable for 30 days before permanent removal.',
+                  confirmLabel: 'Move to Trash',
+                  destructive: true,
+                });
+                setResult(confirmed ? 'Moved to Trash' : 'Cancelled');
+              }}
+            >
+              Delete transaction
+            </Button>
+            <span style={{ fontSize: 13, color: 'var(--finapp-foreground-muted)' }}>{result}</span>
+          </div>
+        );
+      }
+      return (
+        <ConfirmDialogProvider>
+          <DemoInner />
+        </ConfirmDialogProvider>
       );
     },
   },

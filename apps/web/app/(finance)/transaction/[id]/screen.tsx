@@ -6,9 +6,12 @@ import {
   TransactionDetailScreen,
   transactionViews,
   formatTransactionDate,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
   type SemanticType,
   type TransactionType,
 } from '@finapp/ui/finance';
+import { useConfirm } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
@@ -51,12 +54,15 @@ type Profile = LocalRecord & { timezone?: string };
 export default function PersonalTransactionDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const confirm = useConfirm();
   const { userId } = useBrowserSync();
   const transactionState = useLocalRecords<Transaction>('transaction');
   const accountState = useLocalRecords<Account>('account');
   const categoryState = useLocalRecords<Category>('category');
   const profileState = useLocalRecords<Profile>('profile');
+  const settingsState = useLocalRecords('settings');
   const tagState = useLocalRecords('transactionTag');
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [deletePending, setDeletePending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const routeId = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -149,7 +155,13 @@ export default function PersonalTransactionDetailPage() {
   );
   async function deleteTransaction() {
     if (!transaction || !userId || !canDelete || deletePending) return;
-    if (!window.confirm('Delete this transaction? It will be removed from your ledger.')) return;
+    const confirmed = await confirm({
+      title: 'Move transaction to Trash?',
+      description: trashMoveDescription('transaction', trashRetentionDays),
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    });
+    if (!confirmed) return;
     const id = String(transaction.id ?? transaction._id ?? transaction.cloudId ?? '');
     if (!id) {
       setActionError('Transaction is unavailable.');

@@ -239,6 +239,21 @@ export function attachModalFocusTrap({
 
     if (previousFocus && previousFocus.isConnected) {
       previousFocus.focus();
+      if (
+        typeof requestAnimationFrame === 'function' &&
+        (previousFocus as HTMLButtonElement).disabled
+      ) {
+        requestAnimationFrame(() => {
+          if (
+            activeOverlayStack.length === 0 &&
+            previousFocus.isConnected &&
+            !(previousFocus as HTMLButtonElement).disabled &&
+            (document.activeElement === document.body || document.activeElement === null)
+          ) {
+            previousFocus.focus();
+          }
+        });
+      }
     }
   };
 }
