@@ -1152,6 +1152,8 @@ export default defineSchema({
     userId: v.id('users'),
     /** Set when an OAuth app created the endpoint through the API. */
     appId: v.optional(v.id('developerApps')),
+    /** Set when a personal access token created the endpoint through the API. */
+    tokenId: v.optional(v.id('personalAccessTokens')),
     url: v.string(),
     description: optionalText,
     events: v.array(v.string()),
@@ -1165,7 +1167,9 @@ export default defineSchema({
     disabledReason: optionalText,
     createdAt: timestamp,
     updatedAt: timestamp,
-  }).index('by_user', ['userId']),
+  })
+    .index('by_user', ['userId'])
+    .index('by_token', ['tokenId']),
   webhookEvents: defineTable({
     userId: v.id('users'),
     type: v.string(),

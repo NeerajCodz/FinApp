@@ -24,7 +24,13 @@ const MAX_BODY_BYTES = 256 * 1024;
 type AuthResult =
   | {
       ok: true;
-      principal: { userId: Id<'users'>; appId?: Id<'developerApps'>; key: string };
+      principal: {
+        userId: Id<'users'>;
+        appId?: Id<'developerApps'>;
+        tokenId?: Id<'personalAccessTokens'>;
+        scopes?: string[];
+        key: string;
+      };
       audit: {
         actorType: 'pat' | 'app';
         tokenId?: Id<'personalAccessTokens'>;
@@ -78,7 +84,7 @@ export const authorize = internalMutation({
       userId = token.userId;
       scopes = token.scopes;
       bucketKey = `pat:${token._id}`;
-      principal = { userId, key: bucketKey };
+      principal = { userId, tokenId: token._id, scopes, key: bucketKey };
       audit = { actorType: 'pat', tokenId: token._id, label: token.name };
       touch = async () => {
         if (

@@ -92,15 +92,37 @@ async function secretFor(endpointId: string, salt: string) {
   }
 }
 
-export type WebhookOwner = { userId: Id<'users'>; appId?: Id<'developerApps'> };
+export type WebhookOwner = {
+  userId: Id<'users'>;
+  appId?: Id<'developerApps'>;
+  tokenId?: Id<'personalAccessTokens'>;
+  scopes?: readonly string[];
+};
 
-/** Endpoints visible to this owner: apps see only their own; the user sees all of theirs. */
+function assertEventScopes(owner: WebhookOwner, events: readonly string[]) {
+  if (!owner.scopes) return;
+  for (const event of events) {
+    const scope = eventScope(event);
+    if (scope && !hasScope(owner.scopes, scope))
+      fail(
+        'insufficient_scope',
+        403,
+        `This token is missing the '${scope}' scope required for '${event}'.`,
+      );
+  }
+}
+
+/** Endpoints visible to this owner: apps and PATs see only their own; the user sees all of theirs. */
 export async function listEndpointsFor(ctx: QueryCtx, owner: WebhookOwner) {
   const rows = await ctx.db
     .query('webhookEndpoints')
     .withIndex('by_user', (index) => index.eq('userId', owner.userId))
     .collect();
-  return rows.filter((row) => !owner.appId || row.appId === owner.appId);
+  return rows.filter(
+    (row) =>
+      (!owner.appId || row.appId === owner.appId) &&
+      (!owner.tokenId || row.tokenId === owner.tokenId),
+  );
 }
 
 export async function endpointFor(ctx: QueryCtx, owner: WebhookOwner, endpointId: string) {
@@ -109,7 +131,8 @@ export async function endpointFor(ctx: QueryCtx, owner: WebhookOwner, endpointId
   if (
     !endpoint ||
     endpoint.userId !== owner.userId ||
-    (owner.appId !== undefined && endpoint.appId !== owner.appId)
+    (owner.appId !== undefined && endpoint.appId !== owner.appId) ||
+    (owner.tokenId !== undefined && endpoint.tokenId !== owner.tokenId)
   )
     fail('not_found', 404, 'Webhook endpoint not found.');
   return endpoint;
@@ -122,6 +145,7 @@ export async function createEndpoint(
 ) {
   const url = validUrl(input.url);
   const events = validEvents(input.events);
+  assertEventScopes(owner, events);
   const existing = await listEndpointsFor(ctx, { userId: owner.userId });
   if (existing.length >= MAX_WEBHOOKS_PER_USER)
     fail('limit_reached', 409, `You can have at most ${MAX_WEBHOOKS_PER_USER} webhook endpoints.`);
@@ -131,6 +155,7 @@ export async function createEndpoint(
   const id = await ctx.db.insert('webhookEndpoints', {
     userId: owner.userId,
     ...(owner.appId ? { appId: owner.appId } : {}),
+    ...(owner.tokenId ? { tokenId: owner.tokenId } : {}),
     url,
     ...(description ? { description } : {}),
     events,
@@ -145,8 +170,9 @@ export async function createEndpoint(
   await ctx.db.patch(id, { secretPrefix: secret.slice(0, 10) });
   await recordAudit(ctx, owner.userId, {
     kind: 'webhook.created',
-    actorType: owner.appId ? 'app' : 'user',
+    actorType: owner.appId ? 'app' : owner.tokenId ? 'pat' : 'user',
     appId: owner.appId,
+    tokenId: owner.tokenId,
     label: new URL(url).host,
   });
   return { ...presentEndpoint((await ctx.db.get(id))!), secret };
@@ -166,7 +192,11 @@ export async function updateEndpoint(
   const endpoint = await endpointFor(ctx, owner, endpointId);
   const next: Partial<Doc<'webhookEndpoints'>> = { updatedAt: Date.now() };
   if (patch.url !== undefined) next.url = validUrl(patch.url);
-  if (patch.events !== undefined) next.events = validEvents(patch.events);
+  if (patch.events !== undefined) {
+    const events = validEvents(patch.events);
+    assertEventScopes(owner, events);
+    next.events = events;
+  }
   if (patch.description !== undefined)
     next.description = patch.description?.trim().slice(0, 200) || undefined;
   if (patch.enabled !== undefined) {
@@ -185,8 +215,9 @@ export async function deleteEndpoint(ctx: MutationCtx, owner: WebhookOwner, endp
   await ctx.db.delete(endpoint._id);
   await recordAudit(ctx, owner.userId, {
     kind: 'webhook.deleted',
-    actorType: owner.appId ? 'app' : 'user',
+    actorType: owner.appId ? 'app' : owner.tokenId ? 'pat' : 'user',
     appId: owner.appId,
+    tokenId: owner.tokenId,
     label: new URL(endpoint.url).host,
   });
   return { id: endpoint._id, deleted: true as const };
@@ -209,8 +240,9 @@ export async function rotateEndpointSecret(
   });
   await recordAudit(ctx, owner.userId, {
     kind: 'webhook.secret_rotated',
-    actorType: owner.appId ? 'app' : 'user',
+    actorType: owner.appId ? 'app' : owner.tokenId ? 'pat' : 'user',
     appId: owner.appId,
+    tokenId: owner.tokenId,
     label: new URL(endpoint.url).host,
   });
   return { ...presentEndpoint((await ctx.db.get(endpoint._id))!), secret };
@@ -276,6 +308,26 @@ async function appMayReceive(
   return grants.some((grant) => hasScope(grant.scopes, scope));
 }
 
+async function tokenMayReceive(
+  ctx: QueryCtx,
+  endpoint: Doc<'webhookEndpoints'>,
+  type: WebhookEventType,
+  now: number,
+) {
+  if (!endpoint.tokenId) return true;
+  const token = await ctx.db.get(endpoint.tokenId);
+  if (
+    !token ||
+    token.userId !== endpoint.userId ||
+    token.revokedAt !== undefined ||
+    (token.expiresAt !== undefined && token.expiresAt <= now)
+  )
+    return false;
+  if (type === 'ping') return true;
+  const scope = eventScope(type);
+  return !scope || hasScope(token.scopes, scope);
+}
+
 /**
  * Queues an event for every enabled endpoint of the user subscribed to it. A no-op (one indexed
  * read) for users without webhooks.
@@ -291,8 +343,10 @@ export async function emitWebhookEvent(
     .query('webhookEndpoints')
     .withIndex('by_user', (index) => index.eq('userId', userId))
     .collect();
+  const now = Date.now();
   const targets = [];
   const appAllowed = new Map<Id<'developerApps'>, boolean>();
+  const tokenAllowed = new Map<Id<'personalAccessTokens'>, boolean>();
   for (const endpoint of endpoints) {
     if (onlyEndpointId ? endpoint._id !== onlyEndpointId : !endpoint.enabled) continue;
     if (type !== 'ping' && !endpoint.events.includes(type)) continue;
@@ -304,10 +358,17 @@ export async function emitWebhookEvent(
       }
       if (!allowed) continue;
     }
+    if (endpoint.tokenId) {
+      let allowed = tokenAllowed.get(endpoint.tokenId);
+      if (allowed === undefined) {
+        allowed = await tokenMayReceive(ctx, endpoint, type, now);
+        tokenAllowed.set(endpoint.tokenId, allowed);
+      }
+      if (!allowed) continue;
+    }
     targets.push(endpoint);
   }
   if (!targets.length) return null;
-  const now = Date.now();
   const publicId = `evt_${base64url(crypto.getRandomValues(new Uint8Array(16)))}`;
   let payload = JSON.stringify({
     id: publicId,
@@ -373,6 +434,11 @@ export const deliveryContext = internalQuery({
     const user = await ctx.db.get(delivery.userId);
     if (!endpoint || !event || !(await isActiveUser(ctx, user))) return null;
     if (!endpoint.enabled && event.type !== 'ping') return null;
+    if (
+      endpoint.tokenId &&
+      !(await tokenMayReceive(ctx, endpoint, event.type as WebhookEventType, Date.now()))
+    )
+      return null;
     return {
       endpointId: endpoint._id,
       url: endpoint.url,
