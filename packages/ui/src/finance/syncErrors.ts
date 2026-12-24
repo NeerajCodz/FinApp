@@ -157,6 +157,8 @@ const messages = {
   TOTP_ENROLLMENT_CHANGED: 'Your authenticator setup changed. Start setup again.',
   TOTP_NOT_STARTED: 'Start authenticator setup first before verifying a code.',
   TWO_FACTOR_RATE_LIMITED: 'Too many verification attempts. Wait a moment and try again.',
+  TWO_FACTOR_VERIFICATION_REQUIRED:
+    'Verify with a security code before turning off two-factor sign-in.',
   USERNAME_RESERVED: 'That username is reserved. Choose a different one.',
   USERNAME_TAKEN: 'That username is already taken. Try another one.',
   USERNAME_UNAVAILABLE: 'That username is not available.',

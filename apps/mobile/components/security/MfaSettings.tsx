@@ -17,6 +17,8 @@ type Panel =
 
 const errorText = (cause: unknown) => {
   const message = cause instanceof Error ? cause.message : '';
+  if (message.includes('TWO_FACTOR_RATE_LIMITED'))
+    return 'Too many attempts. Wait a little, then try again.';
   if (message.includes('INVALID_CODE')) return 'That code didn’t work. Use a fresh code.';
   if (message.includes('MFA_UNAVAILABLE')) return 'Authenticator apps aren’t available right now.';
   return 'Something went wrong. Try again.';
