@@ -7,7 +7,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
-  CaretRight,
   ChartBar,
   Info,
   MagnifyingGlass,
@@ -17,8 +16,7 @@ import {
 import { Pressable } from '../../native/Pressable';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { Button, IconButton, Text, useTheme } from '@finapp/ui/native';
-import { CategoryIcon } from './CategoryIcon';
-import { Money } from './Money';
+import { TransactionListRow } from './TransactionListRow';
 import { formatMinor } from '@convex/shared/money';
 import type { TransactionsScreenProps, TransactionTableItem } from '../web/TransactionsScreen';
 import { compareTransactionAmounts } from '../transactionComparison';
@@ -67,21 +65,15 @@ export function TransactionCards({
         const checked = selectedIds?.includes(item.id) ?? false;
         const selectable = selectableIds?.has(item.id) ?? false;
         return (
-          <Pressable
+          <View
             key={item.id}
-            accessibilityRole={onSelect ? 'button' : undefined}
-            accessibilityLabel={`${item.title}, ${item.category}, ${item.date}`}
-            onPress={() => onSelect?.(item.id)}
-            style={({ pressed }) => ({
-              minHeight: 60,
+            style={{
               flexDirection: 'row',
               alignItems: 'center',
               gap: 12,
-              paddingVertical: 10,
               borderBottomWidth: index === items.length - 1 ? 0 : 1,
               borderColor: tokens.borderSubtle,
-              opacity: pressed ? 0.7 : 1,
-            })}
+            }}
           >
             {!!onToggleSelect && (
               <Pressable
@@ -89,11 +81,8 @@ export function TransactionCards({
                 accessibilityLabel={`Select ${item.title}`}
                 accessibilityState={{ checked, disabled: !selectable }}
                 disabled={!selectable}
-                hitSlop={8}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onToggleSelect(item.id);
-                }}
+                hitSlop={12}
+                onPress={() => onToggleSelect(item.id)}
                 style={{
                   width: 20,
                   height: 20,
@@ -105,23 +94,8 @@ export function TransactionCards({
                 }}
               />
             )}
-            <CategoryIcon label={item.category} icon={item.categoryIcon} />
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text numberOfLines={1} style={{ fontFamily: 'Manrope_600SemiBold', fontSize: 14 }}>
-                {item.title}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}
-              >
-                {[item.note || item.merchant || item.category, item.date]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            </View>
-            <Money amountMinor={item.amountMinor} currency={item.currency} type={item.type} />
-            {!!onSelect && <CaretRight size={17} color={tokens.foregroundSubtle} />}
-          </Pressable>
+            <TransactionListRow item={item} onSelect={onSelect} />
+          </View>
         );
       })}
     </View>

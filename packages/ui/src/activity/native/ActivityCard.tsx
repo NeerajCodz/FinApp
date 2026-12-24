@@ -8,12 +8,13 @@ type Tokens = ReturnType<typeof useTheme>['tokens'];
 /** Shared card surface for the Activity list and sidebar cards (web `.activity-side-card`). */
 export function activityCardStyle(tokens: Tokens): ViewStyle {
   return {
-    flexGrow: 1,
     minWidth: 0,
     gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: tokens.card,
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: tokens.borderSubtle,
+    backgroundColor: tokens.surfaceRaised,
   };
 }
 
