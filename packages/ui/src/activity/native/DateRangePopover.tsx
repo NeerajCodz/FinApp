@@ -1,14 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, View } from 'react-native';
+import { Modal, ScrollView, View } from 'react-native';
 import { Pressable } from '../../native/Pressable';
 import { CalendarDays, CaretRight } from '@finapp/ui/icons/native';
 import { Typography, useTheme } from '@finapp/ui/native';
 import {
   calendarMonthDays,
   calendarMonthKey,
-  defaultDateRangePresets,
   formatCalendarDate,
-  getDateRangePreset,
   localCalendarDateKey,
   shiftCalendarMonth,
 } from '../dateRangeCalendar';
@@ -43,23 +41,13 @@ export function DateRangePopover({
     year: 'numeric',
     timeZone: 'UTC',
   }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
-  const quickPresets = useMemo(
-    () => [
-      ...defaultDateRangePresets,
-      ...presets.filter(
-        (preset) =>
-          !defaultDateRangePresets.some((defaultPreset) => defaultPreset.label === preset.label),
-      ),
-    ],
-    [presets],
-  );
   const chooseDay = (date: string) => {
     if (!draftStart || draftEnd) {
       setDraftStart(date);
       setDraftEnd('');
     } else if (date < draftStart) {
+      setDraftEnd(draftStart);
       setDraftStart(date);
-      setDraftEnd('');
     } else {
       setDraftEnd(date);
     }
@@ -75,20 +63,25 @@ export function DateRangePopover({
         onPress={() => {
           setDraftStart(startDate);
           setDraftEnd(endDate);
-          setMonth(calendarMonthKey(startDate || localCalendarDateKey(new Date())));
+          setMonth(calendarMonthKey(endDate || startDate || localCalendarDateKey(new Date())));
           setOpen(true);
         }}
         style={({ pressed }) => ({
-          minHeight: 36,
+          flexGrow: 1,
+          minWidth: 0,
+          minHeight: 46,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 7,
-          paddingHorizontal: 8,
-          opacity: pressed ? 0.2 : 1,
+          paddingHorizontal: 12,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: pressed ? tokens.primary : tokens.borderSubtle,
+          backgroundColor: tokens.surfaceSubtle,
         })}
       >
         <CalendarDays size={15} color={tokens.foregroundMuted} />
-        <Typography variant="small" numberOfLines={1}>
+        <Typography variant="small" style={{ flex: 1, minWidth: 0 }}>
           {label}
         </Typography>
         <CaretRight size={13} color={tokens.foregroundMuted} />
@@ -96,6 +89,8 @@ export function DateRangePopover({
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }}>
           <Pressable
+            accessible={false}
+            importantForAccessibility="no"
             onPress={close}
             style={{
               position: 'absolute',
@@ -134,127 +129,148 @@ export function DateRangePopover({
                 accessibilityRole="button"
                 accessibilityLabel="Close date picker"
                 onPress={close}
-                style={({ pressed }) => ({ opacity: pressed ? 0.2 : 1 })}
+                style={({ pressed }) => ({
+                  minWidth: 44,
+                  minHeight: 44,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: pressed ? 0.65 : 1,
+                })}
               >
                 <Typography variant="bodyLarge">×</Typography>
               </Pressable>
             </View>
-            <View style={{ gap: 7 }}>
-              <Typography variant="caption">QUICK RANGES</Typography>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-                {quickPresets.map((preset) => (
-                  <Pressable
-                    key={preset.value}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      const providedPreset = presets.find((item) => item.label === preset.label);
-                      const range = providedPreset ? undefined : getDateRangePreset(preset.value);
-                      if (providedPreset) onPresetSelect(providedPreset.value);
-                      else if (range) onRangeApply(range.startDate, range.endDate);
-                      else onPresetSelect(preset.value);
-                      close();
-                    }}
-                    style={({ pressed }) => ({
-                      borderRadius: 18,
-                      borderWidth: 1,
-                      borderColor: tokens.borderSubtle,
-                      paddingHorizontal: 11,
-                      paddingVertical: 7,
-                      opacity: pressed ? 0.2 : 1,
-                    })}
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10 }}>
+              <View style={{ gap: 7 }}>
+                <Typography variant="caption">Quick ranges</Typography>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+                  {presets.map((preset) => (
+                    <Pressable
+                      key={preset.value}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        onPresetSelect(preset.value);
+                        close();
+                      }}
+                      style={({ pressed }) => ({
+                        borderRadius: 18,
+                        borderWidth: 1,
+                        borderColor: tokens.borderSubtle,
+                        paddingHorizontal: 11,
+                        minHeight: 44,
+                        justifyContent: 'center',
+                        opacity: pressed ? 0.2 : 1,
+                      })}
+                    >
+                      <Typography variant="caption">{preset.label}</Typography>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Previous month"
+                  onPress={() => setMonth((value) => shiftCalendarMonth(value, -1))}
+                  style={({ pressed }) => ({
+                    minWidth: 44,
+                    minHeight: 44,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.65 : 1,
+                  })}
+                >
+                  <Typography variant="bodyLarge">‹</Typography>
+                </Pressable>
+                <Typography variant="bodyLarge">{monthLabel}</Typography>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Next month"
+                  onPress={() => setMonth((value) => shiftCalendarMonth(value, 1))}
+                  style={({ pressed }) => ({
+                    minWidth: 44,
+                    minHeight: 44,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.65 : 1,
+                  })}
+                >
+                  <Typography variant="bodyLarge">›</Typography>
+                </Pressable>
+              </View>
+              <View style={{ flexDirection: 'row' }}>
+                {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
+                  <View
+                    key={day}
+                    style={{ width: '14.2857%', alignItems: 'center', paddingVertical: 5 }}
                   >
-                    <Typography variant="caption">{preset.label}</Typography>
-                  </Pressable>
+                    <Typography variant="caption">{day}</Typography>
+                  </View>
                 ))}
               </View>
-            </View>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Previous month"
-                onPress={() => setMonth((value) => shiftCalendarMonth(value, -1))}
-                style={({ pressed }) => ({ opacity: pressed ? 0.2 : 1 })}
-              >
-                <Typography variant="bodyLarge">‹</Typography>
-              </Pressable>
-              <Typography variant="bodyLarge">{monthLabel}</Typography>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Next month"
-                onPress={() => setMonth((value) => shiftCalendarMonth(value, 1))}
-                style={({ pressed }) => ({ opacity: pressed ? 0.2 : 1 })}
-              >
-                <Typography variant="bodyLarge">›</Typography>
-              </Pressable>
-            </View>
-            <View style={{ flexDirection: 'row' }}>
-              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
-                <View
-                  key={day}
-                  style={{ width: '14.2857%', alignItems: 'center', paddingVertical: 5 }}
-                >
-                  <Typography variant="caption">{day}</Typography>
-                </View>
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {days.map((date, index) => {
-                if (!date)
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                {days.map((date, index) => {
+                  if (!date)
+                    return (
+                      <View key={`empty-${index}`} style={{ width: '14.2857%', aspectRatio: 1 }} />
+                    );
+                  const selected = date === draftStart || date === draftEnd;
+                  const inRange =
+                    !!draftStart && !!draftEnd && date > draftStart && date < draftEnd;
                   return (
-                    <View key={`empty-${index}`} style={{ width: '14.2857%', aspectRatio: 1 }} />
-                  );
-                const selected = date === draftStart || date === draftEnd;
-                const inRange = !!draftStart && !!draftEnd && date > draftStart && date < draftEnd;
-                return (
-                  <Pressable
-                    key={date}
-                    accessibilityRole="button"
-                    accessibilityLabel={formatCalendarDate(date)}
-                    accessibilityState={{ selected }}
-                    onPress={() => chooseDay(date)}
-                    style={({ pressed }) => ({
-                      width: '14.2857%',
-                      aspectRatio: 1,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: selected ? 99 : inRange ? 0 : 99,
-                      backgroundColor: selected
-                        ? tokens.primary
-                        : inRange
-                          ? tokens.surfaceSubtle
-                          : 'transparent',
-                      opacity: pressed ? 0.2 : 1,
-                    })}
-                  >
-                    <Typography
-                      variant="small"
-                      style={{ color: selected ? tokens.primaryForeground : tokens.foreground }}
+                    <Pressable
+                      key={date}
+                      accessibilityRole="button"
+                      accessibilityLabel={formatCalendarDate(date)}
+                      accessibilityState={{ selected }}
+                      onPress={() => chooseDay(date)}
+                      style={({ pressed }) => ({
+                        width: '14.2857%',
+                        aspectRatio: 1,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: selected ? 99 : inRange ? 0 : 99,
+                        backgroundColor: selected
+                          ? tokens.primary
+                          : inRange
+                            ? tokens.surfaceSubtle
+                            : 'transparent',
+                        opacity: pressed ? 0.2 : 1,
+                      })}
                     >
-                      {Number(date.slice(-2))}
-                    </Typography>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Typography variant="caption">
-              {draftStart
-                ? `${formatCalendarDate(draftStart)}${draftEnd ? ` – ${formatCalendarDate(draftEnd)}` : ' – Choose an end date or apply this day'}`
-                : 'Choose a date range'}
-            </Typography>
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+                      <Typography
+                        variant="small"
+                        style={{ color: selected ? tokens.primaryForeground : tokens.foreground }}
+                      >
+                        {Number(date.slice(-2))}
+                      </Typography>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Typography variant="caption">
+                {draftStart
+                  ? `${formatCalendarDate(draftStart)}${draftEnd ? ` – ${formatCalendarDate(draftEnd)}` : ' – Choose an end date or apply this day'}`
+                  : 'Choose a date range'}
+              </Typography>
+            </ScrollView>
+            <View
+              style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}
+            >
               <Pressable
                 accessibilityRole="button"
                 onPress={close}
                 style={({ pressed }) => ({
                   paddingHorizontal: 12,
-                  paddingVertical: 10,
-                  opacity: pressed ? 0.2 : 1,
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  opacity: pressed ? 0.65 : 1,
                 })}
               >
                 <Typography variant="small">Cancel</Typography>
@@ -271,7 +287,8 @@ export function DateRangePopover({
                 style={({ pressed }) => ({
                   borderRadius: 10,
                   paddingHorizontal: 14,
-                  paddingVertical: 10,
+                  minHeight: 44,
+                  justifyContent: 'center',
                   backgroundColor: !draftStart ? tokens.surfaceSubtle : tokens.primary,
                   opacity: pressed ? 0.2 : 1,
                 })}
