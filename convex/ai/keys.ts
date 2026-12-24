@@ -44,7 +44,7 @@ function hasValidBaseUrl(provider: AiProviderId, baseUrl: string | undefined): b
  * Node.js SSRF-safe egress action (`internal.ai.egress.validatedRequest`).
  */
 function createValidatedFetch(ctx: ActionCtx, timeoutMs?: number): typeof fetch {
-  return async (input, init) => {
+  const safeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = (init?.method?.toUpperCase() ?? 'GET') === 'POST' ? 'POST' : 'GET';
@@ -65,13 +65,21 @@ function createValidatedFetch(ctx: ActionCtx, timeoutMs?: number): typeof fetch 
     });
     if (!result.ok) {
       if (result.reason === 'INVALID_BASE_URL') throw new Error('INVALID_BASE_URL');
+      if (result.reason === 'TIMEOUT') {
+        const error = new Error(result.detail ?? 'TIMEOUT');
+        error.name = 'TimeoutError';
+        throw error;
+      }
       throw new Error(result.detail ?? result.reason);
     }
-    return new Response(result.status === 204 || result.status === 304 ? null : result.body, {
+    const emptyBodyStatus = result.status === 204 || result.status === 205 || result.status === 304;
+    return new Response(emptyBodyStatus ? null : result.body, {
       status: result.status,
       headers: result.headers,
     });
-  };
+  }) as typeof fetch & { managesTimeouts?: boolean };
+  safeFetch.managesTimeouts = true;
+  return safeFetch;
 }
 
 /** Your keys, newest first, without the secret. */
