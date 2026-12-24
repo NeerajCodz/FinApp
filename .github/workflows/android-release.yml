@@ -43,7 +43,7 @@ jobs:
           - profile: production-x86
             suffix: -x86
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -79,7 +79,7 @@ jobs:
             printf 'VERSION<<%s\n%s\n%s\n' "$env_eof" "$version" "$env_eof"
             printf 'FILE_VERSION<<%s\n%s\n%s\n' "$env_eof" "$file_version" "$env_eof"
           } >> "$GITHUB_ENV"
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
@@ -101,7 +101,7 @@ jobs:
             --non-interactive --wait --json > build.json
           url=$(node -p "require('./build.json')[0].artifacts.buildUrl")
           curl -fsSL "$url" -o "$GITHUB_WORKSPACE/finapp-v${FILE_VERSION}${{ matrix.suffix }}.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apk${{ matrix.suffix || '-universal' }}
           path: finapp-v*.apk
@@ -116,10 +116,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: apks
           merge-multiple: true
@@ -146,7 +146,7 @@ jobs:
           gh release view "$tag" >/dev/null
           gh release upload "$tag" finapp-v*.apk SHA256SUMS.txt --clobber
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: |
             apks/finapp-v*.apk
