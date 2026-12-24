@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import { Card } from '@finapp/ui/web';
 import { QuickFiltersPopover } from '../../web/QuickFiltersPopover';
 import type { QuickFilterGroup } from '../../quickFilters';
@@ -25,6 +26,9 @@ export function ActivityFilters({
   categories,
   category,
   onCategoryChange,
+  currencies,
+  currency,
+  onCurrencyChange,
 }: {
   rangeLabel: string;
   rangeStartDate: string;
@@ -42,7 +46,13 @@ export function ActivityFilters({
   categories: readonly Option[];
   category: string;
   onCategoryChange: (value: string) => void;
+  currencies?: readonly string[];
+  currency?: string;
+  onCurrencyChange?: (value: string) => void;
 }) {
+  const showCurrencySwitcher = Boolean(
+    currencies && currencies.length > 1 && currency && onCurrencyChange,
+  );
   const groups: QuickFilterGroup[] = [
     {
       id: 'account',
@@ -97,6 +107,22 @@ export function ActivityFilters({
           </button>
         ))}
       </div>
+      {showCurrencySwitcher ? (
+        <div className="activity-currency-switch" role="group" aria-label="Currency">
+          <span>Currency</span>
+          {currencies!.map((code) => (
+            <button
+              key={code}
+              type="button"
+              className={currency === code ? 'active' : undefined}
+              aria-pressed={currency === code}
+              onClick={() => onCurrencyChange!(code)}
+            >
+              {code}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <QuickFiltersPopover groups={groups} />
       <DateRangePopover
         label={rangeLabel}

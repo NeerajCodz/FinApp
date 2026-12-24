@@ -24,6 +24,24 @@ export {
   type TrashRetentionState,
 } from './trashRetention';
 export {
+  buildOtherCurrencyAccountGroups,
+  collectAvailableCurrencies,
+  formatActivityAccountLabel,
+  isActiveAccountRecord,
+  isEligibleHomeAccountRecord,
+  isPostedTransactionRecord,
+  normalizeCurrencyCode,
+  resolveActiveCurrency,
+  resolveRecordCurrency,
+  type CurrencySourceRecord,
+  type OtherCurrencyAccountGroup,
+} from './activeCurrency';
+export {
+  ActiveCurrencyProvider,
+  useActiveCurrency,
+  type ActiveCurrencyContextValue,
+} from './ActiveCurrencyContext';
+export {
   useExpenseComposer,
   composerSteps,
   type ComposerStep,

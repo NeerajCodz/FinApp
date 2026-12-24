@@ -17,7 +17,13 @@ import {
   notificationTypes,
   type NotificationType,
 } from '@convex/notifications/domain';
-import { resolveDefaultCurrency } from '@finapp/ui/finance';
+import {
+  buildOtherCurrencyAccountGroups,
+  collectAvailableCurrencies,
+  resolveActiveCurrency,
+  resolveDefaultCurrency,
+  useActiveCurrency,
+} from '@finapp/ui/finance';
 import { Alert, Button, DashboardSkeleton, Spinner } from '@finapp/ui/web';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords, useWebTransactionRange } from '@/lib/offline/hooks';
@@ -116,7 +122,22 @@ export default function DashboardPage() {
   React.useEffect(() => {
     if (identityReady && !userId && !authLoading && !isAuthenticated) router.replace('/welcome');
   }, [authLoading, identityReady, isAuthenticated, router, userId]);
-  const currency = resolveDefaultCurrency(profiles) ?? 'INR';
+  const defaultCurrency = resolveDefaultCurrency(profiles, userSettings) ?? 'INR';
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const availableCurrencies = React.useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts,
+        transactions,
+      }),
+    [accounts, defaultCurrency, transactions],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const otherCurrencyAccounts = React.useMemo(
+    () => buildOtherCurrencyAccountGroups(accounts, currency, availableCurrencies),
+    [accounts, availableCurrencies, currency],
+  );
   const timeZone = typeof profiles[0]?.timezone === 'string' ? profiles[0].timezone : undefined;
   const notificationPreferences = normalizeNotificationPreferences(
     userSettings[0]?.notificationPreferences,
@@ -259,6 +280,9 @@ export default function DashboardPage() {
         search={search}
         dateLabel={dateLabel}
         currency={currency}
+        currencies={availableCurrencies}
+        onCurrencyChange={setActiveCurrency}
+        otherCurrencyAccounts={otherCurrencyAccounts}
         notificationCount={unreadNotificationCount}
         onSearchChange={setSearch}
         onAccountChange={setSelectedAccountId}
