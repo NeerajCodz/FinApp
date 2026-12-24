@@ -132,7 +132,17 @@ export const manageTools: FinaiTool[] = [
       for (const item of page.items) {
         const doc = await owned(ctx, 'recurring', String(item.id));
         if (doc.archivedAt !== undefined) continue;
-        items.push({ ...item, amountMinor: doc.amountMinor, currency: doc.currency });
+        const tpl = (doc.template ?? {}) as Record<string, unknown>;
+        items.push({
+          ...item,
+          type: tpl.type === 'income' ? 'income' : 'expense',
+          amountMinor: doc.amountMinor ?? tpl.amountMinor,
+          currency: doc.currency ?? tpl.currency,
+          categoryId: tpl.categoryId,
+          accountId: tpl.accountId,
+          interval: doc.interval,
+          note: tpl.note,
+        });
       }
       return { data: { items } };
     },
@@ -567,26 +577,34 @@ export const manageTools: FinaiTool[] = [
   {
     name: 'propose_recurring',
     description:
-      'Prepare a new recurring payment or bill (e.g. rent monthly). The user must press Confirm.',
+      'Prepare a new recurring payment, bill, or income reminder (e.g. rent or salary monthly). The user must press Confirm.',
     parameters: s.object(
       {
-        name: s.string('Name, e.g. "Rent".'),
+        name: s.string('Name, e.g. "Rent" or "Salary".'),
+        type: s.enumOf('Recurring kind (default: expense).', ['expense', 'income']),
         amount: s.amount('Amount each time.'),
         frequency: s.enumOf('How often.', ['daily', 'weekly', 'monthly', 'yearly']),
+        interval: s.integer('Repeat every N periods (default: 1).', 1),
         firstDate: s.date('Next/first date.'),
         accountId: s.string('Account id (optional; default account in the currency).'),
+        categoryId: s.string('Category id (optional).'),
+        note: s.string('Optional note.'),
         currency: s.string('ISO code. Default: the user’s default currency.'),
       },
       ['name', 'amount', 'frequency', 'firstDate'],
     ),
-    progress: { stage: 'working', label: 'Preparing the recurring payment…' },
+    progress: { stage: 'working', label: 'Preparing the recurring reminder…' },
     run: async (ctx, args) => {
       const name = requiredStr(args, 'name', 80);
+      const type = oneOf(args, 'type', ['expense', 'income'] as const) ?? 'expense';
       const currency = (str(args, 'currency', 3) ?? ctx.defaultCurrency).toUpperCase();
       const amount = amountMinor(args, 'amount', currency);
       if (amount === undefined) throw new ToolArgError('MISSING_AMOUNT');
       const frequency = oneOf(args, 'frequency', ['daily', 'weekly', 'monthly', 'yearly'] as const);
       if (!frequency) throw new ToolArgError('MISSING_FREQUENCY');
+      const rawInterval = args.interval === undefined ? 1 : Number(args.interval);
+      if (!Number.isInteger(rawInterval) || rawInterval < 1)
+        throw new ToolArgError('INVALID_INTERVAL');
       const firstDate = date(args, 'firstDate');
       if (firstDate !== undefined && firstDate <= Date.now())
         throw new ToolArgError('NEXT_DATE_MUST_BE_FUTURE');
@@ -599,23 +617,167 @@ export const manageTools: FinaiTool[] = [
       if (!account)
         throw new ToolArgError(preferred ? 'ACCOUNT_NOT_FOUND' : 'NO_ACCOUNT_IN_CURRENCY');
       if (account.currency !== currency) throw new ToolArgError('ACCOUNT_CURRENCY_MISMATCH');
+      const categoryId = str(args, 'categoryId', 64);
+      let categoryName: string | undefined;
+      if (categoryId) {
+        const category = await owned(ctx, 'category', categoryId);
+        if (category.archivedAt !== undefined) throw new ToolArgError('INVALID_CATEGORY');
+        if (category.kind !== undefined && category.kind !== type)
+          throw new ToolArgError('INVALID_CATEGORY');
+        categoryName = nameOf(category);
+      }
+      const note = str(args, 'note', 500);
+      const lines = [
+        { label: 'Type', value: type === 'income' ? 'Recurring income' : 'Recurring expense' },
+        { label: 'Amount', value: formatMinor(amount, currency) },
+        {
+          label: 'Every',
+          value:
+            rawInterval > 1
+              ? `${rawInterval} ${frequency.replace('ly', '').replace('dai', 'day')}s`
+              : frequency.replace('ly', '').replace('dai', 'day'),
+        },
+        { label: 'Next', value: shortDate(nextOccurrence, ctx.timeZone) },
+        { label: 'Account', value: account.name },
+      ];
+      if (categoryName) lines.push({ label: 'Category', value: categoryName });
+      if (note) lines.push({ label: 'Note', value: note });
       return propose(ctx, {
         kind: 'recurring.create',
         title: `New recurring: ${name}`,
         payload: {
           name,
+          type,
           amountMinor: amount,
           currency,
           accountId: String(account.id),
+          ...(categoryId ? { categoryId } : {}),
+          ...(note ? { note } : {}),
           frequency,
+          interval: rawInterval,
           nextOccurrence,
         },
-        lines: [
-          { label: 'Amount', value: formatMinor(amount, currency) },
-          { label: 'Every', value: frequency.replace('ly', '').replace('dai', 'day') },
-          { label: 'Next', value: shortDate(nextOccurrence, ctx.timeZone) },
-          { label: 'Account', value: account.name },
-        ],
+        lines,
+      });
+    },
+  },
+  {
+    name: 'propose_recurring_update',
+    description:
+      'Prepare an edit to an existing recurring reminder (only the fields given change). The user must press Confirm.',
+    parameters: s.object(
+      {
+        ruleId: s.string('Recurring rule id (from list_recurring).'),
+        name: s.string('New name.'),
+        type: s.enumOf('New recurring kind.', ['expense', 'income']),
+        amount: s.amount('New amount each time.'),
+        frequency: s.enumOf('New frequency.', ['daily', 'weekly', 'monthly', 'yearly']),
+        interval: s.integer('New repeat interval (integer >= 1).', 1),
+        nextDate: s.date('New next due date.'),
+        accountId: s.string('New account id.'),
+        categoryId: s.string('New category id, or "none" to clear the category.'),
+        note: s.string('New note, or empty string to clear.'),
+        currency: s.string('ISO currency code (must match the account).'),
+      },
+      ['ruleId'],
+    ),
+    progress: { stage: 'working', label: 'Preparing the recurring update…' },
+    run: async (ctx, args) => {
+      const id = requiredStr(args, 'ruleId', 64);
+      const doc = await owned(ctx, 'recurring', id);
+      if (doc.archivedAt !== undefined) throw new ToolArgError('NOT_FOUND');
+      const tpl = (doc.template ?? {}) as Record<string, unknown>;
+      const payload: Record<string, unknown> = { ruleId: id };
+      const lines: { label: string; value: string }[] = [];
+
+      const name = str(args, 'name', 80);
+      if (name) {
+        payload.name = name;
+        lines.push({ label: 'Name', value: name });
+      }
+      const nextType = oneOf(args, 'type', ['expense', 'income'] as const);
+      const effectiveType: 'expense' | 'income' =
+        nextType ?? (tpl.type === 'income' ? 'income' : 'expense');
+      if (nextType) {
+        payload.type = nextType;
+        lines.push({
+          label: 'Type',
+          value: nextType === 'income' ? 'Recurring income' : 'Recurring expense',
+        });
+      }
+
+      const accounts = await ctx.run.runQuery(api.accounts.queries.list, {});
+      const preferredAccountId = str(args, 'accountId', 64);
+      const resolvedAccountId = preferredAccountId ?? String(tpl.accountId ?? '');
+      const account = accounts.find((row) => String(row.id) === resolvedAccountId);
+      if (preferredAccountId && !account) throw new ToolArgError('ACCOUNT_NOT_FOUND');
+
+      const requestedCurrency = str(args, 'currency', 3)?.toUpperCase();
+      const currency =
+        requestedCurrency ??
+        (preferredAccountId && account
+          ? account.currency
+          : String(tpl.currency ?? account?.currency ?? ctx.defaultCurrency));
+      if (account && account.currency !== currency)
+        throw new ToolArgError('ACCOUNT_CURRENCY_MISMATCH');
+      if (preferredAccountId && account) {
+        payload.accountId = String(account.id);
+        payload.currency = account.currency;
+        lines.push({ label: 'Account', value: account.name });
+      } else if (requestedCurrency) {
+        payload.currency = requestedCurrency;
+      }
+
+      const amount = amountMinor(args, 'amount', currency);
+      if (amount !== undefined) {
+        payload.amountMinor = amount;
+        lines.push({ label: 'Amount', value: formatMinor(amount, currency) });
+      }
+
+      if (args.categoryId !== undefined) {
+        const rawCategory = typeof args.categoryId === 'string' ? args.categoryId.trim() : '';
+        if (!rawCategory || rawCategory.toLowerCase() === 'none') {
+          payload.categoryId = null;
+          lines.push({ label: 'Category', value: 'Unassigned' });
+        } else {
+          const category = await owned(ctx, 'category', rawCategory);
+          if (category.archivedAt !== undefined) throw new ToolArgError('INVALID_CATEGORY');
+          if (category.kind !== undefined && category.kind !== effectiveType)
+            throw new ToolArgError('INVALID_CATEGORY');
+          payload.categoryId = rawCategory;
+          lines.push({ label: 'Category', value: nameOf(category) });
+        }
+      }
+
+      if (args.note !== undefined) {
+        const rawNote = typeof args.note === 'string' ? args.note.trim() : '';
+        payload.note = rawNote ? rawNote.slice(0, 500) : null;
+        lines.push({ label: 'Note', value: rawNote || 'Cleared' });
+      }
+
+      const frequency = oneOf(args, 'frequency', ['daily', 'weekly', 'monthly', 'yearly'] as const);
+      if (frequency) {
+        payload.frequency = frequency;
+        lines.push({ label: 'Frequency', value: frequency });
+      }
+      if (args.interval !== undefined) {
+        const interval = Number(args.interval);
+        if (!Number.isInteger(interval) || interval < 1) throw new ToolArgError('INVALID_INTERVAL');
+        payload.interval = interval;
+        lines.push({ label: 'Interval', value: `Every ${interval}` });
+      }
+      const nextDate = date(args, 'nextDate');
+      if (nextDate !== undefined) {
+        payload.nextOccurrence = nextDate;
+        lines.push({ label: 'Next due', value: shortDate(nextDate, ctx.timeZone) });
+      }
+
+      if (!lines.length) throw new ToolArgError('NOTHING_TO_CHANGE');
+      return propose(ctx, {
+        kind: 'recurring.update',
+        title: `Update recurring “${nameOf(doc)}”`,
+        payload,
+        lines,
       });
     },
   },

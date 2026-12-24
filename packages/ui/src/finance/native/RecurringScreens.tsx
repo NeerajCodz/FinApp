@@ -31,6 +31,8 @@ export type RecurringRuleView = {
     amountMinor?: bigint | number | string;
     currency?: string;
     accountId?: string;
+    categoryId?: string;
+    note?: string;
   };
 };
 export type RecurringAccountView = {
@@ -40,16 +42,56 @@ export type RecurringAccountView = {
   archivedAt?: number;
   cloudId?: string;
 };
+export type RecurringCategoryView = {
+  id: string;
+  name?: string;
+  icon?: string;
+  kind?: 'expense' | 'income';
+  archivedAt?: number;
+  cloudId?: string;
+};
+export type RecurringLinkedTransactionView = {
+  id: string;
+  title?: string;
+  type?: string;
+  amountMinor?: bigint | number | string;
+  currency?: string;
+  occurredAt?: number;
+  status?: string;
+  accountName?: string;
+  categoryName?: string;
+};
 export type RecurringCreateValues = {
   name: string;
+  type: 'expense' | 'income';
   amount: string;
   accountId: string;
+  categoryId?: string;
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  nextOccurrence: number;
+  note?: string;
+};
+export type RecurringUpdateValues = {
+  name: string;
+  type: 'expense' | 'income';
+  amount: string;
+  accountId: string;
+  categoryId: string | null;
+  frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  interval: number;
+  nextOccurrence: number;
+  note: string | null;
+};
+export type RecurringRecordValues = {
+  amount: string;
+  occurredAt: number;
+  note?: string;
 };
 type SharedProps = { loading?: boolean; error?: string; pending?: boolean; onRetry?: () => void };
 export type RecurringIndexViewProps = SharedProps & {
   rules: readonly RecurringRuleView[];
   accounts: readonly RecurringAccountView[];
+  categories?: readonly RecurringCategoryView[];
   connected?: boolean;
   actionError?: string | null;
   onOpen: (id: string) => void;
@@ -59,12 +101,22 @@ export type RecurringIndexViewProps = SharedProps & {
 };
 export type RecurringDetailViewProps = SharedProps & {
   rule: RecurringRuleView | null;
+  accounts?: readonly RecurringAccountView[];
+  categories?: readonly RecurringCategoryView[];
+  transactions?: readonly RecurringLinkedTransactionView[];
   accountName?: string;
+  accountCurrency?: string;
+  categoryName?: string;
+  note?: string;
   actionError?: string | null;
   onBack: () => void;
   onToggle: (rule: RecurringRuleView) => void;
+  onUpdate?: (values: RecurringUpdateValues) => Promise<boolean>;
+  onRecord?: (values: RecurringRecordValues) => Promise<boolean>;
+  onOpenTransaction?: (id: string) => void;
 };
 const frequencies = ['daily', 'weekly', 'monthly', 'yearly'] as const;
+const recurringTypes = ['expense', 'income'] as const;
 const dateText = (at?: number) =>
   at && Number.isFinite(at)
     ? new Intl.DateTimeFormat(undefined, {
@@ -73,6 +125,85 @@ const dateText = (at?: number) =>
         year: 'numeric',
       }).format(at)
     : 'Not scheduled';
+
+function toDateInputValue(timestamp: number): string {
+  const date = new Date(timestamp);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseDateInputToTimestamp(value: string, ensureFuture = false): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const candidate = new Date(year, month - 1, day, 12, 0, 0, 0);
+  if (
+    candidate.getFullYear() !== year ||
+    candidate.getMonth() !== month - 1 ||
+    candidate.getDate() !== day
+  )
+    return null;
+  const ts = candidate.getTime();
+  if (ensureFuture && ts <= Date.now()) {
+    const endOfDay = new Date(year, month - 1, day, 23, 59, 59, 0).getTime();
+    return endOfDay > Date.now() ? endOfDay : null;
+  }
+  return ts;
+}
+
+function tomorrowDateInput(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return toDateInputValue(tomorrow.getTime());
+}
+
+function formatFrequencyInterval(frequency?: string, interval?: number): string {
+  const count = Math.max(1, Number(interval ?? 1));
+  const unitMap: Record<string, [string, string]> = {
+    daily: ['day', 'days'],
+    weekly: ['week', 'weeks'],
+    monthly: ['month', 'months'],
+    yearly: ['year', 'years'],
+    custom: ['day', 'days'],
+  };
+  const unit = frequency ? unitMap[frequency] : undefined;
+  if (!unit) return frequency ?? 'Not set';
+  return `Every ${count} ${count === 1 ? unit[0] : unit[1]}`;
+}
+
+function resolveCategoryName(
+  categories: readonly RecurringCategoryView[] | undefined,
+  categoryId: string | undefined,
+): string | undefined {
+  if (!categoryId || !categories?.length) return undefined;
+  return categories.find((c) => c.id === categoryId || c.cloudId === categoryId)?.name;
+}
+
+function minorToInputString(
+  amountMinor: bigint | number | string | undefined,
+  currency = 'INR',
+): string {
+  if (amountMinor === undefined) return '';
+  try {
+    const minor = typeof amountMinor === 'bigint' ? amountMinor : BigInt(amountMinor);
+    const decimals = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+    }).resolvedOptions().maximumFractionDigits;
+    const scale = 10n ** BigInt(decimals ?? 2);
+    const whole = minor / scale;
+    const frac = minor % scale;
+    if (!decimals) return whole.toString();
+    return `${whole}.${frac.toString().padStart(decimals, '0')}`;
+  } catch {
+    return '';
+  }
+}
+
 function upcoming(rule: RecurringRuleView, now: number, count: number) {
   let at = Number(rule.nextOccurrence ?? 0);
   const frequency = rule.frequency;
@@ -98,10 +229,22 @@ function amountText(rule: RecurringRuleView) {
     return null;
   }
 }
+function txAmountText(tx: RecurringLinkedTransactionView) {
+  if (tx.amountMinor === undefined || !tx.currency) return '—';
+  try {
+    return formatMinor(
+      typeof tx.amountMinor === 'bigint' ? tx.amountMinor : BigInt(tx.amountMinor),
+      tx.currency,
+    );
+  } catch {
+    return '—';
+  }
+}
 
 export function RecurringIndexView({
   rules,
   accounts,
+  categories,
   loading = false,
   error,
   pending = false,
@@ -119,9 +262,13 @@ export function RecurringIndexView({
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<'all' | 'expenses' | 'income' | 'active'>('all');
   const [name, setName] = React.useState('');
+  const [type, setType] = React.useState<'expense' | 'income'>('expense');
   const [amount, setAmount] = React.useState('');
   const [accountId, setAccountId] = React.useState('');
+  const [categoryId, setCategoryId] = React.useState('');
   const [frequency, setFrequency] = React.useState<(typeof frequencies)[number]>('monthly');
+  const [firstDueDate, setFirstDueDate] = React.useState(tomorrowDateInput);
+  const [note, setNote] = React.useState('');
   const now = Date.now();
   const visible = rules
     .filter((rule) => rule.archivedAt === undefined)
@@ -129,7 +276,8 @@ export function RecurringIndexView({
     .sort((a, b) => Number(a.nextOccurrence ?? 0) - Number(b.nextOccurrence ?? 0));
   const active = visible.filter((rule) => rule.enabled);
   const displayed = visible.filter((rule) => {
-    const matchesQuery = `${rule.name ?? ''} ${rule.frequency ?? ''}`
+    const categoryLabel = resolveCategoryName(categories, rule.template?.categoryId) ?? '';
+    const matchesQuery = `${rule.name ?? ''} ${rule.frequency ?? ''} ${categoryLabel}`
       .toLocaleLowerCase()
       .includes(query.trim().toLocaleLowerCase());
     const isIncome = rule.template?.type === 'income';
@@ -198,17 +346,46 @@ export function RecurringIndexView({
   const usableAccounts = accounts.filter((account) => account.archivedAt === undefined);
   const selectedAccount =
     usableAccounts.find((account) => account.id === accountId) ?? usableAccounts[0];
+  const availableCategories = (categories ?? []).filter(
+    (c) => c.archivedAt === undefined && (!c.kind || c.kind === type),
+  );
+  const parsedFirstDue = parseDateInputToTimestamp(firstDueDate, true);
+  const schedulePreview = parsedFirstDue
+    ? `First reminder on ${dateText(parsedFirstDue)} · Repeats ${frequency} · Reminder only — does not record transactions automatically.`
+    : 'Enter a future first due date (YYYY-MM-DD). Reminders do not record transactions automatically.';
+
+  function handleTypeChange(nextType: 'expense' | 'income') {
+    setType(nextType);
+    if (categoryId) {
+      const stillValid = (categories ?? []).some(
+        (c) =>
+          (c.id === categoryId || c.cloudId === categoryId) &&
+          c.archivedAt === undefined &&
+          (!c.kind || c.kind === nextType),
+      );
+      if (!stillValid) setCategoryId('');
+    }
+  }
+
   async function submit() {
-    if (!name.trim() || !amount.trim() || !selectedAccount) return;
+    if (!name.trim() || !amount.trim() || !selectedAccount || !parsedFirstDue) return;
     const saved = await onCreate({
       name: name.trim(),
+      type,
       amount: amount.trim(),
       accountId: selectedAccount.id,
+      categoryId: categoryId || undefined,
       frequency,
+      nextOccurrence: parsedFirstDue,
+      note: note.trim() || undefined,
     });
     if (!saved) return;
     setName('');
+    setType('expense');
     setAmount('');
+    setCategoryId('');
+    setNote('');
+    setFirstDueDate(tomorrowDateInput());
     setAdding(false);
   }
   const money = (value: bigint) => {
@@ -385,7 +562,7 @@ export function RecurringIndexView({
               </Button>
             </View>
             <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-              First reminder is tomorrow. Reminders do not record transactions automatically.
+              {schedulePreview}
             </Typography>
             <Typography variant="label">Name</Typography>
             <Input
@@ -395,6 +572,20 @@ export function RecurringIndexView({
               maxLength={80}
               onChangeText={setName}
             />
+            <Typography variant="label">Type</Typography>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+              {recurringTypes.map((option) => (
+                <Button
+                  key={option}
+                  size="sm"
+                  variant={type === option ? 'secondary' : 'outline'}
+                  accessibilityState={{ selected: type === option }}
+                  onPress={() => handleTypeChange(option)}
+                >
+                  {option === 'income' ? 'Income' : 'Expense'}
+                </Button>
+              ))}
+            </View>
             <Typography variant="label">Amount</Typography>
             <CurrencyInput
               currency={selectedAccount?.currency ?? 'INR'}
@@ -418,6 +609,28 @@ export function RecurringIndexView({
                 Add an account
               </Button>
             )}
+            <Typography variant="label">Category</Typography>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+              <Button
+                size="sm"
+                variant={categoryId === '' ? 'secondary' : 'outline'}
+                accessibilityState={{ selected: categoryId === '' }}
+                onPress={() => setCategoryId('')}
+              >
+                Unassigned
+              </Button>
+              {availableCategories.map((cat) => (
+                <Button
+                  key={cat.id}
+                  size="sm"
+                  variant={categoryId === cat.id ? 'secondary' : 'outline'}
+                  accessibilityState={{ selected: categoryId === cat.id }}
+                  onPress={() => setCategoryId(cat.id)}
+                >
+                  {cat.name || 'Category'}
+                </Button>
+              ))}
+            </View>
             <Typography variant="label">Frequency</Typography>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
               {frequencies.map((option) => (
@@ -432,8 +645,26 @@ export function RecurringIndexView({
                 </Button>
               ))}
             </View>
+            <Typography variant="label">First due date (YYYY-MM-DD)</Typography>
+            <Input
+              accessibilityLabel="First due date"
+              placeholder="YYYY-MM-DD"
+              value={firstDueDate}
+              maxLength={10}
+              onChangeText={setFirstDueDate}
+            />
+            <Typography variant="label">Note (optional)</Typography>
+            <Input
+              accessibilityLabel="Recurring note"
+              placeholder="Optional note"
+              value={note}
+              maxLength={500}
+              onChangeText={setNote}
+            />
             <Button
-              disabled={pending || !name.trim() || !amount.trim() || !selectedAccount}
+              disabled={
+                pending || !name.trim() || !amount.trim() || !selectedAccount || !parsedFirstDue
+              }
               onPress={submit}
             >
               {pending ? 'Saving…' : 'Create reminder'}
@@ -554,6 +785,8 @@ export function RecurringIndexView({
                         style={{ color: tokens.foregroundMuted }}
                       >
                         {income ? 'Recurring income' : 'Recurring expense'} ·{' '}
+                        {resolveCategoryName(categories, rule.template?.categoryId) ?? 'Unassigned'}{' '}
+                        ·{' '}
                         {accounts.find(
                           (account) =>
                             account.id === rule.template?.accountId ||
@@ -655,7 +888,13 @@ export function RecurringIndexView({
 
 export function RecurringDetailView({
   rule,
+  accounts,
+  categories,
+  transactions,
   accountName,
+  accountCurrency,
+  categoryName,
+  note: propNote,
   loading = false,
   error,
   actionError,
@@ -663,10 +902,29 @@ export function RecurringDetailView({
   onRetry,
   onBack,
   onToggle,
+  onUpdate,
+  onRecord,
+  onOpenTransaction,
 }: RecurringDetailViewProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const now = Date.now();
+  const [editing, setEditing] = React.useState(false);
+  const [recording, setRecording] = React.useState(false);
+  const [editName, setEditName] = React.useState('');
+  const [editType, setEditType] = React.useState<'expense' | 'income'>('expense');
+  const [editAmount, setEditAmount] = React.useState('');
+  const [editAccountId, setEditAccountId] = React.useState('');
+  const [editCategoryId, setEditCategoryId] = React.useState('');
+  const [editFrequency, setEditFrequency] =
+    React.useState<RecurringUpdateValues['frequency']>('monthly');
+  const [editInterval, setEditInterval] = React.useState('1');
+  const [editNextDue, setEditNextDue] = React.useState('');
+  const [editNote, setEditNote] = React.useState('');
+
+  const [recordAmount, setRecordAmount] = React.useState('');
+  const [recordDate, setRecordDate] = React.useState(() => toDateInputValue(Date.now()));
+  const [recordNote, setRecordNote] = React.useState('');
   const pagePadding = {
     paddingHorizontal: 20,
     paddingTop: insets.top + 12,
@@ -733,11 +991,94 @@ export function RecurringDetailView({
       </View>
     );
   const amount = amountText(rule) ?? '—';
-  const dates = rule.enabled ? upcoming(rule, now, 5) : [];
+  const dates = rule.enabled ? upcoming(rule, now, 3) : [];
   const frequency = rule.frequency || 'Not set';
   const normalized = frequency.charAt(0).toUpperCase() + frequency.slice(1);
   const next = dates[0] ?? rule.nextOccurrence;
   const income = rule.template?.type === 'income';
+  const resolvedCategory =
+    categoryName || resolveCategoryName(categories, rule.template?.categoryId);
+  const activeAccounts = (accounts ?? []).filter((a) => a.archivedAt === undefined);
+  const editAccount = activeAccounts.find(
+    (a) => a.id === editAccountId || a.cloudId === editAccountId,
+  );
+  const editCategories = (categories ?? []).filter(
+    (c) => c.archivedAt === undefined && (!c.kind || c.kind === editType),
+  );
+  const parsedEditDue = parseDateInputToTimestamp(editNextDue, false);
+  const parsedEditInterval = Number(editInterval);
+  const editValid =
+    !!editName.trim() &&
+    !!editAmount.trim() &&
+    !!editAccount &&
+    Number.isInteger(parsedEditInterval) &&
+    parsedEditInterval >= 1 &&
+    parsedEditDue !== null;
+  const parsedRecordDate = parseDateInputToTimestamp(recordDate, false);
+  const recordValid = !!recordAmount.trim() && parsedRecordDate !== null;
+  const linkedTransactions = transactions ?? [];
+
+  function openEdit() {
+    if (!rule) return;
+    setRecording(false);
+    setEditName(rule.name ?? '');
+    setEditType(rule.template?.type === 'income' ? 'income' : 'expense');
+    setEditAmount(minorToInputString(rule.template?.amountMinor, rule.template?.currency ?? 'INR'));
+    const matchedAccount = activeAccounts.find(
+      (a) => a.id === rule.template?.accountId || a.cloudId === rule.template?.accountId,
+    );
+    setEditAccountId(matchedAccount?.id ?? rule.template?.accountId ?? '');
+    const matchedCategory = (categories ?? []).find(
+      (c) => c.id === rule.template?.categoryId || c.cloudId === rule.template?.categoryId,
+    );
+    setEditCategoryId(matchedCategory?.id ?? '');
+    setEditFrequency(
+      (frequencies.includes(rule.frequency as RecurringUpdateValues['frequency'])
+        ? rule.frequency
+        : 'monthly') as RecurringUpdateValues['frequency'],
+    );
+    setEditInterval(String(Math.max(1, Number(rule.interval ?? 1))));
+    setEditNextDue(toDateInputValue(rule.nextOccurrence ?? Date.now() + 86_400_000));
+    setEditNote(rule.template?.note ?? propNote ?? '');
+    setEditing(true);
+  }
+
+  function openRecord() {
+    if (!rule) return;
+    setEditing(false);
+    setRecordAmount(
+      minorToInputString(rule.template?.amountMinor, rule.template?.currency ?? 'INR'),
+    );
+    setRecordDate(toDateInputValue(Date.now()));
+    setRecordNote(rule.template?.note ?? propNote ?? '');
+    setRecording(true);
+  }
+
+  async function submitEdit() {
+    if (!onUpdate || !editValid || !editAccount || parsedEditDue === null) return;
+    const saved = await onUpdate({
+      name: editName.trim(),
+      type: editType,
+      amount: editAmount.trim(),
+      accountId: editAccount.id,
+      categoryId: editCategoryId || null,
+      frequency: editFrequency,
+      interval: parsedEditInterval,
+      nextOccurrence: parsedEditDue,
+      note: editNote.trim() || null,
+    });
+    if (saved) setEditing(false);
+  }
+
+  async function submitRecord() {
+    if (!onRecord || !recordValid || parsedRecordDate === null) return;
+    const saved = await onRecord({
+      amount: recordAmount.trim(),
+      occurredAt: parsedRecordDate,
+      note: recordNote.trim() || undefined,
+    });
+    if (saved) setRecording(false);
+  }
   const annualMinor = (() => {
     const value = rule.template?.amountMinor;
     if (value === undefined) return null;
@@ -826,17 +1167,191 @@ export function RecurringDetailView({
             </Typography>
             <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
               {normalized} schedule · {income ? 'Recurring income' : 'Recurring expense'}
+              {resolvedCategory ? ` · ${resolvedCategory}` : ''}
             </Typography>
           </View>
         </View>
-        <Button variant="outline" disabled={pending} onPress={() => onToggle(rule)}>
-          {rule.enabled ? 'Pause reminder' : 'Resume reminder'}
-        </Button>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {onRecord && (
+            <Button disabled={pending} onPress={openRecord}>
+              {income ? 'Record income' : 'Record payment'}
+            </Button>
+          )}
+          {onUpdate && (
+            <Button variant="outline" disabled={pending} onPress={openEdit}>
+              Edit reminder
+            </Button>
+          )}
+          <Button variant="outline" disabled={pending} onPress={() => onToggle(rule)}>
+            {rule.enabled ? 'Pause reminder' : 'Resume reminder'}
+          </Button>
+        </View>
       </View>
       {!!actionError && (
         <Typography variant="small" style={{ color: tokens.destructive }} accessibilityRole="alert">
           {actionError}
         </Typography>
+      )}
+      {recording && onRecord && (
+        <Card style={{ padding: 18, gap: 12 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Typography variant="heading">{income ? 'Record income' : 'Record payment'}</Typography>
+            <Button variant="ghost" size="sm" onPress={() => setRecording(false)}>
+              Cancel
+            </Button>
+          </View>
+          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            Creates a linked transaction and advances the next due date by one interval.
+          </Typography>
+          <Typography variant="label">Amount</Typography>
+          <CurrencyInput
+            currency={rule.template?.currency ?? accountCurrency ?? 'INR'}
+            value={recordAmount}
+            onChangeText={setRecordAmount}
+          />
+          <Typography variant="label">Date (YYYY-MM-DD)</Typography>
+          <Input
+            accessibilityLabel="Transaction date"
+            placeholder="YYYY-MM-DD"
+            value={recordDate}
+            maxLength={10}
+            onChangeText={setRecordDate}
+          />
+          <Typography variant="label">Note (optional)</Typography>
+          <Input
+            accessibilityLabel="Transaction note"
+            placeholder="Optional note"
+            value={recordNote}
+            maxLength={500}
+            onChangeText={setRecordNote}
+          />
+          <Button disabled={pending || !recordValid} onPress={submitRecord}>
+            {pending ? 'Recording…' : income ? 'Confirm income' : 'Confirm payment'}
+          </Button>
+        </Card>
+      )}
+      {editing && onUpdate && (
+        <Card style={{ padding: 18, gap: 12 }}>
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Typography variant="heading">Edit reminder</Typography>
+            <Button variant="ghost" size="sm" onPress={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </View>
+          <Typography variant="label">Name</Typography>
+          <Input
+            accessibilityLabel="Edit recurring name"
+            value={editName}
+            maxLength={80}
+            onChangeText={setEditName}
+          />
+          <Typography variant="label">Type</Typography>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            {recurringTypes.map((option) => (
+              <Button
+                key={option}
+                size="sm"
+                variant={editType === option ? 'secondary' : 'outline'}
+                accessibilityState={{ selected: editType === option }}
+                onPress={() => {
+                  setEditType(option);
+                  if (editCategoryId) {
+                    const valid = (categories ?? []).some(
+                      (c) =>
+                        (c.id === editCategoryId || c.cloudId === editCategoryId) &&
+                        c.archivedAt === undefined &&
+                        (!c.kind || c.kind === option),
+                    );
+                    if (!valid) setEditCategoryId('');
+                  }
+                }}
+              >
+                {option === 'income' ? 'Income' : 'Expense'}
+              </Button>
+            ))}
+          </View>
+          <Typography variant="label">Amount</Typography>
+          <CurrencyInput
+            currency={editAccount?.currency ?? rule.template?.currency ?? 'INR'}
+            value={editAmount}
+            onChangeText={setEditAmount}
+          />
+          <Typography variant="label">Account</Typography>
+          {activeAccounts.map((acc) => (
+            <Button
+              key={acc.id}
+              size="sm"
+              variant={editAccount?.id === acc.id ? 'secondary' : 'outline'}
+              onPress={() => setEditAccountId(acc.id)}
+              style={{ justifyContent: 'flex-start' }}
+            >
+              {acc.name || 'Account'} · {acc.currency || 'INR'}
+            </Button>
+          ))}
+          <Typography variant="label">Category</Typography>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            <Button
+              size="sm"
+              variant={editCategoryId === '' ? 'secondary' : 'outline'}
+              onPress={() => setEditCategoryId('')}
+            >
+              Unassigned
+            </Button>
+            {editCategories.map((cat) => (
+              <Button
+                key={cat.id}
+                size="sm"
+                variant={editCategoryId === cat.id ? 'secondary' : 'outline'}
+                onPress={() => setEditCategoryId(cat.id)}
+              >
+                {cat.name || 'Category'}
+              </Button>
+            ))}
+          </View>
+          <Typography variant="label">Frequency</Typography>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            {frequencies.map((option) => (
+              <Button
+                key={option}
+                size="sm"
+                variant={editFrequency === option ? 'secondary' : 'outline'}
+                onPress={() => setEditFrequency(option)}
+              >
+                {option[0]!.toUpperCase() + option.slice(1)}
+              </Button>
+            ))}
+          </View>
+          <Typography variant="label">Interval</Typography>
+          <Input
+            accessibilityLabel="Edit recurring interval"
+            keyboardType="number-pad"
+            value={editInterval}
+            onChangeText={setEditInterval}
+          />
+          <Typography variant="label">Next due date (YYYY-MM-DD)</Typography>
+          <Input
+            accessibilityLabel="Edit next due date"
+            placeholder="YYYY-MM-DD"
+            value={editNextDue}
+            maxLength={10}
+            onChangeText={setEditNextDue}
+          />
+          <Typography variant="label">Note (optional)</Typography>
+          <Input
+            accessibilityLabel="Edit recurring note"
+            placeholder="Optional note"
+            value={editNote}
+            maxLength={500}
+            onChangeText={setEditNote}
+          />
+          <Button disabled={pending || !editValid} onPress={submitEdit}>
+            {pending ? 'Saving…' : 'Save changes'}
+          </Button>
+        </Card>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
         {metrics.map(({ label, value, note, icon: Icon }) => (
@@ -886,15 +1401,16 @@ export function RecurringDetailView({
       <View style={panelStyle}>
         {heading('Recurring details', 'Information about this recurring transaction.')}
         {[
-          ['Name', rule.name || 'Recurring reminder'],
-          ['Category', 'Unassigned'],
+          ['Type', income ? 'Recurring income' : 'Recurring expense'],
+          ['Category', resolvedCategory || 'Unassigned'],
           ['Amount', amount],
-          ['Frequency', normalized],
-          ['Interval', `Every ${Math.max(1, Number(rule.interval ?? 1))} ${frequency}`],
-          ['Next reminder', rule.enabled ? (next ? dateText(next) : 'Not set') : 'Paused'],
-          ['Created on', rule.createdAt ? dateText(rule.createdAt) : 'Not available'],
           ['Account', accountName || 'Account unavailable'],
+          ['Frequency', formatFrequencyInterval(rule.frequency, rule.interval)],
+          ['Next due', rule.enabled ? (next ? dateText(next) : 'Not set') : 'Paused'],
           ['Behavior', rule.autoCreate ? 'Automatic transaction' : 'Reminder only'],
+          ...(rule.template?.note || propNote
+            ? ([['Note', rule.template?.note || propNote || '']] as [string, string][])
+            : []),
         ].map(([key, value]) => (
           <View
             key={key}
@@ -963,11 +1479,65 @@ export function RecurringDetailView({
         )}
       </View>
       <View style={panelStyle}>
-        {heading('Transaction history', 'Recorded transactions associated with this reminder.')}
-        <Typography variant="small" style={{ color: tokens.foregroundMuted, paddingVertical: 14 }}>
-          This reminder does not have linked transaction history. Past reminder dates are not
-          recorded payments.
-        </Typography>
+        {heading('Transaction history', 'Recorded transactions linked to this reminder.')}
+        {linkedTransactions.length ? (
+          linkedTransactions.map((tx) => {
+            const txIncome = tx.type === 'income';
+            const statusLabel = tx.status
+              ? tx.status.charAt(0).toUpperCase() + tx.status.slice(1)
+              : 'Posted';
+            return (
+              <Pressable
+                key={tx.id}
+                disabled={!onOpenTransaction}
+                onPress={onOpenTransaction ? () => onOpenTransaction(tx.id) : undefined}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  paddingVertical: 11,
+                  borderTopWidth: 1,
+                  borderColor: tokens.borderSubtle,
+                  opacity: pressed && onOpenTransaction ? 0.72 : 1,
+                })}
+              >
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Typography variant="small">
+                    {tx.occurredAt ? dateText(tx.occurredAt) : '—'}
+                  </Typography>
+                  <Typography
+                    variant="caption"
+                    numberOfLines={1}
+                    style={{ color: tokens.foregroundMuted }}
+                  >
+                    {tx.categoryName || resolvedCategory || 'Unassigned'} ·{' '}
+                    {tx.accountName || accountName || 'Account unavailable'} · {statusLabel}
+                  </Typography>
+                </View>
+                <Typography
+                  style={{
+                    color: txIncome ? tokens.income : tokens.expense,
+                    fontFamily: 'SpaceGrotesk_600SemiBold',
+                    fontSize: 15,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {txIncome ? '+' : '−'}
+                  {txAmountText(tx)}
+                </Typography>
+              </Pressable>
+            );
+          })
+        ) : (
+          <Typography
+            variant="small"
+            style={{ color: tokens.foregroundMuted, paddingVertical: 14 }}
+          >
+            No recorded transactions linked to this reminder yet. Use{' '}
+            {income ? 'Record income' : 'Record payment'} when you want to log a cycle.
+          </Typography>
+        )}
       </View>
     </ScrollView>
   );

@@ -245,6 +245,25 @@ export function createOutboxMutationDispatcher<
         return adapter.mutate(api.recurring.mutations.create, {
           ...payload,
           accountId: await mapId('account', payload.accountId),
+          ...(typeof payload.categoryId === 'string' && payload.categoryId
+            ? { categoryId: await mapId('category', payload.categoryId) }
+            : {}),
+        });
+      case 'recurring.update':
+        return adapter.mutate(api.recurring.mutations.update, {
+          ...payload,
+          ruleId: await mapId('recurringRule', payload.ruleId),
+          ...(typeof payload.accountId === 'string' && payload.accountId
+            ? { accountId: await mapId('account', payload.accountId) }
+            : {}),
+          ...(typeof payload.categoryId === 'string' && payload.categoryId
+            ? { categoryId: await mapId('category', payload.categoryId) }
+            : {}),
+        });
+      case 'recurring.recordOccurrence':
+        return adapter.mutate(api.recurring.mutations.recordOccurrence, {
+          ...payload,
+          ruleId: await mapId('recurringRule', payload.ruleId),
         });
       case 'recurring.setEnabled':
         return adapter.mutate(api.recurring.mutations.setEnabled, {

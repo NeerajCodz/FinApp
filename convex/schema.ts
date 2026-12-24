@@ -228,6 +228,7 @@ export default defineSchema({
     accountAmountMinor: v.optional(v.int64()),
     currency,
     categoryId: optionalText,
+    recurringRuleId: v.optional(v.id('recurringRules')),
     title: v.string(),
     merchant: optionalText,
     note: optionalText,
@@ -253,6 +254,7 @@ export default defineSchema({
     .index('by_owner_group_deletedAt', ['ownerId', 'groupId', 'deletedAt'])
     .index('by_deletedAt', ['deletedAt'])
     .index('by_owner_category_occurredAt', ['ownerId', 'categoryId', 'occurredAt'])
+    .index('by_owner_recurringRule_occurredAt', ['ownerId', 'recurringRuleId', 'occurredAt'])
     .index('by_owner_trashedWith', ['ownerId', 'trashedWith'])
     .index('by_account', ['accountId'])
     .index('by_transferAccountId', ['transferAccountId'])

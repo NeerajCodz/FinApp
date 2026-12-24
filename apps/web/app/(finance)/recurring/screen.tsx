@@ -7,7 +7,6 @@ import {
   type RecurringCreateValues,
   type RecurringRuleView,
 } from '@finapp/ui/finance';
-import { nextOccurrence } from '@convex/recurring/domain';
 import { parseMinor } from '@convex/shared/money';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -21,6 +20,13 @@ type Account = LocalRecord & {
   archivedAt?: number;
   cloudId?: string;
 };
+type Category = LocalRecord & {
+  name?: string;
+  icon?: string;
+  kind?: 'expense' | 'income';
+  archivedAt?: number;
+  cloudId?: string;
+};
 type Rule = LocalRecord &
   RecurringRuleView & {
     frequency?: 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -29,17 +35,20 @@ type Rule = LocalRecord &
       amountMinor?: bigint | number | string;
       currency?: string;
       accountId?: string;
+      categoryId?: string;
+      note?: string;
     };
   };
 function recordId(record: LocalRecord) {
   return String(record.id ?? record._id ?? '');
 }
 
-export default function RecurringPage() {
+export default function RecurringScreen() {
   const { userId, isConnected } = useBrowserSync();
   const router = useRouter();
   const rulesState = useLocalRecords<Rule>('recurringRule');
   const accountsState = useLocalRecords<Account>('account');
+  const categoriesState = useLocalRecords<Category>('category');
   const sentReminders = React.useRef(new Set<string>());
   const [notificationsAllowed, setNotificationsAllowed] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
@@ -48,6 +57,7 @@ export default function RecurringPage() {
   // Rules in Trash are hidden here (restore them from Trash).
   const rules = rulesState.records.filter((rule) => rule.archivedAt === undefined);
   const accounts = accountsState.records;
+  const categories = categoriesState.records.filter((cat) => cat.archivedAt === undefined);
   const dueRules = React.useMemo(
     () =>
       rules.filter(
@@ -119,35 +129,63 @@ export default function RecurringPage() {
       const amountMinor = parseMinor(values.amount, currency);
       if (amountMinor <= 0n) throw new Error('Enter an amount greater than zero.');
       const createdAt = Date.now();
-      const nextAt = nextOccurrence(createdAt, values.frequency, 1);
+      const dueAt = Number(values.nextOccurrence);
+      if (!Number.isFinite(dueAt) || dueAt <= createdAt) {
+        throw new Error('Choose a future first due date.');
+      }
       const accountId = recordId(account);
+      const selectedCategory = values.categoryId
+        ? categories.find((item) => recordId(item) === values.categoryId)
+        : undefined;
+      if (values.categoryId && !selectedCategory) {
+        throw new Error('Choose an active category.');
+      }
+      const categoryId = selectedCategory ? recordId(selectedCategory) : undefined;
+      const trimmedName = values.name.trim();
+      const trimmedNote = values.note?.trim() || undefined;
       const record: LocalRecord = {
         ownerId: userId,
-        name: values.name.trim(),
-        template: { type: 'expense', title: values.name.trim(), amountMinor, accountId, currency },
+        name: trimmedName,
+        template: {
+          type: values.type,
+          title: trimmedName,
+          amountMinor,
+          accountId,
+          currency,
+          ...(categoryId ? { categoryId } : {}),
+          ...(trimmedNote ? { note: trimmedNote } : {}),
+        },
         frequency: values.frequency,
         interval: 1,
-        nextOccurrence: nextAt,
+        nextOccurrence: dueAt,
         autoCreate: false,
         reminderSettings: { enabled: true },
         enabled: true,
         createdAt,
         updatedAt: createdAt,
       };
+      const dependencies: string[] = [];
+      if (!(account.cloudId || account._id)) dependencies.push(`account:${accountId}`);
+      if (selectedCategory && !(selectedCategory.cloudId || selectedCategory._id)) {
+        dependencies.push(`category:${categoryId}`);
+      }
       await commitLocalWrite(
         userId,
         'recurringRule',
         'recurring.create',
         record,
         {
-          name: values.name.trim(),
+          name: trimmedName,
+          type: values.type,
           amountMinor,
           currency,
           accountId,
+          ...(categoryId ? { categoryId } : {}),
+          ...(trimmedNote ? { note: trimmedNote } : {}),
           frequency: values.frequency,
-          nextOccurrence: nextAt,
+          nextOccurrence: dueAt,
         },
-        { dependencies: account.cloudId || account._id ? [] : [`account:${accountId}`] },
+        { dependencies },
       );
       return true;
     } catch (cause) {
@@ -199,13 +237,14 @@ export default function RecurringPage() {
         </section>
       </div>
     );
-  const loadError = rulesState.error || accountsState.error;
+  const loadError = rulesState.error || accountsState.error || categoriesState.error;
   return (
     <div className="finance-page finance-page--medium">
       <RecurringIndexView
         rules={rules.map((rule) => ({ ...rule, id: recordId(rule) }))}
         accounts={accounts.map((account) => ({ ...account, id: recordId(account) }))}
-        loading={rulesState.loading || accountsState.loading}
+        categories={categories.map((category) => ({ ...category, id: recordId(category) }))}
+        loading={rulesState.loading || accountsState.loading || categoriesState.loading}
         error={loadError ? 'Unable to load schedules.' : undefined}
         onRetry={() => window.location.reload()}
         connected={isConnected}

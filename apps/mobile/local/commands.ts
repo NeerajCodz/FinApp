@@ -39,7 +39,8 @@ export async function commitLocalWrite(
   const isCreate =
     operation.endsWith('.create') ||
     operation === 'group.addExpense' ||
-    operation === 'goal.contribute';
+    operation === 'goal.contribute' ||
+    operation === 'recurring.recordOccurrence';
   const initialId = options.recordId ?? record.id ?? record._id;
   const createNewId = isCreate;
   let initialCreateId =
