@@ -5,6 +5,7 @@ import { getAnalyticsDayRange } from '../analytics/domain';
 import { getOptionalUser } from '../shared/auth';
 import { legacyReadAt, loadUserReadPointers, readPointerKey, type ChatScope } from '../shared/chat';
 import { avatarUrlForUser } from '../avatars/helpers';
+import { privacyFor } from '../security';
 
 const safeProfile = (user: Doc<'users'>) => ({
   id: user._id,
@@ -157,34 +158,51 @@ export const suggestions = query({
       }
     }
 
-    const rankedIds = [...mutualsByCandidate.entries()]
-      .sort((left, right) => right[1] - left[1])
-      .slice(0, 36);
-    const candidates = await Promise.all(rankedIds.map(([id]) => ctx.db.get(id)));
-    const profiles = await Promise.all(
-      candidates.map(async (user, index) => {
-        if (
-          !user ||
-          user.deletedAt !== undefined ||
-          user.emailVerificationTime === undefined ||
-          !user.username
-        )
-          return null;
-        return {
-          ...safeProfile(user),
-          avatarUrl: await avatarUrlForUser(ctx, user),
-          mutualFriendCount: rankedIds[index]?.[1] ?? 0,
-        };
-      }),
-    );
-    return profiles
-      .filter((profile) => profile !== null)
+    const SUGGESTION_LIMIT = 12;
+    const SUGGESTION_BATCH_SIZE = 36;
+    const rankedIds = [...mutualsByCandidate.entries()].sort((left, right) => right[1] - left[1]);
+    const eligibleProfiles: Array<
+      ReturnType<typeof safeProfile> & {
+        avatarUrl: Awaited<ReturnType<typeof avatarUrlForUser>>;
+        mutualFriendCount: number;
+      }
+    > = [];
+    for (
+      let batchStart = 0;
+      batchStart < rankedIds.length && eligibleProfiles.length < SUGGESTION_LIMIT;
+      batchStart += SUGGESTION_BATCH_SIZE
+    ) {
+      const batch = rankedIds.slice(batchStart, batchStart + SUGGESTION_BATCH_SIZE);
+      const candidates = await Promise.all(batch.map(([id]) => ctx.db.get(id)));
+      const profiles = await Promise.all(
+        candidates.map(async (user, index) => {
+          if (
+            !user ||
+            user.deletedAt !== undefined ||
+            user.emailVerificationTime === undefined ||
+            !user.username
+          )
+            return null;
+          const privacy = await privacyFor(ctx, user._id);
+          if (!privacy.discoverable || privacy.friendRequests === 'nobody') return null;
+          return {
+            ...safeProfile(user),
+            avatarUrl: await avatarUrlForUser(ctx, user),
+            mutualFriendCount: batch[index]?.[1] ?? 0,
+          };
+        }),
+      );
+      for (const profile of profiles) {
+        if (profile !== null) eligibleProfiles.push(profile);
+      }
+    }
+    return eligibleProfiles
       .sort(
         (left, right) =>
           right.mutualFriendCount - left.mutualFriendCount ||
           left.displayName.localeCompare(right.displayName),
       )
-      .slice(0, 12);
+      .slice(0, SUGGESTION_LIMIT);
   },
 });
 

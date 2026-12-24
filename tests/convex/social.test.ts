@@ -79,6 +79,108 @@ describe('social discovery and relationship summaries', () => {
     expect(suggestions.map((row) => row.username)).not.toContain('deleted');
   });
 
+  it('excludes candidates who disable discovery or friend requests from suggestions', async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await t.run(async (ctx) => {
+      const alice = await createUser(ctx, 'alice');
+      const bob = await createUser(ctx, 'bob');
+      const hiddenBoth = await createUser(ctx, 'carol_hidden');
+      const hiddenDiscovery = await createUser(ctx, 'erin_undiscoverable');
+      const hiddenRequests = await createUser(ctx, 'frank_no_requests');
+      const visibleDefault = await createUser(ctx, 'dave_public');
+      const visibleExplicit = await createUser(ctx, 'grace_open');
+      await connect(ctx, alice, bob);
+      await connect(ctx, bob, hiddenBoth);
+      await connect(ctx, bob, hiddenDiscovery);
+      await connect(ctx, bob, hiddenRequests);
+      await connect(ctx, bob, visibleDefault);
+      await connect(ctx, bob, visibleExplicit);
+      return {
+        alice,
+        hiddenBoth,
+        hiddenDiscovery,
+        hiddenRequests,
+        visibleDefault,
+        visibleExplicit,
+      };
+    });
+
+    const alice = t.withIdentity({ subject: `${fixture.alice}|session` });
+    const hiddenBoth = t.withIdentity({ subject: `${fixture.hiddenBoth}|session` });
+    const hiddenDiscovery = t.withIdentity({ subject: `${fixture.hiddenDiscovery}|session` });
+    const hiddenRequests = t.withIdentity({ subject: `${fixture.hiddenRequests}|session` });
+    const visibleExplicit = t.withIdentity({ subject: `${fixture.visibleExplicit}|session` });
+
+    await hiddenBoth.mutation(api.security.updatePrivacy, {
+      discoverable: false,
+      friendRequests: 'nobody',
+    });
+    await hiddenDiscovery.mutation(api.security.updatePrivacy, {
+      discoverable: false,
+      friendRequests: 'everyone',
+    });
+    await hiddenRequests.mutation(api.security.updatePrivacy, {
+      discoverable: true,
+      friendRequests: 'nobody',
+    });
+    await visibleExplicit.mutation(api.security.updatePrivacy, {
+      discoverable: true,
+      friendRequests: 'everyone',
+    });
+
+    const suggestions = await alice.query(api.social.queries.suggestions, {});
+
+    expect(suggestions.map((row) => row.username)).toEqual(['dave_public', 'grace_open']);
+    expect(suggestions.find((row) => row.id === fixture.hiddenBoth)).toBeUndefined();
+    expect(suggestions.find((row) => row.id === fixture.hiddenDiscovery)).toBeUndefined();
+    expect(suggestions.find((row) => row.id === fixture.hiddenRequests)).toBeUndefined();
+  });
+
+  it('fills suggestions with discoverable candidates even when top ranked candidates are hidden', async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await t.run(async (ctx) => {
+      const now = Date.now();
+      const alice = await createUser(ctx, 'alice_fill');
+      const friendOne = await createUser(ctx, 'friend_one');
+      const friendTwo = await createUser(ctx, 'friend_two');
+      await connect(ctx, alice, friendOne);
+      await connect(ctx, alice, friendTwo);
+
+      for (let index = 0; index < 40; index++) {
+        const hiddenUser = await createUser(ctx, `hidden_${String(index).padStart(2, '0')}`);
+        await connect(ctx, friendOne, hiddenUser);
+        await connect(ctx, friendTwo, hiddenUser);
+        await ctx.db.insert('userSettings', {
+          userId: hiddenUser,
+          currency: 'INR',
+          timezone: 'Asia/Kolkata',
+          firstDayOfWeek: 1,
+          financialMonthStart: 1,
+          language: 'en',
+          appearance: 'system',
+          notificationPreferences: {},
+          appLockPreferences: { enabled: false, fallback: 'device-pin' },
+          updatedAt: now,
+          ...(index % 2 === 0 ? { discoverable: false } : { friendRequests: 'nobody' }),
+        });
+      }
+
+      for (let index = 0; index < 14; index++) {
+        const visibleUser = await createUser(ctx, `visible_${String(index).padStart(2, '0')}`);
+        await connect(ctx, friendOne, visibleUser);
+      }
+
+      return { alice };
+    });
+
+    const alice = t.withIdentity({ subject: `${fixture.alice}|session` });
+    const suggestions = await alice.query(api.social.queries.suggestions, {});
+
+    expect(suggestions).toHaveLength(12);
+    expect(suggestions.every((row) => row.username?.startsWith('visible_'))).toBe(true);
+    expect(suggestions.every((row) => row.mutualFriendCount === 1)).toBe(true);
+  });
+
   it('returns only mutual friends and groups shared by the viewer and profile', async () => {
     const t = convexTest(schema, modules);
     const fixture = await t.run(async (ctx) => {
