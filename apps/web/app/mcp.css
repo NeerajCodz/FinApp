@@ -7,6 +7,7 @@
   --mcp-panel: var(--finapp-surface-raised, #121212);
   --mcp-soft: var(--finapp-surface-subtle, #191919);
   --mcp-line: var(--finapp-border, #ffffff18);
+  --mcp-line-control: var(--finapp-border-control, #757575);
   --mcp-text: var(--finapp-foreground, #f4f4f0);
   --mcp-muted: var(--finapp-foreground-muted, #a3a39d);
   --mcp-dim: var(--finapp-foreground-subtle, #85857f);
@@ -354,7 +355,7 @@
   min-height: 64px;
   padding: 12px;
   background: var(--mcp-panel);
-  border: 1px solid var(--mcp-line);
+  border: 1px solid var(--mcp-line-control);
   border-radius: 13px;
   cursor: pointer;
   transition:
@@ -486,7 +487,7 @@
   gap: 8px;
   min-height: 42px;
   padding: 9px 15px;
-  border: 1px solid var(--mcp-line);
+  border: 1px solid var(--mcp-line-control);
   border-radius: 999px;
   color: var(--mcp-text);
   background: var(--mcp-soft);
@@ -602,7 +603,7 @@
   max-width: 470px;
   min-height: 48px;
   padding: 0 14px;
-  border: 1px solid var(--mcp-line);
+  border: 1px solid var(--mcp-line-control);
   border-radius: 11px;
   background: var(--mcp-panel);
   margin-bottom: 26px;
@@ -1377,7 +1378,7 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--mcp-line-control);
   border-radius: 999px;
   background: transparent;
   color: var(--finapp-foreground);
@@ -1442,7 +1443,7 @@
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--mcp-line-control);
   border-radius: 999px;
   background: transparent;
   color: var(--finapp-foreground-muted);
