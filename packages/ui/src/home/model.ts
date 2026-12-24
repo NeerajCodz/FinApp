@@ -548,6 +548,7 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
 
   const contributionByGoal = new Map<string, bigint>();
   for (const contribution of input.goalContributions) {
+    if (contribution.deletedAt !== undefined) continue;
     if ((contribution.currency ?? input.currency) !== input.currency) continue;
     const goalId = String(contribution.goalId ?? '');
     contributionByGoal.set(

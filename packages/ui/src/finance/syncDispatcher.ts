@@ -241,6 +241,19 @@ export function createOutboxMutationDispatcher<
           ...payload,
           goalId: await mapId('goal', payload.goalId),
         });
+      case 'goal.updateContribution':
+        return adapter.mutate(api.goals.mutations.updateContribution, {
+          ...payload,
+          contributionId: await mapId('goalContribution', payload.contributionId),
+          ...(typeof payload.accountId === 'string'
+            ? { accountId: await mapId('account', payload.accountId) }
+            : {}),
+        });
+      case 'goal.removeContribution':
+        return adapter.mutate(api.goals.mutations.removeContribution, {
+          ...payload,
+          contributionId: await mapId('goalContribution', payload.contributionId),
+        });
       case 'recurring.create':
         return adapter.mutate(api.recurring.mutations.create, {
           ...payload,

@@ -68,10 +68,13 @@ export type GoalAccountRecord = Record<string, unknown> & {
 export type GoalContributionRecord = Record<string, unknown> & {
   id?: string;
   _id?: string;
+  cloudId?: string;
   goalId?: string;
   amountMinor?: bigint | number | string;
   occurredAt?: number;
   accountId?: string;
+  deletedAt?: number;
+  updatedAt?: number;
 };
 
 export type GoalAccountOption = { id: string; name: string };
@@ -81,6 +84,12 @@ export type GoalHistoryEntry = {
   amount: bigint;
   accountId?: string;
 };
+
+export function formatGoalReminderLabel(frequency?: 'none' | 'weekly' | 'monthly'): string {
+  if (frequency === 'weekly') return 'Weekly reminder';
+  if (frequency === 'monthly') return 'Monthly reminder';
+  return 'No reminder';
+}
 
 export function safeMinor(value: unknown): bigint {
   try {
@@ -124,7 +133,12 @@ export function deriveGoalHistory(
 ): { history: GoalHistoryEntry[]; saved: bigint } {
   const aliases = goalAliases(goal);
   const history = contributions
-    .filter((entry) => typeof entry.goalId === 'string' && aliases.includes(entry.goalId))
+    .filter(
+      (entry) =>
+        entry.deletedAt === undefined &&
+        typeof entry.goalId === 'string' &&
+        aliases.includes(entry.goalId),
+    )
     .sort((left, right) => Number(right.occurredAt ?? 0) - Number(left.occurredAt ?? 0))
     .map((entry) => ({
       id: String(entry.id ?? entry._id ?? ''),
@@ -155,11 +169,30 @@ export function buildGoalEditorInitial(goal: GoalRecord): GoalFormValues {
   };
 }
 
+function findActiveGoalAccount(
+  accounts: readonly GoalAccountRecord[],
+  accountId: string | undefined,
+  currency: string,
+) {
+  if (!accountId) return undefined;
+  const selectedAccount = accounts.find(
+    (account) =>
+      [account.id, account._id, account.cloudId].includes(accountId) &&
+      account.archivedAt === undefined,
+  );
+  if (!selectedAccount) throw new Error('Choose an active account.');
+  if (selectedAccount.currency && selectedAccount.currency !== currency) {
+    throw new Error('The linked account must use the goal currency.');
+  }
+  return selectedAccount;
+}
+
 function validateGoalFields(
   values: GoalFormValues,
   currency: string,
   accounts: readonly GoalAccountRecord[],
   now: number,
+  existingTargetDate?: number,
 ) {
   const targetAmountMinor = parseMinor(values.target, currency);
   const monthlyContributionMinor = values.monthlyContribution
@@ -169,21 +202,24 @@ function validateGoalFields(
   if (monthlyContributionMinor !== null && monthlyContributionMinor < 0n) {
     throw new Error('Monthly contribution cannot be negative.');
   }
-  const targetDate = values.targetDate ? new Date(`${values.targetDate}T23:59:59`).getTime() : null;
-  if (targetDate !== null && (!Number.isFinite(targetDate) || targetDate <= now)) {
+  const existingDateInput =
+    existingTargetDate !== undefined ? new Date(existingTargetDate).toISOString().slice(0, 10) : '';
+  const isUnchangedTargetDate =
+    existingTargetDate !== undefined &&
+    Boolean(values.targetDate) &&
+    values.targetDate === existingDateInput;
+  const targetDate = isUnchangedTargetDate
+    ? existingTargetDate
+    : values.targetDate
+      ? new Date(`${values.targetDate}T23:59:59`).getTime()
+      : null;
+  if (
+    targetDate !== null &&
+    (!Number.isFinite(targetDate) || (!isUnchangedTargetDate && targetDate <= now))
+  ) {
     throw new Error('Choose a future target date.');
   }
-  const selectedAccount = values.accountId
-    ? accounts.find(
-        (account) =>
-          String(account.id ?? account._id ?? '') === values.accountId &&
-          account.archivedAt === undefined,
-      )
-    : undefined;
-  if (values.accountId && !selectedAccount) throw new Error('Choose an active account.');
-  if (selectedAccount?.currency && selectedAccount.currency !== currency) {
-    throw new Error('The linked account must use the goal currency.');
-  }
+  const selectedAccount = findActiveGoalAccount(accounts, values.accountId, currency);
   return { targetAmountMinor, monthlyContributionMinor, targetDate, selectedAccount };
 }
 
@@ -233,6 +269,8 @@ export function buildGoalInitialContributionWrite(input: {
   goalId: string;
   amountMinor: bigint;
   currency: string;
+  accountId?: string;
+  accountDependency?: string;
   occurredAt?: number;
 }) {
   const occurredAt = input.occurredAt ?? Date.now();
@@ -242,11 +280,128 @@ export function buildGoalInitialContributionWrite(input: {
       goalId: input.goalId,
       amountMinor: input.amountMinor,
       currency: input.currency,
+      ...(input.accountId ? { accountId: input.accountId } : {}),
       occurredAt,
       createdAt: occurredAt,
     },
-    payload: { goalId: input.goalId, amountMinor: input.amountMinor },
-    options: { dependencies: [`goal:${input.goalId}`] } as GoalWriteOptions,
+    payload: {
+      goalId: input.goalId,
+      amountMinor: input.amountMinor,
+      ...(input.accountId ? { accountId: input.accountId } : {}),
+    },
+    options: {
+      dependencies: [
+        `goal:${input.goalId}`,
+        ...(input.accountDependency ? [input.accountDependency] : []),
+      ],
+    } as GoalWriteOptions,
+  };
+}
+
+export function buildGoalContributionCreateWrite(input: {
+  userId: string;
+  goal: GoalRecord;
+  amount: string;
+  accountId?: string;
+  accounts: readonly GoalAccountRecord[];
+  now?: number;
+}) {
+  const now = input.now ?? Date.now();
+  const currency = input.goal.currency ?? 'INR';
+  const amountMinor = parseMinor(input.amount, currency);
+  if (amountMinor <= 0n) throw new Error('Enter a positive contribution amount.');
+  const selectedAccount = findActiveGoalAccount(input.accounts, input.accountId, currency);
+  const accountId = selectedAccount
+    ? String(selectedAccount.id ?? selectedAccount._id ?? '')
+    : undefined;
+  const goalId = String(input.goal.id ?? input.goal._id ?? input.goal.cloudId ?? '');
+  return {
+    record: {
+      ownerId: input.userId,
+      goalId,
+      amountMinor,
+      currency,
+      ...(accountId ? { accountId } : {}),
+      occurredAt: now,
+      createdAt: now,
+    },
+    payload: {
+      goalId,
+      amountMinor,
+      ...(accountId ? { accountId } : {}),
+    },
+    options: {
+      dependencies: [
+        ...(!input.goal._id && !input.goal.cloudId ? [`goal:${goalId}`] : []),
+        ...(selectedAccount && !selectedAccount._id && !selectedAccount.cloudId
+          ? [`account:${accountId}`]
+          : []),
+      ],
+    } as GoalWriteOptions,
+  };
+}
+
+export function buildGoalContributionUpdateWrite(input: {
+  goal: GoalRecord;
+  contribution: GoalContributionRecord;
+  amount: string;
+  accountId?: string;
+  accounts: readonly GoalAccountRecord[];
+  now?: number;
+}) {
+  const currency = input.goal.currency ?? 'INR';
+  const amountMinor = parseMinor(input.amount, currency);
+  if (amountMinor <= 0n) throw new Error('Enter a positive contribution amount.');
+  const selectedAccount = findActiveGoalAccount(input.accounts, input.accountId, currency);
+  const accountId = selectedAccount
+    ? String(selectedAccount.id ?? selectedAccount._id ?? '')
+    : null;
+  const contributionId = String(
+    input.contribution.id ?? input.contribution._id ?? input.contribution.cloudId ?? '',
+  );
+  const nextRecord: Record<string, unknown> = {
+    ...input.contribution,
+    amountMinor,
+    accountId: accountId ?? undefined,
+  };
+  return {
+    contributionId,
+    record: nextRecord,
+    payload: {
+      contributionId,
+      amountMinor,
+      accountId,
+    },
+    options: {
+      recordId: contributionId,
+      dependencies: [
+        ...(!input.contribution._id && !input.contribution.cloudId
+          ? [`goalContribution:${contributionId}`]
+          : []),
+        ...(selectedAccount && !selectedAccount._id && !selectedAccount.cloudId
+          ? [`account:${accountId}`]
+          : []),
+      ],
+      baseUpdatedAt: input.contribution.updatedAt,
+    } as GoalWriteOptions,
+  };
+}
+
+export function buildGoalContributionRemoveWrite(
+  contribution: GoalContributionRecord,
+  now = Date.now(),
+) {
+  const contributionId = String(contribution.id ?? contribution._id ?? contribution.cloudId ?? '');
+  return {
+    contributionId,
+    record: { ...contribution, deletedAt: now },
+    payload: { contributionId },
+    options: {
+      recordId: contributionId,
+      dependencies:
+        contribution._id || contribution.cloudId ? [] : [`goalContribution:${contributionId}`],
+      baseUpdatedAt: contribution.updatedAt,
+    } as GoalWriteOptions,
   };
 }
 
@@ -254,13 +409,14 @@ export function buildGoalUpdateWrite(input: {
   values: GoalFormValues;
   goal: GoalRecord;
   accounts: readonly GoalAccountRecord[];
+  savedMinor?: bigint;
   now?: number;
 }) {
   const now = input.now ?? Date.now();
   const { values, goal } = input;
   const currency = goal.currency ?? 'INR';
   const { targetAmountMinor, monthlyContributionMinor, targetDate, selectedAccount } =
-    validateGoalFields(values, currency, input.accounts, now);
+    validateGoalFields(values, currency, input.accounts, now, goal.targetDate);
   const goalId = String(goal.id ?? goal._id ?? goal.cloudId ?? '');
   const accountId = selectedAccount
     ? String(selectedAccount.id ?? selectedAccount._id ?? '')
@@ -269,12 +425,21 @@ export function buildGoalUpdateWrite(input: {
   const goalType = values.goalType || null;
   const priority = values.priority ?? 'low';
   const reminderFrequency = values.reminderFrequency ?? 'none';
+  const completedAt =
+    input.savedMinor !== undefined
+      ? input.savedMinor >= targetAmountMinor
+        ? typeof goal.completedAt === 'number'
+          ? goal.completedAt
+          : now
+        : undefined
+      : goal.completedAt;
   return {
     goalId,
     record: {
       ...goal,
       name: values.name.trim(),
       targetAmountMinor,
+      completedAt,
       targetDate: targetDate ?? undefined,
       icon: values.icon,
       color: values.color,
