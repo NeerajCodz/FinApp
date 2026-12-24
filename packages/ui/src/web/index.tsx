@@ -70,6 +70,16 @@ export {
 } from './useGridNavigation';
 export { useDialogFocus, type UseDialogFocusOptions } from './useDialogFocus';
 export {
+  createHoverFocusPopupController,
+  DEFAULT_HOVER_CLOSE_DELAY_MS,
+  useHoverFocusPopup,
+  type ClosePopupOptions,
+  type HoverFocusPopupController,
+  type HoverFocusPopupControllerConfig,
+  type UseHoverFocusPopupOptions,
+  type UseHoverFocusPopupResult,
+} from './useHoverFocusPopup';
+export {
   useModalFocusTrap,
   usePopoverDismiss,
   useResponsiveDrawer,

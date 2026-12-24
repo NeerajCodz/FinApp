@@ -8,22 +8,17 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { WIDGET_DOMAINS, listWidgets, renderWidget, widgetForTool, widgetHtml } from '../src/index';
-
-/** Gallery frames are static snapshots; this restores hover tooltips without the full runtime. */
-const tooltipScript = `(function () {
-  var tip = document.createElement('div'); tip.id = 'fa-tip'; tip.style.display = 'none'; document.body.appendChild(tip);
-  document.addEventListener('pointermove', function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
-    if (!t) { tip.style.display = 'none'; return; }
-    tip.textContent = t.getAttribute('data-tip'); tip.style.display = 'block';
-    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 6, e.clientX + 12) + 'px';
-    tip.style.top = (e.clientY - tip.offsetHeight - 10 < 4 ? e.clientY + 16 : e.clientY - tip.offsetHeight - 10) + 'px';
-  });
-})();`;
+import {
+  WIDGET_DOMAINS,
+  listWidgets,
+  renderWidget,
+  widgetForTool,
+  widgetHtml,
+  widgetTooltipScript,
+} from '../src/index';
 
 const snapshot = (id: string, data: unknown, theme: 'light' | 'dark') =>
-  widgetHtml(id, { theme, body: renderWidget(id, data), staticScript: tooltipScript });
+  widgetHtml(id, { theme, body: renderWidget(id, data), staticScript: widgetTooltipScript });
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = join(here, '..', 'preview');

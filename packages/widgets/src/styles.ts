@@ -190,7 +190,7 @@ h2 { font-size: 17px; } h3 { font-size: 13px; color: var(--muted); font-weight: 
 .skeleton { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--panel), var(--line), var(--panel)); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
-#fa-tip { position: fixed; z-index: 10; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1.45; padding: 6px 9px; border-radius: 8px; white-space: pre-line; max-width: 260px; font-variant-numeric: tabular-nums; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
+#fa-tip { position: fixed; z-index: 10; pointer-events: auto; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1.45; padding: 6px 9px; border-radius: 8px; white-space: pre-line; max-width: 260px; font-variant-numeric: tabular-nums; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
 .items { margin: 0 0 10px 44px; padding: 8px 10px; border-left: 2px solid var(--accent); display: grid; gap: 4px; font-size: 13px; }
 .items > div { display: flex; justify-content: space-between; gap: 8px; }
 details.tx > summary { list-style: none; cursor: pointer; }
