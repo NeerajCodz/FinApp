@@ -22,7 +22,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Avatar, MainLandmark, Sheet, SkipLink } from '@finapp/ui/web';
+import { Avatar, MainLandmark, Sheet, ShellSkeleton, SkipLink } from '@finapp/ui/web';
 import { resolveActiveFinanceNavHref } from './financeNavigation';
 import { FinaiLauncher } from './FinaiLauncher';
 import { UpdateBanner } from './UpdateBanner';
@@ -190,6 +190,20 @@ function QuickAddActions({ onClose, usageMode }: { onClose: () => void; usageMod
   );
 }
 
+export function shouldRedirectToSignIn({
+  identityReady,
+  userId,
+  authLoading,
+  isAuthenticated,
+}: {
+  identityReady: boolean;
+  userId: string | null;
+  authLoading: boolean;
+  isAuthenticated: boolean;
+}): boolean {
+  return identityReady && !userId && !authLoading && !isAuthenticated;
+}
+
 export function FinanceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -211,9 +225,10 @@ export function FinanceShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Only a signed-out session goes to sign-in. Right after signing in (e.g. after the two-factor
     // code) the profile may still be loading; wait for it instead of bouncing back.
-    if (identityReady && !userId && !authLoading && !isAuthenticated) router.replace('/sign-in');
+    if (shouldRedirectToSignIn({ identityReady, userId, authLoading, isAuthenticated }))
+      router.replace('/sign-in');
   }, [authLoading, identityReady, isAuthenticated, router, userId]);
-  if (!identityReady || !userId) return null;
+  const isStartingUp = !identityReady || !userId;
   const profile = profiles[0];
   const profileName = profile?.displayName?.trim() || profile?.username?.trim() || 'Your profile';
   const profileInitials =
@@ -338,14 +353,18 @@ export function FinanceShell({ children }: { children: ReactNode }) {
           />
         }
       >
-        <MainLandmark>{children}</MainLandmark>
+        <MainLandmark>{isStartingUp ? <ShellSkeleton /> : children}</MainLandmark>
       </FinanceWorkspace>
-      <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">
-        <QuickAddActions onClose={closeQuickAdd} usageMode={usageMode} />
-      </Sheet>
-      <FinaiLauncher />
-      <UpdateBanner />
-      <NotificationToasts />
+      {!isStartingUp ? (
+        <>
+          <Sheet visible={quickAddOpen} onClose={closeQuickAdd} title="Add">
+            <QuickAddActions onClose={closeQuickAdd} usageMode={usageMode} />
+          </Sheet>
+          <FinaiLauncher />
+          <UpdateBanner />
+          <NotificationToasts />
+        </>
+      ) : null}
     </QuickAddContext.Provider>
   );
 }

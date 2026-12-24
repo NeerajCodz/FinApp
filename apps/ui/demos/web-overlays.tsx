@@ -31,7 +31,10 @@ import {
   Empty,
   HoverCard,
   Input,
+  CardListSkeleton,
+  DashboardSkeleton,
   ListSkeleton,
+  ShellSkeleton,
   Menubar,
   Message,
   MessageScroller,
@@ -181,6 +184,27 @@ export const overlayDemos: Record<string, Demo> = {
         <Skeleton height={num(state, 'height', 18)} />
         <ListSkeleton rows={num(state, 'rows', 4)} avatar={bool(state, 'avatar', true)} />
       </div>
+    ),
+  },
+  'page-skeletons': {
+    code: `import { CardListSkeleton, DashboardSkeleton, ShellSkeleton } from '@finapp/ui/web';
+
+<DashboardSkeleton />
+<ShellSkeleton />
+<CardListSkeleton cards={2} rows={3} />`,
+    Preview: () => (
+      <div className="sc-demo-col">
+        <DashboardSkeleton showHeader={false} />
+        <ShellSkeleton />
+        <CardListSkeleton cards={2} rows={2} />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <CardListSkeleton
+        cards={num(state, 'cards', 3)}
+        rows={num(state, 'rows', 3)}
+        label={str(state, 'label') || 'Loading'}
+      />
     ),
   },
   spinner: {

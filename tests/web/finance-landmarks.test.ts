@@ -153,7 +153,9 @@ describe('finance landmark invariants', () => {
       'utf8',
     );
     expect(financeShell).toContain('<SkipLink href="#main" />');
-    expect(financeShell).toContain('<MainLandmark>{children}</MainLandmark>');
+    expect(financeShell).toContain(
+      '<MainLandmark>{isStartingUp ? <ShellSkeleton /> : children}</MainLandmark>',
+    );
 
     const landingPage = readFileSync(join(repoRoot, 'apps/web/app/page.tsx'), 'utf8');
     expect(landingPage).toContain('<SkipLink href="#main" />');

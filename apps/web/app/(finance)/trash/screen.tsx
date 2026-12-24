@@ -25,7 +25,7 @@ import {
   SettingsShell,
   resolveOnlineQueryState,
 } from '@finapp/ui/finance';
-import { useConfirm, useRovingFocus } from '@finapp/ui/web';
+import { ListSkeleton, useConfirm, useRovingFocus } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
@@ -263,9 +263,9 @@ export default function TrashPage() {
             compact
           />
         ) : trashState === 'loading' ? (
-          <p className={styles.empty} role="status">
-            Loading…
-          </p>
+          <div style={{ padding: '16px 18px' }}>
+            <ListSkeleton rows={4} label="Loading deleted items" />
+          </div>
         ) : visible.length ? (
           visible.map((item) => {
             const Icon = KIND_ICON[item.kind as Kind] ?? Trash2;

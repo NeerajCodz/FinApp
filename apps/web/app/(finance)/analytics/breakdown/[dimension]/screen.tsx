@@ -3,7 +3,7 @@
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
-import { Button, Empty, IconButton, Text, Typography } from '@finapp/ui/web';
+import { Button, CardListSkeleton, Empty, IconButton, Text, Typography } from '@finapp/ui/web';
 import {
   CategoryIcon,
   FinanceEmptyState,
@@ -335,7 +335,7 @@ export default function AnalyticsBreakdownPage() {
           )}
           {rangeLoading && <Typography variant="caption">Refreshing transactions…</Typography>}
           {loading ? (
-            <Typography variant="heading">Loading breakdown…</Typography>
+            <CardListSkeleton cards={1} rows={5} label="Loading breakdown" />
           ) : result?.item ? (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -421,7 +421,7 @@ export default function AnalyticsBreakdownPage() {
               }
             />
           ) : (
-            <Typography variant="heading">Loading breakdown…</Typography>
+            <CardListSkeleton cards={1} rows={5} label="Loading breakdown" />
           )}
         </>
       )}

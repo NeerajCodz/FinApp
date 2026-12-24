@@ -1137,6 +1137,50 @@ export async function applyCloudChanges(
   notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
 }
 
+export async function recordTransactionRangeCoverage(
+  userId: string,
+  startAt: number,
+  endAt: number,
+): Promise<void> {
+  requireUser(userId);
+  assertDateRange(startAt, endAt);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('rangeCoverage', 'readwrite');
+  const done = transactionComplete(transaction);
+  const scope = 'transactions';
+  transaction.objectStore('rangeCoverage').put({
+    key: `${userId}\u0000${scope}\u0000${startAt}\u0000${endAt}`,
+    userId,
+    scope,
+    startAt,
+    endAt,
+    completedAt: Date.now(),
+  } satisfies RangeCoverageRow);
+  await done;
+  notify(userId, ['rangeCoverage']);
+}
+
+export async function isTransactionRangeCovered(
+  userId: string,
+  startAt: number,
+  endAt: number,
+): Promise<boolean> {
+  requireUser(userId);
+  assertDateRange(startAt, endAt);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('rangeCoverage', 'readonly');
+  const done = transactionComplete(transaction);
+  const scope = 'transactions';
+  const rows = (await requestResultFor(
+    transaction
+      .objectStore('rangeCoverage')
+      .index('by-user-scope')
+      .getAll(IDBKeyRange.only([userId, scope])),
+  )) as RangeCoverageRow[];
+  await done;
+  return rows.some((row) => row.startAt <= startAt && row.endAt >= endAt);
+}
+
 export async function recordGroupRangeCoverage(
   userId: string,
   groupId: string,
