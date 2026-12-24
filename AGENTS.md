@@ -30,7 +30,7 @@ bunx lefthook run pre-commit
 
 ## Local CI Validation
 
-Every pull request, push to `main`, production Convex deployment (`.github/workflows/convex-deploy.yml`), and GitHub release (`.github/workflows/release.yml`) runs the reusable `.github/workflows/ci.yml` workflow (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). Reproduce all CI checks locally before opening or merging a pull request.
+Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, and `build` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
 
 ### 1. Core validation suite
 
@@ -103,7 +103,7 @@ bun run workflows:check-timeouts
 
 ### Backend pre-deploy checks
 
-Before pushing or merging Convex backend changes, also run:
+Before pushing or merging Convex backend changes, also run these backend pre-deploy checks locally (all four run in `.github/workflows/ci.yml` as well as in the independent `verify` job that gates production deployment in `.github/workflows/convex-deploy.yml`):
 
 ```sh
 bun run version:check
