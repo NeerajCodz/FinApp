@@ -10,6 +10,7 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  TriangleAlert,
   UserPlus,
 } from 'lucide-react';
 import { useMutation, useQuery } from 'convex/react';
@@ -38,6 +39,9 @@ type PrivacyPatch = {
   friendRequests?: 'everyone' | 'nobody';
 };
 
+type ExportStatus =
+  { kind: 'idle' } | { kind: 'downloaded'; filename: string } | { kind: 'error'; message: string };
+
 /** Who can see and reach you, what Finapp keeps, and your data. */
 export default function PrivacySettingsPage() {
   const router = useRouter();
@@ -50,6 +54,7 @@ export default function PrivacySettingsPage() {
   const [local, setLocal] = React.useState<typeof stored>(undefined);
   const [message, setMessage] = React.useState('');
   const [exporting, setExporting] = React.useState(false);
+  const [exportStatus, setExportStatus] = React.useState<ExportStatus>({ kind: 'idle' });
   React.useEffect(() => {
     if (stored) setLocal(stored);
   }, [stored]);
@@ -60,7 +65,21 @@ export default function PrivacySettingsPage() {
   const categories = useLocalRecords<LocalRecord>('category');
   const groups = useLocalRecords<LocalRecord>('group');
   const settlements = useLocalRecords<LocalRecord>('settlement');
-  const all = [accounts, transactions, categories, groups, settlements];
+  const budgets = useLocalRecords<LocalRecord>('budget');
+  const goals = useLocalRecords<LocalRecord>('goal');
+  const goalContributions = useLocalRecords<LocalRecord>('goalContribution');
+  const recurringRules = useLocalRecords<LocalRecord>('recurringRule');
+  const all = [
+    accounts,
+    transactions,
+    categories,
+    groups,
+    settlements,
+    budgets,
+    goals,
+    goalContributions,
+    recurringRules,
+  ];
   const loading = all.some((entry) => entry.loading);
   const dataError = all.find((entry) => entry.error)?.error;
 
@@ -90,22 +109,42 @@ export default function PrivacySettingsPage() {
   const exportData = () => {
     if (loading || dataError || exporting) return;
     setExporting(true);
+    setExportStatus({ kind: 'idle' });
     setMessage('');
     try {
-      downloadFinanceBackup({
+      const filename = downloadFinanceBackup({
         accounts: accounts.records,
         transactions: transactions.records,
         categories: categories.records,
         groups: groups.records,
         settlements: settlements.records,
+        budgets: budgets.records,
+        goals: goals.records,
+        goal_contributions: goalContributions.records,
+        recurring_rules: recurringRules.records,
       });
-      setMessage('Your export is downloading.');
+      setExportStatus({ kind: 'downloaded', filename });
     } catch (cause) {
-      setMessage(describeSyncError(cause, 'Couldn’t prepare the export.'));
+      setExportStatus({
+        kind: 'error',
+        message: describeSyncError(cause, 'Couldn’t prepare the export.'),
+      });
     } finally {
       setExporting(false);
     }
   };
+
+  const summaryItems = [
+    { count: accounts.records.length, label: 'accounts', fullWidth: false },
+    { count: transactions.records.length, label: 'transactions', fullWidth: false },
+    { count: categories.records.length, label: 'categories', fullWidth: false },
+    { count: groups.records.length, label: 'groups', fullWidth: false },
+    { count: settlements.records.length, label: 'settlements', fullWidth: false },
+    { count: budgets.records.length, label: 'budgets', fullWidth: false },
+    { count: goals.records.length, label: 'goals', fullWidth: false },
+    { count: goalContributions.records.length, label: 'contributions', fullWidth: false },
+    { count: recurringRules.records.length, label: 'recurring rules', fullWidth: true },
+  ];
 
   const disabled = !live || !settings;
   return (
@@ -168,28 +207,126 @@ export default function PrivacySettingsPage() {
       </SettingsGroup>
 
       <SettingsGroup title="Your data">
-        <SettingsItem
-          icon={<Download size={19} />}
-          tone="primary"
-          title="Export your data"
-          description={
-            loading
-              ? 'Counting your records…'
-              : dataError
-                ? 'Your saved data couldn’t be read. Reload and try again.'
-                : `CSV files: ${accounts.records.length} accounts, ${transactions.records.length} transactions, ${categories.records.length} categories, ${groups.records.length} groups, ${settlements.records.length} settlements`
-          }
-          trailing={
+        <div style={{ display: 'grid', gap: 14, padding: '14px 12px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+            <span
+              aria-hidden
+              style={{
+                display: 'grid',
+                placeItems: 'center',
+                width: 38,
+                height: 38,
+                flex: 'none',
+                borderRadius: 12,
+                background: dataError
+                  ? 'color-mix(in srgb, var(--finapp-warning) 18%, transparent)'
+                  : 'color-mix(in srgb, var(--finapp-primary) 16%, transparent)',
+                color: dataError ? 'var(--finapp-warning)' : 'var(--finapp-primary)',
+              }}
+            >
+              {dataError ? <TriangleAlert size={19} /> : <Download size={19} />}
+            </span>
+            <div style={{ display: 'grid', gap: 2, minWidth: 0, flex: 1 }}>
+              <strong style={{ fontSize: '0.95rem', fontWeight: 600 }}>Export your data</strong>
+              <small
+                style={{
+                  color: 'var(--finapp-foreground-muted)',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.35,
+                }}
+              >
+                ZIP archive · 9 CSV files · Downloads directly
+              </small>
+            </div>
+          </div>
+
+          <div
+            style={{
+              borderRadius: 12,
+              background: 'var(--finapp-surface-subtle)',
+              padding: '12px 14px',
+              fontSize: '0.84rem',
+              color: 'var(--finapp-foreground-muted)',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {loading ? (
+              <span>Counting your records…</span>
+            ) : dataError ? (
+              <span>Your saved data couldn’t be read. Reload and try again.</span>
+            ) : (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: '8px 16px',
+                }}
+              >
+                {summaryItems.map((item) => (
+                  <div
+                    key={item.label}
+                    style={item.fullWidth ? { gridColumn: '1 / -1' } : undefined}
+                  >
+                    <span style={{ color: 'var(--finapp-foreground)', fontWeight: 600 }}>
+                      {item.count}
+                    </span>{' '}
+                    {item.label}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'grid', gap: 8 }}>
             <Button
-              size="sm"
-              variant="outline"
+              variant="primary"
+              style={{ width: '100%' }}
               disabled={loading || !!dataError || exporting}
               onPress={exportData}
             >
-              {exporting ? 'Preparing…' : 'Export'}
+              {exporting ? 'Preparing archive…' : 'Export backup'}
             </Button>
-          }
-        />
+            {exportStatus.kind === 'error' ? (
+              <div
+                role="alert"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 8,
+                  textAlign: 'center',
+                }}
+              >
+                <span style={{ color: 'var(--finapp-expense)', fontSize: '0.8rem' }}>
+                  {exportStatus.message}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={loading || !!dataError || exporting}
+                  onPress={exportData}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <p
+                role={exportStatus.kind === 'downloaded' ? 'status' : undefined}
+                style={{
+                  margin: 0,
+                  textAlign: 'center',
+                  color: 'var(--finapp-foreground-muted)',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.4,
+                }}
+              >
+                {exportStatus.kind === 'downloaded'
+                  ? `Downloaded ${exportStatus.filename}.`
+                  : 'Builds the ZIP archive locally in your browser without waiting on the server.'}
+              </p>
+            )}
+          </div>
+        </div>
         <SettingsItem
           icon={<HardDrive size={19} />}
           title="Copy in this browser"
