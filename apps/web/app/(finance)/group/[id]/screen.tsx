@@ -244,7 +244,7 @@ export default function GroupHomePage() {
     );
 
   React.useEffect(() => {
-    if (!userId || !group) return;
+    if (!userId || !groupReady) return;
     let active = true;
     if (!isConnected) {
       void isGroupRangeCovered(userId, localGroupId, 0, rangeEndAt).then(

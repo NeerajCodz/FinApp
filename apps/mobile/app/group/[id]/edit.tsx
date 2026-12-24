@@ -123,25 +123,23 @@ export default function GroupSettingsScreen() {
   const canManage = Boolean(
     remoteGroup && userId && (remoteGroup.ownerId === userId || remoteRole === 'admin'),
   );
+  const hasRemoteGroup = Boolean(remoteGroup);
+  const nextIcon = hasRemoteGroup
+    ? (remoteGroup?.icon ?? 'phosphor:UsersThree')
+    : typeof group?.icon === 'string'
+      ? group.icon
+      : 'phosphor:UsersThree';
+  const nextColor = hasRemoteGroup
+    ? remoteGroup?.color
+    : typeof group?.color === 'string'
+      ? group.color
+      : undefined;
+  const nextRetention = remoteGroup?.messageRetentionMs ?? null;
   React.useEffect(() => {
-    setIconDraft(
-      remoteGroup
-        ? (remoteGroup.icon ?? 'phosphor:UsersThree')
-        : typeof group?.icon === 'string'
-          ? group.icon
-          : 'phosphor:UsersThree',
-    );
-    setColorDraft(
-      remoteGroup ? remoteGroup.color : typeof group?.color === 'string' ? group.color : undefined,
-    );
-    setRetentionDraft(remoteGroup?.messageRetentionMs ?? null);
-  }, [
-    group?.color,
-    group?.icon,
-    remoteGroup?.color,
-    remoteGroup?.icon,
-    remoteGroup?.messageRetentionMs,
-  ]);
+    setIconDraft(nextIcon);
+    setColorDraft(nextColor);
+    setRetentionDraft(nextRetention);
+  }, [nextIcon, nextColor, nextRetention]);
 
   async function saveName() {
     if (!group || !userId || !groupLocalId || !groupPayloadId || pending) return;

@@ -73,25 +73,32 @@ export default function EditAccountPage() {
   );
   const [saving, setSaving] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
+  const accountKey = account ? `${account.id ?? ''}:${account._id ?? ''}` : null;
+  const accountRef = React.useRef(account);
+  accountRef.current = account;
   React.useEffect(() => {
-    if (!account) return;
-    const currency = account.currency ?? '';
+    const currentAccount = accountRef.current;
+    if (!accountKey || !currentAccount) return;
+    const currency = currentAccount.currency ?? '';
     setForm({
-      name: account.name ?? '',
-      type: account.type ?? 'bank',
-      customType: account.customType ?? '',
+      name: currentAccount.name ?? '',
+      type: currentAccount.type ?? 'bank',
+      customType: currentAccount.customType ?? '',
       currency,
-      openingBalance: decimalAmount(account.openingBalanceMinor as bigint | undefined, currency),
-      icon: account.icon,
-      color: account.color,
-      isIncludedInTotal: account.isIncludedInTotal !== false,
-      notes: account.notes,
-      provider: account.provider,
-      accountNumber: account.accountNumber,
-      openedAt: account.openedAt,
-      includeInAnalytics: account.includeInAnalytics !== false,
+      openingBalance: decimalAmount(
+        currentAccount.openingBalanceMinor as bigint | undefined,
+        currency,
+      ),
+      icon: currentAccount.icon,
+      color: currentAccount.color,
+      isIncludedInTotal: currentAccount.isIncludedInTotal !== false,
+      notes: currentAccount.notes,
+      provider: currentAccount.provider,
+      accountNumber: currentAccount.accountNumber,
+      openedAt: currentAccount.openedAt,
+      includeInAnalytics: currentAccount.includeInAnalytics !== false,
     });
-  }, [account?._id, account?.id]);
+  }, [accountKey]);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

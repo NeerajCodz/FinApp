@@ -79,13 +79,16 @@ export function GoalEditor(p: GoalEditorProps) {
   });
   const initialKey = JSON.stringify(p.initial);
   React.useEffect(() => {
+    const parsedInitial = initialKey
+      ? (JSON.parse(initialKey) as Partial<GoalEditorValues>)
+      : undefined;
     setV({
       name: '',
       target: '',
       targetDate: '',
       priority: 'low',
       reminderFrequency: 'monthly',
-      ...p.initial,
+      ...parsedInitial,
     });
   }, [initialKey]);
   const set = <K extends keyof GoalEditorValues>(key: K, value: GoalEditorValues[K]) =>
