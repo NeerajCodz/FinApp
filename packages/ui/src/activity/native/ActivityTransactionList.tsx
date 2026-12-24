@@ -88,7 +88,7 @@ export function ActivityTransactionList({
                   accessibilityState={{ checked, disabled: deletePending }}
                   disabled={deletePending}
                   onPress={() => onToggleSelect?.(item.id)}
-                  style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+                  style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
                 >
                   <View
                     style={{
@@ -106,7 +106,7 @@ export function ActivityTransactionList({
                   </View>
                 </Pressable>
               ) : (
-                <View style={{ width: 44 }} />
+                <View style={{ width: 48 }} />
               )
             ) : null}
             <TransactionListRow
@@ -158,7 +158,7 @@ export function ActivityTransactionList({
                   size="sm"
                   variant="outline"
                   onPress={() => setSelecting(true)}
-                  style={{ minHeight: 44 }}
+                  style={{ minHeight: 48 }}
                 >
                   Select
                 </Button>
@@ -225,7 +225,7 @@ export function ActivityTransactionList({
                   onClearSelection?.();
                   setSelecting(false);
                 }}
-                style={{ minHeight: 44 }}
+                style={{ minHeight: 48 }}
               >
                 Done
               </Button>
@@ -235,7 +235,7 @@ export function ActivityTransactionList({
                   variant="outline"
                   disabled={!selected.size || deletePending}
                   onPress={onDeleteSelected}
-                  style={{ minHeight: 44 }}
+                  style={{ minHeight: 48 }}
                 >
                   {deletePending ? 'Moving…' : 'Move to Trash'}
                 </Button>

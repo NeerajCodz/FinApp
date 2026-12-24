@@ -66,7 +66,7 @@ export function QuickFiltersPopover({
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(true)}
         style={({ pressed }) => ({
-          minHeight: 46,
+          minHeight: 48,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,

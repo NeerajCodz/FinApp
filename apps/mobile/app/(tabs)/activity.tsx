@@ -472,6 +472,7 @@ export default function ActivityScreen() {
               <Button
                 size="sm"
                 variant="outline"
+                style={{ minHeight: 48 }}
                 onPress={() => {
                   setQuery('');
                   setFilter('all');

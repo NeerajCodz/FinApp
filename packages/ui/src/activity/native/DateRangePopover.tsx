@@ -67,9 +67,10 @@ export function DateRangePopover({
           setOpen(true);
         }}
         style={({ pressed }) => ({
+          flexBasis: 0,
           flexGrow: 1,
-          minWidth: 0,
-          minHeight: 46,
+          minWidth: 140,
+          minHeight: 48,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 7,
