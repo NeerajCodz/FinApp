@@ -43,7 +43,7 @@ export function ActivityHeader({
           style={{
             flex: 1,
             minWidth: 0,
-            minHeight: 46,
+            minHeight: 50,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 9,
@@ -68,6 +68,7 @@ export function ActivityHeader({
             style={{
               flex: 1,
               minWidth: 0,
+              minHeight: 48,
               paddingVertical: 10,
               color: tokens.foreground,
               fontFamily: 'Manrope_400Regular',
@@ -80,8 +81,8 @@ export function ActivityHeader({
               accessibilityLabel="Clear search"
               onPress={onClearQuery}
               style={{
-                width: 44,
-                minHeight: 44,
+                width: 48,
+                minHeight: 48,
                 marginRight: -10,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -96,8 +97,8 @@ export function ActivityHeader({
           accessibilityLabel={onAddTransaction ? 'Add transaction' : 'Open analytics'}
           onPress={onAddTransaction ?? onOpenAnalytics}
           style={({ pressed }) => ({
-            width: 46,
-            height: 46,
+            width: 48,
+            height: 48,
             borderRadius: 8,
             borderWidth: 1,
             borderColor: pressed ? tokens.primary : tokens.borderSubtle,
