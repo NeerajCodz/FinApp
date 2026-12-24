@@ -1803,10 +1803,8 @@ describe('browser offline repository', () => {
       { recordId: 'acc-c', clientMutationId: 'm-3' },
     );
     const entries = await repository.listOutbox(userId);
-    await repository.updateOutboxStatus(userId, entries[0]!.localId, 'syncing');
-    await repository.updateOutboxStatus(userId, entries[1]!.localId, 'failed', {
-      lastError: 'BOOM',
-    });
+    await repository.updateOutboxStatus(userId, entries[0]!.localId, 'syncing', 0);
+    await repository.updateOutboxStatus(userId, entries[1]!.localId, 'failed', 1, null, 'BOOM');
 
     const latestEntries = await repository.listOutbox(userId);
     const syncState = await repository.getSyncState(userId);
@@ -1846,7 +1844,7 @@ describe('browser offline repository', () => {
       expect(notifications).toBe(0);
 
       const [entry] = await repository.listOutbox(userId);
-      await repository.updateOutboxStatus(userId, entry!.localId, 'syncing');
+      await repository.updateOutboxStatus(userId, entry!.localId, 'syncing', 0);
       notifications = 0;
 
       await repository.recoverInterruptedSync(userId);

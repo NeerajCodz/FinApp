@@ -494,7 +494,7 @@ describe('groupChatMessages', () => {
         date: '10:05',
         accessibleLabel: 'FinAI reply',
         text: 'Summary ready',
-        ai: { status: 'done', stageLabel: 'Done' },
+        ai: { status: 'done', stageLabel: 'Done', isRequester: false },
         createdAt: 6000,
       },
     ];

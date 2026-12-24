@@ -26,28 +26,22 @@ function readRepoFile(relativePath: string) {
 describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
   it('computes HoverCard fallback button name from text children instead of overriding aria-label', () => {
     const textTrigger = renderWithTheme(
-      React.createElement(
-        HoverCard,
-        {
-          label: 'Priya Nair',
-          content: React.createElement('span', null, '3 shared groups'),
-        },
-        '@priya',
-      ),
+      React.createElement(HoverCard, {
+        label: 'Priya Nair',
+        content: React.createElement('span', null, '3 shared groups'),
+        children: '@priya',
+      }),
     );
     expect(textTrigger).not.toContain('aria-label="Show additional information"');
     expect(textTrigger).toContain('>@priya</button>');
 
     const textWithExplicitTriggerLabel = renderWithTheme(
-      React.createElement(
-        HoverCard,
-        {
-          label: 'Priya Nair',
-          triggerLabel: 'View profile details',
-          content: React.createElement('span', null, '3 shared groups'),
-        },
-        '@priya',
-      ),
+      React.createElement(HoverCard, {
+        label: 'Priya Nair',
+        triggerLabel: 'View profile details',
+        content: React.createElement('span', null, '3 shared groups'),
+        children: '@priya',
+      }),
     );
     expect(textWithExplicitTriggerLabel).not.toContain('aria-label="View profile details"');
     const describedByMatch = textWithExplicitTriggerLabel.match(/aria-describedby="([^"]+)"/);
@@ -57,27 +51,21 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
     );
 
     const iconOnlyDefault = renderWithTheme(
-      React.createElement(
-        HoverCard,
-        {
-          label: 'Help',
-          content: React.createElement('span', null, 'Details'),
-        },
-        React.createElement('svg', { 'aria-hidden': 'true' }),
-      ),
+      React.createElement(HoverCard, {
+        label: 'Help',
+        content: React.createElement('span', null, 'Details'),
+        children: React.createElement('svg', { 'aria-hidden': 'true' }),
+      }),
     );
     expect(iconOnlyDefault).toContain('aria-label="Show additional information"');
 
     const iconOnlyCustom = renderWithTheme(
-      React.createElement(
-        HoverCard,
-        {
-          label: 'Help',
-          triggerLabel: 'Account help',
-          content: React.createElement('span', null, 'Details'),
-        },
-        React.createElement('svg', { 'aria-hidden': 'true' }),
-      ),
+      React.createElement(HoverCard, {
+        label: 'Help',
+        triggerLabel: 'Account help',
+        content: React.createElement('span', null, 'Details'),
+        children: React.createElement('svg', { 'aria-hidden': 'true' }),
+      }),
     );
     expect(iconOnlyCustom).toContain('aria-label="Account help"');
   });
@@ -155,14 +143,13 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
             unreadCount: 2,
           },
         ],
+        onOpenAnalytics: () => {},
         onOpenPerson: () => {},
         onOpenPersonAnalytics: () => {},
         onOpenGroup: () => {},
         onOpenGroupAnalytics: () => {},
         onOpenPeople: () => {},
         onOpenGroups: () => {},
-        onAddFriend: () => {},
-        onCreateGroup: () => {},
       }),
     );
 
@@ -185,8 +172,10 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
             createdAt: Date.now() - 60_000,
           },
         ],
+        onOpenSettings: () => {},
         onOpen: () => {},
-        onToggleRead: () => {},
+        onMarkRead: () => {},
+        onMarkUnread: () => {},
         onDelete: () => {},
         onMarkAllRead: () => {},
       }),
@@ -202,7 +191,8 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
   it('uses native text and sr-only suffixes for pinned messages and reactions in ChatThread', () => {
     const html = renderWithTheme(
       React.createElement(ChatThread, {
-        title: 'Goa Trip',
+        mode: 'group',
+        loading: false,
         pinned: [
           {
             id: 'm1',
@@ -218,14 +208,13 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
             senderName: 'Priya',
             text: 'Flight leaves at 6am',
             createdAt: Date.now(),
-            isOwn: false,
+            mine: false,
             reactions: [
               { emoji: '👍', count: 1 },
               { emoji: '🎉', count: 3 },
             ],
           },
         ],
-        onSend: () => {},
         onReact: () => {},
         onTogglePin: () => {},
       }),
@@ -253,10 +242,6 @@ describe('Native accessible naming (WCAG 2.5.3 Label in Name)', () => {
         currencies: ['USD'],
         description: '',
         onDescriptionChange: () => {},
-        category: '',
-        onCategoryChange: () => {},
-        tags: [],
-        onTagsChange: () => {},
         usernameInput: 'pri',
         onUsernameInputChange: () => {},
         query: 'pri',

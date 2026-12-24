@@ -1503,13 +1503,17 @@ describe('local financial repository', () => {
   it('uses indexed SEARCH query plans for sync lookups in upsertCloudPage and applyCloudChanges', async () => {
     await initializeLocalDatabase();
     const db = await getLocalDatabase();
-    const explain = (sql: string, ...params: unknown[]) =>
+    const explain = (sql: string, ...params: (string | number | null | Uint8Array | boolean)[]) =>
       db
         .getAllSync<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)
         .map((row) => row.detail)
         .join(' | ');
 
-    const checks: { sql: string; params: unknown[]; expectedIndex: string }[] = [
+    const checks: {
+      sql: string;
+      params: (string | number | null | Uint8Array | boolean)[];
+      expectedIndex: string;
+    }[] = [
       {
         sql: 'SELECT id FROM transactions WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1',
         params: ['u', 'c', 'c'],

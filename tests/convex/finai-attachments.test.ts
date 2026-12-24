@@ -102,7 +102,11 @@ async function fixture() {
   const as = (id: string) => t.withIdentity({ subject: `${id}|session` });
   const upload = async (body: string | Uint8Array, type: string, actor = as(ids.ownerId)) => {
     const { ticket } = await actor.mutation(api.ai.attachments.generateUploadUrl, {});
-    const storageId = await t.run((ctx) => ctx.storage.store(new Blob([body], { type })));
+    const storageId = await t.run((ctx) =>
+      ctx.storage.store(
+        new Blob([typeof body === 'string' ? body : new Uint8Array(body)], { type }),
+      ),
+    );
     return { ticket, storageId };
   };
   return { t, ids, owner: as(ids.ownerId), outsider: as(ids.outsiderId), upload };
@@ -242,7 +246,7 @@ describe('FinAI attachments', () => {
       storage: {
         get: async (storageId: Id<'_storage'>) => {
           const bytes = stored.get(storageId);
-          return bytes ? new Blob([bytes]) : null;
+          return bytes ? new Blob([new Uint8Array(bytes)]) : null;
         },
       },
       runAction: async (_action: unknown, args: { bytes: ArrayBuffer; maxOutputBytes: number }) => {
@@ -286,7 +290,6 @@ describe('FinAI attachments', () => {
       model: 'claude-test',
     })({
       role: 'chat',
-      parts: [],
       contents: [{ role: 'user', parts: [{ inlineData: inline! }] }],
     });
     const anthropicBody = JSON.parse(requestBody) as {

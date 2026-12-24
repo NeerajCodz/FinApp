@@ -55,7 +55,7 @@ EXPO_PUBLIC_CONVEX_URL=https://keen-corgi-894.convex.cloud \
   bun run expo:doctor
 ```
 
-- **Typecheck** (`typecheck` job — all 7 workspaces): `bun run typecheck` (or per-workspace: `typecheck:mobile`, `typecheck:web`, `typecheck:admin`, `typecheck:widgets`, `typecheck:mcp`, `typecheck:ui`, `typecheck:docs`).
+- **Typecheck** (`typecheck` matrix job — all 8 workspaces plus `tests/` and `scripts/`): `bun run typecheck` runs every target locally (or per-target: `typecheck:mobile`, `typecheck:web`, `typecheck:admin`, `typecheck:docs`, `typecheck:ui`, `typecheck:packages-ui`, `typecheck:widgets`, `typecheck:mcp`, `typecheck:tests`, `typecheck:scripts`). The four Next.js app targets (`typecheck:web`, `typecheck:admin`, `typecheck:docs`, `typecheck:ui`) run `next typegen` automatically before `tsc --noEmit` so generated `.next/types` route types are checked on clean checkouts.
 - **Lint** (`lint` job — all 8 workspaces): `bun run lint` checks `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`; generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`. The custom `finapp/no-raw-error-message` rule is enforced at `error` severity across `apps/web/**/*.{ts,tsx}`, `apps/mobile/**/*.{ts,tsx}`, `apps/admin/**/*.{ts,tsx}`, and `packages/ui/src/**/*.{ts,tsx}` (in both `bun run lint` and `bunx lefthook run pre-commit`), requiring UI error translation via `describeSyncError` (or `errorText` in `apps/admin`).
 - **Tests** (`test` matrix job): `bun run test`, or run individual suites with `bun run --cwd apps/mobile test`, `bun run test:web`, and `bun run test:ui`.
 

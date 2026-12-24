@@ -27,12 +27,13 @@ function countMatches(html: string, pattern: RegExp): number {
   return (html.match(pattern) ?? []).length;
 }
 
-class MockNode {
+class MockNode extends EventTarget {
   tagName: string;
   parentElement: MockNode | null = null;
   children: MockNode[] = [];
 
   constructor(tagName: string) {
+    super();
     this.tagName = tagName.toUpperCase();
   }
 
@@ -210,7 +211,6 @@ describe('RecurringOverviewScreen accessibility', () => {
           },
         ],
         accounts: [{ id: 'acc-1', name: 'Checking', currency: 'USD' }],
-        currency: 'USD',
         onOpen: vi.fn(),
         onCreate: vi.fn(),
         onToggle: vi.fn(),

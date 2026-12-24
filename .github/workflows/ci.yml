@@ -56,13 +56,27 @@ jobs:
   typecheck:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - mobile
+          - web
+          - admin
+          - docs
+          - ui
+          - packages-ui
+          - widgets
+          - mcp
+          - tests
+          - scripts
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
-      - name: Typecheck workspaces
-        run: bun run typecheck
+      - name: Typecheck (${{ matrix.target }})
+        run: bun run typecheck:${{ matrix.target }}
 
   lint:
     runs-on: ubuntu-latest

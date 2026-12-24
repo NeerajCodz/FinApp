@@ -594,10 +594,10 @@ describe('authenticated local-first sync contract', () => {
       }),
     );
 
-    const updated = await authenticated.mutation(api.users.mutations.update, {
+    const updated = (await authenticated.mutation(api.users.mutations.update, {
       avatarId: 'AV1',
       gender: 'male',
-    });
+    })) as { avatarId?: string };
     expect(updated.avatarId).toBe('AV1');
     const profile = await authenticated.query(api.users.queries.current, {});
     expect(profile?.avatarId).toBe('AV1');
@@ -664,6 +664,9 @@ describe('authenticated local-first sync contract', () => {
       paginationOpts: { numItems: 20, cursor: null },
     });
 
+    if (bootstrap.section !== 'groupMemberships') {
+      throw new Error(`Expected groupMemberships section, got ${bootstrap.section}`);
+    }
     expect(bootstrap.related.members).toContainEqual(
       expect.objectContaining({
         userId: fixture.other,
@@ -711,6 +714,9 @@ describe('authenticated local-first sync contract', () => {
           );
         }),
       ]);
+      if (synced.section !== 'accounts') {
+        throw new Error(`Expected accounts section, got ${synced.section}`);
+      }
       const recomputedById = new Map(recomputed.map((a) => [a.id, a.balanceMinor]));
       const legacyById = new Map(legacyList.map((a) => [a.id, a.balanceMinor]));
       const activeSynced = synced.page.filter((a) => a.archivedAt === undefined);
@@ -1213,6 +1219,9 @@ describe('authenticated local-first sync contract', () => {
     expect(docA?.updatedAt).toBe(100);
     expect(docB?.updatedAt).toBe(100);
     expect(syncChanges).toHaveLength(0);
+    if (synced.section !== 'accounts') {
+      throw new Error(`Expected accounts section, got ${synced.section}`);
+    }
     expect(new Map(synced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
       new Map([
         [accA, 6_000n],
@@ -2919,6 +2928,9 @@ describe('authenticated local-first sync contract', () => {
       section: 'groupMemberships',
       paginationOpts: { numItems: 20, cursor: null },
     });
+    if (memberBootstrap.section !== 'groupMemberships') {
+      throw new Error(`Expected groupMemberships section, got ${memberBootstrap.section}`);
+    }
     expect(
       memberBootstrap.related.invites.filter(
         (inv) => inv.inviteeEmail === thirdPartyEmail || inv.inviteePhone === thirdPartyPhone,
@@ -2935,6 +2947,9 @@ describe('authenticated local-first sync contract', () => {
       section: 'groupMemberships',
       paginationOpts: { numItems: 20, cursor: null },
     });
+    if (ownerBootstrap.section !== 'groupMemberships') {
+      throw new Error(`Expected groupMemberships section, got ${ownerBootstrap.section}`);
+    }
     expect(ownerBootstrap.related.invites).toHaveLength(2);
 
     const range = await member.query(api.sync.queries.groupTransactionRange, {

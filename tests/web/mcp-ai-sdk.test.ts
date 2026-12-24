@@ -55,7 +55,7 @@ it('serves a Vercel AI SDK client the same catalog as an executable tool and a r
     const tools = await client.tools();
     const catalog = tools['finapp.catalog'];
     expect(typeof catalog?.execute).toBe('function');
-    const result = await catalog.execute!({}, { toolCallId: 'catalog', messages: [] });
+    const result = await catalog.execute!({}, { toolCallId: 'catalog', messages: [], context: {} });
     expect(result).toMatchObject({
       structuredContent: { data: { domains: expect.any(Array), tools: expect.any(Array) } },
     });

@@ -180,9 +180,13 @@ describe('social discovery and relationship summaries', () => {
     ]);
 
     expect(incoming?.status).toBe('incoming');
-    expect(incoming?.incomingRequestId).toBeDefined();
+    expect(
+      incoming && 'incomingRequestId' in incoming ? incoming.incomingRequestId : undefined,
+    ).toBeDefined();
     expect(outgoing?.status).toBe('outgoing');
-    expect(outgoing?.outgoingRequestId).toBeDefined();
+    expect(
+      outgoing && 'outgoingRequestId' in outgoing ? outgoing.outgoingRequestId : undefined,
+    ).toBeDefined();
     expect(anonymous?.status).toBe('unknown');
     expect(anonymous?.mutualFriends).toEqual([]);
   });
