@@ -1,14 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Alert, Share, ScrollView, View } from 'react-native';
-import {
-  aggregateAnalytics,
-  getAnalyticsCalendarDate,
-  getAnalyticsCustomRange,
-  getAnalyticsRange,
-  UNCATEGORIZED_ID,
-  type AnalyticsBreakdownItem,
-  type AnalyticsPeriod,
-} from '@convex/analytics/domain';
+import type { AnalyticsBreakdownItem } from '@convex/analytics/domain';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
@@ -22,44 +14,27 @@ import {
   CashFlowChart,
   SpendingLineChart,
 } from '@finapp/ui/analytics';
+import {
+  ANALYTICS_CATEGORY_CHART_TYPES,
+  ANALYTICS_DAILY_CHART_TYPES,
+  ANALYTICS_PERIOD_OPTIONS,
+  normalizeAnalyticsAccounts,
+  normalizeAnalyticsCategories,
+  normalizeAnalyticsGroups,
+  normalizeAnalyticsRecurringRules,
+  normalizeAnalyticsSettlements,
+  normalizeAnalyticsTransactions,
+} from '@finapp/ui/analytics/model';
+import { useAnalyticsDashboard, useAnalyticsRangeState } from '@finapp/ui/analytics/use-analytics';
 import { Meter } from '@finapp/ui/charts';
-import { FinanceEmptyState, TransactionRow } from '@finapp/ui/finance';
+import { FinanceEmptyState, TransactionRow, formatTransactionDate } from '@finapp/ui/finance';
 import { Empty, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
-import { spendingContribution } from '@/lib/analytics-spending';
-import { exportCsv } from '@/lib/export/csv';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
-import {
-  analyticsEntities,
-  displayAccountName,
-  ledgerTransaction,
-  recordId,
-  recordIds,
-  recordIndex,
-  transactionRow,
-} from '@/lib/ledger';
+import { displayAccountName } from '@/lib/ledger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { ScreenErrorBoundary } from '@/components/AppErrorBoundary';
-
-const periodOptions = [
-  { label: 'Week', value: 'week' },
-  { label: 'Month', value: 'month' },
-  { label: 'Year', value: 'year' },
-];
-
-type AnalyticsType = 'all' | 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment';
-
-type FilterOption = { id: string; label: string };
-
-const categoryChartTypes = [
-  { value: 'donut', label: 'Donut' },
-  { value: 'bars', label: 'Bars' },
-] as const;
-const dailyChartTypes = [
-  { value: 'bars', label: 'Bars' },
-  { value: 'line', label: 'Line' },
-] as const;
 
 /** Web's `finance-inline-link`: a small lime text link. */
 function InlineLink({ label, onPress }: { label: string; onPress: () => void }) {
@@ -79,54 +54,41 @@ function InlineLink({ label, onPress }: { label: string; onPress: () => void }) 
   );
 }
 
-function rangeTitle(startAt: number, endAt: number, period: AnalyticsPeriod, timeZone: string) {
-  const date = new Intl.DateTimeFormat(undefined, {
-    timeZone,
-    ...(period === 'week'
-      ? { month: 'short', day: 'numeric' }
-      : period === 'month'
-        ? { month: 'long', year: 'numeric' }
-        : { year: 'numeric' }),
-  });
-  if (period === 'year') return date.format(startAt);
-  const first = date.format(startAt);
-  const last = date.format(Math.max(startAt, endAt - 1));
-  return first === last ? first : `${first} – ${last}`;
-}
-
-function customRangeTitle(startAt: number, endAt: number, timeZone: string) {
-  const formatter = new Intl.DateTimeFormat(undefined, {
-    timeZone,
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-  const first = formatter.format(startAt);
-  const last = formatter.format(Math.max(startAt, endAt - 1));
-  return first === last ? first : `${first} – ${last}`;
-}
-
-function localRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function chartValues(amounts: readonly bigint[]) {
-  const maximum = amounts.reduce((largest, amount) => (amount > largest ? amount : largest), 0n);
-  return amounts.map((amount) => (maximum > 0n ? Number((amount * 10000n) / maximum) / 10000 : 0));
+function mobileAccountBalance(
+  account: Record<string, unknown>,
+  id: string,
+  aliases: readonly string[],
+  rawTransactions: readonly LocalRecord[],
+): bigint | undefined {
+  const opening =
+    typeof account.balanceMinor === 'bigint'
+      ? account.balanceMinor
+      : typeof account.openingBalanceMinor === 'bigint'
+        ? account.openingBalanceMinor
+        : undefined;
+  if (opening === undefined) return undefined;
+  const idSet = new Set([id, ...aliases]);
+  const delta = rawTransactions.reduce((sum, r) => {
+    if (
+      typeof r.clientUpdatedAt !== 'number' ||
+      r.status !== 'posted' ||
+      r.deletedAt !== undefined ||
+      typeof r.amountMinor !== 'bigint'
+    )
+      return sum;
+    const src = typeof r.accountId === 'string' ? r.accountId : '';
+    const dst = typeof r.transferAccountId === 'string' ? r.transferAccountId : '';
+    const srcDelta = idSet.has(src)
+      ? r.type === 'expense' || r.type === 'transfer'
+        ? -r.amountMinor
+        : r.amountMinor
+      : 0n;
+    return sum + srcDelta + (r.type === 'transfer' && idSet.has(dst) ? r.amountMinor : 0n);
+  }, 0n);
+  return opening + delta;
 }
 
 function AnalyticsContent() {
-  const [period, setPeriod] = useState<AnalyticsPeriod>('month');
-  const [customRange, setCustomRange] = useState<{ startAt: number; endAt: number } | null>(null);
-  const [referenceAt, setReferenceAt] = useState(() => Date.now());
-  const [typeFilter, setTypeFilter] = useState<AnalyticsType>('all');
-  const [currencyFilter, setCurrencyFilter] = useState('');
-  const [accountFilter, setAccountFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [categoryChartType, setCategoryChartType] = useState<'donut' | 'bars'>('donut');
-  const [dailyChartType, setDailyChartType] = useState<'bars' | 'line'>('bars');
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const { userId, fetchTransactionRange, isConnected } = useLocalSync();
@@ -137,201 +99,55 @@ function AnalyticsContent() {
   const groupState = useLocalRecords<LocalRecord>(userId, 'group');
   const settlementState = useLocalRecords<LocalRecord>(userId, 'settlement');
   const transactionState = useLocalRecords<LocalRecord>(userId, 'transaction');
+
   const profile = profileState.data?.[0];
   const timeZone = typeof profile?.timezone === 'string' ? profile.timezone : 'UTC';
   const defaultCurrency =
     typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR';
-  const currency = currencyFilter || defaultCurrency;
-  const range = useMemo(() => {
-    if (customRange) {
-      const duration = customRange.endAt - customRange.startAt;
-      return { ...customRange, previousStartAt: customRange.startAt - duration };
-    }
-    return getAnalyticsRange(period, referenceAt, timeZone);
-  }, [customRange, period, referenceAt, timeZone]);
-  const rangeState = useLocalTransactionRange<LocalRecord>(
+
+  const rangeState = useAnalyticsRangeState(timeZone);
+  const txRangeState = useLocalTransactionRange<LocalRecord>(
     userId,
-    range.previousStartAt,
-    range.endAt,
+    rangeState.range?.previousStartAt ?? 0,
+    rangeState.range?.endAt ?? 1,
     fetchTransactionRange,
   );
-  const currencyOptions = useMemo<FilterOption[]>(() => {
-    const currencies = new Set<string>([defaultCurrency, currency]);
-    const addCurrency = (value: unknown) => {
-      if (typeof value === 'string' && value) currencies.add(value);
-    };
-    for (const record of rangeState.data ?? []) {
-      addCurrency(ledgerTransaction(record)?.currency);
-    }
-    for (const record of transactionState.data ?? []) {
-      addCurrency(ledgerTransaction(record)?.currency);
-    }
-    for (const record of accountState.data ?? []) addCurrency(record.currency);
-    for (const record of recurringState.data ?? []) {
-      addCurrency(localRecord(record.template)?.currency);
-    }
-    for (const record of groupState.data ?? []) addCurrency(record.currency);
-    for (const record of settlementState.data ?? []) addCurrency(record.currency);
-    return [...currencies].sort().map((code) => ({ id: code, label: code }));
-  }, [
-    accountState.data,
-    defaultCurrency,
-    currency,
-    groupState.data,
-    rangeState.data,
-    transactionState.data,
-    recurringState.data,
-    settlementState.data,
-  ]);
-  const accounts = useMemo(() => recordIndex(accountState.data ?? []), [accountState.data]);
-  const categories = useMemo(() => recordIndex(categoryState.data ?? []), [categoryState.data]);
-  const accountOptions = useMemo<FilterOption[]>(
-    () => [
-      { id: 'all', label: 'All accounts' },
-      ...(accountState.data ?? [])
-        .filter(
-          (account) =>
-            account.archivedAt === undefined && (account.currency ?? defaultCurrency) === currency,
-        )
-        .flatMap((account) => {
-          const id = recordId(account);
-          return id && typeof account.name === 'string'
-            ? [{ id, label: displayAccountName(account.name) }]
-            : [];
-        }),
+
+  const normalized = useMemo(
+    () => ({
+      transactions: normalizeAnalyticsTransactions(transactionState.data ?? []),
+      rangeTransactions: normalizeAnalyticsTransactions(txRangeState.data ?? []),
+      categories: normalizeAnalyticsCategories(categoryState.data ?? []),
+      accounts: normalizeAnalyticsAccounts(accountState.data ?? [], {
+        formatName: displayAccountName,
+        balanceFor: (account, id, aliases) =>
+          mobileAccountBalance(account, id, aliases, transactionState.data ?? []),
+      }),
+      groups: normalizeAnalyticsGroups(groupState.data ?? []),
+      settlements: normalizeAnalyticsSettlements(settlementState.data ?? []),
+      recurringRules: normalizeAnalyticsRecurringRules(recurringState.data ?? []),
+    }),
+    [
+      accountState.data,
+      categoryState.data,
+      groupState.data,
+      recurringState.data,
+      settlementState.data,
+      transactionState.data,
+      txRangeState.data,
     ],
-    [accountState.data, currency, defaultCurrency],
   );
-  const categoryOptions = useMemo<FilterOption[]>(
-    () => [
-      { id: 'all', label: 'All categories' },
-      ...(categoryState.data ?? [])
-        .filter((category) => category.archivedAt === undefined)
-        .flatMap((category) => {
-          const id = recordId(category);
-          return id && typeof category.name === 'string' ? [{ id, label: category.name }] : [];
-        }),
-    ],
-    [categoryState.data],
-  );
-  const filteredRecords = useMemo(() => {
-    if (!rangeState.data) return [];
-    return rangeState.data.filter((record) => {
-      const transaction = ledgerTransaction(record);
-      if (!transaction) return false;
-      const account = accounts.get(transaction.accountId ?? '');
-      const transferAccount =
-        transaction.type === 'transfer' && typeof record.transferAccountId === 'string'
-          ? accounts.get(record.transferAccountId)
-          : undefined;
-      if (accountFilter === 'all') {
-        if (account?.includeInAnalytics === false) return false;
-      } else if (
-        recordId(account ?? {}) !== accountFilter &&
-        recordId(transferAccount ?? {}) !== accountFilter
-      ) {
-        return false;
-      }
-      if (typeFilter !== 'all' && transaction.type !== typeFilter) return false;
-      if (
-        categoryFilter !== 'all' &&
-        recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
-      )
-        return false;
-      return true;
-    });
-  }, [rangeState.data, typeFilter, accountFilter, categoryFilter, accounts, categories]);
-  const analytics = useMemo(() => {
-    if (!profile || !categoryState.data || !accountState.data || !rangeState.data) return null;
-    const transactions = filteredRecords.flatMap((record) => {
-      const transaction = ledgerTransaction(record);
-      return transaction ? [transaction] : [];
-    });
-    const categoriesForAnalytics = analyticsEntities(categoryState.data);
-    const accountsForAnalytics = analyticsEntities(accountState.data);
-    const current = aggregateAnalytics(
-      transactions,
-      categoriesForAnalytics,
-      currency,
-      period,
-      range.startAt,
-      range.endAt,
-      timeZone,
-      accountsForAnalytics,
-    );
-    const previous = aggregateAnalytics(
-      transactions,
-      categoriesForAnalytics,
-      currency,
-      period,
-      range.previousStartAt,
-      range.startAt,
-      timeZone,
-      accountsForAnalytics,
-    );
-    return { ...current, previousSpentMinor: previous.spentMinor };
-  }, [
-    profile,
-    categoryState.data,
-    accountState.data,
-    rangeState.data,
-    filteredRecords,
-    currency,
-    period,
-    range,
+
+  const dashboard = useAnalyticsDashboard({
     timeZone,
-  ]);
-  const currentRecords = useMemo(
-    () =>
-      filteredRecords.filter((record) => {
-        const transaction = ledgerTransaction(record);
-        return (
-          transaction &&
-          transaction.occurredAt >= range.startAt &&
-          transaction.occurredAt < range.endAt
-        );
-      }),
-    [filteredRecords, range.startAt, range.endAt],
-  );
-  const postedCurrentRecords = useMemo(
-    () =>
-      currentRecords.filter((record) => {
-        const transaction = ledgerTransaction(record);
-        return (
-          transaction?.status === 'posted' &&
-          transaction.deletedAt === undefined &&
-          transaction.currency === currency
-        );
-      }),
-    [currentRecords, currency],
-  );
-  const transactionCount = postedCurrentRecords.length;
-  const exportRows = useMemo(
-    () =>
-      postedCurrentRecords.flatMap((record) => {
-        const transaction = ledgerTransaction(record);
-        if (!transaction) return [];
-        const accountName = accounts.get(transaction.accountId ?? '')?.name;
-        return [
-          {
-            date: new Date(transaction.occurredAt).toISOString(),
-            type: transaction.type,
-            title: transaction.title ?? '',
-            merchant: transaction.merchant ?? '',
-            category: categories.get(transaction.categoryId ?? '')?.name ?? '',
-            account: typeof accountName === 'string' ? displayAccountName(accountName) : '',
-            amount: formatMinor(
-              transaction.type === 'expense' ? -transaction.amountMinor : transaction.amountMinor,
-              transaction.currency,
-            ),
-            currency: transaction.currency,
-          },
-        ];
-      }),
-    [postedCurrentRecords, categories, accounts],
-  );
+    defaultCurrency,
+    ...normalized,
+    ready: Boolean(profile && categoryState.data && accountState.data && txRangeState.data),
+    rangeState,
+  });
+
   const exportAnalytics = () => {
-    const csv = exportCsv(exportRows);
+    const csv = dashboard.buildCsv();
     if (!csv) {
       Alert.alert('Nothing to export', 'No posted transactions match this range and filter.');
       return;
@@ -340,293 +156,44 @@ function AnalyticsContent() {
       Alert.alert('Export failed', 'Your device could not open a share sheet.');
     });
   };
-  const currencyGroupIds = useMemo(
-    () =>
-      new Set(
-        (groupState.data ?? [])
-          .filter(
-            (group) =>
-              group.archivedAt === undefined && (group.currency ?? defaultCurrency) === currency,
-          )
-          .flatMap(recordIds),
-      ),
-    [groupState.data, currency, defaultCurrency],
-  );
-  const groupExpenses = useMemo(
-    () =>
-      postedCurrentRecords.filter((record) => {
-        const transaction = ledgerTransaction(record);
-        return (
-          transaction?.type === 'expense' &&
-          typeof record.groupId === 'string' &&
-          currencyGroupIds.has(record.groupId)
-        );
-      }),
-    [postedCurrentRecords, currencyGroupIds],
-  );
-  const settlements = useMemo(
-    () =>
-      (settlementState.data ?? [])
-        .filter((record) => {
-          const at = typeof record.occurredAt === 'number' ? record.occurredAt : record.createdAt;
-          const groupId = typeof record.groupId === 'string' ? record.groupId : '';
-          return (
-            typeof record.amountMinor === 'bigint' &&
-            typeof at === 'number' &&
-            currencyGroupIds.has(groupId) &&
-            record.currency === currency &&
-            at >= range.startAt &&
-            at < range.endAt &&
-            record.deletedAt === undefined &&
-            record.status !== 'voided'
-          );
-        })
-        .sort((left, right) => {
-          const leftAt =
-            typeof left.occurredAt === 'number' ? left.occurredAt : Number(left.createdAt);
-          const rightAt =
-            typeof right.occurredAt === 'number' ? right.occurredAt : Number(right.createdAt);
-          return rightAt - leftAt;
-        }),
-    [settlementState.data, currency, range.startAt, range.endAt, currencyGroupIds],
-  );
-  const settlementsMinor = settlements.reduce(
-    (sum, settlement) =>
-      sum + (typeof settlement.amountMinor === 'bigint' ? settlement.amountMinor : 0n),
-    0n,
-  );
-  const groups = (groupState.data ?? []).filter(
-    (group) => group.archivedAt === undefined && (group.currency ?? defaultCurrency) === currency,
-  );
-  // Category limits are monthly: usage is this calendar month's (UTC, like the server).
-  const limitProgress = useMemo(() => {
-    const at = new Date(referenceAt);
-    const startAt = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1);
-    const endAt = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1);
-    return (categoryState.data ?? [])
-      .filter(
-        (category) =>
-          category.archivedAt === undefined &&
-          typeof category.monthlyLimitMinor === 'bigint' &&
-          category.monthlyLimitMinor > 0n &&
-          (typeof category.limitCurrency === 'string'
-            ? category.limitCurrency
-            : defaultCurrency) === currency,
-      )
-      .map((category) => {
-        const keys = recordIds(category);
-        const limitMinor = category.monthlyLimitMinor as bigint;
-        const spentMinor = (transactionState.data ?? []).reduce((sum, record) => {
-          const transaction = ledgerTransaction(record);
-          if (
-            !transaction ||
-            (transaction.type !== 'expense' && transaction.type !== 'refund') ||
-            transaction.status !== 'posted' ||
-            transaction.deletedAt !== undefined ||
-            transaction.currency !== currency ||
-            (accountFilter === 'all'
-              ? accounts.get(transaction.accountId ?? '')?.includeInAnalytics === false
-              : recordId(accounts.get(transaction.accountId ?? '') ?? {}) !== accountFilter) ||
-            transaction.occurredAt < startAt ||
-            transaction.occurredAt >= endAt ||
-            !keys.includes(transaction.categoryId ?? '')
-          )
-            return sum;
-          return sum + spendingContribution(transaction.type, transaction.amountMinor);
-        }, 0n);
-        return {
-          category,
-          name: typeof category.name === 'string' ? category.name : 'Category',
-          icon: typeof category.icon === 'string' ? category.icon : undefined,
-          spentMinor,
-          limitMinor,
-          alertPercent:
-            typeof category.limitAlertPercent === 'number' ? category.limitAlertPercent : 80,
-        };
-      })
-      .sort(
-        (left, right) =>
-          Number((right.spentMinor * 1000n) / right.limitMinor) -
-          Number((left.spentMinor * 1000n) / left.limitMinor),
-      );
-  }, [
-    categoryState.data,
-    currency,
-    defaultCurrency,
-    referenceAt,
-    transactionState.data,
-    accounts,
-    accountFilter,
-  ]);
-  const recurringRules = (recurringState.data ?? [])
-    .filter((rule) => rule.enabled === true && rule.deletedAt === undefined)
-    .slice()
-    .sort((left, right) => Number(left.nextOccurrence ?? 0) - Number(right.nextOccurrence ?? 0));
-  const topTransactions = useMemo(() => {
-    const preferredType = typeFilter === 'all' ? 'expense' : typeFilter;
-    return postedCurrentRecords
-      .filter((record) => ledgerTransaction(record)?.type === preferredType)
-      .sort((left, right) => {
-        const leftAmount = ledgerTransaction(left)?.amountMinor ?? 0n;
-        const rightAmount = ledgerTransaction(right)?.amountMinor ?? 0n;
-        return leftAmount === rightAmount ? 0 : rightAmount > leftAmount ? 1 : -1;
-      })
-      .slice(0, 5);
-  }, [postedCurrentRecords, typeFilter]);
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const record of postedCurrentRecords) {
-      const transaction = ledgerTransaction(record);
-      if (transaction?.type !== 'expense' && transaction?.type !== 'refund') continue;
-      const category = categories.get(transaction.categoryId ?? '');
-      const key = category ? recordId(category) : UNCATEGORIZED_ID;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return counts;
-  }, [postedCurrentRecords, categories]);
   const coreError =
     profileState.error || categoryState.error || accountState.error || transactionState.error;
-  const rangeError = rangeState.error;
+  const rangeError = txRangeState.error;
   const auxiliaryError = recurringState.error || groupState.error || settlementState.error;
   const error = coreError || rangeError || auxiliaryError;
-  const hasRangeData = rangeState.covered || Boolean(rangeState.data?.length);
+  const hasRangeData = txRangeState.covered || Boolean(txRangeState.data?.length);
   const retry = () => {
     profileState.retry();
     categoryState.retry();
     accountState.retry();
     transactionState.retry();
-    rangeState.retry();
+    txRangeState.retry();
     recurringState.retry();
     groupState.retry();
     settlementState.retry();
   };
+
   const navigate = (
     dimension: 'category' | 'account' | 'merchant',
     item: AnalyticsBreakdownItem,
   ) => {
+    if (!dashboard.range) return;
     router.push({
       pathname: '/analytics/breakdown/[dimension]',
       params: {
         dimension,
         key: item.id,
-        period,
-        startAt: String(range.startAt),
-        endAt: String(range.endAt),
-        account: accountFilter,
-        category: categoryFilter,
-        type: typeFilter,
-        currency,
+        period: dashboard.period,
+        startAt: String(dashboard.range.startAt),
+        endAt: String(dashboard.range.endAt),
+        account: dashboard.accountFilter,
+        category: dashboard.categoryFilter,
+        type: dashboard.typeFilter,
+        currency: dashboard.currency,
       },
     });
   };
-  const comparison = analytics
-    ? analytics.previousSpentMinor === 0n
-      ? analytics.spentMinor === 0n
-        ? 'No spending in either period'
-        : 'No spending in the previous period'
-      : `${analytics.spentMinor >= analytics.previousSpentMinor ? 'Up' : 'Down'} ${(
-          ((analytics.spentMinor >= analytics.previousSpentMinor
-            ? analytics.spentMinor - analytics.previousSpentMinor
-            : analytics.previousSpentMinor - analytics.spentMinor) *
-            100n) /
-          (analytics.previousSpentMinor < 0n
-            ? -analytics.previousSpentMinor
-            : analytics.previousSpentMinor)
-        ).toString()}% vs previous period`
-    : '';
-  const savingsRate = analytics
-    ? analytics.incomeMinor === 0n
-      ? '—'
-      : `${Number(((analytics.incomeMinor - analytics.spentMinor) * 1000n) / analytics.incomeMinor) / 10}%`
-    : '—';
-  const trendBuckets = analytics?.buckets ?? [];
-  const trendAxisFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat(undefined, {
-        timeZone,
-        ...(period === 'year' ? { month: 'short' } : { day: 'numeric' }),
-      }),
-    [period, timeZone],
-  );
-  const trendDetailFormatter = useMemo(
-    () => new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone }),
-    [timeZone],
-  );
-  const trendLabels = trendBuckets.map((bucket) => trendAxisFormatter.format(bucket.startAt));
-  const trendDetails = trendBuckets.map((bucket) => trendDetailFormatter.format(bucket.startAt));
-  const trendAmounts = trendBuckets.map((bucket) => formatMinor(bucket.amountMinor, currency));
-  const categoryAmounts = (analytics?.categoryBreakdown ?? []).map((item) =>
-    formatMinor(item.amountMinor, currency),
-  );
-  const categoryDetails = (analytics?.categoryBreakdown ?? []).map((item) =>
-    analytics && analytics.spentMinor !== 0n
-      ? `${Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10}% of net spending`
-      : 'Share unavailable when net spending is zero',
-  );
-  const currentBucket = trendBuckets.findIndex(
-    (bucket) => Date.now() >= bucket.startAt && Date.now() < bucket.endAt,
-  );
-  const accountBalances = useMemo(() => {
-    const balances = new Map<string, bigint>();
-    for (const account of accountState.data ?? []) {
-      const id = recordId(account);
-      const openingBalance =
-        typeof account.balanceMinor === 'bigint'
-          ? account.balanceMinor
-          : typeof account.openingBalanceMinor === 'bigint'
-            ? account.openingBalanceMinor
-            : undefined;
-      if (!id || openingBalance === undefined) continue;
-      const ids = new Set(recordIds(account));
-      const optimisticDelta = (transactionState.data ?? []).reduce((sum, record) => {
-        if (
-          typeof record.clientUpdatedAt !== 'number' ||
-          record.status !== 'posted' ||
-          record.deletedAt !== undefined ||
-          typeof record.amountMinor !== 'bigint'
-        )
-          return sum;
-        const sourceId = typeof record.accountId === 'string' ? record.accountId : '';
-        const destinationId =
-          typeof record.transferAccountId === 'string' ? record.transferAccountId : '';
-        const sourceDelta = ids.has(sourceId)
-          ? record.type === 'expense' || record.type === 'transfer'
-            ? -record.amountMinor
-            : record.amountMinor
-          : 0n;
-        const destinationDelta =
-          record.type === 'transfer' && ids.has(destinationId) ? record.amountMinor : 0n;
-        return sum + sourceDelta + destinationDelta;
-      }, 0n);
-      balances.set(id, openingBalance + optimisticDelta);
-    }
-    return balances;
-  }, [accountState.data, transactionState.data]);
-  const sharedExpenseMinor = groupExpenses.reduce((sum, record) => {
-    const transaction = ledgerTransaction(record);
-    return sum + (transaction?.amountMinor ?? 0n);
-  }, 0n);
-  const recurringItems = recurringRules
-    .filter((rule) => {
-      const template = localRecord(rule.template);
-      const templateCurrency =
-        typeof template?.currency === 'string'
-          ? template.currency
-          : accounts.get(String(template?.accountId ?? ''))?.currency;
-      return (
-        (typeof templateCurrency === 'string' ? templateCurrency : defaultCurrency) === currency
-      );
-    })
-    .slice(0, 4);
-  const monthDay = new Intl.DateTimeFormat(undefined, { timeZone, month: 'short', day: 'numeric' });
-  const activeAccounts = (accountState.data ?? []).filter(
-    (account) =>
-      account.archivedAt === undefined &&
-      (accountFilter === 'all'
-        ? account.includeInAnalytics !== false
-        : recordId(account) === accountFilter) &&
-      (account.currency ?? defaultCurrency) === currency,
-  );
+  const { analytics, currency, dailyChart, categoryChart } = dashboard;
 
   return (
     <ScrollView
@@ -644,71 +211,32 @@ function AnalyticsContent() {
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))}
       />
       <AnalyticsFilters
-        periods={periodOptions}
-        period={customRange ? undefined : period}
-        onPeriodChange={(value) => {
-          setPeriod(value as AnalyticsPeriod);
-          setCustomRange(null);
-          setReferenceAt(Date.now());
-        }}
-        rangeLabel={
-          customRange
-            ? customRangeTitle(customRange.startAt, customRange.endAt, timeZone)
-            : rangeTitle(range.startAt, range.endAt, period, timeZone)
-        }
-        rangeStartDate={getAnalyticsCalendarDate(customRange?.startAt ?? range.startAt, timeZone)}
-        rangeEndDate={getAnalyticsCalendarDate(
-          customRange
-            ? Math.max(customRange.startAt, customRange.endAt - 1)
-            : Math.max(range.startAt, range.endAt - 1),
-          timeZone,
-        )}
-        onRangeApply={(startDate, endDate) =>
-          setCustomRange(getAnalyticsCustomRange(startDate, endDate, timeZone))
-        }
-        onPrevious={() => {
-          if (customRange) {
-            const duration = customRange.endAt - customRange.startAt;
-            setCustomRange({ startAt: customRange.startAt - duration, endAt: customRange.startAt });
-          } else {
-            setReferenceAt(range.previousStartAt + 1);
-          }
-        }}
-        onNext={() => {
-          if (customRange) {
-            const duration = customRange.endAt - customRange.startAt;
-            setCustomRange({ startAt: customRange.endAt, endAt: customRange.endAt + duration });
-          } else {
-            setReferenceAt(range.endAt);
-          }
-        }}
-        onToday={() => {
-          setCustomRange(null);
-          setReferenceAt(Date.now());
-        }}
+        periods={ANALYTICS_PERIOD_OPTIONS}
+        period={dashboard.customRange ? undefined : dashboard.period}
+        onPeriodChange={dashboard.onPeriodChange}
+        rangeLabel={dashboard.rangeLabel}
+        rangeStartDate={dashboard.rangeStartDate}
+        rangeEndDate={dashboard.rangeEndDate}
+        onRangeApply={dashboard.onRangeApply}
+        onPrevious={dashboard.onPrevious}
+        onNext={dashboard.onNext}
+        onToday={dashboard.onToday}
         canNavigate
         currency={currency}
-        currencies={currencyOptions.map((item) => item.id)}
-        onCurrencyChange={(value) => {
-          setCurrencyFilter(value);
-          setAccountFilter('all');
-        }}
-        account={accountFilter}
-        accounts={accountOptions
-          .filter((item) => item.id !== 'all')
-          .map((item) => ({ value: item.id, label: item.label }))}
-        onAccountChange={setAccountFilter}
-        category={categoryFilter}
-        categories={categoryOptions
-          .filter((item) => item.id !== 'all')
-          .map((item) => ({ value: item.id, label: item.label }))}
-        onCategoryChange={setCategoryFilter}
-        type={typeFilter}
-        onTypeChange={(value) => setTypeFilter(value as AnalyticsType)}
+        currencies={dashboard.currencies}
+        onCurrencyChange={dashboard.onCurrencyChange}
+        account={dashboard.accountFilter}
+        accounts={dashboard.accountOptions}
+        onAccountChange={dashboard.onAccountChange}
+        category={dashboard.categoryFilter}
+        categories={dashboard.categoryOptions}
+        onCategoryChange={dashboard.onCategoryChange}
+        type={dashboard.typeFilter}
+        onTypeChange={dashboard.onTypeChange}
       />
       <AnalyticsStatusNotice
         isConnected={isConnected}
-        rangeLoading={rangeState.refreshing}
+        rangeLoading={txRangeState.refreshing}
         hasCoreError={Boolean(coreError) || (Boolean(error) && !(analytics && hasRangeData))}
         hasRangeError={Boolean(rangeError)}
         hasAuxiliaryError={Boolean(auxiliaryError)}
@@ -734,7 +262,7 @@ function AnalyticsContent() {
                   icon: 'spent',
                   value: formatMinor(analytics.spentMinor, currency),
                   color: tokens.expense,
-                  detail: comparison,
+                  detail: dashboard.comparison,
                 },
                 {
                   label: 'Total Income',
@@ -745,25 +273,25 @@ function AnalyticsContent() {
                 {
                   label: 'Net Cash Flow',
                   icon: 'net',
-                  value: formatMinor(analytics.incomeMinor - analytics.spentMinor, currency),
+                  value: formatMinor(analytics.netMinor, currency),
                   color:
                     analytics.incomeMinor >= analytics.spentMinor ? tokens.income : tokens.expense,
                 },
                 {
                   label: 'Savings Rate',
                   icon: 'savings',
-                  value: savingsRate,
+                  value: dashboard.savingsRate,
                   color: tokens.primary,
                 },
                 {
                   label: 'Transactions',
                   icon: 'transactions',
-                  value: String(transactionCount),
+                  value: String(dashboard.transactionCount),
                   color: tokens.foreground,
                 },
               ]}
             />
-            {transactionCount === 0 && (
+            {dashboard.transactionCount === 0 && (
               <View
                 style={{
                   borderRadius: 14,
@@ -798,7 +326,7 @@ function AnalyticsContent() {
                     router.push({
                       pathname: '/(tabs)/activity',
                       params: {
-                        period,
+                        period: dashboard.period,
                         startAt: String(bucket.startAt),
                         endAt: String(bucket.endAt),
                       },
@@ -817,11 +345,11 @@ function AnalyticsContent() {
             <AnalyticsChartPanel
               title="Spending by category"
               description={`Posted expenses less refunds · ${currency}`}
-              chartType={categoryChartType}
-              chartTypes={categoryChartTypes}
-              onChartTypeChange={(value) => setCategoryChartType(value as 'donut' | 'bars')}
+              chartType={dashboard.categoryChartType}
+              chartTypes={ANALYTICS_CATEGORY_CHART_TYPES}
+              onChartTypeChange={dashboard.onCategoryChartTypeChange}
             >
-              {analytics.categoryBreakdown.some((item) => item.amountMinor < 0n) ? (
+              {categoryChart.hasNegativeCategory ? (
                 <View style={{ gap: 8 }}>
                   <Typography variant="caption">
                     Net category spending includes refunds; negative amounts are shown below.
@@ -848,27 +376,20 @@ function AnalyticsContent() {
                     </Pressable>
                   ))}
                 </View>
-              ) : categoryChartType === 'donut' ? (
+              ) : dashboard.categoryChartType === 'donut' ? (
                 <BreakdownDonut
                   items={analytics.categoryBreakdown}
                   totalMinor={analytics.spentMinor}
                   currency={currency}
-                  iconForCategory={(id) => {
-                    const icon = categories.get(id)?.icon;
-                    return typeof icon === 'string' ? icon : undefined;
-                  }}
+                  iconForCategory={(id) => dashboard.categoryById.get(id)?.icon}
                   onSelectItem={(item) => navigate('category', item)}
                 />
               ) : analytics.categoryBreakdown.length ? (
                 <BarChart
-                  values={analytics.categoryBreakdown.map((item) =>
-                    analytics.spentMinor > 0n
-                      ? Number((item.amountMinor * 10000n) / analytics.spentMinor) / 100
-                      : 0,
-                  )}
-                  labels={analytics.categoryBreakdown.map((item) => item.label)}
-                  details={categoryDetails}
-                  amounts={categoryAmounts}
+                  values={categoryChart.values}
+                  labels={categoryChart.labels}
+                  details={categoryChart.details}
+                  amounts={categoryChart.amounts}
                   orientation="horizontal"
                 />
               ) : (
@@ -882,51 +403,47 @@ function AnalyticsContent() {
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
               title="Daily spending"
-              description={`${period === 'year' ? 'Monthly' : 'Daily'} expenses less refunds · ${currency}`}
-              chartType={dailyChartType}
-              chartTypes={dailyChartTypes}
-              onChartTypeChange={(value) => setDailyChartType(value as 'bars' | 'line')}
+              description={`${dashboard.period === 'year' ? 'Monthly' : 'Daily'} expenses less refunds · ${currency}`}
+              chartType={dashboard.dailyChartType}
+              chartTypes={ANALYTICS_DAILY_CHART_TYPES}
+              onChartTypeChange={dashboard.onDailyChartTypeChange}
             >
-              {analytics.buckets.some((bucket) => bucket.amountMinor < 0n) ? (
+              {dailyChart.hasNegativeBucket ? (
                 <View style={{ gap: 8 }}>
                   <Typography variant="caption">
                     Net spending includes refunds; negative periods are shown below.
                   </Typography>
-                  {analytics.buckets
-                    .filter((bucket) => bucket.amountMinor !== 0n)
-                    .map((bucket) => (
-                      <View
-                        key={bucket.startAt}
-                        style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}
-                      >
-                        <Typography variant="small">
-                          {trendDetailFormatter.format(bucket.startAt)}
-                        </Typography>
-                        <Typography variant="small">
-                          {formatMinor(bucket.amountMinor, currency)}
-                        </Typography>
-                      </View>
-                    ))}
+                  {dailyChart.negativeFallbackBuckets.map((bucket) => (
+                    <View
+                      key={bucket.startAt}
+                      style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}
+                    >
+                      <Typography variant="small">{bucket.label}</Typography>
+                      <Typography variant="small">
+                        {formatMinor(bucket.amountMinor, currency)}
+                      </Typography>
+                    </View>
+                  ))}
                 </View>
-              ) : analytics.buckets.some((bucket) => bucket.amountMinor > 0n) ? (
-                dailyChartType === 'bars' ? (
+              ) : dailyChart.hasPositiveBucket ? (
+                dashboard.dailyChartType === 'bars' ? (
                   <BarChart
-                    values={chartValues(analytics.buckets.map((bucket) => bucket.amountMinor))}
-                    labels={trendLabels}
-                    details={trendDetails}
-                    amounts={trendAmounts}
-                    highlightIndex={currentBucket >= 0 ? currentBucket : undefined}
+                    values={dailyChart.values}
+                    labels={dailyChart.labels}
+                    details={dailyChart.details}
+                    amounts={dailyChart.amounts}
+                    highlightIndex={dailyChart.highlightIndex}
                   />
                 ) : (
                   <SpendingLineChart
-                    values={chartValues(analytics.buckets.map((bucket) => bucket.amountMinor))}
+                    values={dailyChart.values}
                     labels={[
-                      trendBuckets[0]?.label ?? 'Start',
-                      trendBuckets.at(-1)?.label ?? 'End',
+                      analytics.buckets[0]?.label ?? 'Start',
+                      analytics.buckets.at(-1)?.label ?? 'End',
                     ]}
-                    xLabels={trendLabels}
-                    details={trendDetails}
-                    amounts={trendAmounts}
+                    xLabels={dailyChart.labels}
+                    details={dailyChart.details}
+                    amounts={dailyChart.amounts}
                   />
                 )
               ) : (
@@ -941,64 +458,55 @@ function AnalyticsContent() {
             >
               {accountState.loading || transactionState.loading ? (
                 <Typography variant="small">Loading account balances…</Typography>
-              ) : activeAccounts.length ? (
+              ) : dashboard.activeAccounts.length ? (
                 <View>
-                  {activeAccounts.map((account) => {
-                    const id = recordId(account);
-                    if (!id) return null;
-                    const aliases = recordIds(account);
-                    const balance = accountBalances.get(id);
-                    const breakdown = analytics.accountBreakdown.find((item) =>
-                      aliases.includes(item.id),
-                    );
-                    const spentMinor = breakdown?.amountMinor ?? 0n;
-                    return (
-                      <Pressable
-                        key={id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${String(account.name ?? 'Account')} account`}
-                        onPress={() => {
-                          if (balance === undefined && breakdown) {
-                            navigate('account', breakdown);
-                            return;
-                          }
-                          router.push({ pathname: '/account/[id]', params: { id } } as never);
-                        }}
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 10,
-                          paddingVertical: 7,
-                          borderBottomWidth: 1,
-                          borderColor: tokens.borderSubtle,
-                          opacity: pressed ? 0.7 : 1,
-                        })}
-                      >
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Typography
-                            variant="small"
-                            numberOfLines={1}
-                            style={{ color: tokens.foreground }}
-                          >
-                            {typeof account.name === 'string'
-                              ? displayAccountName(account.name)
-                              : 'Account'}
-                          </Typography>
-                          <Typography variant="caption">
-                            {balance === undefined ? 'Net spending' : 'Balance'}
-                          </Typography>
-                        </View>
-                        <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                          <Typography variant="small" style={{ color: tokens.foreground }}>
-                            {formatMinor(balance ?? spentMinor, currency)}
-                          </Typography>
-                          <Typography variant="caption">
-                            {formatMinor(spentMinor, currency)} spent
-                          </Typography>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
+                  {dashboard.activeAccounts.map((entry) => (
+                    <Pressable
+                      key={entry.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${entry.name} account`}
+                      onPress={() => {
+                        if (entry.balanceMinor === undefined && entry.breakdown) {
+                          navigate('account', entry.breakdown);
+                          return;
+                        }
+                        router.push({
+                          pathname: '/account/[id]',
+                          params: { id: entry.id },
+                        } as never);
+                      }}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10,
+                        paddingVertical: 7,
+                        borderBottomWidth: 1,
+                        borderColor: tokens.borderSubtle,
+                        opacity: pressed ? 0.7 : 1,
+                      })}
+                    >
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Typography
+                          variant="small"
+                          numberOfLines={1}
+                          style={{ color: tokens.foreground }}
+                        >
+                          {entry.name}
+                        </Typography>
+                        <Typography variant="caption">
+                          {entry.balanceMinor === undefined ? 'Net spending' : 'Balance'}
+                        </Typography>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                        <Typography variant="small" style={{ color: tokens.foreground }}>
+                          {formatMinor(entry.balanceMinor ?? entry.spentMinor, currency)}
+                        </Typography>
+                        <Typography variant="caption">
+                          {formatMinor(entry.spentMinor, currency)} spent
+                        </Typography>
+                      </View>
+                    </Pressable>
+                  ))}
                 </View>
               ) : (
                 <FinanceEmptyState
@@ -1019,30 +527,31 @@ function AnalyticsContent() {
             >
               {categoryState.loading ? (
                 <Typography variant="small">Loading categories…</Typography>
-              ) : limitProgress.length ? (
+              ) : dashboard.limitProgress.length ? (
                 <View style={{ gap: 14 }}>
-                  {limitProgress.slice(0, 4).map((item) => {
-                    const id = recordId(item.category);
-                    return (
-                      <Pressable
-                        key={id || item.name}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${item.name}`}
-                        onPress={() =>
-                          id && router.push({ pathname: '/category/[id]', params: { id } } as never)
-                        }
-                        style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
-                      >
-                        <Meter
-                          value={Number(item.spentMinor)}
-                          max={Number(item.limitMinor)}
-                          warnAt={item.alertPercent / 100}
-                          label={`${item.icon ? `${item.icon} ` : ''}${item.name}`}
-                          detail={`${formatMinor(item.spentMinor, currency)} of ${formatMinor(item.limitMinor, currency)}`}
-                        />
-                      </Pressable>
-                    );
-                  })}
+                  {dashboard.limitProgress.slice(0, 4).map((item) => (
+                    <Pressable
+                      key={item.id || item.name}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${item.name}`}
+                      onPress={() =>
+                        item.id &&
+                        router.push({
+                          pathname: '/category/[id]',
+                          params: { id: item.id },
+                        } as never)
+                      }
+                      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+                    >
+                      <Meter
+                        value={Number(item.spentMinor)}
+                        max={Number(item.limitMinor)}
+                        warnAt={item.alertPercent / 100}
+                        label={`${item.icon ? `${item.icon} ` : ''}${item.name}`}
+                        detail={`${formatMinor(item.spentMinor, currency)} of ${formatMinor(item.limitMinor, currency)}`}
+                      />
+                    </Pressable>
+                  ))}
                 </View>
               ) : (
                 <FinanceEmptyState
@@ -1072,50 +581,30 @@ function AnalyticsContent() {
                 <Typography variant="small" accessibilityRole="alert">
                   Recurring records could not be loaded.
                 </Typography>
-              ) : recurringItems.length ? (
+              ) : dashboard.recurringItems.length ? (
                 <View style={{ gap: 10 }}>
-                  {recurringItems.map((rule) => {
-                    const template = localRecord(rule.template);
-                    const amount = template?.amountMinor;
-                    const accountCurrency = accounts.get(
-                      String(template?.accountId ?? ''),
-                    )?.currency;
-                    const ruleCurrency =
-                      typeof template?.currency === 'string'
-                        ? template.currency
-                        : typeof accountCurrency === 'string'
-                          ? accountCurrency
-                          : defaultCurrency;
-                    const next =
-                      typeof rule.nextOccurrence === 'number' ? rule.nextOccurrence : undefined;
-                    return (
-                      <View
-                        key={recordId(rule) || String(rule.name)}
-                        style={{ flexDirection: 'row', gap: 10 }}
-                      >
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Typography
-                            variant="small"
-                            numberOfLines={1}
-                            style={{ color: tokens.foreground }}
-                          >
-                            {typeof rule.name === 'string' ? rule.name : 'Recurring payment'}
-                          </Typography>
-                          <Typography variant="caption">
-                            {typeof rule.frequency === 'string' ? rule.frequency : 'Scheduled'}
-                          </Typography>
-                        </View>
-                        <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                          <Typography variant="small" style={{ color: tokens.foreground }}>
-                            {typeof amount === 'bigint' ? formatMinor(amount, ruleCurrency) : '—'}
-                          </Typography>
-                          <Typography variant="caption">
-                            {next ? monthDay.format(next) : 'Date unavailable'}
-                          </Typography>
-                        </View>
+                  {dashboard.recurringItems.map((rule) => (
+                    <View key={rule.id || rule.name} style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Typography
+                          variant="small"
+                          numberOfLines={1}
+                          style={{ color: tokens.foreground }}
+                        >
+                          {rule.name}
+                        </Typography>
+                        <Typography variant="caption">{rule.frequency}</Typography>
                       </View>
-                    );
-                  })}
+                      <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                        <Typography variant="small" style={{ color: tokens.foreground }}>
+                          {rule.amountMinor !== undefined
+                            ? formatMinor(rule.amountMinor, rule.currency)
+                            : '—'}
+                        </Typography>
+                        <Typography variant="caption">{rule.nextOccurrenceLabel}</Typography>
+                      </View>
+                    </View>
+                  ))}
                 </View>
               ) : (
                 <FinanceEmptyState
@@ -1139,59 +628,43 @@ function AnalyticsContent() {
                 <Typography variant="small" accessibilityRole="alert">
                   Groups could not be loaded.
                 </Typography>
-              ) : groups.length ? (
+              ) : dashboard.groupSummaries.length ? (
                 <View style={{ gap: 10 }}>
-                  {groups.map((group) => {
-                    const id = recordId(group);
-                    const aliases = recordIds(group);
-                    const amount = groupExpenses
-                      .filter((record) => aliases.includes(String(record.groupId ?? '')))
-                      .reduce(
-                        (sum, record) => sum + (ledgerTransaction(record)?.amountMinor ?? 0n),
-                        0n,
-                      );
-                    const settled = settlements
-                      .filter((record) => aliases.includes(String(record.groupId ?? '')))
-                      .reduce(
-                        (sum, record) =>
-                          sum + (typeof record.amountMinor === 'bigint' ? record.amountMinor : 0n),
-                        0n,
-                      );
-                    return (
-                      <Pressable
-                        key={id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${String(group.name ?? 'Shared group')}`}
-                        onPress={() =>
-                          id && router.push({ pathname: '/group/[id]', params: { id } } as never)
-                        }
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          gap: 10,
-                          opacity: pressed ? 0.75 : 1,
-                        })}
-                      >
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Typography
-                            variant="small"
-                            numberOfLines={1}
-                            style={{ color: tokens.foreground }}
-                          >
-                            {typeof group.name === 'string' ? group.name : 'Shared group'}
-                          </Typography>
-                          <Typography variant="caption">Gross shared expenses</Typography>
-                        </View>
-                        <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                          <Typography variant="small" style={{ color: tokens.foreground }}>
-                            {formatMinor(amount, currency)}
-                          </Typography>
-                          <Typography variant="caption">
-                            Settled {formatMinor(settled, currency)}
-                          </Typography>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
+                  {dashboard.groupSummaries.map((entry) => (
+                    <Pressable
+                      key={entry.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${entry.name}`}
+                      onPress={() =>
+                        entry.id &&
+                        router.push({ pathname: '/group/[id]', params: { id: entry.id } } as never)
+                      }
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        gap: 10,
+                        opacity: pressed ? 0.75 : 1,
+                      })}
+                    >
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Typography
+                          variant="small"
+                          numberOfLines={1}
+                          style={{ color: tokens.foreground }}
+                        >
+                          {entry.name}
+                        </Typography>
+                        <Typography variant="caption">Net shared expenses</Typography>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                        <Typography variant="small" style={{ color: tokens.foreground }}>
+                          {formatMinor(entry.spentMinor, currency)}
+                        </Typography>
+                        <Typography variant="caption">
+                          Settled {formatMinor(entry.settledMinor, currency)}
+                        </Typography>
+                      </View>
+                    </Pressable>
+                  ))}
                 </View>
               ) : (
                 <FinanceEmptyState
@@ -1202,36 +675,52 @@ function AnalyticsContent() {
                 />
               )}
               <Typography variant="caption">
-                Total gross shared expenses {formatMinor(sharedExpenseMinor, currency)} ·
-                settlements {formatMinor(settlementsMinor, currency)}
+                Net shared expenses {formatMinor(dashboard.sharedExpenseMinor, currency)} ·
+                settlements {formatMinor(dashboard.settlementsMinor, currency)}
               </Typography>
             </AnalyticsChartPanel>
             <AnalyticsChartPanel
-              title={typeFilter === 'income' ? 'Top income' : 'Top transactions'}
+              title={dashboard.typeFilter === 'income' ? 'Top income' : 'Top transactions'}
               description={
-                typeFilter === 'income'
+                dashboard.typeFilter === 'income'
                   ? 'Highest posted income in this period'
                   : 'Highest posted expenses in this period'
               }
             >
-              {topTransactions.length ? (
-                topTransactions.map((record) => {
-                  const row = transactionRow(record, accounts, categories, timeZone);
-                  const id = recordId(record);
-                  return row && id ? (
+              {dashboard.topTransactions.length ? (
+                dashboard.topTransactions.map((record) => {
+                  const category = dashboard.categoryById.get(record.categoryId ?? '');
+                  const account = dashboard.accountById.get(record.accountId ?? '');
+                  return (
                     <TransactionRow
-                      key={id}
-                      {...row}
-                      onPress={() => router.push({ pathname: '/transaction/[id]', params: { id } })}
+                      key={record.id}
+                      title={record.title || record.merchant || 'Transaction'}
+                      merchant={record.merchant}
+                      category={category?.name}
+                      categoryIcon={category?.icon}
+                      account={account?.name}
+                      date={formatTransactionDate(
+                        record.occurredAt,
+                        record.hasTime === true,
+                        timeZone,
+                      )}
+                      status={record.status}
+                      amountMinor={record.amountMinor}
+                      currency={record.currency}
+                      type={record.type}
+                      semanticType={record.groupId ? 'split' : undefined}
+                      onPress={() =>
+                        router.push({ pathname: '/transaction/[id]', params: { id: record.id } })
+                      }
                     />
-                  ) : null;
+                  );
                 })
               ) : (
                 <FinanceEmptyState
                   kind="transaction"
                   compact
-                  title={typeFilter === 'income' ? 'No income yet' : 'No expenses yet'}
-                  description={`Posted ${typeFilter === 'income' ? 'income' : 'expenses'} in this period will appear here.`}
+                  title={dashboard.typeFilter === 'income' ? 'No income yet' : 'No expenses yet'}
+                  description={`Posted ${dashboard.typeFilter === 'income' ? 'income' : 'expenses'} in this period will appear here.`}
                 />
               )}
             </AnalyticsChartPanel>
@@ -1285,9 +774,9 @@ function AnalyticsContent() {
               {analytics.categoryBreakdown.length ? (
                 <View>
                   {analytics.categoryBreakdown.map((item, index) => {
-                    const count = categoryCounts.get(item.id) ?? 0;
+                    const count = dashboard.categoryCounts.get(item.id) ?? 0;
                     const share =
-                      analytics.spentMinor !== 0n
+                      !categoryChart.hasNegativeCategory && analytics.spentMinor > 0n
                         ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10
                         : null;
                     return (

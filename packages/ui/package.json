@@ -24,6 +24,8 @@
       "browser": "./src/analytics/web/index.ts",
       "default": "./src/analytics/web/index.ts"
     },
+    "./analytics/model": "./src/analytics/model.ts",
+    "./analytics/use-analytics": "./src/analytics/useAnalyticsController.ts",
     "./home": {
       "react-native": "./src/home/native/index.ts",
       "browser": "./src/home/web/index.ts",
