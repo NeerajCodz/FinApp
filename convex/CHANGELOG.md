@@ -2,6 +2,13 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.14.0
+
+- Supply the signed-in user's accent and authorized visual details to connector widgets.
+- Reconcile account balances and store per-member group balances for quicker reads.
+- Link generated transactions to recurring rules.
+- Schema 13: add balance reconciliation fields, group member balances, and recurring transaction links.
+
 ## 1.13.5
 
 - Reduce shared-list access and transaction projection queries.

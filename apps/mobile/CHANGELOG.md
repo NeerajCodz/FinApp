@@ -1,5 +1,11 @@
 # Mobile app (@finapp/mobile)
 
+## 1.14.0
+
+- Rebuild Activity with transaction-style rows, date filters, and period comparisons.
+- Keep amounts visible beneath the floating FinAI button and prevent Activity controls from wrapping.
+- Fix the FinApp launcher icon in standard and themed Android modes.
+
 ## 1.13.5
 
 - Defer loading the transaction picker until it is opened.

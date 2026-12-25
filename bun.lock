@@ -32,7 +32,7 @@
     },
     "apps/admin": {
       "name": "@finapp/admin",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@convex-dev/auth": "^0.0.95",
         "@finapp/ui": "workspace:*",
@@ -54,7 +54,7 @@
     },
     "apps/docs": {
       "name": "@finapp/docs",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@finapp/ui": "workspace:*",
         "@vercel/analytics": "^2.0.1",
@@ -75,7 +75,7 @@
     },
     "apps/mobile": {
       "name": "@finapp/mobile",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@convex-dev/auth": "^0.0.95",
         "@expo-google-fonts/manrope": "^0.4.1",
@@ -128,7 +128,7 @@
     },
     "apps/ui": {
       "name": "@finapp/ui-showcase",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@finapp/ui": "workspace:*",
         "@finapp/widgets": "workspace:*",
@@ -148,7 +148,7 @@
     },
     "apps/web": {
       "name": "@finapp/web",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@convex-dev/auth": "^0.0.95",
         "@finapp/mcp": "workspace:*",
@@ -177,7 +177,7 @@
     },
     "packages/mcp": {
       "name": "@finapp/mcp",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@finapp/widgets": "workspace:*",
         "@modelcontextprotocol/sdk": "^1.32.1",
@@ -188,7 +188,7 @@
     },
     "packages/ui": {
       "name": "@finapp/ui",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@a2ui/react": "0.16.1",
         "@a2ui/web_core": "0.16.1",
@@ -218,7 +218,7 @@
     },
     "packages/widgets": {
       "name": "@finapp/widgets",
-      "version": "1.13.5",
+      "version": "1.14.0",
       "dependencies": {
         "@finapp/ui": "workspace:*",
       },
