@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SERIES_DARK, SERIES_LIGHT } from '../../packages/ui/src/charts/core';
+import { buildSegmentedBarModel } from '../../packages/ui/src/charts/models';
 import { contrastForeground, createTokens } from '../../packages/ui/src/tokens';
 
 type Rgba = { r: number; g: number; b: number; a: number };
@@ -105,18 +106,30 @@ describe('WCAG 2.2 AA contrast regressions (Technique G18)', () => {
     expect(segmentedSpan, '.segmented span rule').not.toBeNull();
     expect(segmentedSpan![1]).not.toMatch(/#0b0b0b/i);
 
+    const chartModels = readRepoFile('packages/ui/src/charts/models.ts');
     const webCharts = readRepoFile('packages/ui/src/charts/web/Charts.tsx');
     const nativeCharts = readRepoFile('packages/ui/src/charts/native/Charts.tsx');
-    expect(webCharts).toContain('color: contrastForeground(fill)');
-    expect(nativeCharts).toContain('color: contrastForeground(fill)');
+    expect(chartModels).toContain('foreground: contrastForeground(fill)');
+    expect(webCharts).toContain('buildSegmentedBarModel(');
+    expect(webCharts).toContain('color: segment.foreground');
+    expect(nativeCharts).toContain('buildSegmentedBarModel(');
+    expect(nativeCharts).toContain('color: segment.foreground');
     expect(nativeCharts).not.toMatch(/color:\s*'#0b0b0b'/i);
 
-    for (const [paletteName, palette] of [
-      ['SERIES_LIGHT', SERIES_LIGHT],
-      ['SERIES_DARK', SERIES_DARK],
+    for (const [paletteName, palette, dark] of [
+      ['SERIES_LIGHT', SERIES_LIGHT, false],
+      ['SERIES_DARK', SERIES_DARK, true],
     ] as const) {
-      for (const fill of palette) {
+      const model = buildSegmentedBarModel({
+        parts: palette.map((_, index) => ({ label: `Series ${index}`, value: 1 })),
+        tall: true,
+        dark,
+      });
+      expect(model.segments).toHaveLength(palette.length);
+      for (const [index, fill] of palette.entries()) {
         const fg = contrastForeground(fill);
+        expect(model.segments[index]?.fill).toBe(fill);
+        expect(model.segments[index]?.foreground).toBe(fg);
         expect(contrastRatio(fg, fill), `${paletteName} ${fg} on ${fill}`).toBeGreaterThanOrEqual(
           4.5,
         );
