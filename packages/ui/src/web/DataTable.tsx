@@ -1,22 +1,35 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 
 export type DataTableColumn<Row> = {
   key: keyof Row;
   header: string;
+  headerHidden?: boolean;
   sortable?: boolean;
   sortValue?: (row: Row) => string | number | null | undefined;
   render?: (row: Row) => React.ReactNode;
 };
 
 export type DataTableProps<Row> = {
+  caption: string;
+  captionHidden?: boolean;
   columns: DataTableColumn<Row>[];
   rows: Row[];
   emptyMessage?: string;
   rowKey?: keyof Row | ((row: Row, index: number) => React.Key);
   className?: string;
   style?: React.CSSProperties;
+};
+
+const VISIBLE_CAPTION_STYLE: React.CSSProperties = {
+  captionSide: 'top',
+  padding: '0.75rem 1rem',
+  textAlign: 'left',
+  fontSize: '0.9rem',
+  fontWeight: 650,
+  color: 'var(--finapp-foreground)',
+  borderBottom: '1px solid var(--finapp-border-subtle)',
 };
 
 type SortState<Row> = { key: keyof Row; direction: 'ascending' | 'descending' };
@@ -30,6 +43,8 @@ function compareValues(left: unknown, right: unknown): number {
 }
 
 export function DataTable<Row>({
+  caption,
+  captionHidden = false,
   columns,
   rows,
   emptyMessage = 'No records found.',
@@ -37,6 +52,7 @@ export function DataTable<Row>({
   className,
   style,
 }: DataTableProps<Row>) {
+  const captionId = useId();
   const [sort, setSort] = useState<SortState<Row> | null>(null);
   const sortedRows = useMemo(() => {
     if (!sort) return rows;
@@ -65,7 +81,7 @@ export function DataTable<Row>({
     <div
       className={className}
       role="region"
-      aria-label="Data table"
+      aria-labelledby={captionId}
       tabIndex={0}
       style={{
         maxWidth: '100%',
@@ -84,6 +100,13 @@ export function DataTable<Row>({
           textAlign: 'left',
         }}
       >
+        <caption
+          id={captionId}
+          className={captionHidden ? 'finapp-sr-only' : undefined}
+          style={captionHidden ? undefined : VISIBLE_CAPTION_STYLE}
+        >
+          {caption}
+        </caption>
         <thead style={{ background: 'var(--finapp-surface-subtle)' }}>
           <tr>
             {columns.map((column) => {
@@ -120,9 +143,15 @@ export function DataTable<Row>({
                         cursor: 'pointer',
                       }}
                     >
-                      {column.header}
+                      {column.headerHidden ? (
+                        <span className="finapp-sr-only">{column.header}</span>
+                      ) : (
+                        column.header
+                      )}
                       {activeSort ? (sort.direction === 'ascending' ? ' ▲' : ' ▼') : ' ↕'}
                     </button>
+                  ) : column.headerHidden ? (
+                    <span className="finapp-sr-only">{column.header}</span>
                   ) : (
                     column.header
                   )}

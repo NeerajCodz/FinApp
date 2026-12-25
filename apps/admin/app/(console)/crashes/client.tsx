@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePaginatedQuery, useQuery } from 'convex/react';
-import { Button, Tabs } from '@finapp/ui/web';
+import { AccessibleTable, Button, TableHead, TableHeaderCell, Tabs } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import { SplitChart, TimeChart } from '@/components/charts';
 import {
@@ -81,36 +81,37 @@ function Overview() {
           {skew.pairs.length === 0 ? (
             <Empty>No client/backend skew in crash reports. 🎉</Empty>
           ) : (
-            <div className="admin-table-wrap">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Client</th>
-                    <th>Backend</th>
-                    <th>Kind</th>
-                    <th>Crashes</th>
-                    <th>Last</th>
+            <AccessibleTable
+              caption="Version skew pairs"
+              captionHidden
+              wrapperClassName="admin-table-wrap"
+              className="admin-table"
+            >
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Client</TableHeaderCell>
+                  <TableHeaderCell>Backend</TableHeaderCell>
+                  <TableHeaderCell>Kind</TableHeaderCell>
+                  <TableHeaderCell>Crashes</TableHeaderCell>
+                  <TableHeaderCell>Last</TableHeaderCell>
+                </tr>
+              </TableHead>
+              <tbody>
+                {skew.pairs.map((pair) => (
+                  <tr key={`${pair.platform}${pair.appVersion}${pair.backendVersion}${pair.kind}`}>
+                    <td>
+                      {pair.platform} {pair.appVersion}
+                    </td>
+                    <td>{pair.backendVersion}</td>
+                    <td>
+                      <Pill tone="bad">{SKEW_LABEL[pair.kind] ?? pair.kind}</Pill>
+                    </td>
+                    <td>{pair.count}</td>
+                    <td>{timeAgo(pair.lastSeen)}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {skew.pairs.map((pair) => (
-                    <tr
-                      key={`${pair.platform}${pair.appVersion}${pair.backendVersion}${pair.kind}`}
-                    >
-                      <td>
-                        {pair.platform} {pair.appVersion}
-                      </td>
-                      <td>{pair.backendVersion}</td>
-                      <td>
-                        <Pill tone="bad">{SKEW_LABEL[pair.kind] ?? pair.kind}</Pill>
-                      </td>
-                      <td>{pair.count}</td>
-                      <td>{timeAgo(pair.lastSeen)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </AccessibleTable>
           )}
         </Panel>
       </div>
@@ -154,56 +155,59 @@ function Groups() {
         ) : results.length === 0 ? (
           <Empty>No crashes here.</Empty>
         ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Error</th>
-                  <th>Status</th>
-                  <th>7 days</th>
-                  <th>Events</th>
-                  <th>Users</th>
-                  <th>Platforms</th>
-                  <th>Latest version</th>
-                  <th>Last seen</th>
+          <AccessibleTable
+            caption="Crash groups"
+            captionHidden
+            wrapperClassName="admin-table-wrap"
+            className="admin-table"
+          >
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Error</TableHeaderCell>
+                <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell>7 days</TableHeaderCell>
+                <TableHeaderCell>Events</TableHeaderCell>
+                <TableHeaderCell>Users</TableHeaderCell>
+                <TableHeaderCell>Platforms</TableHeaderCell>
+                <TableHeaderCell>Latest version</TableHeaderCell>
+                <TableHeaderCell>Last seen</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <tbody>
+              {results.map((group) => (
+                <tr key={group.id}>
+                  <td style={{ maxWidth: 420 }}>
+                    <Link href={`/crashes/${group.id}`}>
+                      <strong>{group.name}</strong>{' '}
+                      <span className="admin-muted">{group.title}</span>
+                    </Link>
+                    {group.topFrame ? (
+                      <div className="admin-muted" style={{ fontSize: 12 }}>
+                        <code>{group.topFrame}</code>
+                      </div>
+                    ) : null}
+                    {group.skewCount ? <Pill tone="bad">skew ×{group.skewCount}</Pill> : null}
+                  </td>
+                  <td>
+                    <Pill tone={crashTone(group.status)}>{group.status}</Pill>
+                    {group.resolvedInVersion ? (
+                      <div className="admin-muted" style={{ fontSize: 12 }}>
+                        fixed in {group.resolvedInVersion}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td>
+                    <Sparkline values={group.trend} />
+                  </td>
+                  <td>{formatNumber(group.count)}</td>
+                  <td>{formatNumber(group.userCount)}</td>
+                  <td>{group.platforms.map((row) => row.platform).join(', ')}</td>
+                  <td>{group.lastVersion}</td>
+                  <td title={formatDate(group.lastSeen, true)}>{timeAgo(group.lastSeen)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {results.map((group) => (
-                  <tr key={group.id}>
-                    <td style={{ maxWidth: 420 }}>
-                      <Link href={`/crashes/${group.id}`}>
-                        <strong>{group.name}</strong>{' '}
-                        <span className="admin-muted">{group.title}</span>
-                      </Link>
-                      {group.topFrame ? (
-                        <div className="admin-muted" style={{ fontSize: 12 }}>
-                          <code>{group.topFrame}</code>
-                        </div>
-                      ) : null}
-                      {group.skewCount ? <Pill tone="bad">skew ×{group.skewCount}</Pill> : null}
-                    </td>
-                    <td>
-                      <Pill tone={crashTone(group.status)}>{group.status}</Pill>
-                      {group.resolvedInVersion ? (
-                        <div className="admin-muted" style={{ fontSize: 12 }}>
-                          fixed in {group.resolvedInVersion}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td>
-                      <Sparkline values={group.trend} />
-                    </td>
-                    <td>{formatNumber(group.count)}</td>
-                    <td>{formatNumber(group.userCount)}</td>
-                    <td>{group.platforms.map((row) => row.platform).join(', ')}</td>
-                    <td>{group.lastVersion}</td>
-                    <td title={formatDate(group.lastSeen, true)}>{timeAgo(group.lastSeen)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </AccessibleTable>
         )}
         {loadStatus === 'CanLoadMore' ? (
           <Button

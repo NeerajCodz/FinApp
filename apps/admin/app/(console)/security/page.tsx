@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { usePaginatedQuery, useQuery } from 'convex/react';
-import { Button } from '@finapp/ui/web';
+import { AccessibleTable, Button, TableHead, TableHeaderCell } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import { TimeChart } from '@/components/charts';
 import {
@@ -62,34 +62,37 @@ function Events() {
       ) : results.length === 0 ? (
         <Empty>No events.</Empty>
       ) : (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Event</th>
-                <th>User</th>
-                <th>By</th>
-                <th>Identifier hash</th>
-                <th>When</th>
+        <AccessibleTable
+          caption="Security events"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell>Event</TableHeaderCell>
+              <TableHeaderCell>User</TableHeaderCell>
+              <TableHeaderCell>By</TableHeaderCell>
+              <TableHeaderCell>Identifier hash</TableHeaderCell>
+              <TableHeaderCell>When</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {results.map((event) => (
+              <tr key={event.id}>
+                <td>
+                  <Pill tone={tone(event.kind)}>{event.kind}</Pill>
+                </td>
+                <td>{event.user ? <UserCell user={event.user} /> : '—'}</td>
+                <td>{event.actor ? <UserCell user={event.actor} /> : '—'}</td>
+                <td>
+                  <code className="admin-muted">{event.identifierHash?.slice(0, 12) ?? '—'}</code>
+                </td>
+                <td>{formatDate(event.createdAt, true)}</td>
               </tr>
-            </thead>
-            <tbody>
-              {results.map((event) => (
-                <tr key={event.id}>
-                  <td>
-                    <Pill tone={tone(event.kind)}>{event.kind}</Pill>
-                  </td>
-                  <td>{event.user ? <UserCell user={event.user} /> : '—'}</td>
-                  <td>{event.actor ? <UserCell user={event.actor} /> : '—'}</td>
-                  <td>
-                    <code className="admin-muted">{event.identifierHash?.slice(0, 12) ?? '—'}</code>
-                  </td>
-                  <td>{formatDate(event.createdAt, true)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </AccessibleTable>
       )}
       {status === 'CanLoadMore' ? (
         <Button variant="outline" size="sm" onPress={() => loadMore(30)} style={{ marginTop: 12 }}>
@@ -138,7 +141,18 @@ function Summary() {
           {summary.topFailing.length === 0 ? (
             <Empty>No failed sign-ins.</Empty>
           ) : (
-            <table className="admin-table">
+            <AccessibleTable
+              caption="Most failed identifiers"
+              captionHidden
+              wrapperClassName="admin-table-wrap"
+              className="admin-table"
+            >
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Identifier hash</TableHeaderCell>
+                  <TableHeaderCell>Failures</TableHeaderCell>
+                </tr>
+              </TableHead>
               <tbody>
                 {summary.topFailing.map((row) => (
                   <tr key={row.identifierHash}>
@@ -149,7 +163,7 @@ function Summary() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </AccessibleTable>
           )}
         </Panel>
       </div>
