@@ -609,9 +609,14 @@ describe('account deletion request', () => {
     });
     await alice().mutation(api.security.requestDeletion, { cancel: true });
     expect(await alice().query(api.security.privacy, {})).not.toHaveProperty('deletionRequestedAt');
-    const titles = (await t.run((ctx) => ctx.db.query('notifications').collect())).map(
-      (row) => row.title,
-    );
-    expect(titles).toEqual(['Account deletion requested', 'Account deletion cancelled']);
+    const notifications = await t.run((ctx) => ctx.db.query('notifications').collect());
+    expect(notifications.map((row) => row.title)).toEqual([
+      'Account deletion requested',
+      'Account deletion cancelled',
+    ]);
+    expect(notifications.map((row) => row.entityType)).toEqual([
+      'accountDeletion',
+      'accountDeletion',
+    ]);
   });
 });

@@ -1,20 +1,85 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   defaultNotificationPreferences,
   isSafeNotificationUrl,
+  mobileNotificationPath,
   normalizeNotificationPreferences,
+  notificationEntityTypes,
   notificationRoute,
+  notificationRouteContract,
   notificationTypes,
   nudgeErrorCode,
   nudgeMessage,
   paymentReminderEntityId,
 } from '../../convex/notifications/domain';
+import type { createNotification } from '../../convex/notifications/mutations';
 import {
   buildPushMessages,
   chunk,
   isExpoPushToken,
   unregisteredTokens,
 } from '../../convex/notifications/push';
+
+const REPO_ROOT = path.resolve(__dirname, '../..');
+
+function walkFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) results.push(...walkFiles(full));
+    else results.push(full);
+  }
+  return results;
+}
+
+function matchSegments(pattern: string[], target: string[]): boolean {
+  for (let i = 0; i < pattern.length; i += 1) {
+    const segment = pattern[i]!;
+    if (segment.startsWith('[...') && segment.endsWith(']')) return i < target.length;
+    if (i >= target.length) return false;
+    if (segment === '[username]') {
+      if (!target[i]!.startsWith('@')) return false;
+      continue;
+    }
+    if (segment.startsWith('[') && segment.endsWith(']')) continue;
+    if (segment !== target[i]) return false;
+  }
+  return pattern.length === target.length;
+}
+
+function webRoutePatterns(): string[][] {
+  const appDir = path.join(REPO_ROOT, 'apps/web/app');
+  return walkFiles(appDir)
+    .filter((file) => /\/page\.tsx?$/.test(file.replaceAll('\\', '/')))
+    .map((file) => {
+      const relDir = path.relative(appDir, path.dirname(file)).replaceAll('\\', '/');
+      if (!relDir || relDir === '.') return [];
+      return relDir.split('/').filter((segment) => segment && !/^\(.+\)$/.test(segment));
+    });
+}
+
+function mobileRoutePatterns(): string[][] {
+  const appDir = path.join(REPO_ROOT, 'apps/mobile/app');
+  const patterns: string[][] = [];
+  for (const file of walkFiles(appDir)) {
+    const rel = path.relative(appDir, file).replaceAll('\\', '/');
+    if (!/\.tsx?$/.test(rel)) continue;
+    const rawSegments = rel.replace(/\.tsx?$/, '').split('/');
+    if (rawSegments.some((segment) => segment.startsWith('_'))) continue;
+    if (rawSegments[rawSegments.length - 1] === 'index') rawSegments.pop();
+    patterns.push(rawSegments);
+    const stripped = rawSegments.filter((segment) => !/^\(.+\)$/.test(segment));
+    if (stripped.length !== rawSegments.length) patterns.push(stripped);
+  }
+  return patterns;
+}
+
+function pathSegments(url: string): string[] {
+  const pathname = url.split(/[?#]/, 1)[0] ?? '';
+  return pathname.split('/').filter(Boolean);
+}
 
 describe('notification preferences', () => {
   it('defaults every type, including split', () => {
@@ -88,6 +153,65 @@ describe('notification routes', () => {
       '/categories',
     );
     expect(notificationRoute({ type: 'goal' })).toBe('/notifications');
+  });
+
+  it('routes account deletion alerts to privacy and developer app alerts to developer settings', () => {
+    expect(
+      notificationRoute({ type: 'security', entityType: 'accountDeletion', entityId: 'u1' }),
+    ).toBe('/settings/privacy');
+    expect(
+      notificationRoute({ type: 'security', entityType: 'developerApp', entityId: 'grant-1' }),
+    ).toBe('/settings/developer');
+    expect(
+      notificationRoute({ type: 'security', entityType: 'supportTicket', entityId: 'ticket 1' }),
+    ).toBe('/profile/support/ticket%201');
+  });
+
+  it('adapts web notification routes for mobile via the shared route contract', () => {
+    expect(mobileNotificationPath('/profile/support/ticket-1')).toBe('/support/ticket-1');
+    expect(mobileNotificationPath('/groups?invitations=1')).toBe('/(tabs)/groups?invitations=1');
+    expect(mobileNotificationPath('/settings/privacy')).toBe('/settings/privacy');
+    expect(mobileNotificationPath('/settings/developer')).toBe('/settings/developer');
+    expect(mobileNotificationPath('/notifications')).toBe('/notifications');
+    expect(mobileNotificationPath('https://evil.example')).toBeNull();
+    expect(mobileNotificationPath('//evil.example')).toBeNull();
+  });
+
+  it('restricts createNotification entityType to declared NotificationEntityType values at compile time', () => {
+    type EntityArg = Parameters<typeof createNotification>[4];
+    const valid: EntityArg = 'accountDeletion';
+    // @ts-expect-error unmapped entity types must fail type checking
+    const invalid: EntityArg = 'unmappedEntityType';
+    expect(valid).toBe('accountDeletion');
+    expect(invalid).toBe('unmappedEntityType');
+  });
+
+  it('resolves every declared notification entity to a real route file on both web and mobile', () => {
+    const webPatterns = webRoutePatterns();
+    const mobilePatterns = mobileRoutePatterns();
+
+    for (const entityType of notificationEntityTypes) {
+      const { sample } = notificationRouteContract[entityType];
+      const webUrl = notificationRoute({
+        type: sample.type,
+        entityType,
+        entityId: sample.entityId,
+      });
+      expect(isSafeNotificationUrl(webUrl)).toBe(true);
+      const webTarget = pathSegments(webUrl);
+      expect(
+        webPatterns.some((pattern) => matchSegments(pattern, webTarget)),
+        `entityType "${entityType}" resolved to web path "${webUrl}" with no matching page in apps/web/app`,
+      ).toBe(true);
+
+      const mobileUrl = mobileNotificationPath(webUrl);
+      expect(mobileUrl).not.toBeNull();
+      const mobileTarget = pathSegments(mobileUrl!);
+      expect(
+        mobilePatterns.some((pattern) => matchSegments(pattern, mobileTarget)),
+        `entityType "${entityType}" resolved to mobile path "${mobileUrl}" with no matching route in apps/mobile/app`,
+      ).toBe(true);
+    }
   });
 
   it('accepts only in-app paths', () => {
