@@ -10,8 +10,6 @@ export {
   SegmentedBar,
   SparkBars,
   Sparkline,
-  type ChartSeries,
-  type DonutItem,
-  type RankedItem,
 } from './Charts';
+export type { ChartSeries, DonutItem, RankedItem } from '../types';
 export * from '../core';
