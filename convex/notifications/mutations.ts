@@ -16,6 +16,7 @@ import {
   normalizeNotificationPreferences,
   notificationRoute,
   paymentReminderEntityId,
+  type NotificationEntityType,
   type NotificationPreferences,
   type NotificationType,
 } from './domain';
@@ -26,7 +27,7 @@ export async function createNotification(
   recipientId: Id<'users'>,
   eventKey: string,
   type: NotificationType,
-  entityType: string | undefined,
+  entityType: NotificationEntityType | undefined,
   entityId: string | undefined,
   title: string,
   body: string,

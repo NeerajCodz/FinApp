@@ -1,7 +1,11 @@
 import React from 'react';
 import { View } from 'react-native';
-import { router } from 'expo-router';
-import { CategoryFormScreen, useCategoryCreateController } from '@finapp/ui/finance';
+import { router, useLocalSearchParams } from 'expo-router';
+import {
+  CategoryFormScreen,
+  safeInternalReturnPath,
+  useCategoryCreateController,
+} from '@finapp/ui/finance';
 import { useTheme } from '@finapp/ui/native';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
@@ -10,13 +14,17 @@ import type { LocalRecord } from '@/local/repository';
 
 export default function NewCategoryScreen() {
   const { tokens } = useTheme();
+  const { returnTo: rawReturnTo } = useLocalSearchParams<{ returnTo?: string | string[] }>();
+  const returnTo = safeInternalReturnPath(
+    Array.isArray(rawReturnTo) ? rawReturnTo[0] : rawReturnTo,
+  );
   const { userId } = useLocalSync();
   const { data: profiles = [] } = useLocalRecords<LocalRecord>(userId, 'profile');
   const controller = useCategoryCreateController({
     userId,
     profiles,
     commitWrite: commitLocalWrite,
-    onCreated: (id) => router.replace(`/category/${id}` as never),
+    onCreated: (id) => router.replace((returnTo ?? `/category/${id}`) as never),
   });
 
   return (

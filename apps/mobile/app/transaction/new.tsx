@@ -1,6 +1,7 @@
 import React from 'react';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
+import { currencies } from '@convex/shared/validators';
 import { toast } from '@/lib/toast';
 import {
   TransactionFormScreen,
@@ -61,6 +62,7 @@ export default function NewTransactionScreen() {
       merchant: scalar(params.merchant),
     },
     formatAccountName: displayAccountName,
+    currencies,
     commitWrite: commitLocalWrite,
     commitAttachments: files.commit,
     onSelectionFeedback: () => void Haptics.selectionAsync(),
@@ -85,9 +87,13 @@ export default function NewTransactionScreen() {
       {...controller.formProps}
       onSubmit={() => void controller.save()}
       onBack={() => router.back()}
-      onAddAccount={() => router.push('/accounts/new' as never)}
+      onAddAccount={() => router.push('/accounts/new?returnTo=%2Ftransaction%2Fnew' as never)}
       onManageCategories={() =>
-        router.push((controller.categories.length ? '/categories' : '/categories/new') as never)
+        router.push(
+          (controller.categories.length
+            ? '/categories'
+            : '/categories/new?returnTo=%2Ftransaction%2Fnew') as never,
+        )
       }
       onSplitExpense={() => router.push('/split/new' as never)}
       receiptScan={receiptScanner.card}

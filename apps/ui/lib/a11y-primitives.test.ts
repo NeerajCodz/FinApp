@@ -2,9 +2,18 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ColumnChart, DonutChart, Heatmap, LineChart, Meter } from '@finapp/ui/charts';
-import { Bar } from '../../../packages/ui/src/finance/web/GoalsParts';
+import { EntityActivityTable } from '../../../packages/ui/src/finance/web/EntityActivityTable';
+import { Bar, ContributionTable } from '../../../packages/ui/src/finance/web/GoalsParts';
 import { HomeCategoryLimits } from '../../../packages/ui/src/home/web/HomeCategoryLimits';
-import { Progress, ThemeProvider } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  DataTable,
+  Progress,
+  Table,
+  TableHead,
+  TableHeaderCell,
+  ThemeProvider,
+} from '@finapp/ui/web';
 
 function renderWithTheme(node: React.ReactElement): string {
   return renderToStaticMarkup(React.createElement(ThemeProvider, null, node));
@@ -20,6 +29,18 @@ function _typeCheckAccessibleNameRequirements() {
   React.createElement(Meter, { value: 50, max: 100 });
   // @ts-expect-error Meter requires label when decorative is false
   React.createElement(Meter, { value: 50, max: 100, decorative: false });
+  // @ts-expect-error Table requires a caption
+  React.createElement(Table, { columns: [{ key: 'name', header: 'Name' }], rows: [{ name: 'A' }] });
+  const TypedDataTable = DataTable<{ id: string; title: string }>;
+  // @ts-expect-error DataTable requires a caption
+  React.createElement(TypedDataTable, {
+    columns: [{ key: 'title', header: 'Title' }],
+    rows: [{ id: '1', title: 'Coffee' }],
+  });
+  // @ts-expect-error AccessibleTable requires a caption
+  React.createElement(AccessibleTable, { children: null });
+  // @ts-expect-error TableHeaderCell requires non-empty children
+  React.createElement(TableHeaderCell, {});
 
   // Valid invocations
   React.createElement(Bar, { value: 50, label: 'Emergency fund progress' });
@@ -30,6 +51,29 @@ function _typeCheckAccessibleNameRequirements() {
   React.createElement(Progress, { value: 50, 'aria-labelledby': 'progress-heading' });
   React.createElement(Meter, { value: 50, max: 100, label: 'Dining budget' });
   React.createElement(Meter, { value: 50, max: 100, decorative: true });
+  React.createElement(Table, {
+    caption: 'Accounts',
+    columns: [{ key: 'name', header: 'Name' }],
+    rows: [{ name: 'Checking' }],
+  });
+  React.createElement(TypedDataTable, {
+    caption: 'Transactions',
+    captionHidden: true,
+    columns: [
+      { key: 'title', header: 'Title', sortable: true },
+      { key: 'id', header: 'Actions', headerHidden: true },
+    ],
+    rows: [{ id: '1', title: 'Coffee' }],
+  });
+  React.createElement(AccessibleTable, {
+    caption: 'Staff members',
+    captionHidden: true,
+    children: React.createElement(
+      TableHead,
+      null,
+      React.createElement('tr', null, React.createElement(TableHeaderCell, { children: 'Member' })),
+    ),
+  });
 }
 void _typeCheckAccessibleNameRequirements;
 
@@ -187,5 +231,130 @@ describe('chart, progressbar, and meter accessibility primitives', () => {
     expect(homeLimits).toContain('<button');
     expect(homeLimits).toContain('Dining');
     expect(homeLimits).not.toContain('role="meter"');
+  });
+});
+
+describe('table accessibility primitives', () => {
+  it('renders Table with caption, caption-linked scroll region, scope="col", and hidden action header', () => {
+    const html = renderWithTheme(
+      React.createElement(Table, {
+        caption: 'Account balances',
+        columns: [
+          { key: 'name', header: 'Account' },
+          { key: 'id', header: 'Actions', headerHidden: true, render: () => 'Edit' },
+        ],
+        rows: [{ id: '1', name: 'Checking' }],
+      }),
+    );
+
+    const captionIdMatch = html.match(/<caption id="([^"]+)"/);
+    expect(captionIdMatch).not.toBeNull();
+    const captionId = captionIdMatch![1];
+    expect(html).toContain(`role="region" aria-labelledby="${captionId}"`);
+    expect(html).not.toContain('aria-label="Table"');
+    expect(html).toContain('>Account balances</caption>');
+    expect(html).toContain('<th scope="col"');
+    expect(html).toContain('<span class="finapp-sr-only">Actions</span></th>');
+  });
+
+  it('renders DataTable with captionHidden, caption-linked scroll region, and hidden action header', () => {
+    const TypedDataTable = DataTable<{ id: string; title: string }>;
+    const html = renderWithTheme(
+      React.createElement(TypedDataTable, {
+        caption: 'Recent transactions',
+        captionHidden: true,
+        columns: [
+          { key: 'title', header: 'Title', sortable: true },
+          { key: 'id', header: 'Actions', headerHidden: true, render: () => 'Open' },
+        ],
+        rows: [{ id: '1', title: 'Groceries' }],
+      }),
+    );
+
+    const captionIdMatch = html.match(/<caption id="([^"]+)" class="finapp-sr-only"/);
+    expect(captionIdMatch).not.toBeNull();
+    const captionId = captionIdMatch![1];
+    expect(html).toContain(`role="region" aria-labelledby="${captionId}"`);
+    expect(html).not.toContain('aria-label="Data table"');
+    expect(html).toContain('>Recent transactions</caption>');
+    expect(html).toContain('<th scope="col"');
+    expect(html).toContain('<span class="finapp-sr-only">Actions</span></th>');
+  });
+
+  it('renders AccessibleTable with caption, scope="col" defaults, and visually hidden headers', () => {
+    const html = renderWithTheme(
+      React.createElement(AccessibleTable, {
+        caption: 'Staff members',
+        captionHidden: true,
+        className: 'admin-table',
+        children: [
+          React.createElement(
+            TableHead,
+            { key: 'head' },
+            React.createElement(
+              'tr',
+              null,
+              React.createElement(TableHeaderCell, { children: 'Member' }),
+              React.createElement(TableHeaderCell, { visuallyHidden: true, children: 'Actions' }),
+            ),
+          ),
+          React.createElement(
+            'tbody',
+            { key: 'body' },
+            React.createElement(
+              'tr',
+              null,
+              React.createElement('td', null, 'Ada Lovelace'),
+              React.createElement('td', null, 'Remove'),
+            ),
+          ),
+        ],
+      }),
+    );
+
+    const captionIdMatch = html.match(/<caption id="([^"]+)" class="finapp-sr-only"/);
+    expect(captionIdMatch).not.toBeNull();
+    expect(html).toContain(`role="region" aria-labelledby="${captionIdMatch![1]}"`);
+    expect(html).toContain('>Staff members</caption>');
+    expect(html).toContain('<th scope="col">Member</th>');
+    expect(html).toContain('<th scope="col"><span class="finapp-sr-only">Actions</span></th>');
+  });
+
+  it('renders semantic captions and headers on migrated finance tables', () => {
+    const activityHtml = renderWithTheme(
+      React.createElement(EntityActivityTable, {
+        rows: [
+          {
+            id: 'tx-1',
+            title: 'Coffee',
+            category: 'Dining',
+            account: 'Checking',
+            date: '2026-05-01',
+            amountMinor: 450n,
+            currency: 'USD',
+            type: 'expense',
+          },
+        ],
+        onOpen: () => {},
+      }),
+    );
+
+    expect(activityHtml).toContain('class="finapp-sr-only">Recent activity</caption>');
+    expect(activityHtml).toContain('<th scope="col">Description</th>');
+    expect(activityHtml).toContain(
+      '<th scope="col"><span class="finapp-sr-only">Actions</span></th>',
+    );
+
+    const contributionHtml = renderWithTheme(
+      React.createElement(ContributionTable, {
+        history: [{ id: 'c-1', occurredAt: Date.UTC(2026, 4, 1), amount: 10000n }],
+        currency: 'USD',
+      }),
+    );
+
+    expect(contributionHtml).toContain('class="finapp-sr-only">Goal contributions</caption>');
+    expect(contributionHtml).toContain('<th scope="col">Date</th>');
+    expect(contributionHtml).toContain('<th scope="col">Source / Account</th>');
+    expect(contributionHtml).toContain('<th scope="col">Amount</th>');
   });
 });

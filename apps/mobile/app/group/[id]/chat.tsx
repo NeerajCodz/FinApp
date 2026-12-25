@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react';
 import * as ImagePicker from 'expo-image-picker';
 import { api } from '@convex/_generated/api';
@@ -18,14 +18,22 @@ import {
 import { toast } from '@/lib/toast';
 import type { NativeVoiceClip } from '@finapp/ui/chat';
 import { useFinaiDecide } from '@/hooks/useFinaiDecide';
-import { useLocalRecords } from '@/hooks/useLocalRecords';
+import { useLocalRecord, useLocalRecords, useLocalScopedRecords } from '@/hooks/useLocalRecords';
 import { recordId, recordIds } from '@/lib/ledger';
-import type { LocalRecord } from '@/local/repository';
+import {
+  readGroupMembers,
+  readRecentGroupTransactions,
+  type LocalChangeScope,
+  type LocalRecord,
+} from '@/local/repository';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { ChatRouteOptions } from '@/components/ChatRouteOptions';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 const PAGE_SIZE = 30;
+const RECENT_GROUP_EXPENSE_LIMIT = 20;
+const GROUP_MEMBER_SCOPES: readonly LocalChangeScope[] = ['groupMember'];
+const GROUP_TRANSACTION_SCOPES: readonly LocalChangeScope[] = ['transaction', 'rangeCoverage'];
 
 type Group = LocalRecord & { name?: string; currency?: string; icon?: string; color?: string };
 
@@ -47,11 +55,37 @@ export default function GroupChatRoute() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const { userId, isConnected } = useLocalSync();
-  const groups = useLocalRecords<Group>(userId, 'group');
-  const memberships = useLocalRecords(userId, 'groupMember');
-  const transactions = useLocalRecords(userId, 'transaction');
+  const groupState = useLocalRecord<Group>(userId, 'group', id ?? null);
+  const group = groupState.data ?? undefined;
+  const targetGroupId = group ? recordId(group) : (id ?? null);
+  const loadMemberships = useCallback(
+    (uid: string) =>
+      targetGroupId ? readGroupMembers<LocalRecord>(uid, targetGroupId) : Promise.resolve([]),
+    [targetGroupId],
+  );
+  const loadTransactions = useCallback(
+    (uid: string) =>
+      targetGroupId
+        ? readRecentGroupTransactions<LocalRecord>(uid, targetGroupId, RECENT_GROUP_EXPENSE_LIMIT, {
+            status: 'posted',
+            excludeDeleted: true,
+          })
+        : Promise.resolve([]),
+    [targetGroupId],
+  );
+  const memberships = useLocalScopedRecords<LocalRecord>(
+    userId,
+    targetGroupId ? `groupMembers:${targetGroupId}` : null,
+    GROUP_MEMBER_SCOPES,
+    loadMemberships,
+  );
+  const transactions = useLocalScopedRecords<LocalRecord>(
+    userId,
+    targetGroupId ? `groupRecentTransactions:${targetGroupId}` : null,
+    GROUP_TRANSACTION_SCOPES,
+    loadTransactions,
+  );
   const categories = useLocalRecords(userId, 'category');
-  const group = groups.data?.find((record) => id && recordIds(record).includes(id));
   const groupIdentity = group ? String(group.cloudId ?? group._id ?? '') : '';
   const cloudGroupId = groupIdentity;
   const canUseChat = Boolean(userId && isConnected && cloudGroupId);
@@ -372,7 +406,7 @@ export default function GroupChatRoute() {
         }
         items={items}
         loading={
-          groups.loading ||
+          groupState.loading ||
           transactions.loading ||
           (canUseChat && (history.status === 'LoadingFirstPage' || loadingUnread))
         }
@@ -405,9 +439,9 @@ export default function GroupChatRoute() {
         pending={uploading}
         error={
           error ||
-          (groups.error || memberships.error || transactions.error
+          (groupState.error || memberships.error || transactions.error
             ? describeSyncError(
-                groups.error ?? memberships.error ?? transactions.error,
+                groupState.error ?? memberships.error ?? transactions.error,
                 'Could not load group chat data.',
               )
             : undefined)

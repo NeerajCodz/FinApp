@@ -7,10 +7,13 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { ArrowLeft, Sparkles } from 'lucide-react';
 import {
+  AccessibleTable,
   Button,
   Input,
   InteractiveTableRow,
   InteractiveTableRowAction,
+  TableHead,
+  TableHeaderCell,
   useDocumentTitle,
 } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
@@ -58,31 +61,40 @@ function StackView({
         </div>
       ) : null}
       {frames.length ? (
-        <div className="admin-table-wrap">
-          <table
-            className="admin-table"
-            style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
-          >
-            <tbody>
-              {frames.map((frame, index) => (
-                <tr key={index} style={frame.inApp ? undefined : { opacity: 0.55 }}>
-                  <td style={{ width: 28 }} className="admin-muted">
-                    {index}
-                  </td>
-                  <td>
-                    <strong>{frame.fn}</strong>
-                  </td>
-                  <td>
-                    {frame.file}
-                    {frame.line !== null ? `:${frame.line}` : ''}
-                    {frame.column !== null ? `:${frame.column}` : ''}
-                  </td>
-                  <td>{frame.inApp ? <Pill tone="accent">app</Pill> : <Pill>library</Pill>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AccessibleTable
+          caption="Stack frames"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+          style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell style={{ width: 28 }}>#</TableHeaderCell>
+              <TableHeaderCell>Function</TableHeaderCell>
+              <TableHeaderCell>Location</TableHeaderCell>
+              <TableHeaderCell>Origin</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {frames.map((frame, index) => (
+              <tr key={index} style={frame.inApp ? undefined : { opacity: 0.55 }}>
+                <td style={{ width: 28 }} className="admin-muted">
+                  {index}
+                </td>
+                <td>
+                  <strong>{frame.fn}</strong>
+                </td>
+                <td>
+                  {frame.file}
+                  {frame.line !== null ? `:${frame.line}` : ''}
+                  {frame.column !== null ? `:${frame.column}` : ''}
+                </td>
+                <td>{frame.inApp ? <Pill tone="accent">app</Pill> : <Pill>library</Pill>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </AccessibleTable>
       ) : (
         <Empty>No stack frames.</Empty>
       )}
@@ -303,7 +315,12 @@ function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
         <Kpi label="Latest version" value={group.lastVersion} />
       </div>
       <Panel title="Occurrences per day" description="Last 30 days">
-        <TimeChart kind="bar" data={group.series} series={[{ key: 'count', label: 'Crashes' }]} />
+        <TimeChart
+          caption={`Daily crash occurrences for ${group.name} over the last 30 days`}
+          kind="bar"
+          data={group.series}
+          series={[{ key: 'count', label: 'Crashes' }]}
+        />
       </Panel>
       <div className="admin-two">
         <Panel title="Versions">
@@ -348,86 +365,86 @@ function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
         <Diagnosis groupId={groupId} diagnosis={group.diagnosis} diagnosedAt={group.diagnosedAt} />
       </div>
       <Panel title="Occurrences" description="Most recent 25. Click one to see its stack.">
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th scope="col">When</th>
-                <th scope="col">User</th>
-                <th scope="col">Platform</th>
-                <th scope="col">App</th>
-                <th scope="col">Backend</th>
-                <th scope="col">Device</th>
-                <th scope="col">Screen</th>
-                <th scope="col">Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {group.occurrences.map((row) => {
-                const whenLabel = formatDate(row.receivedAt, true);
-                return (
-                  <InteractiveTableRow
-                    key={row.id}
-                    selected={selected === row.id}
-                    onActivate={() => setSelected(row.id)}
-                    style={
-                      selected === row.id
-                        ? { background: 'var(--finapp-surface-raised)' }
-                        : undefined
-                    }
-                  >
-                    <td>
-                      <InteractiveTableRowAction
-                        aria-pressed={selected === row.id}
-                        aria-label={`Inspect occurrence from ${whenLabel}`}
-                        onClick={() => setSelected(row.id)}
-                      >
-                        {whenLabel}
-                      </InteractiveTableRowAction>
-                    </td>
-                    <td>
-                      {row.user ? (
-                        <UserCell user={row.user} link={can('VIEW_USERS')} />
-                      ) : (
-                        <span className="admin-muted">signed out</span>
-                      )}
-                    </td>
-                    <td>
-                      {row.platform}
-                      {row.osVersion ? <div className="admin-muted">{row.osVersion}</div> : null}
-                    </td>
-                    <td>
-                      {row.appVersion}
-                      {row.channel ? <div className="admin-muted">{row.channel}</div> : null}
-                    </td>
-                    <td>
-                      {row.backendVersion}
-                      {row.clientBackendVersion &&
-                      row.clientBackendVersion !== row.backendVersion ? (
-                        <div className="admin-muted">client saw {row.clientBackendVersion}</div>
-                      ) : null}
-                    </td>
-                    <td>
-                      {row.deviceModel ?? '—'}
-                      {row.jsEngine ? <div className="admin-muted">{row.jsEngine}</div> : null}
-                    </td>
-                    <td>
-                      <code>{row.route ?? '—'}</code>
-                    </td>
-                    <td>
-                      <span className="admin-actions">
-                        <Pill>{row.kind}</Pill>
-                        {row.convexCode ? <Pill tone="warn">{row.convexCode}</Pill> : null}
-                        {!row.online ? <Pill>offline</Pill> : null}
-                        {row.skew ? <Pill tone="bad">{row.skew.split(':', 1)[0]}</Pill> : null}
-                      </span>
-                    </td>
-                  </InteractiveTableRow>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <AccessibleTable
+          caption="Crash occurrences"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+        >
+          <TableHead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">User</th>
+              <th scope="col">Platform</th>
+              <th scope="col">App</th>
+              <th scope="col">Backend</th>
+              <th scope="col">Device</th>
+              <th scope="col">Screen</th>
+              <th scope="col">Notes</th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {group.occurrences.map((row) => {
+              const whenLabel = formatDate(row.receivedAt, true);
+              return (
+                <InteractiveTableRow
+                  key={row.id}
+                  selected={selected === row.id}
+                  onActivate={() => setSelected(row.id)}
+                  style={
+                    selected === row.id ? { background: 'var(--finapp-surface-raised)' } : undefined
+                  }
+                >
+                  <td>
+                    <InteractiveTableRowAction
+                      aria-pressed={selected === row.id}
+                      aria-label={`Inspect occurrence from ${whenLabel}`}
+                      onClick={() => setSelected(row.id)}
+                    >
+                      {whenLabel}
+                    </InteractiveTableRowAction>
+                  </td>
+                  <td>
+                    {row.user ? (
+                      <UserCell user={row.user} link={can('VIEW_USERS')} />
+                    ) : (
+                      <span className="admin-muted">signed out</span>
+                    )}
+                  </td>
+                  <td>
+                    {row.platform}
+                    {row.osVersion ? <div className="admin-muted">{row.osVersion}</div> : null}
+                  </td>
+                  <td>
+                    {row.appVersion}
+                    {row.channel ? <div className="admin-muted">{row.channel}</div> : null}
+                  </td>
+                  <td>
+                    {row.backendVersion}
+                    {row.clientBackendVersion && row.clientBackendVersion !== row.backendVersion ? (
+                      <div className="admin-muted">client saw {row.clientBackendVersion}</div>
+                    ) : null}
+                  </td>
+                  <td>
+                    {row.deviceModel ?? '—'}
+                    {row.jsEngine ? <div className="admin-muted">{row.jsEngine}</div> : null}
+                  </td>
+                  <td>
+                    <code>{row.route ?? '—'}</code>
+                  </td>
+                  <td>
+                    <span className="admin-actions">
+                      <Pill>{row.kind}</Pill>
+                      {row.convexCode ? <Pill tone="warn">{row.convexCode}</Pill> : null}
+                      {!row.online ? <Pill>offline</Pill> : null}
+                      {row.skew ? <Pill tone="bad">{row.skew.split(':', 1)[0]}</Pill> : null}
+                    </span>
+                  </td>
+                </InteractiveTableRow>
+              );
+            })}
+          </tbody>
+        </AccessibleTable>
       </Panel>
       <Panel
         title="Support tickets"

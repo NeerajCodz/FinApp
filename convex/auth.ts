@@ -306,16 +306,15 @@ const usernameAuthorize: PasswordOptions['authorize'] = async (params, ctx) => {
       params.method === 'totp' || params.method === 'recovery' ? params.method : 'email';
     if (method !== 'email') {
       const challengeIdHash = await sha256(params.challengeId);
-      const now = Date.now();
-      const active = await ctx.runQuery(internal.authEmailChallenges.activeUser, {
+      const active = await ctx.runMutation(internal.authEmailChallenges.claimAttempt, {
         challengeIdHash,
-        now,
+        now: Date.now(),
       });
       if (!active) return null;
       const ok = await verifySecondFactor(ctx, active.userId, method, params.code);
       const settled: { userId: Id<'users'> } | null = await ctx.runMutation(
         internal.authEmailChallenges.settle,
-        { challengeIdHash, ok, now },
+        { challengeIdHash, ok, now: Date.now() },
       );
       return settled;
     }

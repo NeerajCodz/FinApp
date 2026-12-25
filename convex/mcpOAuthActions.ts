@@ -94,6 +94,7 @@ export const resolveClient = action({
       (stored.metadataFetchedAt ?? 0) > Date.now() - CIMD_CACHE_MS
     )
       return stored;
+    await ctx.runMutation(internal.mcpOAuth.consumeCimdFetchToken, { clientId });
     const parsed = parseCimdDocument(clientId, await fetchMetadataDocument(ctx, clientId));
     await ctx.runMutation(internal.mcpOAuth.upsertMetadataClient, { clientId, ...parsed });
     return { clientId, clientName: parsed.clientName, redirectUris: parsed.redirectUris };

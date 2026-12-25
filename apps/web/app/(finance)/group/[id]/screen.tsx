@@ -146,7 +146,7 @@ export default function GroupHomePage() {
     error?: string;
   }>();
   const group = groups.find((item) => recordIds(item).includes(groupId));
-  const groupIds = group ? recordIds(group) : [groupId];
+  const groupIds = React.useMemo(() => (group ? recordIds(group) : [groupId]), [group, groupId]);
   const localGroupId = group ? recordId(group) : groupId;
   const groupReady = Boolean(group);
   const rangeEndAt = React.useMemo(() => Date.now() + 1, []);
@@ -359,41 +359,49 @@ export default function GroupHomePage() {
       );
     });
 
-  const joinMembers = remoteGroup
-    ? remoteGroup.members.map((member) => ({
-        userId: member.id,
-        name: member.id === userId ? 'You' : member.displayName,
-        joinedAt: member.joinedAt,
-        role: member.role as string | undefined,
-      }))
-    : members
-        .filter(
-          (member) =>
-            member.deletedAt === undefined &&
-            typeof member.groupId === 'string' &&
-            groupIds.includes(member.groupId),
-        )
-        .map((member) => ({
-          userId: String(member.userId ?? member.memberId ?? ''),
-          name:
-            member.userId === userId
-              ? 'You'
-              : String(member.displayName ?? member.name ?? member.username ?? 'Member'),
-          joinedAt: member.joinedAt,
-          role: member.role,
-        }));
+  const joinMembers = React.useMemo(
+    () =>
+      remoteGroup
+        ? remoteGroup.members.map((member) => ({
+            userId: member.id,
+            name: member.id === userId ? 'You' : member.displayName,
+            joinedAt: member.joinedAt,
+            role: member.role as string | undefined,
+          }))
+        : members
+            .filter(
+              (member) =>
+                member.deletedAt === undefined &&
+                typeof member.groupId === 'string' &&
+                groupIds.includes(member.groupId),
+            )
+            .map((member) => ({
+              userId: String(member.userId ?? member.memberId ?? ''),
+              name:
+                member.userId === userId
+                  ? 'You'
+                  : String(member.displayName ?? member.name ?? member.username ?? 'Member'),
+              joinedAt: member.joinedAt,
+              role: member.role,
+            })),
+    [groupIds, members, remoteGroup, userId],
+  );
   const myRole = joinMembers.find((member) => member.userId === userId)?.role;
-  const ledgerExpenses = group
-    ? transactions.filter(
-        (record) =>
-          typeof record.groupId === 'string' &&
-          groupIds.includes(record.groupId) &&
-          record.type === 'expense' &&
-          record.status === 'posted' &&
-          record.deletedAt === undefined &&
-          record.currency === (group.currency ?? 'INR'),
-      )
-    : [];
+  const ledgerExpenses = React.useMemo(
+    () =>
+      group
+        ? transactions.filter(
+            (record) =>
+              typeof record.groupId === 'string' &&
+              groupIds.includes(record.groupId) &&
+              record.type === 'expense' &&
+              record.status === 'posted' &&
+              record.deletedAt === undefined &&
+              record.currency === (group.currency ?? 'INR'),
+          )
+        : [],
+    [group, groupIds, transactions],
+  );
   const lateJoiners = useLateJoiners({
     cloudGroupId,
     currency: group?.currency ?? 'INR',
@@ -406,6 +414,7 @@ export default function GroupHomePage() {
       myRole === 'owner' ||
       myRole === 'admin',
     isConnected,
+    enabled: !standaloneChat,
   });
 
   const recordsLoading =

@@ -4,7 +4,11 @@ import React from 'react';
 import { useRouter } from 'next/navigation';
 import { currencies } from '@convex/shared/validators';
 import { parseMinor } from '@convex/shared/money';
-import { AccountFormScreen, type AccountFormValue } from '@finapp/ui/finance';
+import {
+  AccountFormScreen,
+  safeInternalReturnPath,
+  type AccountFormValue,
+} from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import { commitLocalWrite, type LocalRecord } from '@/lib/offline/repository';
@@ -24,6 +28,11 @@ const initialForm = (currency = ''): AccountFormValue => ({
 
 export default function NewPersonalAccountPage() {
   const router = useRouter();
+  const [returnTo, setReturnTo] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setReturnTo(safeInternalReturnPath(params.get('returnTo')));
+  }, []);
   const { userId } = useBrowserSync();
   const { records: profiles, loading, error: profileError } = useLocalRecords<Profile>('profile');
   const profile = profiles[0];
@@ -79,7 +88,7 @@ export default function NewPersonalAccountPage() {
         ...(form.notes?.trim() ? { notes: form.notes.trim() } : {}),
         includeInAnalytics: form.includeInAnalytics !== false,
       });
-      router.push(`/account/${encodeURIComponent(routeIdFor(id))}`);
+      router.replace(returnTo ?? `/account/${encodeURIComponent(routeIdFor(id))}`);
     } catch (cause) {
       setError(describeSyncError(cause, 'Could not create this account.'));
     } finally {
@@ -104,7 +113,7 @@ export default function NewPersonalAccountPage() {
       error={error ?? (profileError ? `Profile data could not be opened: ${profileError}` : null)}
       onChange={setForm}
       onSubmit={create}
-      onBack={() => router.back()}
+      onBack={() => (returnTo ? router.push(returnTo) : router.back())}
       submitLabel="Create account"
     />
   );

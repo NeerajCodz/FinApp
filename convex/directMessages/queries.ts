@@ -190,7 +190,7 @@ export const messagesPage = query({
   },
 });
 
-/** Read pointers, pins and unread count for one conversation. */
+/** Read pointers, pins, unread count, and peer profile for one conversation. */
 export const conversationMeta = query({
   args: { conversationId: v.string() },
   handler: async (ctx, { conversationId }) => {
@@ -200,7 +200,7 @@ export const conversationMeta = query({
     if (!conversation) return null;
     const peerId = peerOf(conversation, actor._id);
     const scope = { type: 'direct' as const, id: conversation._id };
-    const [pointers, pinnedRows] = await Promise.all([
+    const [pointers, pinnedRows, peer] = await Promise.all([
       loadReadPointers(ctx, scope, [actor._id, peerId]),
       ctx.db
         .query('directMessages')
@@ -209,15 +209,14 @@ export const conversationMeta = query({
         )
         .order('desc')
         .take(CHAT_PIN_LIMIT),
+      ctx.db.get(peerId),
     ]);
     const myLastReadAt = pointers.get(actor._id) ?? 0;
     const profile = profileLoader(ctx, 'Finapp user');
-    return {
-      peerId,
-      myLastReadAt,
-      peerLastReadAt: pointers.get(peerId) ?? 0,
-      unreadCount: await countUnread(ctx, scope, actor._id, myLastReadAt),
-      pinned: await Promise.all(
+    const activePeer = peer && peer.deletedAt === undefined ? peer : null;
+    const [unreadCount, pinned, avatarUrl] = await Promise.all([
+      countUnread(ctx, scope, actor._id, myLastReadAt),
+      Promise.all(
         pinnedRows.map(async (message) => ({
           id: message._id,
           kind: message.kind,
@@ -228,6 +227,22 @@ export const conversationMeta = query({
           pinnedAt: message.pinnedAt ?? 0,
         })),
       ),
+      activePeer ? avatarUrlForUser(ctx, activePeer) : Promise.resolve(undefined),
+    ]);
+    return {
+      peerId,
+      ...(activePeer
+        ? {
+            ...(activePeer.username === undefined ? {} : { username: activePeer.username }),
+            displayName: activePeer.displayName ?? activePeer.name ?? 'Finapp user',
+            ...(activePeer.avatarId === undefined ? {} : { avatarId: activePeer.avatarId }),
+            avatarUrl: avatarUrl ?? null,
+          }
+        : {}),
+      myLastReadAt,
+      peerLastReadAt: pointers.get(peerId) ?? 0,
+      unreadCount,
+      pinned,
     };
   },
 });

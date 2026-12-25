@@ -13,6 +13,10 @@ import type {
   ReceiptReview,
   TransactionTableItem,
 } from './types';
+import type {
+  QuickCategoryCreateHandler,
+  QuickTransactionAccountCreateHandler,
+} from './quickCreate';
 
 export type TransactionFormType = 'expense' | 'income' | 'transfer';
 export type TransactionFormOption = { id: string; name: string; currency?: string; icon?: string };
@@ -52,6 +56,12 @@ export type TransactionFormScreenProps<OnSubmit = () => void> = {
   onBack: () => void;
   onAddAccount?: () => void;
   onManageCategories?: () => void;
+  /** Inline quick-create handler for categories inside the Category picker sheet. */
+  onCreateCategory?: QuickCategoryCreateHandler;
+  /** Inline quick-create handler for accounts inside the Account picker sheet. */
+  onCreateAccount?: QuickTransactionAccountCreateHandler;
+  /** Supported currency codes for inline account creation. */
+  currencies?: readonly string[];
   signedIn?: boolean;
   unavailableMessage?: string;
   submitDisabled?: boolean;

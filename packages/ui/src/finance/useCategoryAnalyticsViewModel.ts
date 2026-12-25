@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { chartPalette } from '../tokens';
+import type { ThemeTokens } from '../tokens';
 
 export type AnalyticsCategory = {
   id: string;
@@ -62,21 +62,25 @@ export const categoryAnalyticsScopeOptions: readonly {
   { value: 'with-limit', label: 'With limit' },
 ];
 
-export const categoryAnalyticsPalette = [
-  chartPalette.pink,
-  chartPalette.orange,
-  chartPalette.blue,
-  chartPalette.violet,
-  chartPalette.yellow,
-  chartPalette.volt,
-  chartPalette.cyan,
+export const categoryAnalyticsColorKeys = [
+  'pink',
+  'orange',
+  'blue',
+  'violet',
+  'yellow',
+  'volt',
+  'cyan',
 ] as const;
 
-export function categoryAnalyticsColor(index: number, primary: string): string {
-  const colorIndex = index % (categoryAnalyticsPalette.length + 1);
-  return colorIndex === categoryAnalyticsPalette.length
+export function categoryAnalyticsColor(
+  index: number,
+  primary: string,
+  chart: ThemeTokens['chart'],
+): string {
+  const colorIndex = index % (categoryAnalyticsColorKeys.length + 1);
+  return colorIndex === categoryAnalyticsColorKeys.length
     ? primary
-    : categoryAnalyticsPalette[colorIndex]!;
+    : chart[categoryAnalyticsColorKeys[colorIndex]!];
 }
 
 export function categoryAnalyticsPercent(numerator: bigint, denominator: bigint): number {

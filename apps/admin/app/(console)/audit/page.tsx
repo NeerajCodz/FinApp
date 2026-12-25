@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePaginatedQuery } from 'convex/react';
-import { Button } from '@finapp/ui/web';
+import { AccessibleTable, Button, TableHead, TableHeaderCell } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import {
   Empty,
@@ -33,37 +33,40 @@ function AuditTable() {
   if (!results.length) return <Empty>No admin actions yet.</Empty>;
   return (
     <>
-      <div className="admin-table-wrap">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Staff</th>
-              <th>Action</th>
-              <th>Target</th>
-              <th>Detail</th>
-            </tr>
-          </thead>
-          <tbody>
-            {results.map((entry) => {
-              const href = targetHref(entry.targetType, entry.targetId);
-              return (
-                <tr key={entry.id}>
-                  <td>{formatDate(entry.createdAt, true)}</td>
-                  <td>
-                    <UserCell user={entry.actor} />
-                  </td>
-                  <td>
-                    <Pill tone="accent">{entry.action}</Pill>
-                  </td>
-                  <td>{href ? <Link href={href}>{entry.targetType}</Link> : entry.targetType}</td>
-                  <td className="admin-muted">{entry.detail ?? ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <AccessibleTable
+        caption="Audit log"
+        captionHidden
+        wrapperClassName="admin-table-wrap"
+        className="admin-table"
+      >
+        <TableHead>
+          <tr>
+            <TableHeaderCell>When</TableHeaderCell>
+            <TableHeaderCell>Staff</TableHeaderCell>
+            <TableHeaderCell>Action</TableHeaderCell>
+            <TableHeaderCell>Target</TableHeaderCell>
+            <TableHeaderCell>Detail</TableHeaderCell>
+          </tr>
+        </TableHead>
+        <tbody>
+          {results.map((entry) => {
+            const href = targetHref(entry.targetType, entry.targetId);
+            return (
+              <tr key={entry.id}>
+                <td>{formatDate(entry.createdAt, true)}</td>
+                <td>
+                  <UserCell user={entry.actor} />
+                </td>
+                <td>
+                  <Pill tone="accent">{entry.action}</Pill>
+                </td>
+                <td>{href ? <Link href={href}>{entry.targetType}</Link> : entry.targetType}</td>
+                <td className="admin-muted">{entry.detail ?? ''}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </AccessibleTable>
       {status === 'CanLoadMore' ? (
         <Button variant="outline" size="sm" onPress={() => loadMore(40)} style={{ marginTop: 12 }}>
           Load more

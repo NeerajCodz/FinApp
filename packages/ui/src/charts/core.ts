@@ -7,22 +7,24 @@
  * solid gridlines, a 2px surface gap between touching marks.
  */
 
+import { lightChartPalette } from '../tokens';
+
 // ---------- Palette ----------
 
 /**
  * Categorical series colours, validated (CVD and normal-vision separation, lightness band) for
- * FinApp's light (#ffffff) and dark (#0b0b0b) surfaces. Assign in this order; never cycle — a
- * ninth series folds into "Other".
+ * FinApp's light (#ffffff / #f5f5f5) and dark (#0b0b0b) surfaces. Assign in this order; never
+ * cycle — a ninth series folds into "Other".
  */
 export const SERIES_LIGHT = [
-  '#2a78d6',
-  '#eb6834',
-  '#1baf7a',
-  '#eda100',
-  '#e87ba4',
-  '#008300',
-  '#6250d6',
-  '#e34948',
+  lightChartPalette.blue,
+  lightChartPalette.orange,
+  lightChartPalette.cyan,
+  lightChartPalette.yellow,
+  lightChartPalette.pink,
+  lightChartPalette.volt,
+  lightChartPalette.violet,
+  '#C81E1E',
 ] as const;
 export const SERIES_DARK = [
   '#3987e5',

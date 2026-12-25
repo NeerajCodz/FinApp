@@ -20,7 +20,7 @@ export type TransactionWriteOptions = {
 
 export type CommitTransactionWrite = (
   userId: string,
-  entityType: 'transaction',
+  entityType: 'transaction' | 'category' | 'account',
   operation: string,
   record: Record<string, unknown> & { id?: string; _id?: string },
   payload: Record<string, unknown>,
@@ -51,6 +51,7 @@ export type PersonalAccountRecord = PersonalRecordLike & {
 export type PersonalCategoryRecord = PersonalRecordLike & {
   name?: string;
   icon?: string;
+  kind?: 'expense' | 'income';
   archivedAt?: number;
 };
 
@@ -181,7 +182,10 @@ export function resolveDefaultCategory<T extends PersonalCategoryRecord>(
   if (type === 'transfer' || respectExplicitOverride) return undefined;
   const defaultId =
     type === 'income' ? profile?.defaultIncomeCategoryId : profile?.defaultExpenseCategoryId;
-  return (defaultId ? findRecordByAlias(categories, defaultId) : undefined) ?? categories[0];
+  const fromProfile = defaultId ? findRecordByAlias(categories, defaultId) : undefined;
+  if (fromProfile) return fromProfile;
+  const matchingKind = categories.find((item) => item.kind === type);
+  return matchingKind ?? categories[0];
 }
 
 export function parseTransactionAmountMinor(

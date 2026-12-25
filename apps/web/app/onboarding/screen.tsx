@@ -7,7 +7,7 @@ import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react';
 import { Button, Input, Label, Sheet } from '@finapp/ui/web';
-import { FinappLogo } from '@finapp/ui/finance';
+import { FinappLogo, seedStarterCategoriesLocally } from '@finapp/ui/finance';
 import { currencies } from '@convex/shared/validators';
 import { parseMinor } from '@convex/shared/money';
 import {
@@ -19,7 +19,12 @@ import {
 } from '@convex/users/domain';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
-import { commitLocalWrite, upsertCloudPage, type LocalRecord } from '@/lib/offline/repository';
+import {
+  commitLocalWrite,
+  readLocal,
+  upsertCloudPage,
+  type LocalRecord,
+} from '@/lib/offline/repository';
 import { pendingGroupInvitationPath, safeMcpReturnPath } from '@/lib/authRoutes';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
@@ -128,11 +133,19 @@ export default function OnboardingPage() {
   const [error, setError] = React.useState('');
   const [saving, setSaving] = React.useState(false);
   const initializedSettingsMode = React.useRef(false);
+  const initializedDisplayName = React.useRef(false);
+  const initializedUsername = React.useRef(false);
 
   React.useEffect(() => {
-    if (profile?.displayName && !displayName) setDisplayName(profile.displayName);
-    if (profile?.username && !username) setUsername(profile.username);
-  }, [displayName, profile?.displayName, profile?.username, username]);
+    if (!initializedDisplayName.current && profile?.displayName) {
+      initializedDisplayName.current = true;
+      setDisplayName(profile.displayName);
+    }
+    if (!initializedUsername.current && profile?.username) {
+      initializedUsername.current = true;
+      setUsername(profile.username);
+    }
+  }, [profile?.displayName, profile?.username]);
 
   React.useEffect(() => {
     if (!initializedSettingsMode.current && settings?.usageMode) {
@@ -238,27 +251,29 @@ export default function OnboardingPage() {
         timezone,
         usageMode: mode,
       };
-      await commitLocalWrite(
+      const nextProfileRecord = {
+        ...(profile ?? {}),
+        id: profileId,
+        ownerId: userId,
+        displayName: trimmedDisplayName,
+        defaultCurrency: currency,
+        timezone,
+        avatarId,
+        gender,
+        ...(shouldUpdateUsername ? { username: handle } : {}),
+      };
+      await commitLocalWrite(userId, 'profile', 'user.update', nextProfileRecord, update, {
+        recordId: profileId,
+        relatedRecords: [{ entityType: 'settings', record: settingsRecord }],
+      });
+      const existingCategories = await readLocal(userId, 'category');
+      await seedStarterCategoriesLocally({
         userId,
-        'profile',
-        'user.update',
-        {
-          ...(profile ?? {}),
-          id: profileId,
-          ownerId: userId,
-          displayName: trimmedDisplayName,
-          defaultCurrency: currency,
-          timezone,
-          avatarId,
-          gender,
-          ...(shouldUpdateUsername ? { username: handle } : {}),
-        },
-        update,
-        {
-          recordId: profileId,
-          relatedRecords: [{ entityType: 'settings', record: settingsRecord }],
-        },
-      );
+        existingCategories,
+        profile: nextProfileRecord,
+        profileRecordId: profileId,
+        commitWrite: commitLocalWrite,
+      });
       if (trimmedAccountName && openingBalanceMinor !== null) {
         const now = Date.now();
         const customType =
@@ -542,6 +557,7 @@ export default function OnboardingPage() {
                       placeholder="Your name"
                       value={displayName}
                       onChangeText={(value) => {
+                        initializedDisplayName.current = true;
                         setDisplayName(value);
                         setError('');
                       }}
@@ -558,6 +574,7 @@ export default function OnboardingPage() {
                         placeholder="@neeraj"
                         value={username}
                         onChangeText={(value) => {
+                          initializedUsername.current = true;
                           setUsername(value);
                           setError('');
                         }}

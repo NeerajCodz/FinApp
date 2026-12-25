@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   CategoryDetailScreen as CategoryDetailView,
@@ -8,9 +8,17 @@ import {
 import { parseMinor } from '@/lib/money';
 import { Empty } from '@finapp/ui/native';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
-import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
+import {
+  useLocalRecords,
+  useLocalScopedRecords,
+  useLocalTransactionRange,
+} from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
-import type { LocalRecord } from '@/local/repository';
+import {
+  readCategoryTransactions,
+  type LocalChangeScope,
+  type LocalRecord,
+} from '@/local/repository';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
 type CategoryRecord = LocalRecord & {
@@ -65,13 +73,34 @@ function recordId(record: LocalRecord) {
   return String(record.id ?? record._id ?? record.cloudId ?? '');
 }
 
+const CATEGORY_TRANSACTION_SCOPES: readonly LocalChangeScope[] = ['transaction', 'rangeCoverage'];
+
 export default function CategoryDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { userId, fetchTransactionRange } = useLocalSync();
   const categoryState = useLocalRecords<CategoryRecord>(userId, 'category');
   const profileState = useLocalRecords<ProfileRecord>(userId, 'profile');
   const accountState = useLocalRecords<AccountRecord>(userId, 'account');
-  const transactionRecordsState = useLocalRecords<TransactionRecord>(userId, 'transaction');
+  const owns = (record: LocalRecord) =>
+    !!userId && (typeof record.ownerId !== 'string' || record.ownerId === userId);
+  const selectedCategory = categoryState.data?.find(
+    (item) => owns(item) && recordAliases(item).includes(id ?? ''),
+  );
+  const categoryLocalId = selectedCategory?.id ?? selectedCategory?._id;
+  const categoryQueryId = categoryLocalId ?? id ?? null;
+  const loadCategoryTransactions = useCallback(
+    (uid: string) =>
+      categoryQueryId
+        ? readCategoryTransactions<TransactionRecord>(uid, categoryQueryId)
+        : Promise.resolve([]),
+    [categoryQueryId],
+  );
+  const transactionRecordsState = useLocalScopedRecords<TransactionRecord>(
+    userId,
+    categoryQueryId ? `categoryTransactions:${categoryQueryId}` : null,
+    CATEGORY_TRANSACTION_SCOPES,
+    loadCategoryTransactions,
+  );
   const now = new Date();
   const startAt = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1);
   const endAt = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
@@ -93,12 +122,6 @@ export default function CategoryDetailScreen() {
   if (transactionState.error) throw transactionState.error;
   if (transactionRecordsState.error) throw transactionRecordsState.error;
 
-  const owns = (record: LocalRecord) =>
-    !!userId && (typeof record.ownerId !== 'string' || record.ownerId === userId);
-  const selectedCategory = categoryState.data?.find(
-    (item) => owns(item) && recordAliases(item).includes(id ?? ''),
-  );
-  const categoryLocalId = selectedCategory?.id ?? selectedCategory?._id;
   const categoryPayloadId =
     selectedCategory?._id ?? selectedCategory?.cloudId ?? selectedCategory?.id;
   const categoryIdentifiers = new Set(selectedCategory ? recordAliases(selectedCategory) : []);

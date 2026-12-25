@@ -26,10 +26,25 @@ vi.mock('react', () => {
     return [hookState[index] as T, setState] as const;
   };
   const useCallback = <T extends (...args: never[]) => unknown>(fn: T) => fn;
+  const useMemo = <T>(factory: () => T, deps?: readonly unknown[]) => {
+    const index = hookCursor++;
+    const previous = hookState[index] as { value: T; deps?: readonly unknown[] } | undefined;
+    const sameDeps =
+      previous !== undefined &&
+      deps !== undefined &&
+      previous.deps !== undefined &&
+      deps.length === previous.deps.length &&
+      deps.every((dep, idx) => Object.is(dep, previous.deps![idx]));
+    if (sameDeps) return previous.value;
+    const value = factory();
+    hookState[index] = { value, deps };
+    return value;
+  };
   return {
-    default: { useState, useCallback },
+    default: { useState, useCallback, useMemo },
     useState,
     useCallback,
+    useMemo,
   };
 });
 
@@ -348,6 +363,49 @@ describe('useLateJoiners', () => {
       state = renderHook(() => useLateJoiners(failingOptions));
       expect(state.sheet.error).toBe('Could not update those expenses.');
     });
+  });
+
+  it('skips late-joiner computation when enabled is false and reuses memoized outputs across re-renders', () => {
+    const recordIds = vi.fn((record: Record<string, unknown>) =>
+      [record.id, record.cloudId].filter((value): value is string => typeof value === 'string'),
+    );
+    const disabledOptions = baseLateJoinerOptions({ enabled: false, recordIds });
+    const disabledState = renderHook(() => useLateJoiners(disabledOptions));
+    expect(disabledState.joins).toEqual([]);
+    expect(disabledState.banners).toEqual([]);
+    expect(disabledState.sheet.visible).toBe(false);
+    expect(disabledState.sheet.expenses).toEqual([]);
+    expect(recordIds).not.toHaveBeenCalled();
+
+    resetHookState();
+    const activeRecordIds = vi.fn((record: Record<string, unknown>) =>
+      [record.id, record.id, record.cloudId].filter(
+        (value): value is string => typeof value === 'string',
+      ),
+    );
+    const options = baseLateJoinerOptions({
+      recordIds: activeRecordIds,
+      participants: [
+        { transactionId: 'exp-1', userId: 'u1', amountMinor: 10_000n, method: 'equal' },
+        { transactionId: 'cloud-exp-2', userId: 'u1', amountMinor: 20_000n, method: 'equal' },
+      ],
+    });
+    const first = renderHook(() => useLateJoiners(options));
+    expect(activeRecordIds).toHaveBeenCalledTimes(2);
+    expect(first.banners).toEqual([{ userId: 'u2', name: 'Bob', missedCount: 2 }]);
+
+    const second = renderHook(() => useLateJoiners(options));
+    expect(activeRecordIds).toHaveBeenCalledTimes(2);
+    expect(second.banners).toBe(first.banners);
+    expect(second.joins).toBe(first.joins);
+
+    second.open('u2');
+    const opened = renderHook(() => useLateJoiners(options));
+    expect(opened.sheet.visible).toBe(true);
+    expect(opened.sheet.expenses.map((expense) => [expense.id, expense.preview])).toEqual([
+      ['exp-2', { eligible: true, beforeMinor: 20_000n, afterMinor: 10_000n, participantCount: 2 }],
+      ['exp-1', { eligible: true, beforeMinor: 10_000n, afterMinor: 5_000n, participantCount: 2 }],
+    ]);
   });
 });
 

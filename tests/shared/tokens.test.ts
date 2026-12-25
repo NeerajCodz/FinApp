@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { SERIES_LIGHT } from '../../packages/ui/src/charts/core';
 import {
   accentPalette,
   createTokens,
+  darkChartPalette,
+  darkTokens,
+  lightChartPalette,
+  lightTokens,
   type AccentName,
   typeScale,
   withAlpha,
@@ -139,6 +146,75 @@ describe('design tokens', () => {
           ).toBeGreaterThanOrEqual(3);
         }
       }
+    }
+  });
+
+  it('returns mode-specific chart palettes and meets WCAG 2.2 SC 1.4.11 (3:1) contrast', () => {
+    expect(createTokens('light').chart).toEqual(lightChartPalette);
+    expect(createTokens('dark').chart).toEqual(darkChartPalette);
+
+    for (const [name, color] of Object.entries(lightTokens.chart)) {
+      for (const surface of ['#FFFFFF', '#F5F5F5', '#F0F0F0'] as const) {
+        expect(
+          contrastRatio(color, surface),
+          `light chart.${name} (${color}) on ${surface}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+      expect(
+        contrastRatio(color, withAlpha(color, 0.14), '#F5F5F5'),
+        `light chart.${name} (${color}) on 14% self-tint over #F5F5F5`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+
+    for (const [name, color] of Object.entries(darkTokens.chart)) {
+      expect(
+        contrastRatio(color, '#000000'),
+        `dark chart.${name} (${color}) on #000000`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(color, withAlpha(color, 0.14), '#000000'),
+        `dark chart.${name} (${color}) on 14% self-tint over #000000`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+
+    for (const [index, color] of SERIES_LIGHT.entries()) {
+      expect(
+        contrastRatio(color, '#FFFFFF'),
+        `SERIES_LIGHT[${index}] (${color}) on #FFFFFF`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(color, '#F5F5F5'),
+        `SERIES_LIGHT[${index}] (${color}) on #F5F5F5`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('defines --finapp-chart-* inside dark and light theme blocks in styles.css, not mode-invariant :root', () => {
+    const css = readFileSync(
+      fileURLToPath(new URL('../../packages/ui/src/web/styles.css', import.meta.url)),
+      'utf8',
+    ).replaceAll('\r\n', '\n');
+
+    const rootMatch = /^:root\s*\{([^}]*)\}/.exec(css);
+    expect(rootMatch, 'mode-invariant :root block').not.toBeNull();
+    expect(rootMatch![1]).not.toContain('--finapp-chart-');
+
+    const darkMatch =
+      /:root,\n:root\[data-theme='dark'\],\n\.finapp-ui-root\[data-theme='dark'\]\s*\{([^}]*)\}/.exec(
+        css,
+      );
+    const lightMatch =
+      /:root\[data-theme='light'\],\n\.finapp-ui-root\[data-theme='light'\]\s*\{([^}]*)\}/.exec(
+        css,
+      );
+    expect(darkMatch, 'dark theme block').not.toBeNull();
+    expect(lightMatch, 'light theme block').not.toBeNull();
+
+    for (const [name, hex] of Object.entries(darkChartPalette)) {
+      expect(darkMatch![1]).toContain(`--finapp-chart-${name}: ${hex.toLowerCase()};`);
+    }
+    for (const [name, hex] of Object.entries(lightChartPalette)) {
+      expect(lightMatch![1]).toContain(`--finapp-chart-${name}: ${hex.toLowerCase()};`);
     }
   });
 });

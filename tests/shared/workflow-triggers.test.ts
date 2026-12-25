@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
-  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -13,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
-import { bashPath, prependExecutablePath } from './workflow-shell';
+import { bashPath, stubCommandEnvironment, writeCommandLogStub } from './workflow-shell';
 
 const root = join(__dirname, '..', '..');
 const workflowsDir = join(root, '.github', 'workflows');
@@ -595,10 +594,8 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
     expect(checksSteps.some((step) => step.run?.trim() === 'bun run version:check')).toBe(true);
 
     const convexValidationStep = checksSteps.find((step) => step.name === 'Convex validation');
-    expect(convexValidationStep?.run).toContain(
-      'bunx convex codegen --system-udfs --dry-run --typecheck disable',
-    );
-    expect(convexValidationStep?.run).toContain('bunx convex codegen');
+    expect(convexValidationStep?.run?.trim()).toBe('bun run convex:validate');
+    expect(pkg.scripts['convex:validate']).toBe('node scripts/validate.mjs --only convex:codegen');
 
     const typecheckSteps = ci.jobs.typecheck?.steps ?? [];
     expect(ci.jobs.typecheck?.strategy?.matrix?.target).toContain('mobile');
@@ -645,18 +642,12 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
       const logFile = join(baseDir, 'bunx.log');
       mkdirSync(binDir, { recursive: true });
 
-      const stubBunx = join(binDir, 'bunx');
-      writeFileSync(stubBunx, `#!/usr/bin/env bash\necho "$@" >> "${logFile}"\n`, 'utf8');
-      chmodSync(stubBunx, 0o755);
+      writeCommandLogStub(binDir, 'bunx', logFile);
 
       const res = spawnSync(bashPath, ['-euo', 'pipefail', '-c', script], {
-        cwd: baseDir,
+        cwd: root,
         encoding: 'utf8',
-        env: {
-          ...process.env,
-          PATH: prependExecutablePath(binDir),
-          CONVEX_DEPLOYMENT: convexDeployment,
-        },
+        env: { ...stubCommandEnvironment(binDir), CONVEX_DEPLOYMENT: convexDeployment },
       });
       const logged = existsSync(logFile) ? readFileSync(logFile, 'utf8').trim() : '';
       return { ...res, logged };

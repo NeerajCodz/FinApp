@@ -5,7 +5,8 @@ import { v } from 'convex/values';
 import { requireUser } from '../shared/auth';
 import { assertCurrency, assertPositiveAmount } from '../shared/validators';
 import { publishMutationResult, recordSyncChange, replayMutationResult } from '../sync/common';
-import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
+import { assertClientId } from '../shared/clientId';
+import { isStarterCategoryClientId } from './starters';
 import { isValidAlertPercent } from './limits';
 import { accumulateTransactionBalanceDelta, applyAccountBalanceDeltas } from '../accounts/balance';
 
@@ -41,12 +42,32 @@ export const create = mutation({
       'category.create',
     );
     if (replay.found) return replay.result as Id<'categories'>;
-    await assertClientIdAvailable(args.clientId, () =>
-      ctx.db
+    if (args.clientId !== undefined) {
+      const existingByClientId = await ctx.db
         .query('categories')
         .withIndex('by_clientId', (query) => query.eq('clientId', args.clientId!))
-        .unique(),
-    );
+        .unique();
+      if (existingByClientId) {
+        if (
+          existingByClientId.ownerId === user._id &&
+          isStarterCategoryClientId(String(user._id), args.clientId)
+        ) {
+          await publishMutationResult(
+            ctx,
+            user._id,
+            args.clientMutationId,
+            'category.create',
+            existingByClientId._id,
+            'categories',
+            existingByClientId._id,
+            existingByClientId.updatedAt,
+            existingByClientId,
+          );
+          return existingByClientId._id;
+        }
+        throw new Error('CLIENT_ID_COLLISION');
+      }
+    }
     const name = args.name.trim();
     if (!name) throw new Error('INVALID_CATEGORY');
     if (args.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(args.color))

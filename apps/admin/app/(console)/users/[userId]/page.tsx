@@ -6,7 +6,14 @@ import { useParams } from 'next/navigation';
 import { useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { ArrowLeft } from 'lucide-react';
-import { Avatar, Button, Dialog } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  Avatar,
+  Button,
+  Dialog,
+  TableHead,
+  TableHeaderCell,
+} from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { RankBars } from '@/components/charts';
@@ -198,7 +205,19 @@ function UserDetail({ userId }: { userId: Id<'users'> }) {
           {user.sessions.length === 0 ? (
             <Empty>No active sessions (or no permission to see them).</Empty>
           ) : (
-            <table className="admin-table">
+            <AccessibleTable
+              caption="Signed-in devices"
+              captionHidden
+              wrapperClassName="admin-table-wrap"
+              className="admin-table"
+            >
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Device</TableHeaderCell>
+                  <TableHeaderCell>Platform</TableHeaderCell>
+                  <TableHeaderCell>Last seen</TableHeaderCell>
+                </tr>
+              </TableHead>
               <tbody>
                 {user.sessions.map((session) => (
                   <tr key={session.id}>
@@ -208,7 +227,7 @@ function UserDetail({ userId }: { userId: Id<'users'> }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </AccessibleTable>
           )}
         </Panel>
       </div>
@@ -307,7 +326,19 @@ function UserDetail({ userId }: { userId: Id<'users'> }) {
 
       {user.security.length ? (
         <Panel title="Security events">
-          <table className="admin-table">
+          <AccessibleTable
+            caption="User security events"
+            captionHidden
+            wrapperClassName="admin-table-wrap"
+            className="admin-table"
+          >
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Event</TableHeaderCell>
+                <TableHeaderCell>Platform</TableHeaderCell>
+                <TableHeaderCell>When</TableHeaderCell>
+              </tr>
+            </TableHead>
             <tbody>
               {user.security.map((event) => (
                 <tr key={event.id}>
@@ -319,7 +350,7 @@ function UserDetail({ userId }: { userId: Id<'users'> }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </AccessibleTable>
         </Panel>
       ) : null}
       <RestrictDialog userId={userId} open={restrictOpen} onClose={() => setRestrictOpen(false)} />

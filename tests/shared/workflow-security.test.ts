@@ -1,20 +1,17 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { bashPath, gitExecPath, prependExecutablePath } from './workflow-shell';
+import {
+  bashPath,
+  gitExecPath,
+  stubCommandEnvironment,
+  writeCommandLogStub,
+} from './workflow-shell';
 
 const root = join(__dirname, '..', '..');
 const workflowsDir = join(root, '.github', 'workflows');
@@ -234,7 +231,7 @@ afterEach(async () => {
 describe('workflow supply-chain and credential hardening', () => {
   it('pins all external action references to 40-char commit SHAs with consistent SHAs and semver comments', () => {
     const files = [...collectYamlFiles(workflowsDir), ...collectYamlFiles(actionsDir)];
-    expect(files.length).toBe(5);
+    expect(files.length).toBe(6);
 
     const shaByAction = new Map<string, string>();
     let externalUsesCount = 0;
@@ -345,22 +342,13 @@ describe('workflow supply-chain and credential hardening', () => {
 
     const stubDir = makeTempDir('finapp-ci-secret-stub-');
     const logPath = join(stubDir, 'bunx-invocations.log');
-    const bunxStubPath = join(stubDir, 'bunx');
-    writeFileSync(
-      bunxStubPath,
-      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${logPath}"\n`,
-      'utf8',
-    );
-    chmodSync(bunxStubPath, 0o755);
+    writeCommandLogStub(stubDir, 'bunx', logPath);
 
-    const baseEnv = {
-      ...process.env,
-      PATH: prependExecutablePath(stubDir),
-    };
+    const baseEnv = stubCommandEnvironment(stubDir);
 
     // Case 1: Caller forwards CONVEX_DEPLOYMENT (non-empty) -> full codegen.
     const withSecret = spawnSync(bashPath, ['-euo', 'pipefail', '-c', convexStep!.run!], {
-      cwd: stubDir,
+      cwd: root,
       env: { ...baseEnv, CONVEX_DEPLOYMENT: 'prod:nonproduction-test' },
       encoding: 'utf8',
     });
@@ -368,7 +356,7 @@ describe('workflow supply-chain and credential hardening', () => {
 
     // Case 2: Caller omits CONVEX_DEPLOYMENT (empty) -> dry-run offline fallback.
     const withoutSecret = spawnSync(bashPath, ['-euo', 'pipefail', '-c', convexStep!.run!], {
-      cwd: stubDir,
+      cwd: root,
       env: { ...baseEnv, CONVEX_DEPLOYMENT: '' },
       encoding: 'utf8',
     });

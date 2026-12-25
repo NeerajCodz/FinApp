@@ -1,7 +1,14 @@
 'use client';
 import React from 'react';
 import { Target, Wallet, TrendingUp, Calendar, Flag, PieChart, Check } from 'lucide-react';
-import { Button, CustomSelect, Input } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  Button,
+  CustomSelect,
+  Input,
+  TableHead,
+  TableHeaderCell,
+} from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { goalTargetInput } from '../goalEditor';
 import { FinanceEmptyState } from './FinanceEmptyState';
@@ -345,6 +352,7 @@ export function ContributionTable({
   accounts = [],
   accountOptions,
   saving = false,
+  caption = 'Goal contributions',
   onUpdateContribution,
   onRemoveContribution,
 }: {
@@ -353,6 +361,7 @@ export function ContributionTable({
   accounts?: readonly { id: string; name: string }[];
   accountOptions?: readonly { id: string; name: string }[];
   saving?: boolean;
+  caption?: string;
   onUpdateContribution?: (
     contributionId: string,
     patch: { amount: string; accountId?: string },
@@ -424,110 +433,113 @@ export function ContributionTable({
   }
 
   return sorted.length ? (
-    <div className={s.tableWrap}>
-      <table className={s.table}>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Source / Account</th>
-            <th>Amount</th>
-            {hasActions && <th>Actions</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((r) => {
-            const isEditing = editingId === r.id;
-            const rowBusy = saving || busyId !== null;
-            return (
-              <tr key={r.id} className={isEditing ? s.tableEditRow : undefined}>
-                <td>{new Date(r.occurredAt).toLocaleDateString()}</td>
-                <td>
-                  {isEditing ? (
-                    <CustomSelect
-                      aria-label="Edit source account"
-                      className={s.tableEditSelect}
-                      value={editAccountId}
-                      onChange={(event) => setEditAccountId(event.currentTarget.value)}
-                    >
-                      <option value="">Manual contribution</option>
-                      {pickerOptions.map((account) => (
-                        <option key={account.id} value={account.id}>
-                          {account.name}
-                        </option>
-                      ))}
-                    </CustomSelect>
-                  ) : (
-                    (accounts.find((a) => a.id === r.accountId)?.name ??
-                    (r.accountId ? 'Unavailable account' : 'Manual contribution'))
-                  )}
-                </td>
-                <td className={isEditing ? undefined : s.positive}>
-                  {isEditing ? (
-                    <Input
-                      aria-label={`Edit amount in ${currency}`}
-                      className={s.tableEditInput}
-                      inputMode="decimal"
-                      value={editAmount}
-                      onChangeText={setEditAmount}
-                    />
-                  ) : (
-                    `+${formatMinor(r.amount, currency)}`
-                  )}
-                </td>
-                {hasActions && (
-                  <td>
-                    <div className={s.tableActions}>
-                      {isEditing ? (
-                        <>
-                          <Button
-                            size="sm"
-                            disabled={rowBusy || !editAmount.trim()}
-                            onPress={() => void saveEdit(r.id)}
-                          >
-                            {busyId === r.id ? 'Saving…' : 'Save'}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={rowBusy}
-                            onPress={() => setEditingId(null)}
-                          >
-                            Cancel
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          {onUpdateContribution && (
-                            <button
-                              type="button"
-                              className={s.tableActionButton}
-                              disabled={rowBusy}
-                              onClick={() => startEdit(r)}
-                            >
-                              Edit
-                            </button>
-                          )}
-                          {onRemoveContribution && (
-                            <button
-                              type="button"
-                              className={`${s.tableActionButton} ${s.tableActionDanger}`}
-                              disabled={rowBusy}
-                              onClick={() => void removeRow(r.id)}
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </td>
+    <AccessibleTable
+      caption={caption}
+      captionHidden
+      wrapperClassName={s.tableWrap}
+      className={s.table}
+    >
+      <TableHead>
+        <tr>
+          <TableHeaderCell>Date</TableHeaderCell>
+          <TableHeaderCell>Source / Account</TableHeaderCell>
+          <TableHeaderCell>Amount</TableHeaderCell>
+          {hasActions && <TableHeaderCell>Actions</TableHeaderCell>}
+        </tr>
+      </TableHead>
+      <tbody>
+        {sorted.map((r) => {
+          const isEditing = editingId === r.id;
+          const rowBusy = saving || busyId !== null;
+          return (
+            <tr key={r.id} className={isEditing ? s.tableEditRow : undefined}>
+              <td>{new Date(r.occurredAt).toLocaleDateString()}</td>
+              <td>
+                {isEditing ? (
+                  <CustomSelect
+                    aria-label="Edit source account"
+                    className={s.tableEditSelect}
+                    value={editAccountId}
+                    onChange={(event) => setEditAccountId(event.currentTarget.value)}
+                  >
+                    <option value="">Manual contribution</option>
+                    {pickerOptions.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.name}
+                      </option>
+                    ))}
+                  </CustomSelect>
+                ) : (
+                  (accounts.find((a) => a.id === r.accountId)?.name ??
+                  (r.accountId ? 'Unavailable account' : 'Manual contribution'))
                 )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+              </td>
+              <td className={isEditing ? undefined : s.positive}>
+                {isEditing ? (
+                  <Input
+                    aria-label={`Edit amount in ${currency}`}
+                    className={s.tableEditInput}
+                    inputMode="decimal"
+                    value={editAmount}
+                    onChangeText={setEditAmount}
+                  />
+                ) : (
+                  `+${formatMinor(r.amount, currency)}`
+                )}
+              </td>
+              {hasActions && (
+                <td>
+                  <div className={s.tableActions}>
+                    {isEditing ? (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={rowBusy || !editAmount.trim()}
+                          onPress={() => void saveEdit(r.id)}
+                        >
+                          {busyId === r.id ? 'Saving…' : 'Save'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={rowBusy}
+                          onPress={() => setEditingId(null)}
+                        >
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        {onUpdateContribution && (
+                          <button
+                            type="button"
+                            className={s.tableActionButton}
+                            disabled={rowBusy}
+                            onClick={() => startEdit(r)}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {onRemoveContribution && (
+                          <button
+                            type="button"
+                            className={`${s.tableActionButton} ${s.tableActionDanger}`}
+                            disabled={rowBusy}
+                            onClick={() => void removeRow(r.id)}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </td>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </AccessibleTable>
   ) : (
     <FinanceEmptyState
       kind="contribution"

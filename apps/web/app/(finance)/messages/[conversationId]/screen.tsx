@@ -46,7 +46,6 @@ export default function DirectConversationPage() {
   const [text, setText] = React.useState('');
   const [error, setError] = React.useState('');
   const live = Boolean(userId && isConnected);
-  const conversations = useQuery(api.directMessages.queries.listConversations, live ? {} : 'skip');
   const history = usePaginatedQuery(
     api.directMessages.queries.messagesPage,
     live ? { conversationId } : 'skip',
@@ -86,9 +85,8 @@ export default function DirectConversationPage() {
     toast.error(errorText(cause, 'Could not send this message.')),
   );
   const typistIds = useLiveTypists(presence?.typing);
-  const conversation = conversations?.find((row) => row.id === conversationId);
-  const peerName = conversation?.displayName ?? 'Friend';
-  const peerTyping = Boolean(conversation && typistIds.includes(conversation.userId));
+  const peerName = meta?.displayName ?? 'Friend';
+  const peerTyping = Boolean(meta && typistIds.includes(meta.peerId));
   const peerLastReadAt = meta?.peerLastReadAt ?? 0;
   const pinnedIds = React.useMemo(
     () => new Set((meta?.pinned ?? []).map((pin) => String(pin.id))),
@@ -242,20 +240,20 @@ export default function DirectConversationPage() {
         <Link href="/people" aria-label="Back to People" className="finance-secondary-action">
           <ArrowLeft size={19} />
         </Link>
-        {conversation && (
+        {meta && (
           <Avatar
             label={peerName}
             initials={peerName.slice(0, 2).toUpperCase()}
             size={40}
-            avatarId={conversation.avatarId}
-            imageUrl={conversation.avatarUrl}
+            avatarId={meta.avatarId}
+            imageUrl={meta.avatarUrl}
           />
         )}
         <div>
-          <strong>{conversation?.displayName ?? 'Conversation'}</strong>
-          {conversation?.username && (
+          <strong>{meta?.displayName ?? 'Conversation'}</strong>
+          {meta?.username && (
             <div>
-              <small>@{conversation.username}</small>
+              <small>@{meta.username}</small>
             </div>
           )}
           <small
@@ -276,7 +274,7 @@ export default function DirectConversationPage() {
         <p className="finance-form-note" role="status" style={{ padding: 18 }}>
           You’re offline. Reconnect to load and send messages in this conversation.
         </p>
-      ) : conversations !== undefined && !conversation ? (
+      ) : meta === null ? (
         <p className="finance-form-error" role="alert" style={{ padding: 18 }}>
           This conversation is unavailable or you don’t have access.
         </p>
@@ -285,9 +283,7 @@ export default function DirectConversationPage() {
           mode="direct"
           style={{ padding: '8px max(16px, calc((100vw - 760px) / 2)) 12px' }}
           messages={messages}
-          loading={
-            history.status === 'LoadingFirstPage' || conversations === undefined || loadingUnread
-          }
+          loading={history.status === 'LoadingFirstPage' || meta === undefined || loadingUnread}
           canLoadOlder={history.status === 'CanLoadMore'}
           loadingOlder={history.status === 'LoadingMore'}
           onLoadOlder={() => history.loadMore(PAGE_SIZE)}

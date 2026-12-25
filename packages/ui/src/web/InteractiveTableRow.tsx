@@ -2,7 +2,7 @@
 
 import React from 'react';
 
-const NESTED_INTERACTIVE_SELECTOR = 'a, button, input, select, textarea';
+const NESTED_INTERACTIVE_SELECTOR = 'a, button, input, label, select, textarea';
 
 /**
  * Returns true when an event target lies inside a nested interactive element

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useQuery } from 'convex/react';
+import { AccessibleTable, TableHead, TableHeaderCell } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import { navFor } from '@/components/Shell';
 import { TimeChart, RankBars } from '@/components/charts';
@@ -73,6 +74,7 @@ function Dashboard() {
         <Panel title="Active users and sign-ups" description="Last 30 days">
           {growth ? (
             <TimeChart
+              caption="Active users and sign-ups over the last 30 days"
               data={growth}
               series={[
                 { key: 'active', label: 'Active users' },
@@ -101,28 +103,31 @@ function Dashboard() {
         {!top ? (
           <Loading />
         ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>User</th>
-                  <th>Events</th>
-                  <th>Active days</th>
+          <AccessibleTable
+            caption="Most active users"
+            captionHidden
+            wrapperClassName="admin-table-wrap"
+            className="admin-table"
+          >
+            <TableHead>
+              <tr>
+                <TableHeaderCell>User</TableHeaderCell>
+                <TableHeaderCell>Events</TableHeaderCell>
+                <TableHeaderCell>Active days</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <tbody>
+              {top.map((row, index) => (
+                <tr key={row.user?.id ?? index}>
+                  <td>
+                    <UserCell user={row.user} />
+                  </td>
+                  <td>{formatNumber(row.events)}</td>
+                  <td>{row.activeDays}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {top.map((row, index) => (
-                  <tr key={row.user?.id ?? index}>
-                    <td>
-                      <UserCell user={row.user} />
-                    </td>
-                    <td>{formatNumber(row.events)}</td>
-                    <td>{row.activeDays}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </AccessibleTable>
         )}
       </Panel>
     </>

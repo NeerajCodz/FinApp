@@ -8,6 +8,7 @@ import {
   isIntrinsicListOwner,
   requireListAccess,
   requireListOwner,
+  verifiedNormalizedEmail,
   type ListRole,
 } from './access';
 
@@ -124,7 +125,7 @@ async function resolveRecipient(ctx: MutationCtx, input: string): Promise<Normal
       .withIndex('by_username', (q) => q.eq('username', username))
       .unique();
     if (!user || user.deletedAt !== undefined) throw new Error('LIST_RECIPIENT_NOT_FOUND');
-    return { userId: user._id, email: user.email?.trim().toLowerCase() || undefined };
+    return { userId: user._id, email: verifiedNormalizedEmail(user) };
   }
   if (value.includes('@')) {
     const email = value.toLowerCase();
@@ -136,7 +137,9 @@ async function resolveRecipient(ctx: MutationCtx, input: string): Promise<Normal
       .unique();
     return {
       email,
-      ...(user && user.deletedAt === undefined ? { userId: user._id } : {}),
+      ...(user && user.deletedAt === undefined && user.emailVerificationTime !== undefined
+        ? { userId: user._id }
+        : {}),
     };
   }
   const username = value.toLowerCase();
@@ -146,7 +149,7 @@ async function resolveRecipient(ctx: MutationCtx, input: string): Promise<Normal
     .withIndex('by_username', (q) => q.eq('username', username))
     .unique();
   if (!user || user.deletedAt !== undefined) throw new Error('LIST_RECIPIENT_NOT_FOUND');
-  return { userId: user._id, email: user.email?.trim().toLowerCase() || undefined };
+  return { userId: user._id, email: verifiedNormalizedEmail(user) };
 }
 
 async function sharesForRecipient(
@@ -539,7 +542,7 @@ export const leave = mutation({
     const isCreator = user._id === creatorId && list.creatorLeftAt === undefined;
     const ownShares = await sharesForRecipient(ctx, listId, {
       userId: user._id,
-      email: user.email?.trim().toLowerCase() || undefined,
+      email: verifiedNormalizedEmail(user),
     });
     const access = await requireListAccess(ctx, listId, user);
     if (!isIntrinsicListOwner(list, user._id) && ownShares.length === 0)

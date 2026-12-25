@@ -1,0 +1,96 @@
+name: Promote to Prod
+
+# Opens or updates a `main` -> `prod` promotion pull request on demand so maintainers can
+# review and merge changes (including workflow updates) to `prod` without pushing directly.
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Open a new promotion pull request as a draft
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-prod
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Open or update main to prod promotion pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: |
+          compare_json=$(gh api "repos/${GITHUB_REPOSITORY}/compare/prod...main")
+          ahead_by=$(node -e 'const data = JSON.parse(process.argv[1]); console.log(data.ahead_by ?? 0);' "$compare_json")
+
+          if [ "$ahead_by" -eq 0 ]; then
+            echo "::notice::prod is already up to date with main; no promotion pull request needed."
+            exit 0
+          fi
+
+          node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(process.argv[1]);
+            const repo = process.env.GITHUB_REPOSITORY;
+            const commits = Array.isArray(data.commits) ? data.commits : [];
+            const maxListed = 25;
+            const recent = commits.slice(-maxListed).reverse().map((entry) => {
+              const sha = String(entry.sha || "").slice(0, 8);
+              const firstLine = String(entry.commit?.message || "").split(/\r?\n/)[0];
+              return `- \`${sha}\` ${firstLine}`;
+            });
+            const lines = [
+              "## Promote `main` to `prod`",
+              "",
+              `\`main\` is **${data.ahead_by}** commit(s) ahead of \`prod\`.`,
+              "",
+              `- Compare: https://github.com/${repo}/compare/prod...main`,
+              "- Merging this pull request runs `CI` on `prod`, then chains `Deploy Convex` and `Release` (when `version.json` changed or release tags are missing).",
+              "",
+              `### Commits (${recent.length}${commits.length > maxListed ? ` of ${commits.length}` : ""})`,
+              "",
+              ...recent,
+            ];
+            fs.writeFileSync("pr-body.md", `${lines.join("\n")}\n`, "utf8");
+          ' "$compare_json"
+
+          pr_title="chore(release): promote main to prod"
+          existing_pr=$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" \
+            --base prod \
+            --head main \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [ -n "$existing_pr" ]; then
+            pr_url=$(gh pr edit "$existing_pr" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$pr_title" \
+              --body-file pr-body.md)
+            echo "Updated promotion pull request #${existing_pr}: ${pr_url}"
+          else
+            args=(
+              --repo "$GITHUB_REPOSITORY"
+              --base prod
+              --head main
+              --title "$pr_title"
+              --body-file pr-body.md
+            )
+            if [ "$INPUT_DRAFT" = "true" ]; then
+              args+=(--draft)
+            fi
+            pr_url=$(gh pr create "${args[@]}")
+            echo "Created promotion pull request: ${pr_url}"
+          fi

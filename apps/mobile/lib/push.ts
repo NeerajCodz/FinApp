@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import type { ConvexReactClient } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import { isSafeNotificationUrl } from '@convex/notifications/domain';
+import { mobileNotificationPath } from '@convex/notifications/domain';
 import { isExpoGo } from '@/local/runtime';
 import { getDeviceId } from '@/local/commands';
 
@@ -91,8 +91,5 @@ export async function unregisterPush(convex: ConvexReactClient): Promise<void> {
 
 /** In-app path for a notification route; null when it must not be followed. */
 export function appPathForNotificationUrl(url: unknown): string | null {
-  if (!isSafeNotificationUrl(url)) return null;
-  if (url === '/notifications') return '/notifications';
-  if (url.startsWith('/groups?invitations=1')) return '/(tabs)/people?invitations=1';
-  return url;
+  return mobileNotificationPath(url);
 }

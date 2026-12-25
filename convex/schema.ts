@@ -91,12 +91,6 @@ export default defineSchema({
     /** Workspace focus chosen during onboarding or in Settings. Defaults to 'personal'. */
     usageMode: v.optional(v.union(v.literal('personal'), v.literal('shared'))),
   }).index('by_user', ['userId']),
-  devices: defineTable({
-    userId: v.id('users'),
-    deviceId: v.string(),
-    platform: v.string(),
-    lastSeenAt: timestamp,
-  }).index('by_user', ['userId']),
   authEmailChallenges: defineTable({
     userId: v.id('users'),
     challengeIdHash: v.string(),
@@ -302,15 +296,6 @@ export default defineSchema({
   })
     .index('by_transaction', ['transactionId'])
     .index('by_storage', ['storageId']),
-  auditEvents: defineTable({
-    actorId: v.id('users'),
-    entityType: v.string(),
-    entityId: v.string(),
-    operation: v.string(),
-    beforeHash: optionalText,
-    afterHash: optionalText,
-    occurredAt: timestamp,
-  }).index('by_entity', ['entityType', 'entityId']),
   processedMutations: defineTable({
     actorId: v.id('users'),
     clientMutationId: v.string(),

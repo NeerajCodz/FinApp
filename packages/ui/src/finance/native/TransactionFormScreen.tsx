@@ -13,7 +13,17 @@ import {
 } from 'lucide-react-native';
 import { Button, Input, Sheet, Text, Textarea, useTheme } from '@finapp/ui/native';
 import { Pressable } from '../../native/Pressable';
+import { withAlpha } from '../../tokens';
 import { formDateLabel } from '../datetime';
+import {
+  QUICK_TRANSACTION_ACCOUNT_TYPES,
+  quickCategoryIconsFor,
+  type QuickCategoryCreateHandler,
+  type QuickCategoryKind,
+  type QuickTransactionAccountCreateHandler,
+  type QuickTransactionAccountType,
+} from '../quickCreate';
+import { describeSyncError } from '../syncErrors';
 import {
   useTransactionFormViewModel,
   type TransactionFormOption,
@@ -77,6 +87,9 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
     onBack,
     onAddAccount,
     onManageCategories,
+    onCreateCategory,
+    onCreateAccount,
+    currencies,
     onSplitExpense,
     submitDisabled = false,
   } = props;
@@ -216,14 +229,22 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
           <LinkLine
             text={`No other ${account.currency ?? ''} account.`}
             action="Add"
-            onPress={onAddAccount}
+            onPress={onCreateAccount ? () => setPicker('destination') : onAddAccount}
           />
         ) : null}
         {!accounts.length ? (
-          <LinkLine text="No accounts." action="Add" onPress={onAddAccount} />
+          <LinkLine
+            text="No accounts."
+            action="Add"
+            onPress={onCreateAccount ? () => setPicker('account') : onAddAccount}
+          />
         ) : null}
         {type !== 'transfer' && !categories.length ? (
-          <LinkLine text="No categories." action="Create" onPress={onManageCategories} />
+          <LinkLine
+            text="No categories."
+            action="Create"
+            onPress={onCreateCategory ? () => setPicker('category') : onManageCategories}
+          />
         ) : null}
         <ExtraTiles>
           {props.onAttach ? (
@@ -340,7 +361,18 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
             </Button>
           ) : null
         }
-      />
+      >
+        {onCreateCategory ? (
+          <InlineCategoryCreate
+            defaultKind={type === 'income' ? 'income' : 'expense'}
+            onCreate={onCreateCategory}
+            onCreated={(id) => {
+              onCategoryChange(id);
+              setPicker(null);
+            }}
+          />
+        ) : null}
+      </PickerSheet>
       <PickerSheet
         visible={picker === 'account' || picker === 'destination'}
         title={
@@ -371,7 +403,21 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
             </Button>
           ) : null
         }
-      />
+      >
+        {onCreateAccount ? (
+          <InlineAccountCreate
+            defaultCurrency={itemCurrency || props.currency || 'USD'}
+            lockedCurrency={picker === 'destination' ? account?.currency : undefined}
+            currencies={currencies}
+            onCreate={onCreateAccount}
+            onCreated={(id) => {
+              if (picker === 'destination') onDestinationChange(id);
+              else onAccountChange(id);
+              setPicker(null);
+            }}
+          />
+        ) : null}
+      </PickerSheet>
       <Sheet visible={picker === 'date'} title="Date" onClose={() => setPicker(null)}>
         <DateTimePicker value={occurredAt} showTime={hasTime} onChange={onDateChange} />
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
@@ -389,6 +435,353 @@ export function TransactionFormScreen(props: TransactionFormScreenProps) {
         </View>
       </Sheet>
     </>
+  );
+}
+
+function InlineCategoryCreate({
+  defaultKind,
+  onCreate,
+  onCreated,
+}: {
+  defaultKind: QuickCategoryKind;
+  onCreate: QuickCategoryCreateHandler;
+  onCreated: (id: string) => void;
+}) {
+  const { tokens } = useTheme();
+  const [kind, setKind] = React.useState<QuickCategoryKind>(defaultKind);
+  const icons = quickCategoryIconsFor(kind);
+  const [name, setName] = React.useState('');
+  const [icon, setIcon] = React.useState(icons[0]!.value);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setKind(defaultKind);
+    setIcon(quickCategoryIconsFor(defaultKind)[0]!.value);
+  }, [defaultKind]);
+
+  const handleKindChange = (next: QuickCategoryKind) => {
+    setKind(next);
+    const nextIcons = quickCategoryIconsFor(next);
+    if (!nextIcons.some((item) => item.value === icon)) setIcon(nextIcons[0]!.value);
+  };
+
+  const submit = async () => {
+    if (saving) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Enter a category name.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const id = await onCreate({ name: trimmed, kind, icon });
+      setName('');
+      onCreated(id);
+    } catch (cause) {
+      setError(describeSyncError(cause, 'Could not create this category.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View
+      style={{
+        gap: 10,
+        marginTop: 12,
+        paddingTop: 14,
+        borderTopWidth: 1,
+        borderTopColor: tokens.borderSubtle,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={{ fontSize: 14, fontWeight: '600', color: tokens.foreground }}>
+          New category
+        </Text>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Category type"
+          style={{
+            flexDirection: 'row',
+            gap: 2,
+            padding: 2,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: tokens.borderControl,
+            backgroundColor: tokens.surfaceSubtle,
+          }}
+        >
+          {(['expense', 'income'] as const).map((option) => {
+            const selected = kind === option;
+            return (
+              <Pressable
+                key={option}
+                accessibilityRole="radio"
+                accessibilityState={{ selected, disabled: saving }}
+                disabled={saving}
+                onPress={() => handleKindChange(option)}
+                style={{
+                  minHeight: 28,
+                  paddingHorizontal: 10,
+                  borderRadius: 7,
+                  justifyContent: 'center',
+                  backgroundColor: selected ? tokens.surfaceRaised : 'transparent',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: selected ? '600' : '500',
+                    color: selected ? tokens.foreground : tokens.foregroundMuted,
+                  }}
+                >
+                  {option === 'expense' ? 'Expense' : 'Income'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      <Input
+        accessibilityLabel="Category name"
+        placeholder="Category name"
+        value={name}
+        onChangeText={(next) => {
+          setName(next);
+          if (error) setError(null);
+        }}
+        maxLength={60}
+        editable={!saving}
+        style={{ minHeight: 44, borderRadius: 12 }}
+      />
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Category icon"
+        style={{ flexDirection: 'row', gap: 8 }}
+      >
+        {icons.map((item) => {
+          const selected = icon === item.value;
+          return (
+            <Pressable
+              key={item.value}
+              accessibilityRole="radio"
+              accessibilityLabel={item.label}
+              accessibilityState={{ selected, disabled: saving }}
+              disabled={saving}
+              onPress={() => setIcon(item.value)}
+              style={{
+                flex: 1,
+                height: 44,
+                borderRadius: 12,
+                borderWidth: 1,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderColor: selected ? tokens.primary : tokens.borderControl,
+                backgroundColor: selected ? withAlpha(tokens.primary, 0.12) : tokens.surfaceSubtle,
+              }}
+            >
+              <EntityIcon
+                value={item.value}
+                size={20}
+                color={selected ? tokens.primary : tokens.foregroundMuted}
+              />
+            </Pressable>
+          );
+        })}
+      </View>
+      {error ? <InlineError text={error} /> : null}
+      <Button
+        onPress={() => {
+          void submit();
+        }}
+        disabled={saving || !name.trim()}
+      >
+        {saving ? 'Creating…' : 'Create & select'}
+      </Button>
+    </View>
+  );
+}
+
+function InlineAccountCreate({
+  defaultCurrency,
+  lockedCurrency,
+  currencies,
+  onCreate,
+  onCreated,
+}: {
+  defaultCurrency: string;
+  lockedCurrency?: string;
+  currencies?: readonly string[];
+  onCreate: QuickTransactionAccountCreateHandler;
+  onCreated: (id: string) => void;
+}) {
+  const { tokens } = useTheme();
+  const effectiveDefault = (lockedCurrency || defaultCurrency || 'USD').toUpperCase();
+  const currencyOptions = React.useMemo(() => {
+    const set = new Set<string>(currencies?.length ? currencies : [effectiveDefault]);
+    set.add(effectiveDefault);
+    return [...set];
+  }, [currencies, effectiveDefault]);
+
+  const [name, setName] = React.useState('');
+  const [type, setType] = React.useState<QuickTransactionAccountType>('bank');
+  const [currency, setCurrency] = React.useState(effectiveDefault);
+  const [openingBalance, setOpeningBalance] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setCurrency(effectiveDefault);
+  }, [effectiveDefault]);
+
+  const submit = async () => {
+    if (saving) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Enter an account name.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const id = await onCreate({
+        name: trimmed,
+        type,
+        currency: lockedCurrency || currency,
+        openingBalance,
+      });
+      setName('');
+      setOpeningBalance('');
+      onCreated(id);
+    } catch (cause) {
+      setError(describeSyncError(cause, 'Could not create this account.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View
+      style={{
+        gap: 10,
+        marginTop: 12,
+        paddingTop: 14,
+        borderTopWidth: 1,
+        borderTopColor: tokens.borderSubtle,
+      }}
+    >
+      <Text style={{ fontSize: 14, fontWeight: '600', color: tokens.foreground }}>New account</Text>
+      <Input
+        accessibilityLabel="Account name"
+        placeholder="Account name"
+        value={name}
+        onChangeText={(next) => {
+          setName(next);
+          if (error) setError(null);
+        }}
+        maxLength={80}
+        editable={!saving}
+        style={{ minHeight: 44, borderRadius: 12 }}
+      />
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Account type"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+      >
+        {QUICK_TRANSACTION_ACCOUNT_TYPES.map((option) => {
+          const selected = type === option.value;
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected, disabled: saving }}
+              disabled={saving}
+              onPress={() => setType(option.value)}
+              style={{
+                minHeight: 32,
+                paddingHorizontal: 11,
+                borderRadius: 999,
+                borderWidth: 1,
+                justifyContent: 'center',
+                borderColor: selected ? tokens.primary : tokens.borderControl,
+                backgroundColor: selected ? withAlpha(tokens.primary, 0.12) : tokens.surfaceSubtle,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: selected ? '600' : '400',
+                  color: selected ? tokens.primary : tokens.foregroundMuted,
+                }}
+              >
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, flexShrink: 1 }}>
+          {(lockedCurrency ? [lockedCurrency] : currencyOptions.slice(0, 6)).map((code) => {
+            const selected = (lockedCurrency || currency) === code;
+            return (
+              <Pressable
+                key={code}
+                accessibilityRole="radio"
+                accessibilityLabel={`Currency ${code}`}
+                accessibilityState={{ selected, disabled: saving || Boolean(lockedCurrency) }}
+                disabled={saving || Boolean(lockedCurrency)}
+                onPress={() => setCurrency(code)}
+                style={{
+                  minHeight: 36,
+                  paddingHorizontal: 10,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  justifyContent: 'center',
+                  borderColor: selected ? tokens.primary : tokens.borderControl,
+                  backgroundColor: selected
+                    ? withAlpha(tokens.primary, 0.12)
+                    : tokens.surfaceSubtle,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: selected ? '600' : '500',
+                    color: selected ? tokens.primary : tokens.foreground,
+                  }}
+                >
+                  {code}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      <Input
+        accessibilityLabel="Opening balance"
+        placeholder="Opening balance (optional)"
+        keyboardType="decimal-pad"
+        value={openingBalance}
+        onChangeText={(next) => {
+          setOpeningBalance(next);
+          if (error) setError(null);
+        }}
+        editable={!saving}
+        style={{ minHeight: 44, borderRadius: 12 }}
+      />
+      {error ? <InlineError text={error} /> : null}
+      <Button
+        onPress={() => {
+          void submit();
+        }}
+        disabled={saving || !name.trim()}
+      >
+        {saving ? 'Creating…' : 'Create & select'}
+      </Button>
+    </View>
   );
 }
 

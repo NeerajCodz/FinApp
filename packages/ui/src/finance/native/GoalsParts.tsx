@@ -14,16 +14,12 @@ import { FinanceEmptyState } from './FinanceEmptyState';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatMinor } from '../money';
 import { goalTargetInput } from '../goalEditor';
-import { chartPalette } from '../../tokens';
+import type { ThemeTokens } from '../../tokens';
 import { ColumnChart, DonutChart, LineChart, compactMoney, fullMoney } from '../../charts/native';
 import { toMajor } from '../../analytics/chart-utils';
-export const colors = [
-  chartPalette.blue,
-  chartPalette.violet,
-  chartPalette.yellow,
-  chartPalette.pink,
-  chartPalette.cyan,
-];
+export function goalChartColors(chart: ThemeTokens['chart']) {
+  return [chart.blue, chart.violet, chart.yellow, chart.pink, chart.cyan] as const;
+}
 export function Page({ children }: { children: React.ReactNode }) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
@@ -205,6 +201,7 @@ export function Ring({
   label: string;
 }) {
   const { tokens } = useTheme();
+  const colors = goalChartColors(tokens.chart);
   const total = segments.reduce(
     (sum, segment) => sum + (segment.amount > 0n ? segment.amount : 0n),
     0n,
@@ -250,6 +247,7 @@ export function Legend({
   currency: string;
 }) {
   const { tokens } = useTheme();
+  const colors = goalChartColors(tokens.chart);
   return (
     <View style={{ gap: 10 }}>
       {rows.map((r, i) => (
@@ -285,6 +283,7 @@ export function Bars({
   target?: bigint;
 }) {
   const { tokens } = useTheme();
+  const colors = goalChartColors(tokens.chart);
   if (!rows.some((row) => row.amount > 0n)) {
     return (
       <FinanceEmptyState

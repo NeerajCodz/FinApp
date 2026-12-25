@@ -20,6 +20,8 @@ Local Git pre-commit hooks are managed by [Lefthook](https://lefthook.dev/) (`le
   - **Prettier**: `bunx prettier --check {staged_files}` (honoring `.prettierrc.json` and `.prettierignore`).
   - **ESLint**: `bunx eslint --max-warnings=0 --no-warn-ignored {staged_files}` (honoring `eslint.config.mjs`).
   - **Version sync**: `bun run version:check` whenever `version.json`, any `package.json`, `apps/mobile/app.json`, `convex/shared/version.ts`, or `integrations/chatgpt/plugin.json` is staged.
+  - **Workflow timeouts**: `bun run workflows:check-timeouts` whenever `.github/workflows/*.{yml,yaml}` is staged.
+  - **Docker workspace manifests**: `bun run docker:check` whenever `infra/docker/**`, `package.json`, or `**/package.json` is staged.
 - Hooks never auto-format or auto-stage files. If a check fails, fix the reported issue (or run `bun run version:sync` for version mismatches) and stage the updated files before committing again. Do not bypass hooks with `--no-verify`.
 
 Run the pre-commit hooks manually against currently staged files at any time:
@@ -30,33 +32,37 @@ bunx lefthook run pre-commit
 
 ## Local CI Validation
 
-Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, `build`, and `docker` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
+Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, `build`, and `docker` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job and require `refs/heads/prod`. Manual Android APK builds (`.github/workflows/android-release.yml`) also require `refs/heads/prod` on both `build` and `publish` and attest build provenance before uploading release assets. Use the manual `.github/workflows/promote-prod.yml` workflow to open or update a `main` → `prod` promotion pull request. Reproduce all CI checks locally before opening or merging a pull request.
 
 ### 1. Core validation suite
 
-Run all core checks together:
+Run all core checks together on any clean checkout (no manual `.env` required):
 
 ```sh
 bun run validate
 ```
 
-`bun run validate` executes the following individual checks (which can also be run separately):
+`bun run validate` invokes `scripts/validate.mjs` and executes the following CI-parity checks in sequence (which can also be run individually, or filtered with `bun run validate -- --only <step>`):
 
 ```sh
 bun run version:check
 bun run workflows:check-timeouts
+bun run workflows:check-routing
+docker compose config --quiet
+bun run docker:check
+bun run convex:validate
+bun run expo:doctor
 bun run typecheck
 bun run test
 bun run lint
 bun run format:check
-EXPO_PUBLIC_CONVEX_URL=https://keen-corgi-894.convex.cloud \
-  EXPO_PUBLIC_CONVEX_SITE_URL=https://keen-corgi-894.convex.site \
-  EXPO_PUBLIC_APP_ENV=production \
-  bun run expo:doctor
 ```
 
+- **Expo doctor fallback defaults**: Both `bun run validate` and standalone `bun run expo:doctor` automatically supply non-sensitive fallback values (`EXPO_PUBLIC_CONVEX_URL=https://keen-corgi-894.convex.cloud`, `EXPO_PUBLIC_CONVEX_SITE_URL=https://keen-corgi-894.convex.site`, `EXPO_PUBLIC_APP_ENV=production`) whenever those variables are unset, while preserving caller-provided values. `apps/mobile/app.config.js` still strictly requires `EXPO_PUBLIC_CONVEX_URL` for real mobile app builds.
+- **Docker Compose check**: `docker compose config --quiet` runs by default and is required in CI. On local machines without Docker installed, pass `bun run validate -- --skip-docker-compose` to explicitly skip Compose validation (this flag is rejected when `CI` is set).
+- **Convex codegen validation**: `bun run convex:validate` runs `bunx convex codegen` when `CONVEX_DEPLOYMENT` is set, and falls back to `bunx convex codegen --system-udfs --dry-run --typecheck disable` when `CONVEX_DEPLOYMENT` is unset.
 - **Typecheck** (`typecheck` matrix job — all 8 workspaces plus `tests/` and `scripts/`): `bun run typecheck` runs every target locally (or per-target: `typecheck:mobile`, `typecheck:web`, `typecheck:admin`, `typecheck:docs`, `typecheck:ui`, `typecheck:packages-ui`, `typecheck:widgets`, `typecheck:mcp`, `typecheck:tests`, `typecheck:scripts`). The four Next.js app targets (`typecheck:web`, `typecheck:admin`, `typecheck:docs`, `typecheck:ui`) run `next typegen` automatically before `tsc --noEmit` so generated `.next/types` route types are checked on clean checkouts.
-- **Lint** (`lint` job — all 8 workspaces): `bun run lint` checks `apps/*`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`; generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`. The custom `finapp/no-raw-error-message` rule is enforced at `error` severity across `apps/web/**/*.{ts,tsx}`, `apps/mobile/**/*.{ts,tsx}`, `apps/admin/**/*.{ts,tsx}`, and `packages/ui/src/**/*.{ts,tsx}` (in both `bun run lint` and `bunx lefthook run pre-commit`), requiring UI error translation via `describeSyncError` (or `errorText` in `apps/admin`).
+- **Lint** (`lint` job — all 8 workspaces): `bun run lint` checks `apps/*`, root `eslint.config.mjs`, `packages/*`, `convex/`, `tests/`, and `scripts/` with `--max-warnings=0`, matching the file scope of Lefthook's ESLint hook; generated Convex files in `convex/_generated/**` are ignored in `eslint.config.mjs`. The custom `finapp/no-raw-error-message` rule is enforced at `error` severity across `apps/web/**/*.{ts,tsx}`, `apps/mobile/**/*.{ts,tsx}`, `apps/admin/**/*.{ts,tsx}`, and `packages/ui/src/**/*.{ts,tsx}` (in both `bun run lint` and `bunx lefthook run pre-commit`), requiring UI error translation via `describeSyncError` (or `errorText` in `apps/admin`).
 - **Tests** (`test` matrix job): `bun run test`, or run individual suites with `bun run --cwd apps/mobile test`, `bun run test:web`, and `bun run test:ui`.
 
 ### 2. App builds (`build` matrix job)
@@ -96,12 +102,13 @@ When `CONVEX_DEPLOYMENT` is configured in the environment, run full codegen:
 bunx convex codegen
 ```
 
-### 5. Workflow job timeouts policy (`checks` job)
+### 5. Workflow policy checks (`checks` job)
 
-Verify that every GitHub Actions runner job (`runs-on`) under `.github/workflows/` defines a positive integer `timeout-minutes` value (while reusable workflow caller jobs using `uses` without `runs-on` omit `timeout-minutes`):
+Verify that every GitHub Actions runner job (`runs-on`) under `.github/workflows/` defines a positive integer `timeout-minutes` value (while reusable workflow caller jobs using `uses` without `runs-on` omit `timeout-minutes`), and verify `main`/`prod` branch routing, `refs/heads/prod` release/deploy guards, read-only top-level permissions, and pre-publish build provenance attestation ordering:
 
 ```sh
 bun run workflows:check-timeouts
+bun run workflows:check-routing
 ```
 
 ### Backend pre-deploy checks

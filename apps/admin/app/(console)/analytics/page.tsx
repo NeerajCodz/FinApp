@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from 'convex/react';
-import { Tabs } from '@finapp/ui/web';
+import { AccessibleTable, TableHead, TableHeaderCell, Tabs } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import { RankBars, SplitChart, TimeChart } from '@/components/charts';
 import { Kpi, Loading, PageHeader, Panel, RequirePermission, Select } from '@/components/ui';
@@ -25,6 +25,7 @@ function Usage({ days }: { days: number }) {
       <Panel title="Active users and sign-ups">
         {growth ? (
           <TimeChart
+            caption={`Active users and sign-ups over the last ${days} days`}
             data={growth}
             series={[
               { key: 'active', label: 'Active users' },
@@ -38,6 +39,7 @@ function Usage({ days }: { days: number }) {
       <Panel title="Activity" description="Sessions, transactions added and chat messages">
         {sessions ? (
           <TimeChart
+            caption={`Daily activity (sign-ins, transactions, group messages, and direct messages) over the last ${days} days`}
             kind="line"
             data={sessions}
             series={[
@@ -93,46 +95,49 @@ function Retention() {
   const width = Math.max(...cohorts.map((cohort) => cohort.retained.length), 1);
   return (
     <Panel title="Weekly retention" description="Share of each sign-up week active in later weeks">
-      <div className="admin-table-wrap">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>Cohort</th>
-              <th>Users</th>
-              {Array.from({ length: width }, (_, index) => (
-                <th key={index}>W{index}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {cohorts.map((cohort) => (
-              <tr key={cohort.week}>
-                <td>{formatDay(cohort.week)}</td>
-                <td>{cohort.size}</td>
-                {Array.from({ length: width }, (_, index) => {
-                  const value = cohort.retained[index];
-                  return (
-                    <td
-                      key={index}
-                      style={
-                        value === undefined
-                          ? undefined
-                          : {
-                              background: `color-mix(in srgb, var(--finapp-primary) ${Math.round(
-                                value * 70,
-                              )}%, transparent)`,
-                            }
-                      }
-                    >
-                      {value === undefined || !cohort.size ? '' : formatPercent(value)}
-                    </td>
-                  );
-                })}
-              </tr>
+      <AccessibleTable
+        caption="Weekly retention"
+        captionHidden
+        wrapperClassName="admin-table-wrap"
+        className="admin-table"
+      >
+        <TableHead>
+          <tr>
+            <TableHeaderCell>Cohort</TableHeaderCell>
+            <TableHeaderCell>Users</TableHeaderCell>
+            {Array.from({ length: width }, (_, index) => (
+              <TableHeaderCell key={index}>W{index}</TableHeaderCell>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </tr>
+        </TableHead>
+        <tbody>
+          {cohorts.map((cohort) => (
+            <tr key={cohort.week}>
+              <td>{formatDay(cohort.week)}</td>
+              <td>{cohort.size}</td>
+              {Array.from({ length: width }, (_, index) => {
+                const value = cohort.retained[index];
+                return (
+                  <td
+                    key={index}
+                    style={
+                      value === undefined
+                        ? undefined
+                        : {
+                            background: `color-mix(in srgb, var(--finapp-primary) ${Math.round(
+                              value * 70,
+                            )}%, transparent)`,
+                          }
+                    }
+                  >
+                    {value === undefined || !cohort.size ? '' : formatPercent(value)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </AccessibleTable>
     </Panel>
   );
 }
@@ -144,11 +149,13 @@ function Platforms() {
     <div className="admin-two">
       <Panel title="Users by platform" description="Last platform of users active in 30 days">
         <SplitChart
+          caption="Active users by platform over the last 30 days"
           data={platforms.users.map((row) => ({ label: row.platform, value: row.count }))}
         />
       </Panel>
       <Panel title="Signed-in devices" description="Sessions active in the last 30 days">
         <SplitChart
+          caption="Signed-in devices by platform over the last 30 days"
           data={platforms.sessions.map((row) => ({ label: row.platform, value: row.count }))}
         />
       </Panel>
@@ -182,6 +189,7 @@ function AiMcp({ days }: { days: number }) {
       <div className="admin-two">
         <Panel title="AI requests">
           <TimeChart
+            caption={`AI requests by feature over the last ${days} days`}
             kind="bar"
             data={ai.series}
             series={[
@@ -194,6 +202,7 @@ function AiMcp({ days }: { days: number }) {
         </Panel>
         <Panel title="Tokens and MCP calls">
           <TimeChart
+            caption={`AI tokens and MCP tool calls over the last ${days} days`}
             kind="line"
             data={ai.series}
             series={[
@@ -222,6 +231,7 @@ function Storage({ days }: { days: number }) {
       <div className="admin-two">
         <Panel title="Upload bandwidth">
           <TimeChart
+            caption={`Upload bandwidth over the last ${days} days`}
             kind="bar"
             data={storage.series}
             format={formatBytes}
@@ -230,6 +240,7 @@ function Storage({ days }: { days: number }) {
         </Panel>
         <Panel title="Storage over time">
           <TimeChart
+            caption={`Storage used over the last ${days} days`}
             data={storage.series}
             format={formatBytes}
             series={[{ key: 'storageBytes', label: 'Stored' }]}

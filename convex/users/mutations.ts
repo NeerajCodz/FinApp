@@ -19,6 +19,7 @@ import { avatarUrlForUser } from '../avatars/helpers';
 import type { Doc } from '../_generated/dataModel';
 import { recordSecurityEvent } from '../admin/guard';
 import { consumeDisableTwoFactorProof } from '../mfa';
+import { isStarterDefaultCategoryMutationId } from '../categories/starters';
 
 type UserMutationContext = Parameters<typeof requireUser>[0];
 
@@ -417,15 +418,53 @@ export const setDefaultCategory = mutation({
       'user.defaultCategory',
     );
     if (replay.found) return replay.result;
+    const isStarterDefault = isStarterDefaultCategoryMutationId(
+      String(user._id),
+      args.clientMutationId,
+    );
+    const defaultField =
+      args.transactionType === 'expense' ? 'defaultExpenseCategoryId' : 'defaultIncomeCategoryId';
+    const currentDefault = user[defaultField];
+    if (isStarterDefault && currentDefault !== undefined) {
+      const updatedAt = user.updatedAt ?? Date.now();
+      await publishMutationResult(
+        ctx,
+        user._id,
+        args.clientMutationId,
+        'user.defaultCategory',
+        currentDefault,
+        'users',
+        String(user._id),
+        updatedAt,
+        { ...user, _id: user._id },
+      );
+      return currentDefault;
+    }
     if (args.categoryId !== null) {
       const category = await ctx.db.get(args.categoryId);
-      if (!category || category.ownerId !== user._id || category.archivedAt !== undefined)
+      if (!category || category.ownerId !== user._id) throw new Error('INVALID_CATEGORY');
+      if (category.archivedAt !== undefined) {
+        if (isStarterDefault) {
+          const updatedAt = user.updatedAt ?? Date.now();
+          await publishMutationResult(
+            ctx,
+            user._id,
+            args.clientMutationId,
+            'user.defaultCategory',
+            null,
+            'users',
+            String(user._id),
+            updatedAt,
+            { ...user, _id: user._id },
+          );
+          return null;
+        }
         throw new Error('INVALID_CATEGORY');
+      }
     }
     const updatedAt = Date.now();
     const patch = {
-      [args.transactionType === 'expense' ? 'defaultExpenseCategoryId' : 'defaultIncomeCategoryId']:
-        args.categoryId ?? undefined,
+      [defaultField]: args.categoryId ?? undefined,
       updatedAt,
     };
     await ctx.db.patch(user._id, patch);

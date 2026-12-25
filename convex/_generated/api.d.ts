@@ -135,7 +135,6 @@ import type * as security from "../security.js";
 import type * as settlements_domain from "../settlements/domain.js";
 import type * as settlements_mutations from "../settlements/mutations.js";
 import type * as shared_aiProviders from "../shared/aiProviders.js";
-import type * as shared_audit from "../shared/audit.js";
 import type * as shared_auth from "../shared/auth.js";
 import type * as shared_authErrors from "../shared/authErrors.js";
 import type * as shared_chat from "../shared/chat.js";
@@ -308,7 +307,6 @@ declare const fullApi: ApiFromModules<{
   "settlements/domain": typeof settlements_domain;
   "settlements/mutations": typeof settlements_mutations;
   "shared/aiProviders": typeof shared_aiProviders;
-  "shared/audit": typeof shared_audit;
   "shared/auth": typeof shared_auth;
   "shared/authErrors": typeof shared_authErrors;
   "shared/chat": typeof shared_chat;

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from 'convex/react';
 import { ArrowLeft } from 'lucide-react';
-import { useDocumentTitle } from '@finapp/ui/web';
+import { AccessibleTable, TableHead, TableHeaderCell, useDocumentTitle } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { TimeChart } from '@/components/charts';
@@ -40,17 +40,27 @@ function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
         <Kpi label="Status" value={group.archived ? 'Archived' : 'Active'} />
       </div>
       <Panel title="Activity" description="Messages and ledger events per day (counts only)">
-        <TimeChart kind="bar" data={series} series={[{ key: 'count', label: 'Events' }]} />
+        <TimeChart
+          caption={`Daily activity events for ${group.name} over the last 90 days`}
+          kind="bar"
+          data={series}
+          series={[{ key: 'count', label: 'Events' }]}
+        />
       </Panel>
       <Panel title="Members">
-        <table className="admin-table">
-          <thead>
+        <AccessibleTable
+          caption="Group members"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+        >
+          <TableHead>
             <tr>
-              <th>Member</th>
-              <th>Role</th>
-              <th>Joined</th>
+              <TableHeaderCell>Member</TableHeaderCell>
+              <TableHeaderCell>Role</TableHeaderCell>
+              <TableHeaderCell>Joined</TableHeaderCell>
             </tr>
-          </thead>
+          </TableHead>
           <tbody>
             {group.members.map((member, index) => (
               <tr key={member.user?.id ?? index}>
@@ -62,7 +72,7 @@ function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </AccessibleTable>
       </Panel>
     </>
   );

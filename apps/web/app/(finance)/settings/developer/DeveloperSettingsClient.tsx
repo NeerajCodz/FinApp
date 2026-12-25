@@ -13,6 +13,7 @@ import {
   SettingsLink,
   SettingsShell,
 } from '@finapp/ui/finance';
+import { AccessibleTable, TableHead, TableHeaderCell } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { AppsSection, ConnectedAppsSection } from './AppsSection';
@@ -31,36 +32,39 @@ function ActivitySection({ live }: { live: boolean }) {
       {events === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to see activity'} />
       ) : events.length ? (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Event</th>
-                <th>By</th>
-                <th>Request</th>
+        <AccessibleTable
+          caption="Developer API activity"
+          captionHidden
+          wrapperClassName={styles.tableWrap}
+          className={styles.table}
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell>When</TableHeaderCell>
+              <TableHeaderCell>Event</TableHeaderCell>
+              <TableHeaderCell>By</TableHeaderCell>
+              <TableHeaderCell>Request</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {events.map((event) => (
+              <tr key={event.id}>
+                <td>{formatDeveloperTimestamp(event.createdAt)}</td>
+                <td>{AUDIT_KIND_LABELS[event.kind] ?? event.kind}</td>
+                <td>{formatAuditActor(event)}</td>
+                <td>
+                  {event.method ? (
+                    <code>
+                      {event.method} {event.route}
+                    </code>
+                  ) : null}
+                  {event.status ? ` · ${event.status}` : ''}
+                  {event.ipFingerprint ? ` · ${event.ipFingerprint}` : ''}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {events.map((event) => (
-                <tr key={event.id}>
-                  <td>{formatDeveloperTimestamp(event.createdAt)}</td>
-                  <td>{AUDIT_KIND_LABELS[event.kind] ?? event.kind}</td>
-                  <td>{formatAuditActor(event)}</td>
-                  <td>
-                    {event.method ? (
-                      <code>
-                        {event.method} {event.route}
-                      </code>
-                    ) : null}
-                    {event.status ? ` · ${event.status}` : ''}
-                    {event.ipFingerprint ? ` · ${event.ipFingerprint}` : ''}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </AccessibleTable>
       ) : (
         <SettingsLink title="No activity yet" />
       )}

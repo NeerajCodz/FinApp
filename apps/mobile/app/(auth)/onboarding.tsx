@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { deviceTimezone } from '@finapp/ui/finance';
+import { deviceTimezone, seedStarterCategoriesLocally } from '@finapp/ui/finance';
 import { router, useLocalSearchParams } from 'expo-router';
 import { api } from '@convex/_generated/api';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
@@ -24,7 +24,7 @@ import { parseMinor } from '@/lib/money';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
-import { upsertCloudPage, type LocalRecord } from '@/local/repository';
+import { readLocal, upsertCloudPage, type LocalRecord } from '@/local/repository';
 import { Button, Input, Label, Progress, Tabs, Typography, useTheme } from '@finapp/ui/native';
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
 import { AuthError, AuthSubmit } from '@/components/auth/AuthFields';
@@ -119,6 +119,9 @@ export default function OnboardingScreen() {
   const verification = useQuery(api.users.queries.current, {});
   const updateUser = useMutation(api.users.mutations.update);
   const initializedSettingsMode = React.useRef(false);
+  const initializedDisplayName = React.useRef(false);
+  const initializedUsername = React.useRef(false);
+  const initializedTimezone = React.useRef(false);
 
   React.useEffect(() => {
     if (auth.isLoading || verification === undefined) return;
@@ -155,11 +158,19 @@ export default function OnboardingScreen() {
   const { width } = useWindowDimensions();
 
   React.useEffect(() => {
-    if (typeof profile?.displayName === 'string' && !displayName)
+    if (!initializedDisplayName.current && typeof profile?.displayName === 'string') {
+      initializedDisplayName.current = true;
       setDisplayName(profile.displayName);
-    if (typeof profile?.username === 'string' && !username) setUsername(profile.username);
-    if (typeof profile?.timezone === 'string') setTimezone(profile.timezone);
-  }, [displayName, profile?.displayName, profile?.timezone, profile?.username, username]);
+    }
+    if (!initializedUsername.current && typeof profile?.username === 'string') {
+      initializedUsername.current = true;
+      setUsername(profile.username);
+    }
+    if (!initializedTimezone.current && typeof profile?.timezone === 'string') {
+      initializedTimezone.current = true;
+      setTimezone(profile.timezone);
+    }
+  }, [profile?.displayName, profile?.timezone, profile?.username]);
 
   React.useEffect(() => {
     if (!initializedSettingsMode.current && settings?.usageMode) {
@@ -286,25 +297,30 @@ export default function OnboardingScreen() {
         timezone: resolvedTimezone,
         usageMode: mode,
       };
-      await commitLocalWrite(
+      const profileRecordId = String(profile?.id ?? profile?._id ?? userId);
+      const nextProfileRecord = {
+        ...(profile ?? {}),
+        id: profileRecordId,
+        ownerId: userId,
+        displayName: profileUpdate.displayName,
+        defaultCurrency: currency,
+        timezone: resolvedTimezone,
+        avatarId,
+        gender,
+        ...(shouldUpdateUsername ? { username: handle } : {}),
+      };
+      await commitLocalWrite(userId, 'profile', 'user.update', nextProfileRecord, profileUpdate, {
+        recordId: profileRecordId,
+        relatedRecords: [{ entityType: 'settings', record: settingsRecord }],
+      });
+      const existingCategories = await readLocal(userId, 'category');
+      await seedStarterCategoriesLocally({
         userId,
-        'profile',
-        'user.update',
-        {
-          ...(profile ?? {}),
-          displayName: profileUpdate.displayName,
-          defaultCurrency: currency,
-          timezone: resolvedTimezone,
-          avatarId,
-          gender,
-          ...(shouldUpdateUsername ? { username: handle } : {}),
-        },
-        profileUpdate,
-        {
-          recordId: String(profile?.id ?? profile?._id ?? userId),
-          relatedRecords: [{ entityType: 'settings', record: settingsRecord }],
-        },
-      );
+        existingCategories,
+        profile: nextProfileRecord,
+        profileRecordId,
+        commitWrite: commitLocalWrite,
+      });
       if (trimmedAccountName && openingBalanceMinor !== null) {
         const now = Date.now();
         const customType =
@@ -506,6 +522,7 @@ export default function OnboardingScreen() {
                 placeholder="Your name"
                 value={displayName}
                 onChangeText={(value) => {
+                  initializedDisplayName.current = true;
                   setDisplayName(value);
                   setError('');
                 }}
@@ -526,6 +543,7 @@ export default function OnboardingScreen() {
                   placeholder="@yourname"
                   value={username}
                   onChangeText={(value) => {
+                    initializedUsername.current = true;
                     setUsername(value);
                     setError('');
                   }}

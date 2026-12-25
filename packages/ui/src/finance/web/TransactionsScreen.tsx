@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   Button,
+  Checkbox,
   CustomSelect,
   InteractiveTableRow,
   InteractiveTableRowAction,
@@ -74,9 +75,9 @@ export function TransactionTable({
           >
             {onToggleSelect && (
               <td>
-                <input
-                  type="checkbox"
-                  aria-label={`Select ${item.title}`}
+                <Checkbox
+                  label={`Select ${item.title}`}
+                  hideLabel
                   disabled={!selectableIds?.has(item.id)}
                   checked={selected.has(item.id)}
                   onChange={() => onToggleSelect(item.id)}

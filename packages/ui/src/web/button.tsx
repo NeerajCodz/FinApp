@@ -4,7 +4,7 @@ import React from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive';
 
-export type ButtonSize = 'sm' | 'default' | 'lg' | 'icon';
+export type ButtonSize = 'sm' | 'default' | 'lg' | 'icon' | 'compact-icon';
 
 type ButtonAction = (event: React.MouseEvent<HTMLButtonElement>) => unknown;
 
@@ -83,6 +83,7 @@ export function IconButton({
   children,
   label,
   variant = 'outline',
+  size = 'icon',
   ...props
 }: Omit<ButtonProps, 'children'> & { children: React.ReactNode; label: string }) {
   return (
@@ -90,7 +91,7 @@ export function IconButton({
       ref={ref}
       aria-label={label}
       variant={variant}
-      size="icon"
+      size={size}
       {...props}
       className={['finapp-icon-button', props.className].filter(Boolean).join(' ')}
     >

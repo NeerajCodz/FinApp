@@ -13,7 +13,7 @@ import {
   Trend,
   Milestones,
   ContributionTable,
-  colors,
+  goalChartColors,
 } from './GoalsParts';
 
 export type { GoalAnalyticsPanelProps, GoalTrendMonth } from '../goalAnalytics';
@@ -22,7 +22,7 @@ export type { GoalAnalyticsPanelProps, GoalTrendMonth } from '../goalAnalytics';
 export function GoalAnalyticsPanel(p: GoalAnalyticsPanelProps) {
   const { tokens } = useTheme();
   const m = p.insights;
-  const chartColors = [tokens.primary, ...colors];
+  const chartColors = [tokens.primary, ...goalChartColors(tokens.chart)];
   const { history, sources, sourceRows, cumulative, forecast, stacked, metrics } =
     deriveGoalAnalyticsPanelViewModel(p, chartColors);
   const muted = { fontSize: 12, lineHeight: 18, color: tokens.foregroundMuted };
