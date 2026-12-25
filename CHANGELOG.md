@@ -12,7 +12,12 @@ Web 1.14.0 · Mobile 1.14.0 · UI 1.14.0 · Backend 1.14.0 · API 1 · Schema 13
 
 - Redesign Activity around the transaction ledger, with clearer date filters and period comparisons.
 - Redesign all 187 FinApp connector widgets with each user's accent, category icons, and avatars.
+- Start with eight editable categories and create accounts or categories without leaving an unfinished transaction.
 - Improve account and group balance reconciliation and link generated transactions to recurring rules.
+- Open the right screen from group invites, support replies, account deletion, and developer app notifications.
+- Improve chart contrast, keyboard focus, touch targets, and screen-reader access to data tables.
+- Load mobile detail screens and direct messages with fewer queries.
+- Tighten two-factor sign-in limits and require verified email for lists shared by email.
 - Fix clipping of the Android launcher icon in standard and themed modes.
 
 ## 1.13.5

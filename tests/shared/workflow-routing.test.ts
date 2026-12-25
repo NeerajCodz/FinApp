@@ -146,6 +146,15 @@ describe('workflow routing and attestation policy check', () => {
   });
 });
 
+describe('Vercel Git deployment policy', () => {
+  it('allows automatic Git deployments only from prod for each app', () => {
+    for (const app of ['web', 'admin', 'docs', 'ui']) {
+      const config = JSON.parse(readFileSync(join(root, 'apps', app, 'vercel.json'), 'utf8'));
+      expect(config.git.deploymentEnabled, app).toEqual({ '**': false, prod: true });
+    }
+  });
+});
+
 describe('android-release.yml hardening', () => {
   const androidRelease = loadWorkflow('android-release.yml');
 
@@ -186,7 +195,12 @@ describe('android-release.yml hardening', () => {
     mkdirSync(binDir, { recursive: true });
     mkdirSync(apksDir, { recursive: true });
     writeFileSync(join(sandbox, 'version.json'), JSON.stringify({ version: '1.13.5' }), 'utf8');
-    writeFileSync(join(apksDir, 'finapp-v1_13_5.apk'), 'synthetic-apk-bytes', 'utf8');
+    const apkNames = ['', '-arm64-v8a', '-armeabi-v7a', '-x86', '-x86_64'].map(
+      (suffix) => `finapp-v1_13_5${suffix}.apk`,
+    );
+    for (const name of apkNames) {
+      writeFileSync(join(apksDir, name), 'synthetic-apk-bytes', 'utf8');
+    }
     writeFileSync(githubEnv, '', 'utf8');
 
     const stubGh = join(binDir, 'gh');
@@ -208,11 +222,26 @@ describe('android-release.yml hardening', () => {
     expect(ok.status, ok.stderr).toBe(0);
     expect(readFileSync(ghLog, 'utf8').trim()).toBe('release view finapp-v1.13.5');
     expect(existsSync(join(apksDir, 'SHA256SUMS.txt'))).toBe(true);
-    expect(readFileSync(join(apksDir, 'SHA256SUMS.txt'), 'utf8')).toContain('finapp-v1_13_5.apk');
+    const checksums = readFileSync(join(apksDir, 'SHA256SUMS.txt'), 'utf8').trim().split('\n');
+    expect(checksums.map((line) => line.replace(/^[\da-f]{64} [ *]/, ''))).toEqual(apkNames);
     const envContent = readFileSync(githubEnv, 'utf8');
     expect(envContent).toMatch(
       /^RELEASE_TAG<<EOF_[0-9a-f]{32}\nfinapp-v1\.13\.5\nEOF_[0-9a-f]{32}\n$/,
     );
+
+    rmSync(join(apksDir, 'finapp-v1_13_5-x86.apk'));
+    const missing = spawnSync(bashPath, ['-euo', 'pipefail', '-c', prepareStep!.run!], {
+      cwd: sandbox,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: prependExecutablePath(binDir),
+        INPUT_VERSION: '',
+        GITHUB_ENV: githubEnv,
+      },
+    });
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain('Missing or empty release APK: finapp-v1_13_5-x86.apk');
 
     // Invalid SemVer input must be rejected before calling gh.
     const bad = spawnSync(bashPath, ['-euo', 'pipefail', '-c', prepareStep!.run!], {

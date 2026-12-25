@@ -29,6 +29,7 @@ type WorkflowStep = {
 };
 
 type WorkflowJob = {
+  name?: string;
   if?: string;
   needs?: string | string[];
   uses?: string;
@@ -597,8 +598,10 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
     expect(convexValidationStep?.run?.trim()).toBe('bun run convex:validate');
     expect(pkg.scripts['convex:validate']).toBe('node scripts/validate.mjs --only convex:codegen');
 
-    const typecheckSteps = ci.jobs.typecheck?.steps ?? [];
-    expect(ci.jobs.typecheck?.strategy?.matrix?.target).toContain('mobile');
+    const typecheckSteps = ci.jobs['typecheck-workspaces']?.steps ?? [];
+    expect(ci.jobs['typecheck-workspaces']?.strategy?.matrix?.target).toContain('mobile');
+    expect(ci.jobs.typecheck?.name).toBe('typecheck');
+    expect(ci.jobs.typecheck?.needs).toBe('typecheck-workspaces');
     expect(
       typecheckSteps.some((step) => step.run?.trim() === 'bun run typecheck:${{ matrix.target }}'),
     ).toBe(true);

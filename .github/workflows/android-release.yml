@@ -74,7 +74,7 @@ jobs:
             echo "::error::Invalid derived FILE_VERSION format."
             exit 1
           fi
-          git checkout "$tag"
+          git checkout --detach "refs/tags/$tag"
           env_eof="EOF_$(node -p "require('node:crypto').randomBytes(16).toString('hex')")"
           {
             printf 'VERSION<<%s\n%s\n%s\n' "$env_eof" "$version" "$env_eof"
@@ -101,7 +101,20 @@ jobs:
           bun run eas build --platform android --profile "${{ matrix.profile }}" \
             --non-interactive --wait --json > build.json
           url=$(node -p "require('./build.json')[0].artifacts.buildUrl")
-          curl -fsSL "$url" -o "$GITHUB_WORKSPACE/finapp-v${FILE_VERSION}${{ matrix.suffix }}.apk"
+          apk="$GITHUB_WORKSPACE/finapp-v${FILE_VERSION}${{ matrix.suffix }}.apk"
+          curl -fsSL "$url" -o "$apk"
+          unzip -tq "$apk"
+          actual_abis=$(unzip -Z1 "$apk" | awk -F / '$1 == "lib" && $NF ~ /\.so$/ {print $2}' | LC_ALL=C sort -u | paste -sd ' ' -)
+          suffix="${{ matrix.suffix }}"
+          if [ -n "$suffix" ]; then
+            expected_abis="${suffix#-}"
+          else
+            expected_abis='arm64-v8a armeabi-v7a x86 x86_64'
+          fi
+          if [ "$actual_abis" != "$expected_abis" ]; then
+            echo "::error::Expected APK ABIs '$expected_abis'; found '$actual_abis'."
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apk${{ matrix.suffix || '-universal' }}
@@ -145,7 +158,16 @@ jobs:
           gh release view "$tag" >/dev/null
           (
             cd apks
-            sha256sum finapp-v*.apk > SHA256SUMS.txt
+            file_version="${version//./_}"
+            prefix="finapp-v$file_version"
+            apks=("$prefix.apk" "$prefix-arm64-v8a.apk" "$prefix-armeabi-v7a.apk" "$prefix-x86.apk" "$prefix-x86_64.apk")
+            for apk in "${apks[@]}"; do
+              if [ ! -s "$apk" ]; then
+                echo "::error::Missing or empty release APK: $apk"
+                exit 1
+              fi
+            done
+            sha256sum "${apks[@]}" > SHA256SUMS.txt
             cat SHA256SUMS.txt
           )
           env_eof="EOF_$(node -p "require('node:crypto').randomBytes(16).toString('hex')")"
@@ -161,4 +183,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd apks
-          gh release upload "$RELEASE_TAG" finapp-v*.apk SHA256SUMS.txt --clobber
+          prefix="${RELEASE_TAG//./_}"
+          gh release upload "$RELEASE_TAG" \
+            "$prefix.apk" "$prefix-arm64-v8a.apk" "$prefix-armeabi-v7a.apk" \
+            "$prefix-x86.apk" "$prefix-x86_64.apk" SHA256SUMS.txt --clobber

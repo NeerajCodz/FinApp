@@ -4,7 +4,9 @@
 
 - Show Activity as a transaction ledger with date filters and period comparisons.
 - Rebuild the connector widgets with saved accents, category icons, and avatars.
-- Improve keyboard focus and navigation in forms and overlays.
+- Create accounts and categories directly inside the transaction form.
+- Improve keyboard focus, control sizes, and table and chart accessibility across finance and admin.
+- Open direct messages without loading the entire inbox first.
 
 ## 1.13.5
 
