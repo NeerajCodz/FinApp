@@ -244,16 +244,18 @@ Widgets follow the MCP Apps extension (`io.modelcontextprotocol/ui`, spec 2026-0
 | Expense detail           | `ui://finapp/expense.v1.html`           | `finapp.finance.transactions.get`, `finapp.groups.expenses.get`                        |
 | Settle up                | `ui://finapp/settle-up.v1.html`         | `finapp.groups.settle_up.prepare` (records through `finapp.groups.settlements.create`) |
 
-Other linked widgets cover accounts, category limits, goals and contributions, recurring rules, Trash, period summaries, groups and members, invitations, expense history, settlements, group chat, friends, friend requests, people search, conversations, the people inbox, activity with a person, notifications, profile, signed-in devices and FinAI settings. The dashboard's **In-chat widgets** tab previews all of them with fictional sample data.
+Other linked widgets cover accounts, category limits, goals and contributions, recurring rules, Trash, period summaries, groups and members, invitations, expense history, settlements, group chat, people and profiles, conversations, notifications, privacy, sign-in safeguards, and FinAI settings. Use `finapp.personal.widgets.preview` with a `widgetId` to see any card with fictional data, including those without live tools. Sample actions are disabled.
 
 How widgets behave:
 
 - Tools declare `_meta.ui.resourceUri`, plus the ChatGPT alias `_meta["openai/outputTemplate"]` and `openai/toolInvocation/*` status text.
-- Resources are served as `text/html;profile=mcp-app` with `_meta.ui.csp` (empty `connectDomains` and `resourceDomains`) and `prefersBorder`, plus the legacy `openai/widgetCSP` mirror.
+- Resources declare the configured MCP endpoint's origin in `_meta.ui.domain` and `openai/widgetDomain`, and advertise inline mode in `openai/ui`. Their MIME type is `text/html;profile=mcp-app`; the CSP permits no network origins.
 - Widgets are single self-contained HTML documents: inline CSS and JS, no network access, no fonts or CDNs, no secrets. Data arrives only through the host bridge (`ui/initialize`, then `ui/notifications/tool-result`).
 - Action buttons call tools through `tools/call`, so normal OAuth scopes still apply. A read-only grant cannot record a settlement.
-- User text is rendered with `textContent`, never `innerHTML`.
+- Widget templates escape user text. Avatar images and preview markup are delivered in private tool metadata, not in the model-visible result.
 - The theme follows the host's `hostContext.theme` (or `window.openai.theme`, falling back to `prefers-color-scheme`).
 - The `vN` in a URI is bumped after breaking template changes, because hosts cache by URI.
 
 If a client doesn't support MCP Apps, the widget simply doesn't render; the text and `structuredContent` carry the same data.
+
+If you connected FinApp before a metadata update, refresh the connection in ChatGPT, start a new conversation, and ask for your financial overview. If the card is missing, use an OAuth-authenticated MCP client to compare the overview tool's `ui.resourceUri` in `tools/list` with the URI, MIME type, and metadata returned by `resources/read`.

@@ -106,8 +106,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
+      - name: Install Chromium for MCP widget tests
+        if: matrix.workspace == 'apps/web'
+        working-directory: apps/web
+        run: bunx playwright install --with-deps --only-shell chromium
       - name: Run tests (${{ matrix.workspace }})
         run: bun run --cwd ${{ matrix.workspace }} test
+        env:
+          FINAPP_WIDGET_BROWSER: ${{ matrix.workspace == 'apps/web' && '1' || '0' }}
 
   build:
     runs-on: ubuntu-latest
