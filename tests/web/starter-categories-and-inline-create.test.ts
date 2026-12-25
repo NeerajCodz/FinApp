@@ -28,8 +28,7 @@ const withTheme = (node: React.ReactElement) =>
 
 describe('starter category local seeding', () => {
   it('seeds all editable starter categories and default category links once via offline repository', async () => {
-    const userId = `user-starter-offline-${Date.now()}`;
-
+    const userId = 'user-starter-offline';
     const result = await seedStarterCategoriesLocally({
       userId,
       existingCategories: await readLocal(userId, 'category'),
@@ -60,22 +59,26 @@ describe('starter category local seeding', () => {
       expect(record?.kind).toBe(starter.kind);
     }
 
+    // Writes can share a timestamp. The repository orders ties by outbox ID, not insertion order.
     const outbox = await listOutbox(userId);
     const categoryMutations = outbox.filter((item) => item.operation === 'category.create');
-    expect(categoryMutations).toHaveLength(STARTER_CATEGORIES.length);
-    expect(categoryMutations[0]?.clientMutationId).toBe(
-      starterCategoryMutationId(userId, STARTER_CATEGORIES[0]!.key),
+    expect(categoryMutations.map((item) => item.clientMutationId).sort()).toEqual(
+      STARTER_CATEGORIES.map(({ key }) => starterCategoryMutationId(userId, key)).sort(),
     );
 
     const defaultMutations = outbox.filter((item) => item.operation === 'user.defaultCategory');
     expect(defaultMutations).toHaveLength(2);
-    expect(defaultMutations[0]?.dependencies).toEqual([`category:${expectedFoodId}`]);
-    expect(defaultMutations[0]?.clientMutationId).toBe(
-      starterDefaultCategoryMutationId(userId, 'expense'),
-    );
-    expect(defaultMutations[1]?.dependencies).toEqual([`category:${expectedSalaryId}`]);
-    expect(defaultMutations[1]?.clientMutationId).toBe(
-      starterDefaultCategoryMutationId(userId, 'income'),
+    expect(defaultMutations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          clientMutationId: starterDefaultCategoryMutationId(userId, 'expense'),
+          dependencies: [`category:${expectedFoodId}`],
+        }),
+        expect.objectContaining({
+          clientMutationId: starterDefaultCategoryMutationId(userId, 'income'),
+          dependencies: [`category:${expectedSalaryId}`],
+        }),
+      ]),
     );
 
     // Calling again after categories exist must be a no-op
