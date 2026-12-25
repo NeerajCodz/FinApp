@@ -125,6 +125,7 @@ function Summary() {
       <div className="admin-two">
         <Panel title="Sign-in outcomes" description="Last 14 days">
           <TimeChart
+            caption="Daily sign-in outcomes (succeeded, failed, and blocked) over the last 14 days"
             kind="bar"
             data={summary.perDay}
             series={[

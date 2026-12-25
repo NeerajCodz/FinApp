@@ -303,7 +303,12 @@ function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
         <Kpi label="Latest version" value={group.lastVersion} />
       </div>
       <Panel title="Occurrences per day" description="Last 30 days">
-        <TimeChart kind="bar" data={group.series} series={[{ key: 'count', label: 'Crashes' }]} />
+        <TimeChart
+          caption={`Daily crash occurrences for ${group.name} over the last 30 days`}
+          kind="bar"
+          data={group.series}
+          series={[{ key: 'count', label: 'Crashes' }]}
+        />
       </Panel>
       <div className="admin-two">
         <Panel title="Versions">

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePaginatedQuery, useQuery } from 'convex/react';
 import { Button, Tabs } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
-import { SplitChart, TimeChart } from '@/components/charts';
+import { Sparkline, SplitChart, TimeChart } from '@/components/charts';
 import {
   Empty,
   Kpi,
@@ -19,28 +19,6 @@ import {
 import { formatDate, formatNumber, timeAgo } from '@/lib/format';
 
 type Status = 'new' | 'investigating' | 'resolved' | 'regressed';
-
-function Sparkline({ values }: { values: number[] }) {
-  const max = Math.max(1, ...values);
-  return (
-    <span
-      aria-label={`Last 7 days: ${values.join(', ')}`}
-      style={{ display: 'inline-flex', alignItems: 'flex-end', gap: 2, height: 22 }}
-    >
-      {values.map((value, index) => (
-        <span
-          key={index}
-          style={{
-            width: 5,
-            height: Math.max(2, (value / max) * 22),
-            borderRadius: 2,
-            background: value ? 'var(--finapp-destructive)' : 'var(--finapp-border-subtle)',
-          }}
-        />
-      ))}
-    </span>
-  );
-}
 
 const SKEW_LABEL: Record<string, string> = {
   'client-ahead': 'Client newer than backend',
@@ -66,6 +44,7 @@ function Overview() {
       <div className="admin-two">
         <Panel title="Crash trend" description="Reports per day; skew-related in the second series">
           <TimeChart
+            caption="Daily crash reports and version skew over the last 14 days"
             kind="bar"
             data={overview.series}
             series={[
@@ -117,6 +96,7 @@ function Overview() {
       {overview.platforms.length ? (
         <Panel title="By platform" description="Crash reports in the last 14 days">
           <SplitChart
+            caption="Crash reports by platform over the last 14 days"
             data={overview.platforms.map((row) => ({ label: row.platform, value: row.count }))}
           />
         </Panel>

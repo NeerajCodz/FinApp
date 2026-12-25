@@ -40,7 +40,12 @@ function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
         <Kpi label="Status" value={group.archived ? 'Archived' : 'Active'} />
       </div>
       <Panel title="Activity" description="Messages and ledger events per day (counts only)">
-        <TimeChart kind="bar" data={series} series={[{ key: 'count', label: 'Events' }]} />
+        <TimeChart
+          caption={`Daily activity events for ${group.name} over the last 90 days`}
+          kind="bar"
+          data={series}
+          series={[{ key: 'count', label: 'Events' }]}
+        />
       </Panel>
       <Panel title="Members">
         <table className="admin-table">
