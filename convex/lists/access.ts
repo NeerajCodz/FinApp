@@ -54,7 +54,10 @@ function strongerRole(left: ListRole | null, right: ListRole): ListRole {
   return !left || roleRank(right) > roleRank(left) ? right : left;
 }
 
-function normalizedEmail(user: Doc<'users'>): string | undefined {
+export function verifiedNormalizedEmail(
+  user: Pick<Doc<'users'>, 'email' | 'emailVerificationTime'> | null | undefined,
+): string | undefined {
+  if (!user || user.emailVerificationTime === undefined) return undefined;
   const email = user.email?.trim().toLowerCase();
   return email || undefined;
 }
@@ -170,14 +173,15 @@ export async function getListAccess(
   const [directAccess, link] = await Promise.all([
     (async (): Promise<ResolvedListAccess | null> => {
       if (!user || state?.removedAt !== undefined) return null;
-      const email = normalizedEmail(user);
+      const email = verifiedNormalizedEmail(user);
       const grants = await ctx.db
         .query('transactionListShares')
         .withIndex('by_list', (q) => q.eq('listId', list._id))
         .collect();
       const directRole = grants.reduce<ListRole | null>(
         (role, grant) =>
-          grant.userId === user._id || (!grant.userId && email && grant.email === email)
+          grant.userId === user._id ||
+          (!grant.userId && email && grant.email?.trim().toLowerCase() === email)
             ? strongerRole(role, grant.role ?? 'viewer')
             : role,
         null,

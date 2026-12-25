@@ -127,6 +127,7 @@ describe('list transaction details', () => {
         name: 'Owner',
       });
       const actorId = await ctx.db.insert('users', {
+        emailVerificationTime: 1,
         identityId: actor.subject,
         email: actor.email,
         name: actor.name,
