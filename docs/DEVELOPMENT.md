@@ -82,23 +82,29 @@ Use the list APIs and shared permission helpers in **convex** rather than duplic
 ## Commands
 
 ```sh
+bun run version:check
+bun run workflows:check-timeouts
+bun run docker:check
+bun run convex:validate
+bun run expo:doctor
 bun run typecheck
 bun run lint
 bun run test
 bun run format:check
-bun run version:check
 bun run validate
 ```
 
-The aggregate commands include the app-level typechecks, tests, lint rules, Prettier, and Expo Doctor. Focused commands are available in the root **package.json**, including **typecheck:web**, **typecheck:mobile**, **typecheck:admin**, **typecheck:ui**, **typecheck:mcp**, and **typecheck:widgets**.
+The aggregate **bun run validate** runs the unified CI-parity validation runner (`scripts/validate.mjs`), covering version consistency, workflow timeout policy, `docker compose config --quiet`, Dockerfile workspace manifests, Convex codegen validation (`bunx convex codegen` when `CONVEX_DEPLOYMENT` is set, otherwise dry-run offline codegen), Expo Doctor, all workspace typechecks, tests, ESLint (including root `eslint.config.mjs`), and Prettier. Both **bun run validate** and **bun run expo:doctor** supply non-sensitive fallback `EXPO_PUBLIC_*` defaults when those variables are unset so they work on a clean checkout without a `.env` file while preserving caller-provided values. On local machines without Docker installed, pass `bun run validate -- --skip-docker-compose` (disallowed when `CI` is set). Focused commands are available in the root **package.json**, including **typecheck:web**, **typecheck:mobile**, **typecheck:admin**, **typecheck:ui**, **typecheck:mcp**, and **typecheck:widgets**.
 
 ### Pre-commit hooks
 
-Running `bun install` in a local Git clone executes the root `prepare` script and installs Lefthook hooks from **lefthook.yml** (hook installation is skipped automatically when `CI` is set or `.git` is absent). On commit, Lefthook runs strict staged-file checks in parallel:
+Running `bun install` in a local Git clone executes the root `prepare` script and installs Lefthook hooks from **lefthook.yml** (hook installation is skipped automatically when `CI` is set or `.git` is absent). On commit, Lefthook runs five strict staged-file checks in parallel:
 
 - **Prettier**: `bunx prettier --check {staged_files}`
 - **ESLint**: `bunx eslint --max-warnings=0 --no-warn-ignored {staged_files}`
 - **Version sync**: `bun run version:check` when `version.json`, any `package.json`, `apps/mobile/app.json`, `convex/shared/version.ts`, or `integrations/chatgpt/plugin.json` is staged (run `bun run version:sync` if derived files are stale)
+- **Workflow timeouts**: `bun run workflows:check-timeouts` when `.github/workflows/*.{yml,yaml}` is staged
+- **Docker workspace manifests**: `bun run docker:check` when `infra/docker/**`, `package.json`, or `**/package.json` is staged
 
 To run the pre-commit checks manually on staged files before committing:
 

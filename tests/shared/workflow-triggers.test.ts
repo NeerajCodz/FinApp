@@ -595,10 +595,8 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
     expect(checksSteps.some((step) => step.run?.trim() === 'bun run version:check')).toBe(true);
 
     const convexValidationStep = checksSteps.find((step) => step.name === 'Convex validation');
-    expect(convexValidationStep?.run).toContain(
-      'bunx convex codegen --system-udfs --dry-run --typecheck disable',
-    );
-    expect(convexValidationStep?.run).toContain('bunx convex codegen');
+    expect(convexValidationStep?.run?.trim()).toBe('bun run convex:validate');
+    expect(pkg.scripts['convex:validate']).toBe('node scripts/validate.mjs --only convex:codegen');
 
     const typecheckSteps = ci.jobs.typecheck?.steps ?? [];
     expect(ci.jobs.typecheck?.strategy?.matrix?.target).toContain('mobile');
@@ -650,7 +648,7 @@ describe('pre-deploy check parity between unchanged ci.yml and retained verify j
       chmodSync(stubBunx, 0o755);
 
       const res = spawnSync(bashPath, ['-euo', 'pipefail', '-c', script], {
-        cwd: baseDir,
+        cwd: root,
         encoding: 'utf8',
         env: {
           ...process.env,

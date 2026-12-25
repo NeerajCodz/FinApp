@@ -360,7 +360,7 @@ describe('workflow supply-chain and credential hardening', () => {
 
     // Case 1: Caller forwards CONVEX_DEPLOYMENT (non-empty) -> full codegen.
     const withSecret = spawnSync(bashPath, ['-euo', 'pipefail', '-c', convexStep!.run!], {
-      cwd: stubDir,
+      cwd: root,
       env: { ...baseEnv, CONVEX_DEPLOYMENT: 'prod:nonproduction-test' },
       encoding: 'utf8',
     });
@@ -368,7 +368,7 @@ describe('workflow supply-chain and credential hardening', () => {
 
     // Case 2: Caller omits CONVEX_DEPLOYMENT (empty) -> dry-run offline fallback.
     const withoutSecret = spawnSync(bashPath, ['-euo', 'pipefail', '-c', convexStep!.run!], {
-      cwd: stubDir,
+      cwd: root,
       env: { ...baseEnv, CONVEX_DEPLOYMENT: '' },
       encoding: 'utf8',
     });

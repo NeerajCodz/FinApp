@@ -18,3 +18,14 @@ pre-commit:
         - 'convex/shared/version.ts'
         - 'integrations/chatgpt/plugin.json'
       run: bun run version:check
+
+    - name: workflow-timeouts
+      glob: '.github/workflows/*.{yml,yaml}'
+      run: bun run workflows:check-timeouts
+
+    - name: docker-check
+      glob:
+        - 'infra/docker/**'
+        - 'package.json'
+        - '**/package.json'
+      run: bun run docker:check
