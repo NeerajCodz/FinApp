@@ -228,7 +228,7 @@ describe('authenticator app enrollment', () => {
 });
 
 describe('sign-in challenges with other factors', () => {
-  it('finds the user of an active challenge, settles it once, and counts failures', async () => {
+  it('reserves attempts atomically, settles once, and rejects after 5 attempts', async () => {
     const { t, userId } = await fixture();
     const now = Date.now();
     await t.mutation(internal.authEmailChallenges.create, {
@@ -238,12 +238,15 @@ describe('sign-in challenges with other factors', () => {
       now,
       emailSent: false,
     });
-    expect(
-      await t.query(internal.authEmailChallenges.activeUser, { challengeIdHash: 'h1', now }),
-    ).toEqual({
-      userId,
-    });
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < 4; i++) {
+      expect(
+        await t.mutation(internal.authEmailChallenges.claimAttempt, {
+          challengeIdHash: 'h1',
+          now,
+        }),
+      ).toEqual({
+        userId,
+      });
       expect(
         await t.mutation(internal.authEmailChallenges.settle, {
           challengeIdHash: 'h1',
@@ -251,6 +254,22 @@ describe('sign-in challenges with other factors', () => {
           now,
         }),
       ).toBeNull();
+    }
+    expect(
+      await t.mutation(internal.authEmailChallenges.claimAttempt, {
+        challengeIdHash: 'h1',
+        now,
+      }),
+    ).toEqual({
+      userId,
+    });
+    // A 6th claim while the 5th attempt is in flight is rejected without consuming the challenge.
+    expect(
+      await t.mutation(internal.authEmailChallenges.claimAttempt, {
+        challengeIdHash: 'h1',
+        now,
+      }),
+    ).toBeNull();
     expect(
       await t.mutation(internal.authEmailChallenges.settle, {
         challengeIdHash: 'h1',
@@ -261,8 +280,152 @@ describe('sign-in challenges with other factors', () => {
       userId,
     });
     expect(
-      await t.query(internal.authEmailChallenges.activeUser, { challengeIdHash: 'h1', now }),
+      await t.mutation(internal.authEmailChallenges.claimAttempt, {
+        challengeIdHash: 'h1',
+        now,
+      }),
     ).toBeNull();
+  });
+
+  it('rejects expired and over-limit challenges in settle', async () => {
+    const { t, userId } = await fixture();
+    const now = Date.now();
+
+    await t.mutation(internal.authEmailChallenges.create, {
+      userId,
+      challengeIdHash: 'expired-challenge-hash-test',
+      codeHash: 'unused',
+      now,
+      emailSent: false,
+    });
+    const expiredRow = await t.run((ctx) =>
+      ctx.db
+        .query('authEmailChallenges')
+        .withIndex('by_challenge', (q) => q.eq('challengeIdHash', 'expired-challenge-hash-test'))
+        .unique(),
+    );
+    expect(expiredRow).toBeTruthy();
+
+    const expiredNow = expiredRow!.expiresAt;
+    const expiredSettled = await t.mutation(internal.authEmailChallenges.settle, {
+      challengeIdHash: 'expired-challenge-hash-test',
+      ok: true,
+      now: expiredNow,
+    });
+    expect(expiredSettled).toBeNull();
+    const expiredAfter = await t.run((ctx) => ctx.db.get(expiredRow!._id));
+    expect(expiredAfter?.consumedAt).toBe(expiredNow);
+
+    // Over-limit challenge (attempts > 5) must also be rejected and marked consumed in settle.
+    await t.run((ctx) =>
+      ctx.db.patch(expiredRow!._id, {
+        challengeIdHash: 'over-limit-challenge-hash-test',
+        attempts: 6,
+        consumedAt: undefined,
+        expiresAt: now + 60_000,
+      }),
+    );
+    const overLimitSettled = await t.mutation(internal.authEmailChallenges.settle, {
+      challengeIdHash: 'over-limit-challenge-hash-test',
+      ok: true,
+      now,
+    });
+    expect(overLimitSettled).toBeNull();
+    const overLimitAfter = await t.run((ctx) => ctx.db.get(expiredRow!._id));
+    expect(overLimitAfter?.consumedAt).toBe(now);
+  });
+
+  it('enforces the 5-attempt cap across concurrent TOTP sign-in requests', async () => {
+    const { t, userId } = await fixture();
+    const password = 'runtime-test-password';
+    const secret = await new Scrypt().hash(password);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('userSettings', {
+        userId,
+        currency: 'INR',
+        timezone: 'Asia/Kolkata',
+        firstDayOfWeek: 1,
+        financialMonthStart: 1,
+        language: 'en',
+        appearance: 'system',
+        notificationPreferences: {},
+        appLockPreferences: { enabled: false, fallback: 'device-pin' },
+        twoFactorEnabled: true,
+        updatedAt: now,
+      });
+      await ctx.db.insert('mfaFactors', {
+        userId,
+        totpSecret: await encryptSecret(RFC_SECRET, String(userId)),
+        totpConfirmedAt: now,
+        recoveryCodes: [],
+        updatedAt: now,
+      });
+      await ctx.db.insert('authAccounts', {
+        userId,
+        provider: 'password',
+        providerAccountId: 'olive@example.com',
+        secret,
+        emailVerified: '1',
+      });
+    });
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    vi.stubEnv('AUTH_RESEND_KEY', 're_test_key');
+    vi.stubEnv('AUTH_EMAIL_FROM', 'Finapp <mail@example.com>');
+    vi.stubEnv('JWT_PRIVATE_KEY', privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
+    vi.stubEnv('CONVEX_SITE_URL', 'https://unit-test.convex.site');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+
+    const started = await t.action(api.auth.requestEmailTwoFactor, {
+      identifier: 'olive@example.com',
+      password,
+    });
+    if (started.status !== 'email-unavailable') {
+      throw new Error('Expected a TOTP challenge.');
+    }
+
+    const validCode = await totpCode(RFC_SECRET, currentStep());
+    const wrongCodes = Array.from({ length: 15 }, (_, index) => {
+      const candidate = String(100000 + index);
+      return candidate === validCode ? String(200000 + index) : candidate;
+    });
+    const allCodes = [...wrongCodes, validCode];
+
+    const results = await Promise.allSettled(
+      allCodes.map((code) =>
+        t.action(api.auth.signIn, {
+          provider: 'password',
+          params: {
+            flow: 'twoFactorVerification',
+            method: 'totp',
+            challengeId: started.challengeId,
+            code,
+          },
+        }),
+      ),
+    );
+
+    const issuedTokens = results.filter(
+      (result) => result.status === 'fulfilled' && Boolean(result.value.tokens),
+    );
+    expect(issuedTokens).toHaveLength(0);
+
+    const factor = await t.run((ctx) =>
+      ctx.db
+        .query('mfaFactors')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .unique(),
+    );
+    expect(factor?.totpLastStep).toBeUndefined();
+
+    const challengeRow = await t.run((ctx) =>
+      ctx.db
+        .query('authEmailChallenges')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .unique(),
+    );
+    expect(challengeRow?.attempts).toBe(5);
+    expect(challengeRow?.consumedAt).toBeDefined();
   });
 
   it('sends an email fallback for TOTP accounts supported by older email-only clients', async () => {
