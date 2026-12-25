@@ -84,6 +84,7 @@ export function CategoryAnalyticsScreen({
     categoryAnalyticsColor(
       scopedCategories.findIndex((item) => item.id === id),
       tokens.primary,
+      tokens.chart,
     );
 
   return (
@@ -223,7 +224,7 @@ export function CategoryAnalyticsScreen({
                       label: item.name,
                       value: toMajor(item.spent, currency),
                       display: formatMinor(item.spent, currency),
-                      color: categoryAnalyticsColor(index, tokens.primary),
+                      color: categoryAnalyticsColor(index, tokens.primary, tokens.chart),
                     })),
                     ...(donutOther > 0n
                       ? [
@@ -250,7 +251,7 @@ export function CategoryAnalyticsScreen({
                   label: item.name,
                   value: toMajor(item.spent, currency),
                   display: formatMinor(item.spent, currency),
-                  color: categoryAnalyticsColor(index, tokens.primary),
+                  color: categoryAnalyticsColor(index, tokens.primary, tokens.chart),
                   icon: <CategoryIcon label={item.name} icon={item.icon} />,
                 }))}
                 onSelect={(item) => onOpenCategory(item.id)}

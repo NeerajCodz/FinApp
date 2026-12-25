@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createTokens, layoutTokens } from '@finapp/ui/tokens';
+import {
+  createTokens,
+  darkChartPalette,
+  darkTokens,
+  layoutTokens,
+  lightChartPalette,
+  lightTokens,
+} from '@finapp/ui/tokens';
 import {
   DEFAULT_CUSTOM_THEME,
   contrastRatio,
@@ -66,7 +73,61 @@ describe('theme customizer', () => {
     const css = generateCustomThemeCss({ mode: 'light', accent: '#9D7BFF', density: 'compact' });
     expect(css).toContain(".finapp-ui-root[data-theme='light']");
     expect(css).toContain('--finapp-background: #FFFFFF;');
+    expect(css).toContain(`--finapp-chart-volt: ${lightChartPalette.volt};`);
     expect(css).toMatch(/--finapp-control-height: \d+px;/);
+
+    const lightVars = tokenCssVariables(createTokens('light', 'volt'));
+    for (const [name, hex] of Object.entries(lightChartPalette)) {
+      expect(lightVars[`--finapp-chart-${name}`]).toBe(hex);
+      expect(css).toContain(`--finapp-chart-${name}: ${hex};`);
+    }
+  });
+
+  it('meets WCAG 2.2 SC 1.4.11 (3:1) contrast for light and dark chart palettes', () => {
+    const blend = (fgHex: string, alpha: number, bgHex: string): string => {
+      const parse = (hex: string) =>
+        hex
+          .replace('#', '')
+          .match(/[\da-f]{2}/gi)!
+          .map((c) => Number.parseInt(c, 16));
+      const fg = parse(fgHex);
+      const bg = parse(bgHex);
+      const mixed = fg.map((channel, i) => Math.round(channel * alpha + bg[i]! * (1 - alpha)));
+      return `#${mixed.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+    };
+
+    expect(lightTokens.chart).toEqual(lightChartPalette);
+    expect(darkTokens.chart).toEqual(darkChartPalette);
+
+    for (const [name, color] of Object.entries(lightTokens.chart)) {
+      expect(
+        contrastRatio(color, '#FFFFFF'),
+        `light chart.${name} on #FFFFFF`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(color, '#F5F5F5'),
+        `light chart.${name} on #F5F5F5`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(color, '#F0F0F0'),
+        `light chart.${name} on #F0F0F0`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(color, blend(color, 0.14, '#F5F5F5')),
+        `light chart.${name} on 14% tint over #F5F5F5`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+
+    for (const [name, color] of Object.entries(darkTokens.chart)) {
+      expect(
+        contrastRatio(color, '#000000'),
+        `dark chart.${name} on #000000`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(color, blend(color, 0.14, '#000000')),
+        `dark chart.${name} on 14% tint over #000000`,
+      ).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('exports JSON and a ThemeProvider snippet', () => {
