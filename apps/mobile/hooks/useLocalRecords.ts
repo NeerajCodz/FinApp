@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  getLocalRecord,
   isRangeCovered,
   readLocal,
   readTransactionRange,
@@ -8,7 +9,12 @@ import {
   upsertCloudPages,
   readGroupRange,
 } from '@/local/repository';
-import type { CloudPageBatchItem, LocalEntity, LocalRecord } from '@/local/repository';
+import type {
+  CloudPageBatchItem,
+  LocalChangeScope,
+  LocalEntity,
+  LocalRecord,
+} from '@/local/repository';
 
 function toCloudPageBatch(
   records: Partial<Record<LocalEntity, readonly LocalRecord[]>>,
@@ -53,6 +59,99 @@ export function useLocalRecords<T extends LocalRecord>(userId: string | null, ty
     data: scopedState?.data,
     error: scopedState?.error,
     loading: !!userId && !scopedState?.data && !scopedState?.error,
+    retry: () => setAttempt((current) => current + 1),
+  };
+}
+
+export function useLocalRecord<T extends LocalRecord>(
+  userId: string | null,
+  type: LocalEntity,
+  id: string | null | undefined,
+) {
+  const [state, setState] = useState<{ scope: string; data?: T | null; error?: Error } | null>(
+    null,
+  );
+  const [attempt, setAttempt] = useState(0);
+  const scope = `${userId ?? ''}:${type}:${id ?? ''}`;
+  useEffect(() => {
+    if (!userId || !id) return;
+    let active = true;
+    let request = 0;
+    const refresh = () => {
+      const current = ++request;
+      void getLocalRecord<T>(userId, type, id).then(
+        (data) => {
+          if (active && current === request) setState({ scope, data });
+        },
+        (error: unknown) => {
+          if (active && current === request)
+            setState((previous) => ({
+              scope,
+              data: previous?.scope === scope ? previous.data : undefined,
+              error: error instanceof Error ? error : new Error('LOCAL_READ_FAILED'),
+            }));
+        },
+      );
+    };
+    const unsubscribe = subscribeLocalData(userId, refresh, [type]);
+    refresh();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [userId, type, id, scope, attempt]);
+  const scopedState = state?.scope === scope ? state : null;
+  return {
+    data: scopedState?.data,
+    error: scopedState?.error,
+    loading: !!userId && !!id && scopedState?.data === undefined && !scopedState?.error,
+    retry: () => setAttempt((current) => current + 1),
+  };
+}
+
+export function useLocalScopedRecords<T extends LocalRecord>(
+  userId: string | null,
+  scopeKey: string | null,
+  scopes: readonly LocalChangeScope[],
+  load: (userId: string) => Promise<T[]>,
+) {
+  const [state, setState] = useState<{ scope: string; data?: T[]; error?: Error } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const scopesKey = scopes.join(',');
+  const scope = `${userId ?? ''}:${scopeKey ?? ''}`;
+  useEffect(() => {
+    if (!userId || !scopeKey) return;
+    let active = true;
+    let request = 0;
+    const subscribedScopes = (scopesKey ? scopesKey.split(',') : []) as readonly LocalChangeScope[];
+    const refresh = () => {
+      const current = ++request;
+      void load(userId).then(
+        (data) => {
+          if (active && current === request) setState({ scope, data });
+        },
+        (error: unknown) => {
+          if (active && current === request)
+            setState((previous) => ({
+              scope,
+              data: previous?.scope === scope ? previous.data : undefined,
+              error: error instanceof Error ? error : new Error('LOCAL_READ_FAILED'),
+            }));
+        },
+      );
+    };
+    const unsubscribe = subscribeLocalData(userId, refresh, subscribedScopes);
+    refresh();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [userId, scopeKey, scopesKey, scope, load, attempt]);
+  const scopedState = state?.scope === scope ? state : null;
+  return {
+    data: scopedState?.data,
+    error: scopedState?.error,
+    loading: !!userId && !!scopeKey && scopedState?.data === undefined && !scopedState?.error,
     retry: () => setAttempt((current) => current + 1),
   };
 }

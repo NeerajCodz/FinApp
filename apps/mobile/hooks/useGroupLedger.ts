@@ -1,18 +1,69 @@
-import { useMemo } from 'react';
-import { useLocalGroupRange, useLocalRecords } from './useLocalRecords';
+import { useCallback, useMemo } from 'react';
+import { useLocalGroupRange, useLocalRecord, useLocalScopedRecords } from './useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
-import type { LocalRecord } from '@/local/repository';
-import { recordId, recordIds } from '@/lib/ledger';
+import {
+  readGroupExpenseParticipants,
+  readGroupExpensePayers,
+  readGroupMembers,
+  type LocalChangeScope,
+  type LocalRecord,
+} from '@/local/repository';
+import { recordId } from '@/lib/ledger';
 import { projectGroupBalances } from '@/lib/groupBalances';
+
+const GROUP_MEMBER_SCOPES: readonly LocalChangeScope[] = ['groupMember'];
+const EXPENSE_PAYER_SCOPES: readonly LocalChangeScope[] = [
+  'expensePayer',
+  'transaction',
+  'rangeCoverage',
+];
+const EXPENSE_PARTICIPANT_SCOPES: readonly LocalChangeScope[] = [
+  'expenseParticipant',
+  'transaction',
+  'rangeCoverage',
+];
 
 export function useGroupLedger(id: string | undefined) {
   const { userId, fetchGroupRange } = useLocalSync();
-  const groups = useLocalRecords<LocalRecord>(userId, 'group');
-  const members = useLocalRecords<LocalRecord>(userId, 'groupMember');
-  const payers = useLocalRecords<LocalRecord>(userId, 'expensePayer');
-  const participants = useLocalRecords<LocalRecord>(userId, 'expenseParticipant');
-  const group = groups.data?.find((record) => id && recordIds(record).includes(id));
+  const groupState = useLocalRecord<LocalRecord>(userId, 'group', id ?? null);
+  const group = groupState.data ?? undefined;
   const groupId = group ? recordId(group) : null;
+  const targetGroupId = groupId ?? id ?? null;
+  const loadMembers = useCallback(
+    (uid: string) =>
+      targetGroupId ? readGroupMembers<LocalRecord>(uid, targetGroupId) : Promise.resolve([]),
+    [targetGroupId],
+  );
+  const loadPayers = useCallback(
+    (uid: string) =>
+      targetGroupId ? readGroupExpensePayers<LocalRecord>(uid, targetGroupId) : Promise.resolve([]),
+    [targetGroupId],
+  );
+  const loadParticipants = useCallback(
+    (uid: string) =>
+      targetGroupId
+        ? readGroupExpenseParticipants<LocalRecord>(uid, targetGroupId)
+        : Promise.resolve([]),
+    [targetGroupId],
+  );
+  const members = useLocalScopedRecords<LocalRecord>(
+    userId,
+    targetGroupId ? `groupMembers:${targetGroupId}` : null,
+    GROUP_MEMBER_SCOPES,
+    loadMembers,
+  );
+  const payers = useLocalScopedRecords<LocalRecord>(
+    userId,
+    targetGroupId ? `groupExpensePayers:${targetGroupId}` : null,
+    EXPENSE_PAYER_SCOPES,
+    loadPayers,
+  );
+  const participants = useLocalScopedRecords<LocalRecord>(
+    userId,
+    targetGroupId ? `groupExpenseParticipants:${targetGroupId}` : null,
+    EXPENSE_PARTICIPANT_SCOPES,
+    loadParticipants,
+  );
   const endAt = useMemo(() => Date.now() + 1, []);
   const cloudIdentity = group?.cloudId ?? group?._id;
   const fetchCurrentGroupRange = useMemo(
@@ -55,7 +106,7 @@ export function useGroupLedger(id: string | undefined) {
     range.settlements,
   ]);
   const error =
-    groups.error ||
+    groupState.error ||
     members.error ||
     payers.error ||
     participants.error ||
@@ -69,17 +120,19 @@ export function useGroupLedger(id: string | undefined) {
     error,
     loading:
       !!userId &&
-      (!groups.data ||
-        !members.data ||
-        !payers.data ||
-        !participants.data ||
-        !range.covered ||
-        !range.transactions ||
-        !range.settlements) &&
+      !!id &&
+      (groupState.loading ||
+        (!!group &&
+          (members.loading ||
+            payers.loading ||
+            participants.loading ||
+            !range.covered ||
+            !range.transactions ||
+            !range.settlements))) &&
       !error,
     refreshing: range.refreshing,
     retry: () => {
-      groups.retry();
+      groupState.retry();
       members.retry();
       payers.retry();
       participants.retry();
