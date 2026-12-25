@@ -172,8 +172,11 @@ export const releaseCodeResend = internalMutation({
   },
 });
 
-/** The user an unexpired, unconsumed challenge belongs to (for authenticator/recovery codes). */
-export const activeUser = internalQuery({
+/**
+ * Atomically reserves a verification attempt on an active challenge (for authenticator/recovery
+ * codes), enforcing the attempt cap across concurrent sign-in requests.
+ */
+export const claimAttempt = internalMutation({
   args: { challengeIdHash: v.string(), now: v.number() },
   handler: async (ctx, { challengeIdHash, now }) => {
     const challenge = await ctx.db
@@ -187,11 +190,12 @@ export const activeUser = internalQuery({
       challenge.attempts >= maxVerificationAttempts
     )
       return null;
+    await ctx.db.patch(challenge._id, { attempts: challenge.attempts + 1 });
     return { userId: challenge.userId };
   },
 });
 
-/** Closes a challenge after an authenticator/recovery check (or counts a failed attempt). */
+/** Closes a challenge after an authenticator/recovery check (attempts are reserved upfront). */
 export const settle = internalMutation({
   args: { challengeIdHash: v.string(), ok: v.boolean(), now: v.number() },
   handler: async (ctx, { challengeIdHash, ok, now }) => {
@@ -200,15 +204,17 @@ export const settle = internalMutation({
       .withIndex('by_challenge', (query) => query.eq('challengeIdHash', challengeIdHash))
       .unique();
     if (!challenge || challenge.consumedAt !== undefined) return null;
+    if (challenge.expiresAt <= now || challenge.attempts > maxVerificationAttempts) {
+      await ctx.db.patch(challenge._id, { consumedAt: now });
+      return null;
+    }
     if (ok) {
       await ctx.db.patch(challenge._id, { consumedAt: now });
       return { userId: challenge.userId };
     }
-    const attempts = challenge.attempts + 1;
-    await ctx.db.patch(challenge._id, {
-      attempts,
-      ...(attempts >= maxVerificationAttempts ? { consumedAt: now } : {}),
-    });
+    if (challenge.attempts >= maxVerificationAttempts) {
+      await ctx.db.patch(challenge._id, { consumedAt: now });
+    }
     return null;
   },
 });
