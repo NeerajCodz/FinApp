@@ -741,7 +741,7 @@ describe('MCP category limit tools', () => {
     expect(html).not.toContain('€0.00');
     expect(html).not.toContain('Balance JPY');
     expect(html).not.toContain('Known subtotal JPY');
-    expect(html).toContain('balance updating');
+    expect(html).toContain('Excluded from total');
 
     // FinAI get_overview consumer mirrors the exact same incomplete/completed/excluded semantics
     const getOverviewTool = assistantTools.find((candidate) => candidate.name === 'get_overview')!;

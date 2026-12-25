@@ -154,6 +154,7 @@ export async function POST(request: Request) {
 
   let step: 'backend_client' | 'current_user' | 'access_policy' = 'backend_client';
   let client: Awaited<ReturnType<typeof mcpBackendClient>>;
+  let viewerAccent: string | undefined;
   let policy;
   try {
     client = await mcpBackendClient(principal);
@@ -161,6 +162,7 @@ export async function POST(request: Request) {
     const profile = await client.query(api.mcpOAuth.currentUser, {});
     if (!profile || profile.id !== principal.userId)
       return rejectedPost(request, 'identity', bearerChallenge());
+    viewerAccent = profile.accent;
 
     // Current grant scopes and access settings apply even to an older access token.
     step = 'access_policy';
@@ -176,7 +178,7 @@ export async function POST(request: Request) {
   let receiving = false;
   let response: Response;
   try {
-    server = createMcpServer(client, scopes, principal.grantId, policy.settings);
+    server = createMcpServer(client, scopes, principal.grantId, policy.settings, viewerAccent);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

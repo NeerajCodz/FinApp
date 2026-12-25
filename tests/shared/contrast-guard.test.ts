@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { darkTokens, lightTokens, withAlpha } from '../../packages/ui/src/tokens';
+import { widgetCss } from '../../packages/widgets/src/styles';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -262,21 +263,14 @@ describe('CSS contrast and semantic token guard', () => {
   });
 
   it('meets WCAG AA contrast for widget light and dark tokens including --expense', () => {
-    const widgetStyles = readFileSync(resolve(REPO_ROOT, 'packages/widgets/src/styles.ts'), 'utf8');
-
-    const extractConst = (name: 'LIGHT' | 'DARK') => {
-      const match = new RegExp(`const ${name} = \`([\\s\\S]*?)\`;`).exec(widgetStyles);
-      expect(
-        match,
-        `Expected ${name} token block in packages/widgets/src/styles.ts`,
-      ).not.toBeNull();
-      return parseDeclarations(match![1]!);
+    const light = parseDeclarations(extractRuleBlock(widgetCss, ':root'));
+    const dark = {
+      ...light,
+      ...parseDeclarations(extractRuleBlock(widgetCss, ":root[data-theme='dark']")),
     };
 
-    const light = extractConst('LIGHT');
-    const dark = extractConst('DARK');
-
-    expect(light['--expense']?.toLowerCase()).toBe('#b42318');
+    expect(light['--expense']).toBe(lightTokens.expense);
+    expect(dark['--expense']).toBe(darkTokens.expense);
 
     for (const [mode, vars] of [
       ['light', light],
@@ -309,8 +303,13 @@ describe('CSS contrast and semantic token guard', () => {
         contrastRatio(vars['--muted']!, panel),
         `${mode} widget --muted on --panel`,
       ).toBeGreaterThanOrEqual(4.5);
+      const [ink, accent] = ['--accent-ink', '--accent'].map((name) => {
+        const value = vars[name]!;
+        const ref = /^var\((--[-\w]+)\)$/.exec(value)?.[1];
+        return ref ? vars[ref]! : value;
+      });
       expect(
-        contrastRatio(vars['--accent-ink']!, vars['--accent']!),
+        contrastRatio(ink!, accent!),
         `${mode} widget --accent-ink on --accent`,
       ).toBeGreaterThanOrEqual(4.5);
     }

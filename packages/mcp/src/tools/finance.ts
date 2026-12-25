@@ -1,3 +1,4 @@
+import type { ConvexHttpClient } from 'convex/browser';
 import { api } from '../../../../convex/_generated/api';
 import { aggregateAccountCurrencyTotals } from '../../../../convex/shared/accountTotals';
 import { z } from 'zod';
@@ -55,6 +56,17 @@ function bulkSummary(data: unknown, action: string) {
     : summary;
 }
 
+async function loadCategoryVisuals(
+  client: ConvexHttpClient,
+  transactions: ReadonlyArray<{ categoryId?: string }>,
+) {
+  const keys = [
+    ...new Set(transactions.flatMap((row) => (row.categoryId ? [row.categoryId] : []))),
+  ];
+  const categories = keys.length ? await client.query(api.mcp.ownedCategoryVisuals, { keys }) : [];
+  return new Map(categories.map(({ key, ...visuals }) => [key, visuals]));
+}
+
 export const financeTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.overview',
@@ -71,6 +83,8 @@ export const financeTools: ToolFactory = (client) => [
         client.query(api.accounts.queries.list, {}),
         client.query(api.categories.queries.limits, {}),
       ]);
+      const recent = summary?.recent ?? [];
+      const categoryVisuals = await loadCategoryVisuals(client, recent);
       const { totals, incompleteTotals } = aggregateAccountCurrencyTotals(accounts);
       return {
         period: range,
@@ -85,6 +99,9 @@ export const financeTools: ToolFactory = (client) => [
           id: account.id,
           name: account.name,
           type: account.type,
+          customType: account.customType,
+          icon: account.icon,
+          color: account.color,
           currency: account.currency,
           balanceMinor: account.balanceMinor,
           balanceStatus: account.balanceStatus,
@@ -93,19 +110,22 @@ export const financeTools: ToolFactory = (client) => [
         categoryLimits: limits.slice(0, 6).map((limit) => ({
           categoryId: limit.categoryId,
           name: limit.name,
+          icon: limit.icon,
+          color: limit.color,
           currency: limit.currency,
           limitMinor: limit.limitMinor,
           spentMinor: limit.spentMinor,
           remainingMinor: limit.remainingMinor,
           progress: limit.percentUsed / 100,
         })),
-        recent: (summary?.recent ?? []).map((transaction) => ({
+        recent: recent.map((transaction) => ({
           id: transaction._id,
           title: transaction.title,
           type: transaction.type,
           amountMinor: transaction.amountMinor,
           currency: transaction.currency,
           occurredAt: transaction.occurredAt,
+          ...(transaction.categoryId ? categoryVisuals.get(transaction.categoryId) : undefined),
         })),
       };
     },
@@ -149,6 +169,7 @@ export const financeTools: ToolFactory = (client) => [
         search: args.search,
         minAmountMinor: args.minAmountMinor,
         maxAmountMinor: args.maxAmountMinor,
+        includeVisuals: true,
         paginationOpts: page(args),
       }),
     summarize: countSummary('transactions'),
@@ -161,7 +182,11 @@ export const financeTools: ToolFactory = (client) => [
     scope: 'finapp:read',
     widget: 'expense',
     input: { transactionId: docId('Transaction') },
-    run: (args) => client.query(api.mcp.getTransaction, { transactionId: args.transactionId }),
+    run: (args) =>
+      client.query(api.mcp.getTransaction, {
+        transactionId: args.transactionId,
+        includeVisuals: true,
+      }),
   }),
   defineTool({
     name: 'finapp.finance.transactions.create',
@@ -407,7 +432,7 @@ export const financeTools: ToolFactory = (client) => [
       'Active accounts with their live balances (opening balance plus posted transactions).',
     scope: 'finapp:read',
     input: {},
-    run: async () => ({ items: await client.query(api.accounts.queries.list, {}) }),
+    run: async () => ({ items: await client.query(api.mcp.listAccounts, {}) }),
     summarize: countSummary('accounts'),
   }),
   defineTool({
@@ -421,6 +446,7 @@ export const financeTools: ToolFactory = (client) => [
         accountId: id<'accounts'>(args.accountId),
       });
       if (!detail) return null;
+      const categoryVisuals = await loadCategoryVisuals(client, detail.transactions);
       const { ownerId: _owner, ...account } = detail.account;
       return {
         account: { ...account, id: account._id },
@@ -434,6 +460,7 @@ export const financeTools: ToolFactory = (client) => [
           amountMinor: transaction.amountMinor,
           currency: transaction.currency,
           occurredAt: transaction.occurredAt,
+          ...(transaction.categoryId ? categoryVisuals.get(transaction.categoryId) : undefined),
         })),
       };
     },
@@ -769,11 +796,15 @@ export const financeTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.goals.list',
     title: 'List savings goals',
-    description: 'One page of active savings goals with saved and target amounts.',
+    description: 'One page of active savings goals with target amounts and appearance.',
     scope: 'finapp:read',
     input: { limit, cursor },
     run: (args) =>
-      client.query(api.mcp.listOwnedRecords, { resource: 'goals', paginationOpts: page(args) }),
+      client.query(api.mcp.listOwnedRecords, {
+        resource: 'goals',
+        includeVisuals: true,
+        paginationOpts: page(args),
+      }),
     summarize: countSummary('goals'),
   }),
   defineTool({
@@ -894,6 +925,7 @@ export const financeTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listOwnedRecords, {
         resource: 'goalContributions',
+        includeVisuals: true,
         startAt: args.startAt,
         endAt: args.endAt,
         paginationOpts: page(args),
@@ -911,6 +943,7 @@ export const financeTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listOwnedRecords, {
         resource: 'recurringRules',
+        includeVisuals: true,
         paginationOpts: page(args),
       }),
     summarize: countSummary('recurring rules'),

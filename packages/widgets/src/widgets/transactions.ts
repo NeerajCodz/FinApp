@@ -12,7 +12,11 @@ type Tx = {
   occurredAt: number;
   categoryName?: string;
   categoryIcon?: string;
+  categoryColor?: string;
   accountName?: string;
+  accountType?: string;
+  accountIcon?: string;
+  accountColor?: string;
   status?: string;
   note?: string;
   tags?: string[];
@@ -32,6 +36,7 @@ const SAMPLE_TX: Tx[] = Array.from({ length: 24 }, (_, i) => {
     occurredAt: daysAgo(Math.floor(i / 2), 9 + (i % 12)),
     categoryName: i === 5 || i === 17 ? 'Freelance' : c.name,
     categoryIcon: i === 5 || i === 17 ? '💼' : c.icon,
+    categoryColor: i === 5 || i === 17 ? '#06B6D4' : undefined,
     accountName: i % 3 ? 'HDFC Savings' : 'HDFC Regalia',
   };
 });
@@ -81,21 +86,29 @@ export const search = defineWidget<Search>({
         .join('');
     return k.page(
       k.header(
-        'Search',
-        k.plural(d.totalCount !== undefined ? d.totalCount : items.length, 'match', 'matches'),
-        d.sumMinor !== undefined && items.length ? k.pill(k.money(d.sumMinor, d.currency)) : '',
+        'Ledger',
+        'Transaction search',
+        k.pill(k.plural(d.totalCount ?? items.length, 'match', 'matches')),
       ),
       chips ? '<div class="chips">' + chips + '</div>' : '',
-      k.txList(
-        items,
-        'No matches',
-        'Nothing matches ' +
-          (d.query ? '“' + d.query + '”' : 'these filters') +
-          '. Try a different word or a wider date range.',
-      ),
-      d.isDone === false
-        ? k.note('Showing the first ' + items.length + '. Ask for more to continue.')
+      d.sumMinor !== undefined && items.length
+        ? k.hero({
+            label: 'Matching total',
+            value: k.money(d.sumMinor, d.currency),
+            aside: k.tile(k.icon('search', 19)),
+          })
         : '',
+      k.section(
+        'Results',
+        k.txList(
+          items,
+          'No matches on this page',
+          d.isDone === false
+            ? 'More results may be available on a later page.'
+            : 'Try a different word or a wider date range.',
+        ),
+      ),
+      d.isDone === false ? k.note('Ask for the next page to continue.') : '',
     );
   },
 });
@@ -129,41 +142,62 @@ export const detail = defineWidget<Detail>({
           'receipt',
         ),
       );
-    const sign = k.txSign(d.type);
+    const kind = k
+      .str(d.type, 'transaction')
+      .replace(/_/g, ' ')
+      .replace(/^./, (letter) => letter.toUpperCase());
+    const tags = k.arr(d.tags);
     return k.page(
       k.header(
-        d.type === 'income' ? 'Income' : d.type === 'transfer' ? 'Transfer' : 'Expense',
+        'Ledger',
         d.title,
-        d.status && d.status !== 'posted' ? k.pill(d.status, 'warn') : '',
+        d.status && d.status !== 'posted' ? k.pill(d.status.replace(/_/g, ' '), 'warn') : '',
       ),
       k.hero({
-        label: k.date(d.occurredAt, 'long'),
+        label: kind,
         value: k.txAmount(d),
-        tone: sign.tone,
-        aside: k.glyph(d.title, d.categoryIcon),
+        tone: k.txSign(d.type).tone,
+        sub: [
+          d.merchant !== d.title ? d.merchant : '',
+          d.categoryName,
+          k.date(d.occurredAt, 'datetime'),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        aside:
+          d.categoryName || d.categoryIcon || d.categoryColor
+            ? k.categoryGlyph(d.categoryName, d.categoryIcon, d.categoryColor, 40)
+            : k.tile(
+                k.icon(
+                  d.type === 'transfer' ? 'swap' : d.type === 'refund' ? 'restore' : 'receipt',
+                  19,
+                ),
+              ),
       }),
-      k.card(
-        k.kv([
-          d.merchant ? ['Merchant', k.esc(d.merchant)] : null,
-          d.categoryName
-            ? [
-                'Category',
-                k.esc(k.join([d.categoryIcon ? d.categoryIcon + ' ' : '', d.categoryName])),
-              ]
-            : null,
-          d.accountName ? ['Account', k.esc(d.accountName)] : null,
-          ['Time', k.esc(k.date(d.occurredAt, 'time'))],
-          k.arr(d.tags).length
-            ? [
-                'Tags',
-                k
-                  .arr(d.tags)
-                  .map((t) => k.pill('#' + t))
-                  .join(' '),
-              ]
-            : null,
-        ]),
-      ),
+      d.accountName
+        ? k.list([
+            k.row({
+              lead:
+                d.accountIcon || d.accountColor
+                  ? k.glyph(
+                      d.accountName,
+                      d.accountIcon || d.accountType || 'wallet',
+                      undefined,
+                      34,
+                      d.accountColor,
+                    )
+                  : k.accountIcon(d.accountType),
+              title: d.accountName,
+              sub: d.accountType || 'Account',
+            }),
+          ])
+        : '',
+      tags.length
+        ? k.section(
+            'Tags',
+            '<div class="chips">' + tags.map((t) => k.pill('#' + t)).join('') + '</div>',
+          )
+        : '',
       d.note ? k.section('Note', k.card(k.esc(d.note))) : '',
       k.arr(d.items).length ? k.section('Line items', k.lineItems(d.items, d.currency)) : '',
     );
@@ -242,18 +276,19 @@ export const bulk = defineWidget<BulkTransactions>({
             : 'income';
       const status = result.status.replace(/_/g, ' ');
       return k.row({
-        lead: k.glyph(result.title || 'Transaction', '🧾'),
+        lead: k.tile(k.icon(tone === 'income' ? 'check' : tone === 'expense' ? 'alert' : 'clock')),
         title: result.title || 'Transaction ' + (result.index + 1),
-        sub:
-          [
-            result.changedFields?.length ? 'Changed: ' + result.changedFields.join(', ') : '',
-            result.code ? 'Error: ' + result.code : '',
-            result.transactionId ? 'ID ' + result.transactionId : '',
-          ]
-            .filter(Boolean)
-            .join(' · ') ||
-          (result.replayed ? 'Already applied; batch retry returned its original result.' : ''),
-        value: result.amountFormatted,
+        sub: [
+          result.changedFields?.length ? 'Changed: ' + result.changedFields.join(', ') : '',
+          result.code ? 'Error: ' + result.code : '',
+          result.transactionId ? 'ID ' + result.transactionId : '',
+          result.replayed ? 'Original result' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        value:
+          result.amountFormatted ||
+          (result.amountMinor === undefined ? '' : k.money(result.amountMinor, result.currency)),
         badge: k.pill(status, tone),
       });
     });
@@ -267,11 +302,13 @@ export const bulk = defineWidget<BulkTransactions>({
         );
     return k.page(
       k.header('Transaction batch', k.plural(d.itemCount, 'transaction')),
-      k.stats([
-        { label: verb, value: k.number(d.succeeded), tone: d.succeeded ? 'income' : null },
-        { label: 'Rejected', value: k.number(d.failed), tone: d.failed ? 'expense' : null },
-        { label: 'Not applied', value: k.number(d.blocked), tone: d.blocked ? 'warn' : null },
-      ]),
+      k.hero({
+        label: d.ok ? verb : 'Batch not applied',
+        value: k.number(d.succeeded) + ' of ' + k.number(d.itemCount),
+        sub: k.number(d.failed) + ' rejected · ' + k.number(d.blocked) + ' not applied',
+        tone: d.ok ? 'income' : 'warn',
+        aside: k.tile(k.icon(d.ok ? 'check' : 'alert', 19)),
+      }),
       outcome,
       details.length ? k.section('Rows', k.list(details)) : '',
     );
@@ -325,25 +362,31 @@ export const receipt = defineWidget<Receipt>({
       );
     const subtotal = k.sum(items.map((i) => i.amountMinor));
     const total = subtotal + k.num(d.taxMinor) + k.num(d.tipMinor) - k.num(d.discountMinor);
-    const totals = [{ label: 'Subtotal', amount: k.money(subtotal, d.currency) }];
-    if (d.discountMinor)
-      totals.push({ label: 'Discount', amount: '−' + k.money(d.discountMinor, d.currency) });
-    if (d.taxMinor) totals.push({ label: 'Tax', amount: k.money(d.taxMinor, d.currency) });
-    if (d.tipMinor) totals.push({ label: 'Tip', amount: k.money(d.tipMinor, d.currency) });
+    const totals = [k.row({ title: 'Subtotal', value: k.money(subtotal, d.currency) })];
+    if (k.num(d.discountMinor))
+      totals.push(
+        k.row({ title: 'Discount', value: k.money(-k.num(d.discountMinor), d.currency) }),
+      );
+    if (k.num(d.taxMinor))
+      totals.push(k.row({ title: 'Tax', value: k.money(d.taxMinor, d.currency) }));
+    if (k.num(d.tipMinor))
+      totals.push(k.row({ title: 'Tip', value: k.money(d.tipMinor, d.currency) }));
     return k.page(
-      k.receipt({
-        merchant: d.merchant || 'Receipt',
+      k.header('Receipt', d.merchant || 'Purchase'),
+      k.hero({
+        label: 'Receipt total',
+        value: k.money(total, d.currency),
+        tone: 'expense',
         sub: [d.address, k.date(d.occurredAt, 'datetime')].filter(Boolean).join(' · '),
-        lines: items.map((i) => ({
-          title: i.title,
-          qty: i.quantity,
-          amount: k.money(i.amountMinor, d.currency),
-        })),
-        totals: totals.concat([
-          { label: 'Total', amount: k.money(total, d.currency), strong: true } as never,
-        ]),
-        footer: d.paymentMethod ? 'Paid with ' + d.paymentMethod : undefined,
+        aside: k.tile(k.icon('receipt', 19)),
       }),
+      k.section(
+        'Line items',
+        k.lineItems(items, d.currency),
+        k.text(k.plural(items.length, 'item')),
+      ),
+      k.section('Breakdown', k.list(totals)),
+      d.paymentMethod ? k.note('Paid with ' + d.paymentMethod) : '',
     );
   },
 });
@@ -357,6 +400,8 @@ type Items = {
     unitMinor?: Minor;
     amountMinor: Minor;
     categoryName?: string;
+    categoryIcon?: string;
+    categoryColor?: string;
   }>;
 };
 
@@ -365,7 +410,7 @@ export const lineItemTable = defineWidget<Items>({
   name: 'lineItems',
   title: 'Line items',
   description:
-    'The items inside one purchase as a table with quantity, unit price and total, plus the priciest item.',
+    'The items inside one purchase with quantity, unit price and total, highlighting the priciest item.',
   examples: [
     {
       title: 'BigBasket order',
@@ -410,37 +455,37 @@ export const lineItemTable = defineWidget<Items>({
         k.header('Line items', d.title),
         k.empty('No line items', 'This transaction was recorded as a single amount.', 'receipt'),
       );
-    const top = items.slice().sort((a, b) => k.num(b.amountMinor) - k.num(a.amountMinor))[0]!;
+    let top = items[0]!;
+    let total = 0;
+    for (const i of items) {
+      const amount = k.num(i.amountMinor);
+      total += amount;
+      if (amount > k.num(top.amountMinor)) top = i;
+    }
     return k.page(
       k.header('Line items', d.title, k.pill(k.plural(items.length, 'item'))),
-      k.table(
-        [
-          { label: 'Item' },
-          { label: 'Qty', align: 'right' },
-          { label: 'Unit', align: 'right' },
-          { label: 'Total', align: 'right' },
-        ],
-        items
-          .map((i) => [
-            k.esc(i.title) +
-              (i.categoryName ? '<div class="sub">' + k.esc(i.categoryName) + '</div>' : ''),
-            String(i.quantity || 1),
-            k.esc(i.unitMinor !== undefined ? k.money(i.unitMinor, d.currency) : ''),
-            '<span class="amount">' + k.esc(k.money(i.amountMinor, d.currency)) + '</span>',
-          ])
-          .concat([
-            [
-              '<strong>Total</strong>',
-              '',
-              '',
-              '<span class="amount">' +
-                k.esc(k.money(k.sum(items.map((i) => i.amountMinor)), d.currency)) +
-                '</span>',
-            ],
-          ]),
-        'Line items',
+      k.hero({
+        label: 'Items total',
+        value: k.money(total, d.currency),
+        aside: k.tile(k.icon('receipt', 19)),
+      }),
+      k.list(
+        items.map((i) =>
+          k.row({
+            lead: k.categoryGlyph(i.categoryName, i.categoryIcon, i.categoryColor),
+            title: i.title,
+            sub: [
+              i.categoryName,
+              'Qty ' + (i.quantity ?? 1),
+              i.unitMinor === undefined ? '' : k.money(i.unitMinor, d.currency) + ' each',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            value: k.money(i.amountMinor, d.currency),
+            badge: i === top && items.length > 1 ? k.pill('Highest amount') : '',
+          }),
+        ),
       ),
-      k.note('Priciest item: ' + top.title + ' (' + k.money(top.amountMinor, d.currency) + ').'),
     );
   },
 });
@@ -451,7 +496,7 @@ export const largest = defineWidget<Ranked>({
   domain: 'transactions',
   name: 'largest',
   title: 'Largest transactions',
-  description: 'The biggest expenses in a period as ranked bars with merchant and date.',
+  description: 'The biggest expenses in a period, ranked with category, merchant and date.',
   examples: [
     {
       currency: CUR,
@@ -472,19 +517,24 @@ export const largest = defineWidget<Ranked>({
         k.empty('No expenses', 'Nothing spent in this period yet.', 'receipt'),
       );
     return k.page(
-      k.header('Largest transactions', d.period),
-      k.card(
-        k.barList({
-          items: items.map((t) => ({
-            label: t.title,
-            value: k.num(t.amountMinor),
-            sub: [t.categoryName, k.date(t.occurredAt, 'day')].filter(Boolean).join(' · '),
-            tone: 'expense',
-          })),
-          currency: d.currency,
-          limit: 8,
-          title: 'Largest transactions',
-        }),
+      k.header('Largest transactions', d.period, k.pill(k.plural(items.length, 'result'))),
+      k.list(
+        items.map((t, i) =>
+          k.row({
+            lead: k.categoryGlyph(t.categoryName, t.categoryIcon, t.categoryColor),
+            title: t.title,
+            sub: [
+              t.merchant && t.merchant !== t.title ? t.merchant : '',
+              t.categoryName,
+              k.date(t.occurredAt, 'day'),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            value: k.txAmount(t),
+            valueTone: k.txSign(t.type).tone,
+            valueSub: '#' + (i + 1),
+          }),
+        ),
       ),
     );
   },
@@ -497,15 +547,17 @@ export const recent = defineWidget<{ items?: Tx[] }>({
   description: 'The latest transactions in a compact list.',
   examples: [{ items: SAMPLE_TX.slice(0, 6) }],
   empty: { items: [] },
-  render: (d, k) =>
-    k.page(
-      k.header('Recent', 'Latest activity'),
-      k.txList(
-        k.arr(d.items).slice(0, 8),
-        'No recent activity',
-        'New transactions will show up here.',
+  render: (d, k) => {
+    const items = k.arr(d.items).slice(0, 8);
+    return k.page(
+      k.header(
+        'Ledger',
+        'Latest activity',
+        items.length ? k.pill(k.plural(items.length, 'transaction')) : '',
       ),
-    ),
+      k.txList(items, 'No recent activity', 'New transactions will show up here.'),
+    );
+  },
 });
 
 export const byDay = defineWidget<{ currency: string; items?: Tx[] }>({
@@ -522,30 +574,26 @@ export const byDay = defineWidget<{ currency: string; items?: Tx[] }>({
         k.header('Activity', 'By day'),
         k.empty('No transactions', undefined, 'calendar'),
       );
-    const days: Array<{ label: string; items: typeof items }> = [];
-    items.forEach((t) => {
-      const label = k.date(t.occurredAt, 'weekday');
-      const last = days[days.length - 1];
-      if (last && last.label === label) last.items.push(t);
-      else days.push({ label, items: [t] });
-    });
+    const days = new Map<string, { label: string; items: Tx[]; spent: number }>();
+    for (const t of items) {
+      const key = k.date(t.occurredAt);
+      let day = days.get(key);
+      if (!day) {
+        day = { label: key || 'Date unavailable', items: [], spent: 0 };
+        days.set(key, day);
+      }
+      day.items.push(t);
+      if (t.type === 'expense') day.spent += k.num(t.amountMinor);
+    }
     return k.page(
-      k.header('Activity', 'By day'),
-      days
-        .map((day) =>
-          k.section(
-            day.label,
-            k.txList(day.items),
-            k.esc(
-              'Spent ' +
-                k.money(
-                  k.sum(day.items.filter((t) => t.type === 'expense').map((t) => t.amountMinor)),
-                  d.currency,
-                ),
-            ),
-          ),
-        )
-        .join(''),
+      k.header('Ledger', 'Transactions by day', k.pill(k.plural(items.length, 'transaction'))),
+      Array.from(days.values(), (day) =>
+        k.section(
+          day.label,
+          k.txList(day.items),
+          k.text('Spent ' + k.money(day.spent, d.currency), 'expense'),
+        ),
+      ).join(''),
     );
   },
 });
@@ -582,10 +630,22 @@ export const spendCalendar = defineWidget<Cal>({
           'calendar',
         ),
       );
-    const top = keys.slice().sort((a, b) => d.days[b]! - d.days[a]!)[0]!;
-    const total = k.sum(keys.map((key) => d.days[key]));
+    let top = keys[0]!;
+    let total = 0;
+    for (const key of keys) {
+      const value = d.days[key]!;
+      total += value;
+      if (value > d.days[top]!) top = key;
+    }
     return k.page(
-      k.header('Calendar', title, k.pill(k.money(total, d.currency))),
+      k.header('Spending calendar', title),
+      k.hero({
+        label: 'Spent this month',
+        value: k.money(total, d.currency),
+        tone: 'expense',
+        sub: k.plural(keys.length, 'day') + ' with spending',
+        aside: k.tile(k.icon('calendar', 19)),
+      }),
       k.card(
         k.calendar({
           year: d.year,
@@ -595,17 +655,15 @@ export const spendCalendar = defineWidget<Cal>({
           today: d.today,
         }),
       ),
-      k.note(
-        'Busiest day: ' +
-          top +
-          ' ' +
-          k.date(Date.UTC(d.year, d.month, 15), 'month').split(' ')[0] +
-          ' (' +
-          k.money(d.days[top], d.currency) +
-          '). ' +
-          Object.keys(d.days).length +
-          ' days with spending.',
-      ),
+      k.list([
+        k.row({
+          lead: k.tile(k.icon('calendar')),
+          title: 'Highest spending day',
+          sub: k.date(Date.UTC(d.year, d.month, Number(top)), 'day'),
+          value: k.money(d.days[top], d.currency),
+          valueTone: 'expense',
+        }),
+      ]),
     );
   },
 });
@@ -621,6 +679,7 @@ export const uncategorized = defineWidget<{ items?: Tx[]; suggestions?: Record<s
         ...t,
         categoryName: undefined,
         categoryIcon: undefined,
+        categoryColor: undefined,
       })),
       suggestions: { tx6: 'Food & dining', tx7: 'Groceries', tx8: 'Transport', tx9: 'Shopping' },
     },
@@ -639,13 +698,15 @@ export const uncategorized = defineWidget<{ items?: Tx[]; suggestions?: Record<s
       );
     const s = d.suggestions || {};
     return k.page(
-      k.header('Review', 'Needs a category', k.pill(String(items.length), 'warn')),
+      k.header('Review', 'Needs a category', k.pill(k.plural(items.length, 'transaction'), 'warn')),
       k.list(
         items.map((t) =>
           k.row({
-            lead: k.glyph(t.title, '?', 'warn'),
+            lead: k.tile(k.icon('tag')),
             title: t.title,
-            sub: k.date(t.occurredAt, 'day') + (s[t.id] ? ' · Suggested: ' + s[t.id] : ''),
+            sub: [k.date(t.occurredAt, 'day'), s[t.id] ? 'Suggested: ' + s[t.id] : 'No suggestion']
+              .filter(Boolean)
+              .join(' · '),
             value: k.txAmount(t),
             valueTone: k.txSign(t.type).tone,
           }),
@@ -702,16 +763,14 @@ export const duplicates = defineWidget<Dupes>({
     return k.page(
       k.header('Review', 'Possible duplicates', k.pill(k.plural(pairs.length, 'pair'), 'warn')),
       pairs
-        .map((p) =>
-          k.card(
-            '<p class="sub" style="margin:0 0 4px">' +
-              k.icon('alert', 13) +
-              ' ' +
-              k.esc(p.reason) +
-              '</p>' +
-              k.txRow(p.a, { showAccount: true }) +
+        .map((p, i) =>
+          k.section(
+            'Pair ' + (i + 1),
+            k.list([
+              k.row({ lead: k.tile(k.icon('alert')), title: p.reason }),
+              k.txRow(p.a, { showAccount: true }),
               k.txRow(p.b, { showAccount: true }),
-            { tone: 'warn' },
+            ]),
           ),
         )
         .join(''),
@@ -776,25 +835,25 @@ export const refunds = defineWidget<{
     const pending = items.filter((r) => r.received === false);
     return k.page(
       k.header('Refunds', 'Money coming back'),
-      k.stats([
-        {
-          label: 'Received',
-          value: k.money(
-            k.sum(items.filter((r) => r.received !== false).map((r) => r.amountMinor)),
-            d.currency,
-          ),
-          tone: 'income',
-        },
-        {
-          label: 'Still expected',
-          value: k.money(k.sum(pending.map((r) => r.amountMinor)), d.currency),
-          tone: pending.length ? 'warn' : null,
-        },
-      ]),
+      k.hero({
+        label: 'Received',
+        value: k.money(
+          k.sum(items.filter((r) => r.received !== false).map((r) => r.amountMinor)),
+          d.currency,
+        ),
+        tone: 'income',
+        sub: pending.length
+          ? k.money(k.sum(pending.map((r) => r.amountMinor)), d.currency) + ' still expected'
+          : 'No refunds outstanding',
+        aside: k.tile(k.icon('restore', 19)),
+      }),
       k.list(
         items.map((r) =>
           k.row({
-            lead: k.tile(k.icon('restore', 16), r.received === false ? 'warn' : 'income'),
+            lead:
+              r.categoryName || r.categoryIcon || r.categoryColor
+                ? k.categoryGlyph(r.categoryName, r.categoryIcon, r.categoryColor)
+                : k.tile(k.icon('restore')),
             title: r.title,
             sub: [
               r.originalTitle ? 'For ' + r.originalTitle : '',
@@ -806,9 +865,9 @@ export const refunds = defineWidget<{
             ]
               .filter(Boolean)
               .join(' · '),
-            value: '+' + k.money(r.amountMinor, d.currency),
+            value: k.txAmount(r),
             valueTone: r.received === false ? 'muted' : 'income',
-            badge: r.received === false ? k.pill('Pending', 'warn') : '',
+            badge: r.received === false ? k.pill('Pending', 'warn') : k.pill('Received', 'income'),
           }),
         ),
       ),
@@ -841,25 +900,30 @@ export const pending = defineWidget<{ currency: string; items?: Tx[] }>({
         k.empty('Nothing pending', 'Everything has posted.', 'check'),
       );
     return k.page(
-      k.header(
-        'Pending',
-        'Not yet posted',
-        k.pill(
-          k.money(
-            k.sum(items.filter((t) => t.type === 'expense').map((t) => t.amountMinor)),
-            d.currency,
-          ),
-          'warn',
+      k.header('Ledger', 'Not yet posted', k.pill(k.plural(items.length, 'transaction'), 'warn')),
+      k.hero({
+        label: 'Pending expenses',
+        value: k.money(
+          k.sum(items.filter((t) => t.type === 'expense').map((t) => t.amountMinor)),
+          d.currency,
         ),
-      ),
+        tone: 'expense',
+        aside: k.tile(k.icon('clock', 19)),
+      }),
       k.list(
         items.map((t) =>
           k.row({
-            lead: k.tile(k.icon('clock', 16), 'warn'),
+            lead:
+              t.categoryName || t.categoryIcon || t.categoryColor
+                ? k.categoryGlyph(t.categoryName, t.categoryIcon, t.categoryColor)
+                : k.tile(k.icon('clock')),
             title: t.title,
-            sub: [t.status, k.date(t.occurredAt, 'day'), t.accountName].filter(Boolean).join(' · '),
+            sub: [t.categoryName, k.date(t.occurredAt, 'day'), t.accountName]
+              .filter(Boolean)
+              .join(' · '),
+            badge: k.pill(k.str(t.status, 'Pending').replace(/_/g, ' '), 'warn'),
             value: k.txAmount(t),
-            valueTone: 'muted',
+            valueTone: k.txSign(t.type).tone,
           }),
         ),
       ),
@@ -892,12 +956,29 @@ export const saved = defineWidget<Saved | null>({
     const verb =
       d.action === 'created' ? 'Added' : d.action === 'updated' ? 'Updated' : 'Moved to Trash';
     return k.page(
-      k.notice(
-        verb + ': ' + t.title + ' · ' + k.txAmount(t),
-        d.action === 'deleted' ? 'warn' : 'income',
-        d.action === 'deleted' ? 'trash' : 'check',
-      ),
-      k.list([k.txRow(t, { showAccount: true })]),
+      k.header('Ledger', t.title, k.pill(verb, d.action === 'deleted' ? 'warn' : 'income')),
+      k.hero({
+        label: k
+          .str(t.type, 'Transaction')
+          .replace(/_/g, ' ')
+          .replace(/^./, (letter) => letter.toUpperCase()),
+        value: k.txAmount(t),
+        tone: k.txSign(t.type).tone,
+        sub: [
+          t.merchant !== t.title ? t.merchant : '',
+          t.categoryName,
+          t.accountName,
+          k.date(t.occurredAt, 'day'),
+          t.status !== 'posted' ? t.status?.replace(/_/g, ' ') : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        aside:
+          t.categoryName || t.categoryIcon || t.categoryColor
+            ? k.categoryGlyph(t.categoryName, t.categoryIcon, t.categoryColor, 40)
+            : k.tile(k.icon(d.action === 'deleted' ? 'trash' : 'check', 19)),
+      }),
+      k.arr(t.items).length ? k.section('Line items', k.lineItems(t.items, t.currency)) : '',
       d.balanceAfterMinor !== undefined
         ? k.note(
             (t.accountName || 'Account') +
@@ -941,37 +1022,35 @@ export const tags = defineWidget<Tags>({
         k.empty('No tags yet', 'Add #tags to transactions to group them across categories.', 'tag'),
       );
     return k.page(
-      k.header('Tags', 'Spending by tag'),
-      k.card(
-        k.barList({
-          items: list.map((t) => ({
-            label: '#' + t.tag,
-            value: k.num(t.amountMinor),
-            sub: k.plural(t.count, 'transaction'),
-          })),
-          currency: d.currency,
-          title: 'Spending by tag',
-        }),
+      k.header('Tags', 'Spending by tag', k.pill(k.plural(list.length, 'tag'))),
+      k.list(
+        list
+          .slice()
+          .sort((a, b) => k.num(b.amountMinor) - k.num(a.amountMinor))
+          .map((t) =>
+            k.row({
+              lead: k.tile(k.icon('tag')),
+              title: '#' + t.tag,
+              sub: k.plural(t.count, 'transaction'),
+              value: k.money(t.amountMinor, d.currency),
+              valueTone: 'expense',
+            }),
+          ),
       ),
     );
   },
 });
 
-type Compare = {
-  currency: string;
-  a: {
-    label: string;
-    totalMinor: Minor;
-    count: number;
-    categories: Array<{ name: string; amountMinor: Minor }>;
-  };
-  b: {
-    label: string;
-    totalMinor: Minor;
-    count: number;
-    categories: Array<{ name: string; amountMinor: Minor }>;
-  };
+type PeriodCategory = { name: string; amountMinor: Minor; icon?: string; color?: string };
+
+type SpendPeriod = {
+  label: string;
+  totalMinor: Minor;
+  count: number;
+  categories: PeriodCategory[];
 };
+
+type Compare = { currency: string; a: SpendPeriod; b: SpendPeriod };
 
 export const comparePeriods = defineWidget<Compare>({
   domain: 'transactions',
@@ -1011,51 +1090,60 @@ export const comparePeriods = defineWidget<Compare>({
     b: { label: 'This month', totalMinor: 0, count: 0, categories: [] },
   },
   render: (d, k) => {
-    if (!k.num(d.a.totalMinor) && !k.num(d.b.totalMinor))
+    if (!d.a.count && !d.b.count && !k.num(d.a.totalMinor) && !k.num(d.b.totalMinor))
       return k.page(
         k.header('Compare', d.a.label + ' vs ' + d.b.label),
         k.empty('Nothing to compare', 'Neither period has spending yet.', 'swap'),
       );
-    const names = k.arr(d.b.categories).map((c) => c.name);
-    k.arr(d.a.categories).forEach((c) => names.indexOf(c.name) < 0 && names.push(c.name));
-    const val = (list: Array<{ name: string; amountMinor: Minor }>, name: string) =>
-      k.num((k.arr(list).filter((c) => c.name === name)[0] || { amountMinor: 0 }).amountMinor);
-    const change = k.num(d.a.totalMinor)
-      ? (k.num(d.b.totalMinor) - k.num(d.a.totalMinor)) / k.num(d.a.totalMinor)
-      : null;
+    const before = new Map(k.arr(d.a.categories).map((c) => [c.name, c]));
+    const after = new Map(k.arr(d.b.categories).map((c) => [c.name, c]));
+    const names = new Set([...after.keys(), ...before.keys()]);
+    const initial = k.num(d.a.totalMinor);
+    const difference = k.num(d.b.totalMinor) - initial;
+    const change = initial ? difference / Math.abs(initial) : null;
     return k.page(
-      k.header('Compare', d.a.label + ' vs ' + d.b.label, k.delta(change, 'down')),
-      k.stats([
-        {
-          label: d.a.label,
-          value: k.money(d.a.totalMinor, d.currency),
-          sub: k.plural(d.a.count, 'transaction'),
-        },
-        {
-          label: d.b.label,
-          value: k.money(d.b.totalMinor, d.currency),
-          sub: k.plural(d.b.count, 'transaction'),
-          delta: change,
-          goodWhen: 'down',
-        },
-      ]),
-      names.length
-        ? k.card(
-            k.columns({
-              labels: names,
-              series: [
-                {
-                  name: d.a.label,
-                  values: names.map((n) => val(d.a.categories, n)),
-                  tone: 'neutral',
-                },
-                { name: d.b.label, values: names.map((n) => val(d.b.categories, n)), tone: 0 },
-              ],
-              currency: d.currency,
-              title: 'Spending by category',
-            }),
-          )
-        : '',
+      k.header('Compare spending', d.a.label + ' vs ' + d.b.label, k.delta(change, 'down')),
+      k.hero({
+        label: 'Change in spending',
+        value: k.money(difference, d.currency, { sign: true }),
+        tone: difference > 0 ? 'expense' : difference < 0 ? 'income' : undefined,
+        aside: k.tile(k.icon('swap', 19)),
+      }),
+      k.list(
+        [d.a, d.b].map((period) =>
+          k.row({
+            lead: k.tile(k.icon('calendar')),
+            title: period.label,
+            sub: k.plural(period.count, 'transaction'),
+            value: k.money(period.totalMinor, d.currency),
+            valueTone: 'expense',
+          }),
+        ),
+      ),
+      k.section(
+        'By category',
+        k.list(
+          Array.from(names, (name) => {
+            const a = before.get(name);
+            const b = after.get(name);
+            const diff = k.num(b?.amountMinor) - k.num(a?.amountMinor);
+            return k.row({
+              lead: k.categoryGlyph(name, b?.icon ?? a?.icon, b?.color ?? a?.color),
+              title: name,
+              sub:
+                d.a.label +
+                ' ' +
+                k.money(a?.amountMinor ?? 0, d.currency) +
+                ' · ' +
+                d.b.label +
+                ' ' +
+                k.money(b?.amountMinor ?? 0, d.currency),
+              value: k.money(diff, d.currency, { sign: true }),
+              valueTone: diff > 0 ? 'expense' : diff < 0 ? 'income' : null,
+            });
+          }),
+        ),
+      ),
     );
   },
 });
@@ -1115,19 +1203,17 @@ export const attachments = defineWidget<Attachments>({
         ),
       );
     return k.page(
-      k.header('Attachments', 'Receipts & files', k.pill(String(items.length))),
+      k.header('Attachments', 'Receipts & files', k.pill(k.plural(items.length, 'file'))),
       k.list(
         items.map((a) =>
           k.row({
             lead: k.tile(
-              k.icon(a.kind === 'photo' ? 'eye' : 'receipt', 16),
-              a.kind === 'warranty' ? 2 : 'accent',
+              k.icon(a.kind === 'photo' ? 'eye' : a.kind === 'warranty' ? 'shield' : 'receipt'),
             ),
             title: a.title,
-            sub: [a.transactionTitle, k.date(a.occurredAt, 'day'), a.sizeKb ? a.sizeKb + ' KB' : '']
-              .filter(Boolean)
-              .join(' · '),
-            badge: k.pill(a.kind),
+            sub: [a.transactionTitle, k.date(a.occurredAt, 'day')].filter(Boolean).join(' · '),
+            badge: k.pill(a.kind.replace(/^./, (letter) => letter.toUpperCase())),
+            value: a.sizeKb === undefined ? '' : k.number(a.sizeKb) + ' KB',
           }),
         ),
       ),

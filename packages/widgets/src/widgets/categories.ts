@@ -73,51 +73,69 @@ export const limitsList = defineWidget<{ items?: Category[] }>({
           k.num(a.monthSpentMinor) / k.num(a.monthlyLimitMinor),
       );
     const without = items.filter(
-      (c) => !(k.num(c.monthlyLimitMinor) > 0) && k.num(c.monthSpentMinor) > 0,
+      (c) => !(k.num(c.monthlyLimitMinor) > 0) && k.num(c.monthSpentMinor) !== 0,
     );
     const over = withLimit.filter(
       (c) => k.num(c.monthSpentMinor) > k.num(c.monthlyLimitMinor),
     ).length;
-    const totalLimit = k.sum(withLimit.map((c) => c.monthlyLimitMinor));
-    const totalSpent = k.sum(withLimit.map((c) => c.monthSpentMinor));
-    const c0 = cur(items[0]!);
+    const totals = new Map<string, { spent: number; limit: number }>();
+    for (const c of withLimit) {
+      const currency = cur(c);
+      const total = totals.get(currency) ?? { spent: 0, limit: 0 };
+      total.spent += k.num(c.monthSpentMinor);
+      total.limit += k.num(c.monthlyLimitMinor);
+      totals.set(currency, total);
+    }
     return k.page(
       k.header(
         'Categories',
         'Limits this month',
-        over ? k.pill(over + ' over', 'expense') : k.pill('All within limits', 'income'),
+        over
+          ? k.pill(over + ' over limit', 'expense')
+          : withLimit.length
+            ? k.pill('All within limits', 'income')
+            : '',
+      ),
+      k.section(
+        'Limits at a glance',
+        k.stats(
+          Array.from(totals, ([currency, { spent, limit }]) => ({
+            label: 'Net spent · ' + currency,
+            value: k.money(spent, currency),
+            sub:
+              'of ' +
+              k.money(limit, currency) +
+              ' · ' +
+              k.money(Math.abs(limit - spent), currency) +
+              (spent > limit ? ' over' : ' left'),
+            tone: spent > limit ? 'expense' : 'accent',
+          })),
+        ),
       ),
       withLimit.length
-        ? k.stats([
-            {
-              label: 'Spent of limits',
-              value: k.money(totalSpent, c0),
-              sub: 'of ' + k.money(totalLimit, c0),
-            },
-            {
-              label: 'Left',
-              value: k.money(Math.max(0, totalLimit - totalSpent), c0),
-              tone: totalSpent > totalLimit ? 'expense' : 'income',
-            },
-          ])
-        : '',
-      withLimit.length
-        ? k.card(
-            withLimit
-              .map((c) => {
-                const s = k.num(c.monthSpentMinor);
-                const l = k.num(c.monthlyLimitMinor);
-                return k.meter({
-                  lead: k.glyph(c.name, c.icon),
-                  label: c.name,
-                  value: s,
-                  max: l,
-                  valueText: k.money(s, cur(c)),
-                  maxText: k.money(l, cur(c)),
-                  sub: s > l ? k.money(s - l, cur(c)) + ' over' : k.money(l - s, cur(c)) + ' left',
-                });
-              })
-              .join(''),
+        ? k.section(
+            'Progress by category',
+            k.card(
+              withLimit
+                .map((c) => {
+                  const s = k.num(c.monthSpentMinor);
+                  const l = k.num(c.monthlyLimitMinor);
+                  const currency = cur(c);
+                  return k.meter({
+                    lead: k.categoryGlyph(c.name, c.icon, c.color),
+                    label: c.name,
+                    value: s,
+                    max: l,
+                    valueText: k.money(s, currency),
+                    maxText: k.money(l, currency),
+                    sub:
+                      s > l
+                        ? k.money(s - l, currency) + ' over'
+                        : k.money(l - s, currency) + ' left',
+                  });
+                })
+                .join(''),
+            ),
           )
         : k.notice('No category has a monthly limit yet. Set one to start tracking.'),
       without.length
@@ -126,9 +144,10 @@ export const limitsList = defineWidget<{ items?: Category[] }>({
             k.list(
               without.map((c) =>
                 k.row({
-                  lead: k.glyph(c.name, c.icon, 'neutral'),
+                  lead: k.categoryGlyph(c.name, c.icon, c.color),
                   title: c.name,
                   value: k.money(c.monthSpentMinor, cur(c)),
+                  valueTone: k.num(c.monthSpentMinor) < 0 ? 'income' : null,
                 }),
               ),
             ),
@@ -140,7 +159,7 @@ export const limitsList = defineWidget<{ items?: Category[] }>({
 
 type LimitDetail = {
   currency: string;
-  category: { name: string; icon?: string };
+  category: { name: string; icon?: string; color?: string };
   limitMinor: Minor;
   spentMinor: Minor;
   dayOfMonth: number;
@@ -199,57 +218,62 @@ export const limitDetail = defineWidget<LimitDetail>({
     const labels = Array.from({ length: d.daysInMonth }, (_, i) => String(i + 1));
     const ideal = labels.map((_, i) => Math.round((limit * (i + 1)) / d.daysInMonth));
     return k.page(
-      k.header('Limit', (d.category.icon ? d.category.icon + ' ' : '') + d.category.name),
-      k.card(
-        '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">' +
-          k.ring({
-            value: spentNow / limit,
-            size: 108,
-            tone: spentNow > limit ? 'expense' : spentNow / limit > 0.85 ? 'warn' : 'accent',
-            sub: 'used',
-          }) +
-          '<div class="grow">' +
-          k.kv([
-            ['Spent', k.esc(k.money(spentNow, d.currency))],
-            ['Limit', k.esc(k.money(limit, d.currency))],
-            [
-              'Left per day',
-              k.text(k.money(perDay, d.currency), perDay > 0 ? 'income' : 'expense'),
-            ],
-          ]) +
-          '</div></div>',
+      k.header(
+        'Category limit',
+        d.category.name,
+        k.categoryGlyph(d.category.name, d.category.icon, d.category.color),
       ),
+      k.hero({
+        label: 'Net spent this month',
+        value: k.money(spentNow, d.currency),
+        sub: 'Monthly limit: ' + k.money(limit, d.currency),
+        tone: spentNow > limit ? 'expense' : null,
+        aside: k.ring({
+          value: spentNow / limit,
+          size: 88,
+          tone: spentNow > limit ? 'expense' : spentNow / limit > 0.85 ? 'warn' : 'accent',
+          sub: 'of limit',
+        }),
+        chart: k.kv([
+          ['Left per day', k.text(k.money(perDay, d.currency), perDay > 0 ? null : 'expense')],
+        ]),
+      }),
       cum.length > 1
-        ? k.card(
-            k.lineChart({
-              labels,
-              series: [
-                {
-                  name: 'Spent so far',
-                  values: labels.map((_, i) => (i < cum.length ? cum[i]! : null)),
-                  tone: 0,
-                },
-                { name: 'Even pace', values: ideal, tone: 'neutral', dashed: true },
-              ],
-              currency: d.currency,
-              area: false,
-              ref: { value: limit, label: 'Limit' },
-              title: 'Cumulative spend vs limit',
-            }),
+        ? k.section(
+            'Spending pace by day of month',
+            k.card(
+              k.lineChart({
+                labels,
+                series: [
+                  {
+                    name: 'Spent so far',
+                    values: labels.map((_, i) => (i < cum.length ? cum[i]! : null)),
+                    tone: 'accent',
+                  },
+                  { name: 'Even pace', values: ideal, tone: 'neutral', dashed: true },
+                ],
+                currency: d.currency,
+                area: false,
+                ref: { value: limit, label: 'Limit' },
+                title: 'Cumulative spend vs limit',
+              }),
+            ),
           )
         : '',
       k.arr(d.transactions).length
         ? k.section(
-            'Latest',
+            'Recent transactions',
             k.list(
-              d.transactions!.map((t) =>
-                k.row({
+              k.arr(d.transactions).map((t) => {
+                const amount = -k.num(t.amountMinor);
+                return k.row({
+                  lead: k.categoryGlyph(d.category.name, d.category.icon, d.category.color, 30),
                   title: t.title,
                   sub: k.date(t.occurredAt, 'day'),
-                  value: '−' + k.money(t.amountMinor, d.currency),
-                  valueTone: 'expense',
-                }),
-              ),
+                  value: k.money(amount, d.currency, { sign: true }),
+                  valueTone: k.toneOf(amount),
+                });
+              }),
             ),
           )
         : '',
@@ -262,6 +286,7 @@ type Over = {
   items: Array<{
     name: string;
     icon?: string;
+    color?: string;
     limitMinor: Minor;
     spentMinor: Minor;
     projectedMinor?: Minor;
@@ -298,22 +323,26 @@ export const overLimit = defineWidget<Over>({
         k.empty('Everything within limits', 'No category is over or on track to go over.', 'check'),
       );
     return k.page(
-      k.header('Limits', 'Alerts', k.pill(String(items.length), 'expense')),
-      k.list(
-        items.map((c) => {
-          const over = k.num(c.spentMinor) - k.num(c.limitMinor);
-          return k.row({
-            lead: k.glyph(c.name, c.icon, over > 0 ? 'expense' : 'warn'),
-            title: c.name,
-            sub:
-              over > 0
-                ? 'Over by ' + k.money(over, d.currency)
-                : 'Projected ' + k.money(c.projectedMinor, d.currency) + ' by month end',
-            value: k.money(c.spentMinor, d.currency),
-            valueSub: 'of ' + k.money(c.limitMinor, d.currency),
-            valueTone: over > 0 ? 'expense' : 'warn',
-          });
-        }),
+      k.header('Limits', 'Over-limit alerts'),
+      k.section(
+        'Category alerts',
+        k.list(
+          items.map((c) => {
+            const over = k.num(c.spentMinor) - k.num(c.limitMinor);
+            return k.row({
+              lead: k.categoryGlyph(c.name, c.icon, c.color),
+              title: c.name,
+              sub:
+                over > 0
+                  ? 'Over by ' + k.money(over, d.currency)
+                  : 'Projected ' + k.money(c.projectedMinor, d.currency) + ' by month end',
+              value: k.money(c.spentMinor, d.currency),
+              valueSub: 'of ' + k.money(c.limitMinor, d.currency),
+              valueTone: over > 0 ? 'expense' : 'warn',
+            });
+          }),
+        ),
+        k.plural(items.length, 'alert'),
       ),
     );
   },
@@ -343,22 +372,15 @@ export const categoryGrid = defineWidget<Grid>({
           const s = k.num(c.monthSpentMinor);
           const cur = c.monthCurrency || c.limitCurrency || 'INR';
           return k.card(
-            '<div style="display:flex;gap:8px;align-items:center">' +
-              k.glyph(c.name, c.icon) +
-              '<div class="grow"><div class="title" style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-              k.esc(c.name) +
-              '</div><div class="sub">' +
-              k.esc(k.money(s, cur)) +
-              (l ? ' of ' + k.esc(k.money(l, cur, { compact: true })) : '') +
-              '</div></div></div>' +
-              (l
-                ? '<div style="margin-top:8px">' +
-                  k.progress(s / l, s > l ? 'expense' : s / l > 0.85 ? 'warn' : 'accent') +
-                  '</div>'
-                : ''),
+            k.row({ lead: k.categoryGlyph(c.name, c.icon, c.color), title: c.name }) +
+              k.kv([
+                ['Net spent', k.text(k.money(s, cur), s < 0 ? 'income' : null)],
+                ['Monthly limit', l ? k.esc(k.money(l, cur)) : k.muted('Not set')],
+              ]) +
+              (l ? k.progress(s / l, s > l ? 'expense' : s / l > 0.85 ? 'warn' : 'accent') : ''),
           );
         }),
-        160,
+        180,
       ),
     );
   },
@@ -367,6 +389,8 @@ export const categoryGrid = defineWidget<Grid>({
 type History = {
   currency: string;
   category: string;
+  icon?: string;
+  color?: string;
   months: Array<{ label: string; spentMinor: Minor; limitMinor: Minor }>;
 };
 
@@ -397,20 +421,22 @@ export const limitHistory = defineWidget<History>({
       );
     const over = months.filter((m) => k.num(m.spentMinor) > k.num(m.limitMinor)).length;
     return k.page(
-      k.header(
-        'Limit history',
-        d.category,
+      k.header('Limit history', d.category, k.categoryGlyph(d.category, d.icon, d.color)),
+      k.section(
+        'Net spending vs limit',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [
+              { name: 'Net spent', values: months.map((m) => k.num(m.spentMinor)), tone: 'accent' },
+            ],
+            net: months.map((m) => k.num(m.limitMinor)),
+            netName: 'Limit',
+            currency: d.currency,
+            title: 'Spent vs limit by month',
+          }),
+        ),
         k.pill(over + ' of ' + months.length + ' months over', over ? 'warn' : 'income'),
-      ),
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [{ name: 'Spent', values: months.map((m) => k.num(m.spentMinor)), tone: 0 }],
-          net: months.map((m) => k.num(m.limitMinor)),
-          netName: 'Limit',
-          currency: d.currency,
-          title: 'Spent vs limit by month',
-        }),
       ),
     );
   },
@@ -470,39 +496,38 @@ export const limitsSummary = defineWidget<Summary>({
     const time = d.dayOfMonth / d.daysInMonth;
     return k.page(
       k.header('Limits', 'This month'),
-      k.card(
-        '<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">' +
-          k.ring({
-            value: used,
-            size: 116,
-            tone: used > 1 ? 'expense' : used > time ? 'warn' : 'income',
-            sub: 'of limits',
-          }) +
-          '<div class="grow" style="display:grid;gap:10px">' +
-          k.meter({
-            label: 'Month elapsed',
-            value: time,
-            max: 1,
-            valueText: 'Day ' + d.dayOfMonth,
-            maxText: String(d.daysInMonth),
-            tone: 'neutral',
-          }) +
-          k.kv([
-            ['Spent', k.esc(k.money(d.totalSpentMinor, d.currency))],
-            ['Limits', k.esc(k.money(limit, d.currency))],
-          ]) +
-          '</div></div>',
-      ),
-      k.card(
-        k.segments({
-          items: [
-            { label: 'On track', value: d.onTrack, tone: 'income' },
-            { label: 'Near limit', value: d.near, tone: 'warn' },
-            { label: 'Over', value: d.over, tone: 'expense' },
-          ],
-          format: 'number',
-          title: 'Categories by status',
+      k.hero({
+        label: 'Net spent across limited categories',
+        value: k.money(d.totalSpentMinor, d.currency),
+        sub: 'Combined limits: ' + k.money(limit, d.currency),
+        aside: k.ring({
+          value: used,
+          size: 88,
+          tone: used > 1 ? 'expense' : used > time ? 'warn' : 'accent',
+          sub: 'of limits',
         }),
+        chart: k.meter({
+          label: 'Month elapsed',
+          value: time,
+          max: 1,
+          valueText: 'Day ' + d.dayOfMonth,
+          maxText: String(d.daysInMonth),
+          tone: 'neutral',
+        }),
+      }),
+      k.section(
+        'Categories by status',
+        k.card(
+          k.segments({
+            items: [
+              { label: 'On track', value: d.onTrack, tone: 'income' },
+              { label: 'Near limit', value: d.near, tone: 'warn' },
+              { label: 'Over', value: d.over, tone: 'expense' },
+            ],
+            format: 'number',
+            title: 'Categories by status',
+          }),
+        ),
       ),
     );
   },
@@ -510,7 +535,13 @@ export const limitsSummary = defineWidget<Summary>({
 
 type Unlimited = {
   currency: string;
-  items: Array<{ name: string; icon?: string; spentMinor: Minor; averageMinor: Minor }>;
+  items: Array<{
+    name: string;
+    icon?: string;
+    color?: string;
+    spentMinor: Minor;
+    averageMinor: Minor;
+  }>;
 };
 
 export const unlimited = defineWidget<Unlimited>({
@@ -539,18 +570,22 @@ export const unlimited = defineWidget<Unlimited>({
       );
     return k.page(
       k.header('Limits', 'Categories without limits'),
-      k.card(
-        k.barList({
-          items: items.map((c) => ({
-            label: c.name,
-            value: k.num(c.spentMinor),
-            lead: k.glyph(c.name, c.icon, 'neutral'),
-            sub: '3-month avg ' + k.money(c.averageMinor, d.currency),
-            tone: 'neutral',
-          })),
-          currency: d.currency,
-          title: 'Spending without limits',
-        }),
+      k.section(
+        'Net spent this month',
+        k.card(
+          k.barList({
+            items: items.map((c) => ({
+              label: c.name,
+              value: k.num(c.spentMinor),
+              lead: k.categoryGlyph(c.name, c.icon, c.color),
+              sub: '3-month average: ' + k.money(c.averageMinor, d.currency),
+              tone: k.num(c.spentMinor) < 0 ? 'income' : 'accent',
+            })),
+            currency: d.currency,
+            limit: items.length,
+            title: 'Spending without limits',
+          }),
+        ),
       ),
       k.actions(
         k.ask('Suggest limits', 'Suggest monthly limits for my categories that do not have one.'),
@@ -564,6 +599,7 @@ type Rollover = {
   items: Array<{
     name: string;
     icon?: string;
+    color?: string;
     limitMinor: Minor;
     carriedMinor: Minor;
     spentMinor: Minor;
@@ -618,31 +654,31 @@ export const rollover = defineWidget<Rollover>({
       );
     return k.page(
       k.header('Limits', 'Rollover'),
-      k.table(
-        [
-          { label: 'Category' },
-          { label: 'Limit', align: 'right' },
-          { label: 'Carried', align: 'right' },
-          { label: 'Available', align: 'right' },
-          { label: 'Spent', align: 'right' },
-        ],
-        items.map((c) => {
-          const avail = k.num(c.limitMinor) + k.num(c.carriedMinor);
-          return [
-            k.esc((c.icon ? c.icon + ' ' : '') + c.name),
-            k.esc(k.money(c.limitMinor, d.currency)),
-            k.text(
-              k.money(c.carriedMinor, d.currency, { sign: true }),
-              k.toneOf(k.num(c.carriedMinor)),
-            ),
-            k.esc(k.money(avail, d.currency)),
-            k.text(
-              k.money(c.spentMinor, d.currency),
-              k.num(c.spentMinor) > avail ? 'expense' : null,
-            ),
-          ];
-        }),
-        'Rollover by category',
+      k.section(
+        'Available limits after rollover',
+        k.grid(
+          items.map((c) => {
+            const carried = k.num(c.carriedMinor);
+            const avail = k.num(c.limitMinor) + carried;
+            const spent = k.num(c.spentMinor);
+            return k.card(
+              k.row({ lead: k.categoryGlyph(c.name, c.icon, c.color), title: c.name }) +
+                k.kv([
+                  ['Monthly limit', k.esc(k.money(c.limitMinor, d.currency))],
+                  [
+                    'Carried',
+                    k.text(k.money(carried, d.currency, { sign: true }), k.toneOf(carried)),
+                  ],
+                  ['Available', k.text(k.money(avail, d.currency), 'accent')],
+                  [
+                    'Net spent',
+                    k.text(k.money(spent, d.currency), spent > avail ? 'expense' : null),
+                  ],
+                ]),
+            );
+          }),
+          220,
+        ),
       ),
     );
   },
@@ -653,6 +689,7 @@ type Suggest = {
   items: Array<{
     name: string;
     icon?: string;
+    color?: string;
     currentMinor?: Minor;
     suggestedMinor: Minor;
     averageMinor: Minor;
@@ -706,17 +743,22 @@ export const suggestions = defineWidget<Suggest>({
       );
     return k.page(
       k.header('Limits', 'Suggested limits'),
-      k.list(
-        items.map((c) =>
-          k.row({
-            lead: k.glyph(c.name, c.icon),
-            title: c.name,
-            sub: c.reason + ' · avg ' + k.money(c.averageMinor, d.currency),
-            value: k.money(c.suggestedMinor, d.currency),
-            valueSub:
-              c.currentMinor !== undefined ? 'now ' + k.money(c.currentMinor, d.currency) : 'new',
-            valueTone: 'accent',
-          }),
+      k.section(
+        'Proposed monthly amounts',
+        k.list(
+          items.map((c) =>
+            k.row({
+              lead: k.categoryGlyph(c.name, c.icon, c.color),
+              title: c.name,
+              sub: c.reason + ' · avg ' + k.money(c.averageMinor, d.currency),
+              value: k.money(c.suggestedMinor, d.currency),
+              valueSub:
+                c.currentMinor !== undefined
+                  ? 'Current: ' + k.money(c.currentMinor, d.currency)
+                  : 'No current limit',
+              valueTone: 'accent',
+            }),
+          ),
         ),
       ),
       k.actions(k.ask('Apply these limits', 'Apply the suggested category limits.')),
@@ -726,7 +768,13 @@ export const suggestions = defineWidget<Suggest>({
 
 type IncomeCats = {
   currency: string;
-  items: Array<{ name: string; icon?: string; receivedMinor: Minor; expectedMinor?: Minor }>;
+  items: Array<{
+    name: string;
+    icon?: string;
+    color?: string;
+    receivedMinor: Minor;
+    expectedMinor?: Minor;
+  }>;
 };
 
 export const incomeCategories = defineWidget<IncomeCats>({
@@ -755,32 +803,42 @@ export const incomeCategories = defineWidget<IncomeCats>({
       );
     return k.page(
       k.header('Categories', 'Income this month'),
-      k.card(
-        items
-          .map((c) =>
-            c.expectedMinor !== undefined
-              ? k.meter({
-                  lead: k.glyph(c.name, c.icon, 'income'),
-                  label: c.name,
-                  value: k.num(c.receivedMinor),
-                  max: k.num(c.expectedMinor),
-                  valueText: k.money(c.receivedMinor, d.currency),
-                  maxText: k.money(c.expectedMinor, d.currency),
-                  tone: 'income',
-                  sub:
-                    k.num(c.receivedMinor) >= k.num(c.expectedMinor)
-                      ? 'Received'
-                      : 'Waiting for ' +
-                        k.money(k.num(c.expectedMinor) - k.num(c.receivedMinor), d.currency),
-                })
-              : k.row({
-                  lead: k.glyph(c.name, c.icon, 'income'),
-                  title: c.name,
-                  value: '+' + k.money(c.receivedMinor, d.currency),
-                  valueTone: 'income',
-                }),
-          )
-          .join(''),
+      k.section(
+        'Received by category',
+        k.list(
+          items.map((c) => {
+            const received = k.num(c.receivedMinor);
+            const expected = k.num(c.expectedMinor);
+            const waiting = expected - received;
+            return k.row({
+              lead: k.categoryGlyph(c.name, c.icon, c.color),
+              title: c.name,
+              value: k.money(received, d.currency, { sign: true }),
+              valueSub:
+                c.expectedMinor === undefined
+                  ? undefined
+                  : 'Expected ' + k.money(expected, d.currency),
+              valueTone: 'income',
+              html:
+                c.expectedMinor === undefined
+                  ? ''
+                  : k.meter({
+                      label:
+                        waiting > 0 ? 'Waiting for ' + k.money(waiting, d.currency) : 'Received',
+                      value: received,
+                      max: expected,
+                      tone: waiting > 0 ? 'accent' : 'income',
+                      tip:
+                        c.name +
+                        ': ' +
+                        k.money(received, d.currency) +
+                        ' received of ' +
+                        k.money(expected, d.currency) +
+                        ' expected',
+                    }),
+            });
+          }),
+        ),
       ),
     );
   },

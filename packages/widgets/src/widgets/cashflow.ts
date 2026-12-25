@@ -27,47 +27,56 @@ export const monthly = defineWidget<Monthly>({
         k.header('Cash flow', 'Monthly'),
         k.empty('No cash flow yet', 'Money in and out will be charted here by month.', 'trend'),
       );
-    const net = months.map((m) => k.num(m.inMinor) - k.num(m.outMinor));
+    const income = months.map((m) => k.num(m.inMinor));
+    const spending = months.map((m) => k.num(m.outMinor));
+    const net = income.map((value, i) => value - spending[i]!);
+    const signed = spending.some((n) => n < 0) || income.some((n) => n < 0);
     const negative = net.filter((n) => n < 0).length;
+    const average = k.avg(net);
+    const best = Math.max(...net);
+    const worst = Math.min(...net);
     return k.page(
       k.header(
         'Cash flow',
         months.length + ' months',
         negative
           ? k.pill(k.plural(negative, 'month') + ' negative', 'warn')
-          : k.pill('Always positive', 'income'),
+          : k.pill('No negative months', 'income'),
+      ),
+      k.hero({
+        label: 'Average monthly net',
+        value: k.money(average, d.currency, { sign: true }),
+        tone: k.toneOf(average),
+      }),
+      k.section(
+        'Money in and out by month',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [
+              { name: 'Money in', values: income, tone: 'income' },
+              { name: 'Net spending', values: spending, tone: 'expense' },
+            ],
+            mode: signed ? 'grouped' : 'diverging',
+            net,
+            currency: d.currency,
+            height: 220,
+            title: 'Cash flow by month',
+          }),
+        ),
       ),
       k.stats([
         {
-          label: 'Average net',
-          value: k.money(k.avg(net), d.currency, { sign: true }),
-          tone: k.toneOf(k.avg(net)),
+          label: 'Best month · ' + months[net.indexOf(best)]!.label,
+          value: k.money(best, d.currency, { sign: true }),
+          tone: k.toneOf(best),
         },
         {
-          label: 'Best month',
-          value: k.money(Math.max(...net), d.currency, { sign: true }),
-          tone: 'income',
-        },
-        {
-          label: 'Worst month',
-          value: k.money(Math.min(...net), d.currency, { sign: true }),
-          tone: k.toneOf(Math.min(...net)),
+          label: 'Lowest month · ' + months[net.indexOf(worst)]!.label,
+          value: k.money(worst, d.currency, { sign: true }),
+          tone: k.toneOf(worst),
         },
       ]),
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [
-            { name: 'In', values: months.map((m) => k.num(m.inMinor)) },
-            { name: 'Out', values: months.map((m) => k.num(m.outMinor)) },
-          ],
-          mode: 'diverging',
-          net,
-          currency: d.currency,
-          height: 220,
-          title: 'Cash flow by month',
-        }),
-      ),
     );
   },
 });
@@ -111,28 +120,44 @@ export const periodSummary = defineWidget<Period>({
         k.empty('No activity in this window', 'Try a longer date range.', 'calendar'),
       );
     return k.page(
-      k.header('Summary', range, d.partial ? k.pill('Partial', 'warn') : ''),
+      k.header('Period summary', range, d.partial ? k.pill('Partial', 'warn') : ''),
       k.hero({
-        label: 'Net',
+        label: 'Net cash flow',
         value: k.money(income - spent, d.currency, { sign: true }),
         tone: k.toneOf(income - spent),
         sub: income ? 'Kept ' + k.percent((income - spent) / income) + ' of income' : undefined,
       }),
-      k.stats([
-        { label: 'Income', value: k.money(income, d.currency), tone: 'income' },
-        { label: 'Spent', value: k.money(spent, d.currency), tone: 'expense' },
-        d.pageCount !== undefined ? { label: 'Transactions', value: String(d.pageCount) } : null,
-      ]),
+      k.section(
+        'Activity in this period',
+        k.list([
+          k.row({
+            title: 'Income',
+            value: k.money(income, d.currency),
+            valueTone: 'income',
+          }),
+          k.row({
+            title: 'Net spending',
+            value: k.money(spent, d.currency),
+            valueTone: spent < 0 ? 'income' : 'expense',
+          }),
+          ...(d.pageCount === undefined
+            ? []
+            : [k.row({ title: 'Transactions counted', value: k.number(d.pageCount) })]),
+        ]),
+      ),
       income > 0 && spent >= 0 && spent <= income
-        ? k.card(
-            k.segments({
-              items: [
-                { label: 'Spent', value: spent, tone: 'expense' },
-                { label: 'Kept', value: Math.max(0, income - spent), tone: 'income' },
-              ],
-              currency: d.currency,
-              title: 'Income split',
-            }),
+        ? k.section(
+            'Where income went',
+            k.card(
+              k.segments({
+                items: [
+                  { label: 'Spent', value: spent, tone: 'expense' },
+                  { label: 'Kept', value: income - spent, tone: 'income' },
+                ],
+                currency: d.currency,
+                title: 'Income split',
+              }),
+            ),
           )
         : '',
       d.partial
@@ -148,7 +173,7 @@ type Waterfall = {
   currency: string;
   period: string;
   openingMinor: Minor;
-  steps: Array<{ label: string; amountMinor: Minor }>;
+  steps: Array<{ label: string; amountMinor: Minor; icon?: string; color?: string }>;
 };
 
 export const waterfall = defineWidget<Waterfall>({
@@ -180,76 +205,98 @@ export const waterfall = defineWidget<Waterfall>({
         k.header('Cash flow', 'Balance bridge'),
         k.empty('No movement yet', undefined, 'trend'),
       );
-    let running = k.num(d.openingMinor);
-    const bars: Array<{ label: string; from: number; to: number; tone: string }> = [
-      { label: 'Start', from: 0, to: running, tone: 'neutral' },
-    ];
+    const opening = k.num(d.openingMinor);
+    let running = opening;
+    const bars: Array<{
+      label: string;
+      from: number;
+      to: number;
+      tone: 'neutral' | 'income' | 'expense' | 'accent';
+    }> = [{ label: 'Start', from: 0, to: running, tone: 'neutral' }];
     steps.forEach((s) => {
-      const next = running + k.num(s.amountMinor);
+      const amount = k.num(s.amountMinor);
+      const next = running + amount;
       bars.push({
         label: s.label,
         from: running,
         to: next,
-        tone: k.num(s.amountMinor) >= 0 ? 'income' : 'expense',
+        tone: amount >= 0 ? 'income' : 'expense',
       });
       running = next;
     });
     bars.push({ label: 'Now', from: 0, to: running, tone: 'accent' });
-    const top = k.max(
-      bars.map((b) => Math.max(b.from, b.to)),
-      1,
-    );
+    const low = Math.min(0, ...bars.map((b) => Math.min(b.from, b.to)));
+    const high = Math.max(1, ...bars.map((b) => Math.max(b.from, b.to)));
+    const ticks = k.niceTicks(low, high, 4);
+    const amounts = ticks.map((t) => k.money(t, d.currency));
+    const axisWidth = 12 + Math.max(...amounts.map((a) => a.length)) * 8;
     const W = 600;
-    const H = 200;
-    const left = 64;
-    const step = (W - left - 8) / bars.length;
-    const bw = Math.min(24, step * 0.6);
-    const ticks = k.niceTicks(0, top, 4);
-    const y = (v: number) => H - 24 - (v / ticks[ticks.length - 1]!) * (H - 36);
+    const step = W / bars.length;
+    const H = 180;
+    const bw = Math.min(24, step * 0.65);
+    const y = (v: number) =>
+      H - 24 - ((v - ticks[0]!) / (ticks[ticks.length - 1]! - ticks[0]!)) * (H - 36);
     let svg = ticks
       .map(
         (t) =>
-          '<line class="grid" x1="' +
-          left +
-          '" x2="' +
-          (W - 8) +
+          '<line class="grid' +
+          (t === 0 ? ' zero' : '') +
+          '" x1="0" x2="' +
+          W +
           '" y1="' +
           k.round(y(t)) +
           '" y2="' +
           k.round(y(t)) +
-          '"/><text class="ax" x="' +
-          (left - 6) +
-          '" y="' +
-          k.round(y(t) + 3.5) +
-          '" text-anchor="end">' +
-          k.esc(k.money(t, d.currency, { compact: true })) +
-          '</text>',
+          '"/>',
       )
       .join('');
+    let axes = ticks
+      .map(
+        (t, i) =>
+          '<span class="plot-y" style="--at:' +
+          k.round(y(t)) +
+          'px">' +
+          k.esc(amounts[i]) +
+          '</span>',
+      )
+      .join('');
+    const last = bars.length - 1;
+    const slots = Math.min(7, last);
+    for (let slot = 0; slot <= slots; slot++) {
+      const i = Math.round((slot * last) / slots);
+      const edge = slot === 0 ? ' first' : slot === slots ? ' last' : '';
+      const compact = edge || slot === Math.round(slots / 2) ? ' compact' : '';
+      axes +=
+        '<span class="plot-x' +
+        edge +
+        compact +
+        '" style="--at:' +
+        k.round(((i + 0.5) * 100) / bars.length) +
+        '%">' +
+        k.esc(bars[i]!.label) +
+        '</span>';
+    }
     bars.forEach((b, i) => {
-      const x = left + step * i + (step - bw) / 2;
-      const up = b.to >= b.from;
-      const fill =
-        b.tone === 'neutral'
-          ? 'var(--other)'
-          : b.tone === 'income'
-            ? 'var(--income)'
-            : b.tone === 'expense'
-              ? 'var(--expense)'
-              : 'var(--accent)';
+      const x = step * i + (step - bw) / 2;
+      const balance = k.money(b.to, d.currency);
+      const label =
+        i === 0 || i === bars.length - 1
+          ? balance
+          : k.money(b.to - b.from, d.currency, { sign: true }) + ' · balance ' + balance;
+      const detail = k.esc(b.label + ': ' + label);
+      const mark = k.barPath(x, bw, y(b.from), y(b.to));
+      if (mark) svg += '<path d="' + mark + '" style="fill:' + k.color(b.tone) + '"/>';
       svg +=
-        '<path d="' +
-        k.barPath(x, bw, y(up ? b.from : b.to), y(up ? b.to : b.from)) +
-        '" style="fill:' +
-        fill +
+        '<rect class="hit" x="' +
+        k.round(i * step) +
+        '" y="0" width="' +
+        k.round(step) +
+        '" height="' +
+        (H - 23) +
+        '" tabindex="0" role="img" aria-label="' +
+        detail +
         '" data-tip="' +
-        k.esc(
-          b.label +
-            ': ' +
-            (i === 0 || i === bars.length - 1
-              ? k.money(b.to, d.currency)
-              : k.money(b.to - b.from, d.currency, { sign: true })),
-        ) +
+        detail +
         '"/>';
       if (i < bars.length - 1)
         svg +=
@@ -262,45 +309,49 @@ export const waterfall = defineWidget<Waterfall>({
           '" y2="' +
           k.round(y(b.to)) +
           '" style="stroke:var(--muted);stroke-width:1;stroke-dasharray:2 2"/>';
-      svg +=
-        '<text class="ax" x="' +
-        k.round(x + bw / 2) +
-        '" y="' +
-        (H - 6) +
-        '" text-anchor="middle">' +
-        k.esc(b.label) +
-        '</text>';
     });
     return k.page(
       k.header('Cash flow', 'Balance bridge · ' + d.period),
-      k.stats([
-        { label: 'Start', value: k.money(d.openingMinor, d.currency) },
-        {
-          label: 'Now',
-          value: k.money(running, d.currency),
-          delta: k.num(d.openingMinor)
-            ? (running - k.num(d.openingMinor)) / k.num(d.openingMinor)
-            : null,
-        },
-      ]),
-      k.card(
-        '<figure class="fig"><svg class="chart" viewBox="0 0 ' +
-          W +
-          ' ' +
-          H +
-          '" width="100%" role="img" aria-label="Balance bridge">' +
-          svg +
-          '</svg>' +
-          k.srTable(
-            'Balance bridge',
-            ['Step', 'Change', 'Balance after'],
-            bars.map((b) => [
-              b.label,
-              k.money(b.to - b.from, d.currency),
-              k.money(b.to, d.currency),
-            ]),
-          ) +
-          '</figure>',
+      k.hero({
+        label: 'Closing balance',
+        value: k.money(running, d.currency),
+        sub: 'Opening balance: ' + k.money(d.openingMinor, d.currency),
+        aside: k.delta(opening ? (running - opening) / Math.abs(opening) : null),
+      }),
+      k.section(
+        'How the balance changed',
+        k.card(
+          '<figure class="fig"><div class="plot-layout" style="--axis-width:' +
+            axisWidth +
+            'px;--chart-height:' +
+            H +
+            'px"><div class="plot">' +
+            '<svg class="chart plot-svg" viewBox="0 0 ' +
+            W +
+            ' ' +
+            H +
+            '" preserveAspectRatio="none" role="group" aria-label="Balance bridge">' +
+            svg +
+            '</svg><div class="plot-axes" aria-hidden="true">' +
+            axes +
+            '</div></div></div></figure>',
+        ),
+      ),
+      k.section(
+        'Changes and running balances',
+        k.list(
+          steps.map((s, i) => {
+            const b = bars[i + 1]!;
+            const amount = b.to - b.from;
+            return k.row({
+              lead: s.icon || s.color ? k.categoryGlyph(s.label, s.icon, s.color) : undefined,
+              title: s.label,
+              sub: 'Balance after: ' + k.money(b.to, d.currency),
+              value: k.money(amount, d.currency, { sign: true }),
+              valueTone: k.toneOf(amount),
+            });
+          }),
+        ),
       ),
     );
   },
@@ -352,15 +403,18 @@ export const runway = defineWidget<Runway>({
           k.money(d.liquidMinor, d.currency) + ' liquid at ' + k.money(burn, d.currency) + '/month',
         chart: k.arr(d.history).length > 1 ? k.sparkline(k.arr(d.history), { height: 36 }) : '',
       }),
-      k.card(
-        k.meter({
-          label: 'Emergency fund (6 months)',
-          value: months,
-          max: 6,
-          valueText: months.toFixed(1) + ' mo',
-          maxText: '6 mo',
-          tone: months >= 6 ? 'income' : 'warn',
-        }),
+      k.section(
+        'Emergency fund target',
+        k.card(
+          k.meter({
+            label: 'Months covered',
+            value: months,
+            max: 6,
+            valueText: months.toFixed(1) + ' mo',
+            maxText: '6 mo',
+            tone: months >= 6 ? 'accent' : 'warn',
+          }),
+        ),
       ),
       d.monthlyIncomeMinor !== undefined
         ? k.note(
@@ -417,35 +471,44 @@ export const projection = defineWidget<Projection>({
         ),
       );
     const low = Math.min(...v);
+    const lowDay = d.days[v.indexOf(low)];
+    const belowBuffer = low < k.num(d.lowWaterMinor);
     return k.page(
       k.header(
         'Cash flow',
         'Next 30 days',
-        low < k.num(d.lowWaterMinor || 0)
-          ? k.pill('Dips below safety', 'expense')
-          : k.pill('Stays healthy', 'income'),
+        belowBuffer ? k.pill('Dips below safety', 'expense') : k.pill('Stays healthy', 'income'),
       ),
-      k.card(
-        k.lineChart({
-          labels: d.days,
-          series: [{ name: 'Projected balance', values: v, tone: 0 }],
-          currency: d.currency,
-          zero: false,
-          smooth: false,
-          ref:
-            d.lowWaterMinor !== undefined
-              ? { value: k.num(d.lowWaterMinor), label: 'Safety buffer' }
-              : undefined,
-          title: 'Projected balance',
-        }),
+      k.hero({
+        label: 'Lowest projected balance',
+        value: k.money(low, d.currency),
+        sub: lowDay ? 'Day ' + lowDay : undefined,
+        tone: belowBuffer ? 'expense' : null,
+      }),
+      k.section(
+        'Projected balance by day',
+        k.card(
+          k.lineChart({
+            labels: d.days,
+            series: [{ name: 'Projected balance', values: v, tone: 'accent' }],
+            currency: d.currency,
+            zero: false,
+            smooth: false,
+            ref:
+              d.lowWaterMinor !== undefined
+                ? { value: k.num(d.lowWaterMinor), label: 'Safety buffer' }
+                : undefined,
+            title: 'Projected balance',
+          }),
+        ),
       ),
       k.arr(d.bills).length
         ? k.section(
-            'Scheduled',
+            'Scheduled bills',
             k.list(
               d.bills.map((b) =>
                 k.row({
-                  lead: k.tile(k.icon('calendar', 16), 'warn'),
+                  lead: k.tile(k.icon('calendar', 16)),
                   title: b.name,
                   sub: 'Day ' + (b.day + 1),
                   value: '−' + k.money(b.amountMinor, d.currency),
@@ -487,19 +550,33 @@ export const weeklyFlow = defineWidget<Weekly>({
         k.header('Cash flow', 'Weekly'),
         k.empty('No weekly activity yet', undefined, 'trend'),
       );
+    const income = weeks.map((w) => k.num(w.inMinor));
+    const spending = weeks.map((w) => k.num(w.outMinor));
+    const net = income.map((value, i) => value - spending[i]!);
+    const latest = net[net.length - 1]!;
+    const signed = spending.some((n) => n < 0) || income.some((n) => n < 0);
     return k.page(
-      k.header('Cash flow', 'Weekly'),
-      k.card(
-        k.columns({
-          labels: weeks.map((w) => w.label),
-          series: [
-            { name: 'In', values: weeks.map((w) => k.num(w.inMinor)) },
-            { name: 'Out', values: weeks.map((w) => k.num(w.outMinor)) },
-          ],
-          mode: 'diverging',
-          currency: d.currency,
-          title: 'Weekly cash flow',
-        }),
+      k.header('Cash flow', 'Weekly · ' + k.plural(weeks.length, 'week')),
+      k.hero({
+        label: 'Net cash flow · ' + weeks[weeks.length - 1]!.label,
+        value: k.money(latest, d.currency, { sign: true }),
+        tone: k.toneOf(latest),
+      }),
+      k.section(
+        'Money in and out by week',
+        k.card(
+          k.columns({
+            labels: weeks.map((w) => w.label),
+            series: [
+              { name: 'Money in', values: income, tone: 'income' },
+              { name: 'Net spending', values: spending, tone: 'expense' },
+            ],
+            mode: signed ? 'grouped' : 'diverging',
+            net,
+            currency: d.currency,
+            title: 'Weekly cash flow',
+          }),
+        ),
       ),
     );
   },
@@ -536,19 +613,23 @@ export const fixedVariable = defineWidget<Ratio>({
         k.header('Cash flow', 'Fixed vs variable'),
         k.empty('No data yet', undefined, 'spark'),
       );
-    const left = Math.max(0, income - k.num(d.fixedMinor) - k.num(d.variableMinor));
+    const fixed = k.num(d.fixedMinor);
+    const variable = k.num(d.variableMinor);
+    const left = Math.max(0, income - fixed - variable);
+    const parts = [
+      { label: 'Fixed costs', value: fixed, tone: 'ink' as const },
+      { label: 'Variable costs', value: variable, tone: 'neutral' as const },
+      { label: 'Left over', value: left, tone: 'accent' as const },
+    ];
     return k.page(
-      k.header('Cash flow', 'Fixed vs variable'),
-      k.card(
-        k.segments({
-          items: [
-            { label: 'Fixed', value: k.num(d.fixedMinor), tone: 0 },
-            { label: 'Variable', value: k.num(d.variableMinor), tone: 1 },
-            { label: 'Left over', value: left, tone: 'income' },
-          ],
-          currency: d.currency,
-          title: 'Income split',
-        }),
+      k.header('Cash flow', 'Fixed vs variable costs'),
+      k.section(
+        'Cost split',
+        k.card(k.segments({ items: parts, currency: d.currency, title: 'Income split' })),
+      ),
+      k.section(
+        'Amounts',
+        k.list(parts.map((p) => k.row({ title: p.label, value: k.money(p.value, d.currency) }))),
       ),
       k.note(
         income
@@ -586,20 +667,27 @@ export const netTrend = defineWidget<NetTrend>({
         k.header('Cash flow', 'Net over time'),
         k.empty('Not enough history', undefined, 'trend'),
       );
+    const latest = v[v.length - 1]!;
+    const label = d.cumulative ? 'Cumulative net savings' : 'Net cash flow';
     return k.page(
-      k.header(
-        'Cash flow',
-        d.cumulative ? 'Saved so far this year' : 'Net by month',
-        k.pill(k.money(v[v.length - 1], d.currency, { sign: true }), k.toneOf(v[v.length - 1]!)),
-      ),
-      k.card(
-        k.lineChart({
-          labels: d.labels,
-          series: [{ name: 'Net', values: v, tone: 'income' }],
-          currency: d.currency,
-          area: true,
-          title: 'Net savings',
-        }),
+      k.header('Cash flow', d.cumulative ? 'Net savings trend' : 'Net by month'),
+      k.hero({
+        label: d.cumulative ? 'Saved so far this year' : 'Latest period',
+        value: k.money(latest, d.currency, { sign: true }),
+        sub: d.labels[v.length - 1],
+        tone: k.toneOf(latest),
+      }),
+      k.section(
+        label,
+        k.card(
+          k.lineChart({
+            labels: d.labels,
+            series: [{ name: label, values: v, tone: 'accent' }],
+            currency: d.currency,
+            area: true,
+            title: label,
+          }),
+        ),
       ),
     );
   },

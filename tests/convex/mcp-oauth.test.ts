@@ -18,6 +18,26 @@ function differentHex(value: string) {
 
 afterEach(() => vi.useRealTimers());
 
+it('projects only the authenticated viewer’s saved accent', async () => {
+  const t = convexTest(schema, modules);
+  const [blue, unset] = await t.run((ctx) =>
+    Promise.all([
+      ctx.db.insert('users', { identityId: 'blue-viewer', accent: 'blue' }),
+      ctx.db.insert('users', { identityId: 'unset-viewer' }),
+    ]),
+  );
+
+  expect(
+    await t.withIdentity({ subject: 'blue-viewer' }).query(api.mcpOAuth.currentUser, {}),
+  ).toMatchObject({ id: blue, accent: 'blue' });
+  const unsetProfile = await t
+    .withIdentity({ subject: 'unset-viewer' })
+    .query(api.mcpOAuth.currentUser, {});
+  expect(unsetProfile?.id).toBe(unset);
+  expect(unsetProfile?.accent).toBeUndefined();
+  expect(await t.query(api.mcpOAuth.currentUser, {})).toBeNull();
+});
+
 async function authorization(
   verifier = defaultVerifier,
   tokenEndpointAuthMethod: 'none' | 'client_secret_basic' | 'client_secret_post' = 'none',

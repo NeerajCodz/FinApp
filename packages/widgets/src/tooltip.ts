@@ -6,10 +6,9 @@
  * - Sets `role="tooltip"` on `#fa-tip`.
  * - Keeps `#fa-tip` visible while the pointer crosses the gap and rests inside `#fa-tip`
  *   using a 120ms close delay.
- * - Cleans up on `pointerleave`.
+ * - Anchors keyboard tooltips to the focused `[data-tip]` target, within the viewport.
  * - Dismisses on document-level `Escape` (stopping propagation only when visible) and
- *   suppresses immediate re-open on the same `[data-tip]` target until the pointer moves
- *   to a different target or leaves.
+ *   suppresses immediate re-open until the pointer or focus leaves the dismissed target.
  */
 export const WIDGET_TOOLTIP_CLOSE_DELAY_MS = 120;
 
@@ -19,7 +18,12 @@ export const widgetTooltipScript = String.raw`(function () {
   var tip = null;
   var closeTimer = null;
   var activeTarget = null;
-  var dismissedTarget = null;
+  var anchored = false;
+  var focusTarget = null;
+  var focusDismissed = false;
+  var hoverTarget = null;
+  var dismissedHover = null;
+  var hoverX = 0, hoverY = 0;
   var pointerOverTip = false;
 
   function clearCloseTimer() {
@@ -56,64 +60,107 @@ export const widgetTooltipScript = String.raw`(function () {
     tip.setAttribute('role', 'tooltip');
     tip.style.display = 'none';
     tip.addEventListener('pointerenter', function () {
+      hoverTarget = null;
       pointerOverTip = true;
       clearCloseTimer();
     });
     tip.addEventListener('pointerleave', function () {
       pointerOverTip = false;
-      scheduleHide();
+      syncTip(true);
     });
     document.body.appendChild(tip);
     return tip;
   }
 
-  function showTip(target, x, y) {
+  function targetOf(node) {
+    return node && node.closest ? node.closest('[data-tip]') : null;
+  }
+
+  function clamp(value, size, viewport) {
+    return Math.max(6, Math.min(value, viewport - size - 6));
+  }
+
+  function showTip(target, byFocus) {
+    clearCloseTimer();
+    if (activeTarget === target && anchored === byFocus) return;
     var text = target.getAttribute('data-tip');
     if (!text) return hideTip();
-    clearCloseTimer();
     var el = ensureTip();
-    var sameTarget = activeTarget === target && isTipVisible();
     activeTarget = target;
+    anchored = byFocus;
     el.textContent = text;
+    el.style.left = '0';
     el.style.display = 'block';
-    if (!sameTarget) {
-      var w = el.offsetWidth;
-      var h = el.offsetHeight;
-      var left = Math.min(window.innerWidth - w - 6, Math.max(6, x + 12));
-      var top = y - h - 10 < 4 ? y + 16 : y - h - 10;
-      el.style.left = left + 'px';
-      el.style.top = top + 'px';
+    var w = el.offsetWidth;
+    var h = el.offsetHeight;
+    var rect = byFocus ? target.getBoundingClientRect() : null;
+    var left = rect ? (rect.left + rect.right - w) / 2 : hoverX + 12;
+    var above = (rect ? rect.top : hoverY) - h - 10;
+    var below = rect ? rect.bottom + 10 : hoverY + 16;
+    el.style.left = clamp(left, w, window.innerWidth) + 'px';
+    el.style.top = clamp(above < 6 ? below : above, h, window.innerHeight) + 'px';
+  }
+
+  function syncTip(delay) {
+    if (focusTarget && !focusDismissed) showTip(focusTarget, true);
+    else if (hoverTarget && hoverTarget !== dismissedHover) showTip(hoverTarget, false);
+    else if (activeTarget && !pointerOverTip) {
+      if (delay) scheduleHide();
+      else hideTip();
     }
   }
 
   document.addEventListener('pointermove', function (event) {
-    if (tip && (event.target === tip || (tip.contains && tip.contains(event.target)))) {
+    if (tip && tip.contains(event.target)) {
+      hoverTarget = null;
       pointerOverTip = true;
       clearCloseTimer();
       return;
     }
-    var target = event.target && event.target.closest ? event.target.closest('[data-tip]') : null;
-    if (target) {
-      if (dismissedTarget === target) return;
-      if (dismissedTarget !== null && dismissedTarget !== target) dismissedTarget = null;
-      showTip(target, event.clientX, event.clientY);
-    } else {
-      dismissedTarget = null;
-      if (activeTarget !== null) scheduleHide();
-    }
+    pointerOverTip = false;
+    hoverTarget = targetOf(event.target);
+    if (hoverTarget !== dismissedHover) dismissedHover = null;
+    hoverX = event.clientX;
+    hoverY = event.clientY;
+    syncTip(true);
   });
 
   document.addEventListener('pointerleave', function () {
-    dismissedTarget = null;
-    hideTip();
+    hoverTarget = null;
+    dismissedHover = null;
+    pointerOverTip = false;
+    syncTip(false);
+  });
+
+  document.addEventListener('focusin', function (event) {
+    var target = targetOf(event.target);
+    if (!target || target === focusTarget) return;
+    focusTarget = target;
+    focusDismissed = false;
+    syncTip(false);
+  });
+
+  document.addEventListener('focusout', function (event) {
+    if (!focusTarget || targetOf(event.target) !== focusTarget ||
+        targetOf(event.relatedTarget) === focusTarget) return;
+    focusTarget = null;
+    focusDismissed = false;
+    syncTip(false);
   });
 
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape' || !isTipVisible()) return;
     event.stopPropagation();
-    dismissedTarget = activeTarget;
+    if (focusTarget === activeTarget) focusDismissed = true;
+    dismissedHover = activeTarget;
     hideTip();
   });
 
-  window.__faHideTip = hideTip;
+  window.__faHideTip = function () {
+    focusTarget = null;
+    focusDismissed = false;
+    hoverTarget = null;
+    dismissedHover = null;
+    hideTip();
+  };
 })();`;

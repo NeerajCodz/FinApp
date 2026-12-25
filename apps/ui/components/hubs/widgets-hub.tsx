@@ -5,9 +5,11 @@ import {
   WIDGET_DOMAINS,
   listWidgets,
   renderWidget,
+  resolveWidgetAppearance,
   widgetForTool,
   widgetHtml,
   widgetTooltipScript,
+  type WidgetAppearance,
   type WidgetDefinition,
   type WidgetDomain,
 } from '@finapp/widgets';
@@ -33,10 +35,14 @@ function WidgetFrame({
   widget,
   theme,
   state,
+  appearance,
+  compact,
 }: {
   widget: WidgetDefinition;
   theme: 'light' | 'dark';
   state: StateChoice;
+  appearance: WidgetAppearance;
+  compact: boolean;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [visible, setVisible] = React.useState(false);
@@ -58,13 +64,17 @@ function WidgetFrame({
     const data = state === 'empty' ? widget.empty : widget.examples[0];
     return widgetHtml(widget.id, {
       theme,
+      appearance,
       body: renderWidget(widget.id, data),
       staticScript: widgetTooltipScript,
     });
-  }, [visible, widget, theme, state]);
+  }, [visible, widget, theme, state, appearance]);
 
   return (
-    <div ref={ref}>
+    <div
+      ref={ref}
+      style={compact ? { width: '100%', maxWidth: 320, marginInline: 'auto' } : undefined}
+    >
       {srcDoc ? (
         <iframe
           className="sc-widget-frame"
@@ -81,11 +91,17 @@ function WidgetFrame({
 }
 
 export function WidgetsHub() {
-  const { isDark } = useTheme();
+  const { accent, isDark } = useTheme();
   const [query, setQuery] = React.useState('');
   const [domain, setDomain] = React.useState<'all' | WidgetDomain>('all');
   const [themeChoice, setThemeChoice] = React.useState<ThemeChoice>('site');
   const [state, setState] = React.useState<StateChoice>('sample');
+  const [neutral, setNeutral] = React.useState(false);
+  const [compact, setCompact] = React.useState(false);
+  const appearance = React.useMemo(
+    () => resolveWidgetAppearance(neutral ? '' : accent),
+    [neutral, accent],
+  );
   const theme = themeChoice === 'site' ? (isDark ? 'dark' : 'light') : themeChoice;
 
   const q = query.trim().toLowerCase();
@@ -154,6 +170,14 @@ export function WidgetsHub() {
             ))}
           </div>
         </div>
+        <div className="sc-filter" role="group" aria-label="Widget preview options">
+          <button type="button" aria-pressed={neutral} onClick={() => setNeutral(!neutral)}>
+            Neutral accent
+          </button>
+          <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>
+            Narrow preview
+          </button>
+        </div>
         <p className="sc-subtle" aria-live="polite" style={{ margin: 0 }}>
           {visible.length} of {WIDGETS.length} widgets
         </p>
@@ -198,7 +222,13 @@ export function WidgetsHub() {
                           ))}
                         </p>
                       ) : null}
-                      <WidgetFrame widget={widget} theme={theme} state={state} />
+                      <WidgetFrame
+                        widget={widget}
+                        theme={theme}
+                        state={state}
+                        appearance={appearance}
+                        compact={compact}
+                      />
                     </article>
                   );
                 })}

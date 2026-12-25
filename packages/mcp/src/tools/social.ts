@@ -43,6 +43,7 @@ export const socialTools: ToolFactory = (client) => [
     scope: 'finapp:read',
     input: { query: z.string().min(2).max(33).describe('Username prefix, e.g. "neer".') },
     run: async (args) => ({
+      query: args.query,
       items: await client.query(api.mcp.searchPeople, { query: args.query }),
     }),
   }),
@@ -58,13 +59,10 @@ export const socialTools: ToolFactory = (client) => [
         username: args.username.replace(/^@+/, ''),
       });
       if (!profile) return null;
-      const match = (
-        await client.query(api.mcp.searchPeople, { query: profile.username ?? args.username })
-      ).find((person) => person.username === profile.username);
-      const relationship = match
-        ? await client.query(api.social.queries.relationship, { userId: match.id })
-        : null;
-      return { ...profile, id: match?.id, relationship };
+      const relationship = await client.query(api.social.queries.relationship, {
+        userId: profile.id,
+      });
+      return { ...profile, relationship };
     },
   }),
   defineTool({
@@ -88,7 +86,10 @@ export const socialTools: ToolFactory = (client) => [
         client.query(api.users.queries.current, {}),
       ]);
       // frequentPeople totals only expenses in the default currency.
-      return { currency: profile?.defaultCurrency ?? 'INR', items };
+      return {
+        currency: profile?.defaultCurrency ?? 'INR',
+        items: items.map(({ image, ...person }) => ({ ...person, avatarUrl: image })),
+      };
     },
   }),
   defineTool({

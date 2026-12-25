@@ -12,8 +12,8 @@
  *
  * Chart marks follow the FinApp chart spec: bars ≤ 24px with a 4px rounded data-end and a square
  * baseline, 2px lines, ≥ 8px markers with a 2px surface ring, 10% area washes, hairline solid
- * gridlines, 2px surface gaps, a legend for two or more series, hover tooltips (`data-tip`), a
- * visually hidden data table, and categorical colours in fixed order that fold into "Other".
+ * gridlines, 2px surface gaps, a legend for two or more series, tooltips (`data-tip`), a visually
+ * hidden data table, and a neutral series scale in fixed order that folds into "Other".
  */
 
 export type Minor = number | string | bigint | null | undefined;
@@ -155,11 +155,10 @@ export function createKit() {
       .trim()
       .split(/\s+/)
       .filter(Boolean);
-    const letters =
-      words.length > 1
-        ? words[0]![0]! + words[words.length - 1]![0]!
-        : (words[0] || '?').slice(0, 1);
-    return letters.toUpperCase();
+    const first = (word: string) => String.fromCodePoint(word.codePointAt(0)!);
+    return (
+      first(words[0] || '?') + (words.length > 1 ? first(words[words.length - 1]!) : '')
+    ).toUpperCase();
   }
   function hash(text: unknown): number {
     let h = 0;
@@ -168,7 +167,9 @@ export function createKit() {
     return Math.abs(h);
   }
   function safeColor(value: unknown): string | null {
-    return typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value) ? value : null;
+    return typeof value === 'string' && /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value)
+      ? value
+      : null;
   }
 
   // ---------- Money & numbers ----------
@@ -313,7 +314,7 @@ export function createKit() {
 
   // ---------- Colour ----------
   function color(tone: Tone): string {
-    if (typeof tone === 'number')
+    if (typeof tone === 'number' && Number.isFinite(tone))
       return 'var(--s' + (Math.min(Math.max(0, Math.floor(tone)), SERIES_COUNT - 1) + 1) + ')';
     if (tone === 'income') return 'var(--income)';
     if (tone === 'expense') return 'var(--expense)';
@@ -322,7 +323,8 @@ export function createKit() {
     if (tone === 'muted') return 'var(--muted)';
     if (tone === 'info') return 'var(--s1)';
     if (tone === 'ink') return 'var(--text)';
-    return 'var(--accent)';
+    if (tone === 'accent') return 'var(--accent, var(--text))';
+    return 'var(--s1)';
   }
   function toneClass(tone: Tone): string {
     return tone === 'income'
@@ -401,8 +403,12 @@ export function createKit() {
     swap: 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
     split: 'M6 3v6l6 6M18 3v6l-6 6v6',
   };
+  function iconSize(size: number, fallback: number): number {
+    return Number.isFinite(size) && size > 0 ? Math.round(clamp(size, 1, 256)) : fallback;
+  }
   function icon(name: string, size = 16): string {
-    const d = ICONS[name] || ICONS.info!;
+    const d = Object.prototype.hasOwnProperty.call(ICONS, name) ? ICONS[name]! : ICONS.info!;
+    size = iconSize(size, 16);
     return (
       '<svg class="ico" width="' +
       size +
@@ -414,17 +420,32 @@ export function createKit() {
     );
   }
 
+  // Monochrome paths from assets/logo/finapp-logo-monochrome.svg, cropped to the mark.
+  function mark(size = 16): string {
+    size = iconSize(size, 16);
+    return (
+      '<svg class="brand-mark" aria-hidden="true" viewBox="207 211 611 603" width="' +
+      size +
+      '" height="' +
+      size +
+      '" fill="currentColor"><path d="M207 559V381C207 296 294 211 393 211H818L792 295C775 343 736 372 689 372H484C369 372 252 446 207 559Z"/><path d="M207 814V668C207 552 336 429 452 429H703L676 515C661 551 633 573 588 573H396V737C396 779 363 814 323 814Z"/></svg>'
+    );
+  }
+
   // ---------- Primitive blocks ----------
   function page(...parts: unknown[]): string {
     return '<div class="w">' + join(parts) + '</div>';
   }
   function header(eyebrow: string, title: string, aside?: string): string {
     return (
-      '<header class="hd"><div class="hd-t">' +
-      (eyebrow ? '<p class="eyebrow">' + esc(eyebrow) + '</p>' : '') +
+      '<header class="hd"><div class="hd-main"><span class="brand-tile" aria-hidden="true">' +
+      mark(21) +
+      '</span><div class="hd-t"><p class="eyebrow"><span class="brand-word">finapp</span>' +
+      (eyebrow ? ' · ' + esc(eyebrow) : '') +
+      '</p>' +
       '<h2>' +
       esc(title) +
-      '</h2></div>' +
+      '</h2></div></div>' +
       (aside ? '<div class="hd-a">' + aside + '</div>' : '') +
       '</header>'
     );
@@ -488,7 +509,7 @@ export function createKit() {
     return (
       '<div class="empty" data-empty>' +
       '<div class="empty-i">' +
-      icon(iconName || 'spark', 22) +
+      (iconName ? icon(iconName, 22) : mark(22)) +
       '</div><strong>' +
       esc(title) +
       '</strong>' +
@@ -496,13 +517,31 @@ export function createKit() {
       '</div>'
     );
   }
-  function avatar(name: unknown, size = 34): string {
+  /** Inline PNG/JPEG/WebP only. Other sources never trigger a request from the iframe. */
+  function avatar(name: unknown, size = 34, image?: unknown): string {
+    let src = '';
+    if (typeof image === 'string' && image.length <= 256 * 1024) {
+      const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
+      if (match && match[0] === image && match[2]!.length % 4 === 0) {
+        const mime = match[1];
+        const header = atob(match[2]!.slice(0, 16));
+        if (
+          (mime === 'png' && header.startsWith('\x89PNG\r\n\x1a\n')) ||
+          (mime === 'jpeg' && header.startsWith('\xff\xd8\xff')) ||
+          (mime === 'webp' && header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP')
+        ) {
+          src = image;
+        }
+      }
+    }
     return (
-      '<span class="av av' +
-      (hash(name) % 6) +
+      '<span class="av' +
+      (src ? ' photo' : '') +
       '" style="--sz:' +
-      size +
-      'px" aria-hidden="true">' +
+      iconSize(size, 34) +
+      'px' +
+      (src ? ';--avatar-image:url(' + src + ')' : '') +
+      '" aria-hidden="true">' +
       esc(initials(name)) +
       '</span>'
     );
@@ -510,7 +549,12 @@ export function createKit() {
   function avatars(names: ReadonlyArray<unknown>, limit = 4): string {
     const shown = names
       .slice(0, limit)
-      .map((n) => avatar(n, 26))
+      .map((n) => {
+        if (n && typeof n === 'object' && 'name' in n) {
+          return avatar(n.name, 26, 'image' in n ? n.image : undefined);
+        }
+        return avatar(n, 26);
+      })
       .join('');
     const extra =
       names.length > limit
@@ -518,24 +562,94 @@ export function createKit() {
         : '';
     return '<span class="stack">' + shown + extra + '</span>';
   }
-  function tile(content: string, tone?: Tone, size = 34): string {
+  function tile(content: string, tone?: Tone, size = 34, background?: unknown): string {
+    // Entity colors use the app's opaque RGB contract, with black or white ink.
+    const hex =
+      typeof background === 'string' && /^#[\da-f]{6}$/i.test(background) ? background : null;
+    let ink = '';
+    if (hex) {
+      let luminance = 0;
+      const weights = [0.2126, 0.7152, 0.0722];
+      for (let i = 0; i < 3; i++) {
+        const s = Number.parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+        luminance += weights[i]! * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+      }
+      ink = luminance > 0.179 ? '#000' : '#fff';
+    }
     return (
       '<span class="tile" style="--sz:' +
-      size +
-      'px;--c:' +
-      color(tone === undefined ? 'accent' : tone) +
+      iconSize(size, 34) +
+      'px' +
+      (hex ? ';--glyph-bg:' + hex + ';--glyph-ink:' + ink : '') +
+      (!hex && tone === 'accent'
+        ? ';--glyph-bg:var(--accent-soft);--glyph-ink:var(--accent-label)'
+        : '') +
       '" aria-hidden="true">' +
       content +
       '</span>'
     );
   }
-  /** Emoji or initial in a tinted tile (categories, merchants). */
-  function glyph(label: unknown, emoji?: unknown, tone?: Tone): string {
-    const e =
-      typeof emoji === 'string' && emoji.trim() && emoji.length <= 8
-        ? esc(emoji)
-        : esc(initials(label).slice(0, 1));
-    return tile(e, tone);
+  const ICON_ALIASES: Record<string, string> = {
+    arrowsleftright: 'swap',
+    banknote: 'cash',
+    bellring: 'bell',
+    chatcircle: 'chat',
+    creditcard: 'card',
+    gearsix: 'gear',
+    house: 'wallet',
+    calendarblank: 'calendar',
+    briefcase: 'wallet',
+    treepalm: 'globe',
+    landmark: 'bank',
+    listbullets: 'receipt',
+    mappin: 'pin',
+    note: 'receipt',
+    receipttext: 'receipt',
+    shoppingbag: 'tag',
+    sparkles: 'spark',
+    trendup: 'trend',
+    userplus: 'user',
+    usersthree: 'users',
+  };
+  function glyphContent(value: unknown, fallback: string, size: number): string {
+    if (typeof value === 'string') {
+      const v = value.trim();
+      if (
+        v.length <= 32 &&
+        /^(?:(?:[\p{Extended_Pictographic}\p{Regional_Indicator}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]|\u200d|\ufe0e|\ufe0f)+|[0-9#*]\ufe0f?\u20e3)$/u.test(
+          v,
+        ) &&
+        /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3)/u.test(v)
+      ) {
+        return '<span class="emoji">' + esc(v) + '</span>';
+      }
+      const key = v.replace(/^(?:lucide|phosphor):/i, '').toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(ICONS, key)) return icon(key, size);
+      if (Object.prototype.hasOwnProperty.call(ICON_ALIASES, key))
+        return icon(ICON_ALIASES[key]!, size);
+    }
+    return icon(fallback, size);
+  }
+  /** Known SVG name or emoji; unknown values use the existing generic tag icon. */
+  function glyph(
+    _label: unknown,
+    value?: unknown,
+    tone?: Tone,
+    size = 34,
+    background?: unknown,
+  ): string {
+    size = iconSize(size, 34);
+    return tile(glyphContent(value, 'tag', Math.round(size * 0.52)), tone, size, background);
+  }
+  /** Category emoji/icon on an opaque #RRGGBB category color, or on a neutral tile. */
+  function categoryGlyph(_name: unknown, value?: unknown, background?: unknown, size = 34): string {
+    size = iconSize(size, 34);
+    return tile(
+      glyphContent(value, 'receipt', Math.round(size * 0.52)),
+      undefined,
+      size,
+      background,
+    );
   }
   function delta(fraction: number | null | undefined, goodWhen: 'up' | 'down' = 'up'): string {
     if (fraction === null || fraction === undefined || !Number.isFinite(fraction)) return '';
@@ -602,7 +716,7 @@ export function createKit() {
       '<div class="row' +
       (r.muted ? ' dim' : '') +
       '"' +
-      (r.tip ? ' data-tip="' + esc(r.tip) + '"' : '') +
+      (r.tip ? tooltip(r.tip) : '') +
       '>' +
       (r.lead || '') +
       '<div class="grow"><div class="title">' +
@@ -635,7 +749,9 @@ export function createKit() {
   ): string {
     if (!rows.length) return '';
     return (
-      '<div class="card flush tbl-wrap"><table class="tbl">' +
+      '<div class="card flush tbl-wrap" role="region" tabindex="0" aria-label="' +
+      esc(caption || 'Data table') +
+      '"><table class="tbl">' +
       (caption ? '<caption class="sr-only">' + esc(caption) + '</caption>' : '') +
       '<thead><tr>' +
       columns
@@ -669,7 +785,7 @@ export function createKit() {
     rows: ReadonlyArray<ReadonlyArray<string>>,
   ): string {
     return (
-      '<table class="sr-only"><caption>' +
+      '<div class="sr-only"><table><caption>' +
       esc(caption) +
       '</caption><thead><tr>' +
       headers.map((h) => '<th scope="col">' + esc(h) + '</th>').join('') +
@@ -677,7 +793,7 @@ export function createKit() {
       rows
         .map((r) => '<tr>' + r.map((c) => '<td>' + esc(c) + '</td>').join('') + '</tr>')
         .join('') +
-      '</tbody></table>'
+      '</tbody></table></div>'
     );
   }
   function timeline(
@@ -718,6 +834,7 @@ export function createKit() {
   function bubble(b: {
     text: string;
     from?: string;
+    image?: unknown;
     time?: string;
     mine?: boolean;
     meta?: string;
@@ -726,7 +843,7 @@ export function createKit() {
       '<div class="msg' +
       (b.mine ? ' mine' : '') +
       '">' +
-      (b.mine ? '' : avatar(b.from || '?', 26)) +
+      (b.mine ? '' : avatar(b.from || '?', 26, b.image)) +
       '<div class="bub">' +
       (b.from && !b.mine ? '<div class="sub">' + esc(b.from) + '</div>' : '') +
       '<div>' +
@@ -850,9 +967,7 @@ export function createKit() {
           (s.sub ? '<span class="sub">' + esc(s.sub) + '</span>' : '') +
           '</span>'
         : '') +
-      (s.spark && s.spark.length > 1
-        ? sparkline(s.spark, { tone: s.tone && s.tone !== 'muted' ? s.tone : 'accent', height: 28 })
-        : '') +
+      (s.spark && s.spark.length > 1 ? sparkline(s.spark, { height: 28 }) : '') +
       '</div>'
     );
   }
@@ -892,8 +1007,7 @@ export function createKit() {
       '<div class="meter ' +
       state +
       '"' +
-      ' data-tip="' +
-      esc(
+      tooltip(
         m.tip ||
           m.label +
             ': ' +
@@ -903,7 +1017,7 @@ export function createKit() {
             percent(ratio) +
             ')',
       ) +
-      '">' +
+      '>' +
       '<div class="meter-h">' +
       (m.lead || '') +
       '<span class="title grow">' +
@@ -914,7 +1028,9 @@ export function createKit() {
       '<div class="track" role="progressbar" aria-label="' +
       esc(m.label) +
       '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
-      Math.round(ratio * 100) +
+      pct +
+      '" aria-valuetext="' +
+      esc(percent(ratio)) +
       '"><i style="width:' +
       pct +
       '%;background:' +
@@ -1062,9 +1178,9 @@ export function createKit() {
           const v = i.valueText || fmt(i.value, o.format, o.currency);
           const share = o.showShare ? ' · ' + percent(i.value / total) : '';
           return (
-            '<div class="brow" data-tip="' +
-            esc(i.label + ': ' + v + share) +
-            '">' +
+            '<div class="brow"' +
+            tooltip(i.label + ': ' + v + share) +
+            '>' +
             (i.lead || '') +
             '<div class="grow"><div class="brow-h"><span class="title">' +
             esc(i.label) +
@@ -1107,25 +1223,25 @@ export function createKit() {
     const total = sum(items.map((i) => i.value));
     if (!total) return '';
     return (
-      '<div class="seg" role="img" aria-label="' +
+      '<div class="seg" role="group" aria-label="' +
       esc(o.title || 'Breakdown') +
       '">' +
       items
         .map(
           (i, idx) =>
             '<i style="flex:' +
-            round(i.value / total) +
+            i.value / total +
             ';background:' +
             color(i.tone !== undefined ? i.tone : idx) +
-            '" data-tip="' +
-            esc(
+            '"' +
+            tooltip(
               i.label +
                 ': ' +
                 fmt(i.value, o.format, o.currency) +
                 ' · ' +
                 percent(i.value / total),
             ) +
-            '"></i>',
+            '></i>',
         )
         .join('') +
       '</div>' +
@@ -1353,85 +1469,117 @@ export function createKit() {
   function stride(count: number, maxLabels: number): number {
     return Math.max(1, Math.ceil(count / Math.max(1, maxLabels)));
   }
-  function axisWidth(
-    ticks: ReadonlyArray<number>,
-    format: Fmt | undefined,
-    currency: unknown,
-  ): number {
-    return Math.min(
-      72,
-      10 +
-        max(
-          ticks.map((t) => fmt(t, format, currency, true).length),
-          1,
-        ) *
-          6.4,
-    );
-  }
-
   const W = 600;
-  function svgOpen(h: number, label: string): string {
-    return (
-      '<svg class="chart" viewBox="0 0 ' +
-      W +
-      ' ' +
-      h +
-      '" width="100%" role="img" aria-label="' +
-      esc(label) +
-      '" preserveAspectRatio="xMidYMid meet">'
-    );
+  function tooltip(text: unknown): string {
+    return ' data-tip="' + esc(text) + '" tabindex="0"';
   }
-  function yAxis(
+  function gridLines(
     ticks: ReadonlyArray<number>,
     y: (v: number) => number,
     left: number,
     right: number,
-    format: Fmt | undefined,
-    currency: unknown,
+    ref?: number,
   ): string {
-    return ticks
-      .map(
-        (t) =>
-          '<line class="grid' +
-          (t === 0 ? ' zero' : '') +
-          '" x1="' +
+    return (
+      ticks
+        .map(
+          (t) =>
+            '<line class="grid' +
+            (t === 0 ? ' zero' : '') +
+            '" x1="' +
+            left +
+            '" x2="' +
+            right +
+            '" y1="' +
+            round(y(t)) +
+            '" y2="' +
+            round(y(t)) +
+            '"/>',
+        )
+        .join('') +
+      (ref === undefined
+        ? ''
+        : '<line class="ref" x1="' +
           left +
           '" x2="' +
           right +
           '" y1="' +
-          round(y(t)) +
+          round(y(ref)) +
           '" y2="' +
-          round(y(t)) +
-          '"/><text class="ax" x="' +
-          (left - 6) +
-          '" y="' +
-          round(y(t) + 3.5) +
-          '" text-anchor="end">' +
-          esc(fmt(t, format, currency, true)) +
-          '</text>',
-      )
-      .join('');
+          round(y(ref)) +
+          '"/>')
+    );
   }
-  function xLabels(
-    labels: ReadonlyArray<string>,
+
+  // SVG scales the marks horizontally; HTML tick labels and plot height keep their CSS pixel size.
+  function plot(
+    body: string,
+    title: string,
+    height: number,
+    options: ChartBase & { labels: ReadonlyArray<string>; ref?: { value: number; label: string } },
+    ticks: ReadonlyArray<number>,
+    y: (v: number) => number,
     x: (i: number) => number,
-    y: number,
-    maxLabels = 7,
   ): string {
-    const s = stride(labels.length, maxLabels);
-    return labels
-      .map((l, i) =>
-        i === labels.length - 1 || (i % s === 0 && labels.length - 1 - i >= Math.ceil(s / 2))
-          ? '<text class="ax" x="' +
-            round(x(i)) +
-            '" y="' +
-            y +
-            '" text-anchor="middle">' +
-            esc(l) +
-            '</text>'
-          : '',
-      )
-      .join('');
+    let axes = '';
+    let widest = 0;
+    for (const tick of ticks) {
+      const label =
+        options.format === 'percent'
+          ? number(tick * 100) + '%'
+          : options.format === 'number' || options.format === 'hours'
+            ? fmt(tick, options.format, options.currency, Math.abs(tick) >= 10000)
+            : Math.abs(major(tick, options.currency)) >= 10000
+              ? money(tick, options.currency, { compact: true })
+              : money(tick, options.currency);
+      widest = Math.max(widest, label.length);
+      axes +=
+        '<span class="plot-y" style="--at:' + round(y(tick)) + 'px">' + esc(label) + '</span>';
+    }
+    const last = options.labels.length - 1;
+    const slots = Math.min(6, last);
+    for (let slot = 0; slot <= slots; slot++) {
+      const index = slots === 0 ? 0 : Math.round((slot * last) / slots);
+      const at = (x(index) / W) * 100;
+      const edge = at < 8 ? ' first' : at > 92 ? ' last' : '';
+      const compact = slot === 0 || slot === slots || slot === Math.round(slots / 2);
+      axes +=
+        '<span class="plot-x' +
+        edge +
+        (compact ? ' compact' : '') +
+        '" style="--at:' +
+        round(at) +
+        '%">' +
+        esc(options.labels[index]) +
+        '</span>';
+    }
+    if (options.ref) {
+      const at = y(options.ref.value);
+      axes +=
+        '<span class="plot-ref" style="--at:' +
+        round(at > 22 ? at - 18 : at + 3) +
+        'px">' +
+        esc(options.ref.label) +
+        '</span>';
+    }
+    return (
+      '<div class="plot-layout" style="--axis-width:' +
+      (8 + widest * 8) +
+      'px;--chart-height:' +
+      height +
+      'px"><div class="plot">' +
+      '<svg class="chart plot-svg" viewBox="0 0 ' +
+      W +
+      ' ' +
+      height +
+      '" preserveAspectRatio="none" role="group" aria-label="' +
+      esc(title) +
+      '">' +
+      body +
+      '</svg><div class="plot-axes" aria-hidden="true">' +
+      axes +
+      '</div></div></div>'
+    );
   }
 
   /** Line / area chart with a crosshair tooltip per x position. Values are minor units for money. */
@@ -1449,7 +1597,7 @@ export function createKit() {
     const labels = o.labels;
     const series = o.series.filter((s) => s.values.some((v) => v !== null && Number.isFinite(v)));
     if (!labels.length || !series.length) return '';
-    const h = o.height || 190;
+    const h = Math.max(110, num(o.height) || 190);
     const values: number[] = [];
     series.forEach((s) =>
       s.values.forEach((v) => v !== null && Number.isFinite(v) && values.push(v)),
@@ -1463,31 +1611,14 @@ export function createKit() {
     }
     const ticks = niceTicks(lo, hi === lo ? lo + 1 : hi, 4);
     const top = 10;
-    const bottom = h - 24;
-    const left = axisWidth(ticks, o.format, o.currency);
-    const right = W - 10;
+    const bottom = h - 26;
+    const left = 0;
+    const right = W;
     const y = scale(ticks[0]!, ticks[ticks.length - 1]!, bottom, top);
     const n = labels.length;
     const x = (i: number) =>
       n === 1 ? (left + right) / 2 : left + 6 + (i * (right - left - 12)) / (n - 1);
-    let body = yAxis(ticks, y, left, right, o.format, o.currency);
-    if (o.ref)
-      body +=
-        '<line class="ref" x1="' +
-        left +
-        '" x2="' +
-        right +
-        '" y1="' +
-        round(y(o.ref.value)) +
-        '" y2="' +
-        round(y(o.ref.value)) +
-        '"/><text class="ax ref-t" x="' +
-        (right - 2) +
-        '" y="' +
-        round(y(o.ref.value) - 5) +
-        '" text-anchor="end">' +
-        esc(o.ref.label) +
-        '</text>';
+    let body = gridLines(ticks, y, left, right, o.ref?.value);
     series.forEach((s, si) => {
       const tone = s.tone !== undefined ? s.tone : si;
       const c = color(tone);
@@ -1518,7 +1649,7 @@ export function createKit() {
           linePath(r, o.smooth !== false) +
           '" style="fill:none;stroke:' +
           c +
-          ';stroke-width:2;stroke-linejoin:round;stroke-linecap:round' +
+          ';stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke' +
           (s.dashed ? ';stroke-dasharray:5 4' : '') +
           '"/>';
         if (r.length === 1)
@@ -1558,8 +1689,7 @@ export function createKit() {
               ';stroke:var(--surface);stroke-width:2"/>';
         });
     });
-    body += xLabels(labels, x, h - 6);
-    // Hover bands
+    // Bound the first and last hit bands to the plot rather than the axis label gutter.
     const band = n > 1 ? (right - left - 12) / (n - 1) : right - left;
     labels.forEach((l, i) => {
       const tip =
@@ -1571,25 +1701,27 @@ export function createKit() {
               : '\n' + s.name + ': ' + fmt(s.values[i] as number, o.format, o.currency),
           )
           .join('');
+      const start = Math.max(left, x(i) - band / 2);
+      const end = Math.min(right, x(i) + band / 2);
       body +=
-        '<rect class="hit" x="' +
-        round(x(i) - band / 2) +
+        '<rect class="hit" role="img" aria-label="' +
+        esc(l) +
+        '" x="' +
+        round(start) +
         '" y="' +
         top +
         '" width="' +
-        round(band) +
+        round(end - start) +
         '" height="' +
         (bottom - top) +
-        '" data-tip="' +
-        esc(tip) +
-        '"/>';
+        '"' +
+        tooltip(tip) +
+        '/>';
     });
     const title = o.title || 'Chart';
     return (
       '<figure class="fig">' +
-      svgOpen(h, title) +
-      body +
-      '</svg>' +
+      plot(body, title, h, o, ticks, y, x) +
       (series.length > 1 || o.ref
         ? legend(
             series.map((s, i) => ({
@@ -1632,7 +1764,7 @@ export function createKit() {
     const series = o.series;
     const mode = o.mode || 'grouped';
     if (!labels.length || !series.length) return '';
-    const h = o.height || 190;
+    const h = Math.max(110, num(o.height) || 190);
     const n = labels.length;
     const v = (s: Series, i: number) => {
       const raw = s.values[i];
@@ -1662,9 +1794,9 @@ export function createKit() {
       4,
     );
     const top = 10;
-    const bottom = h - 24;
-    const left = axisWidth(ticks, o.format, o.currency);
-    const right = W - 8;
+    const bottom = h - 26;
+    const left = 0;
+    const right = W;
     const y = scale(ticks[0]!, ticks[ticks.length - 1]!, bottom, top);
     const step = (right - left) / n;
     const groupW = Math.min(
@@ -1672,7 +1804,7 @@ export function createKit() {
       mode === 'grouped' ? 24 * series.length + 2 * (series.length - 1) : 24,
     );
     const cx = (i: number) => left + step * i + step / 2;
-    let body = yAxis(ticks, y, left, right, o.format, o.currency);
+    let body = gridLines(ticks, y, left, right, o.ref?.value);
     const zero = y(0);
     labels.forEach((_label, i) => {
       const dim = o.highlight !== undefined && o.highlight !== i ? ';opacity:.45' : '';
@@ -1734,29 +1866,12 @@ export function createKit() {
             '"/>';
       }
     });
-    if (o.ref)
-      body +=
-        '<line class="ref" x1="' +
-        left +
-        '" x2="' +
-        right +
-        '" y1="' +
-        round(y(o.ref.value)) +
-        '" y2="' +
-        round(y(o.ref.value)) +
-        '"/><text class="ax ref-t" x="' +
-        (right - 2) +
-        '" y="' +
-        round(y(o.ref.value) - 5) +
-        '" text-anchor="end">' +
-        esc(o.ref.label) +
-        '</text>';
     if (net) {
       const pts = net.map((val, i) => [cx(i), y(val)] as [number, number]);
       body +=
         '<path d="' +
         linePath(pts, false) +
-        '" style="fill:none;stroke:var(--text);stroke-width:2;stroke-linejoin:round"/>';
+        '" style="fill:none;stroke:var(--text);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke"/>';
       pts.forEach(
         (p) =>
           (body +=
@@ -1767,7 +1882,6 @@ export function createKit() {
             '" r="4" style="fill:var(--text);stroke:var(--surface);stroke-width:2"/>'),
       );
     }
-    body += xLabels(labels, cx, h - 6, 8);
     labels.forEach((label, i) => {
       const tip =
         label +
@@ -1782,7 +1896,9 @@ export function createKit() {
           .join('') +
         (net ? '\n' + (o.netName || 'Net') + ': ' + fmt(net[i]!, o.format, o.currency) : '');
       body +=
-        '<rect class="hit" x="' +
+        '<rect class="hit" role="img" aria-label="' +
+        esc(label) +
+        '" x="' +
         round(left + step * i) +
         '" y="' +
         top +
@@ -1790,9 +1906,9 @@ export function createKit() {
         round(step) +
         '" height="' +
         (bottom - top) +
-        '" data-tip="' +
-        esc(tip) +
-        '"/>';
+        '"' +
+        tooltip(tip) +
+        '/>';
     });
     const legendItems: Array<{ label: string; tone: Tone; dashed?: boolean }> = series.map(
       (s, i) => ({
@@ -1811,9 +1927,7 @@ export function createKit() {
     const title = o.title || 'Chart';
     return (
       '<figure class="fig">' +
-      svgOpen(h, title) +
-      body +
-      '</svg>' +
+      plot(body, title, h, o, ticks, y, cx) +
       (legendItems.length > 1 ? legend(legendItems) : '') +
       srTable(
         title,
@@ -1909,9 +2023,9 @@ export function createKit() {
       folded
         .map(
           (item, i) =>
-            '<tr data-tip="' +
-            esc(item.label + ': ' + fmt(item.value, o.format, o.currency)) +
-            '"><td><i style="--c:' +
+            '<tr' +
+            tooltip(item.label + ': ' + fmt(item.value, o.format, o.currency)) +
+            '><td><i style="--c:' +
             color(toneFor(item as { tone?: Tone; other?: boolean }, i)) +
             '"></i>' +
             esc(item.label) +
@@ -1939,7 +2053,7 @@ export function createKit() {
     const lo = Math.min(...vals, o.bars ? 0 : Infinity);
     const hi = Math.max(...vals);
     const y = scale(lo, hi === lo ? lo + 1 : hi, h - 3, 3);
-    const c = color(o.tone === undefined ? 'accent' : o.tone);
+    const c = color(o.tone);
     if (o.bars) {
       // HTML bars keep their 24px cap at any width (an SVG stretched to fit would widen them).
       const top = Math.max(...vals, 1);
@@ -2065,17 +2179,19 @@ export function createKit() {
     });
     const title = o.title || 'Heatmap';
     return (
-      '<figure class="fig"><svg class="chart" viewBox="0 0 ' +
+      '<figure class="fig"><div class="chart-scroll" role="region" tabindex="0" aria-label="' +
+      esc(title) +
+      '"><svg class="chart" viewBox="0 0 ' +
       round(width) +
       ' ' +
       h +
-      '" width="100%" style="max-width:' +
-      round(width * 1.25) +
-      'px" role="img" aria-label="' +
+      '" width="' +
+      round(width) +
+      '" role="img" aria-label="' +
       esc(title) +
       '">' +
       body +
-      '</svg>' +
+      '</svg></div>' +
       '<div class="legend scale"><span class="sub">Less</span>' +
       [0.14, 0.35, 0.57, 0.78, 1]
         .map((a) => '<i style="--c:' + c + ';opacity:' + a + '"></i>')
@@ -2136,7 +2252,7 @@ export function createKit() {
         '<div class="cal-d' +
         (o.today === d ? ' today' : '') +
         '"' +
-        (v || m.length ? ' data-tip="' + esc(tip) + '"' : '') +
+        (v || m.length ? tooltip(tip) : '') +
         ' style="' +
         (v ? '--a:' + round(0.12 + t * 0.7) : '') +
         '">' +
@@ -2190,6 +2306,7 @@ export function createKit() {
     occurredAt?: number;
     categoryName?: string;
     categoryIcon?: string;
+    categoryColor?: string;
     accountName?: string;
     status?: string;
     items?: ReadonlyArray<{
@@ -2253,7 +2370,7 @@ export function createKit() {
       .join(' · ');
     const items = arr(tx.items);
     const r = row({
-      lead: glyph(tx.title, tx.categoryIcon, sign.tone === 'income' ? 'income' : 'accent'),
+      lead: categoryGlyph(tx.categoryName, tx.categoryIcon, tx.categoryColor),
       title: str(tx.title, 'Transaction'),
       sub: sub + (items.length ? (sub ? ' · ' : '') + plural(items.length, 'item') : ''),
       value: txAmount(tx),
@@ -2278,6 +2395,7 @@ export function createKit() {
   }
   function person(p: {
     name: string;
+    image?: unknown;
     sub?: string;
     value?: string;
     valueTone?: Tone;
@@ -2285,7 +2403,7 @@ export function createKit() {
     html?: string;
   }): string {
     return row({
-      lead: avatar(p.name),
+      lead: avatar(p.name, 34, p.image),
       title: p.name,
       sub: p.sub,
       value: p.value,
@@ -2294,19 +2412,9 @@ export function createKit() {
       html: p.html,
     });
   }
-  const ACCOUNT_ICONS: Record<string, string> = {
-    bank: 'bank',
-    card: 'card',
-    cash: 'cash',
-    wallet: 'wallet',
-    loan: 'swap',
-    other: 'wallet',
-  };
   function accountIcon(type: unknown, tone?: Tone): string {
-    return tile(
-      icon(ACCOUNT_ICONS[String(type)] || 'wallet', 18),
-      tone === undefined ? 'accent' : tone,
-    );
+    const key = type === 'loan' ? 'swap' : type;
+    return tile(glyphContent(key, 'wallet', 18), tone);
   }
 
   return {
@@ -2342,6 +2450,7 @@ export function createKit() {
     color,
     toneClass,
     icon,
+    mark,
     // blocks
     page,
     header,
@@ -2359,6 +2468,7 @@ export function createKit() {
     avatars,
     tile,
     glyph,
+    categoryGlyph,
     delta,
     kv,
     toggle,
