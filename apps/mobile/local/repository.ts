@@ -390,16 +390,273 @@ function deleteRecordById(db: SQLiteDatabase, userId: string, type: LocalEntity,
   db.runSync(`DELETE FROM ${table} WHERE userId = ? AND id = ?`, userId, id);
 }
 
+const SQLITE_IN_CHUNK_SIZE = 500;
+
+function resolveEntityAliases(
+  db: SQLiteDatabase,
+  userId: string,
+  entityType: LocalEntity,
+  id: string,
+): string[] {
+  const aliases = new Set<string>([id]);
+  const byLocal = db.getFirstSync<{ cloudId: string }>(
+    'SELECT cloudId FROM idMappings WHERE userId = ? AND entityType = ? AND localId = ?',
+    userId,
+    entityType,
+    id,
+  );
+  if (byLocal?.cloudId) aliases.add(byLocal.cloudId);
+  const byCloud = db.getFirstSync<{ localId: string }>(
+    'SELECT localId FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ?',
+    userId,
+    entityType,
+    id,
+  );
+  if (byCloud?.localId) aliases.add(byCloud.localId);
+  return [...aliases];
+}
+
+function readGroupTransactionAliases(
+  db: SQLiteDatabase,
+  userId: string,
+  groupId: string,
+): string[] {
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const placeholders = groupIds.map(() => '?').join(', ');
+  const rows = db.getAllSync<{ id: string; cloudId: string | null }>(
+    `SELECT id, cloudId FROM transactions WHERE userId = ? AND groupId IN (${placeholders})`,
+    userId,
+    ...groupIds,
+  );
+  const transactionIds = new Set<string>();
+  for (const row of rows) {
+    if (row.id) transactionIds.add(row.id);
+    if (row.cloudId) transactionIds.add(row.cloudId);
+  }
+  return [...transactionIds];
+}
+
+function readSplitRowsByGroup<T extends LocalRecord>(
+  db: SQLiteDatabase,
+  table: 'expensePayers' | 'expenseParticipants',
+  userId: string,
+  groupId: string,
+): T[] {
+  const transactionIds = readGroupTransactionAliases(db, userId, groupId);
+  if (transactionIds.length === 0) return [];
+  const results: T[] = [];
+  for (let offset = 0; offset < transactionIds.length; offset += SQLITE_IN_CHUNK_SIZE) {
+    const chunk = transactionIds.slice(offset, offset + SQLITE_IN_CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const rows = db.getAllSync<{ payload: string }>(
+      `SELECT payload FROM ${table} WHERE userId = ? AND transactionId IN (${placeholders})`,
+      userId,
+      ...chunk,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  return results;
+}
+
 export async function getLocalRecord<T extends LocalRecord = LocalRecord>(
   userId: string,
   type: LocalEntity,
   id: string,
 ): Promise<T | null> {
   requireUser(userId);
+  if (!id) return null;
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  const payload = readRecordPayload(db, userId, type, id);
+  let payload = readRecordPayload(db, userId, type, id);
+  if (!payload && idKeyTables[type]) {
+    const mapped = db.getFirstSync<{ localId: string }>(
+      'SELECT localId FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ?',
+      userId,
+      type,
+      id,
+    );
+    if (mapped?.localId && mapped.localId !== id) {
+      payload = readRecordPayload(db, userId, type, mapped.localId);
+    }
+  }
   return payload ? decode<T>(payload) : null;
+}
+
+export async function readTransactionTags<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  transactionId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!transactionId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const transactionIds = resolveEntityAliases(db, userId, 'transaction', transactionId);
+  const placeholders = transactionIds.map(() => '?').join(', ');
+  const tags = db.getAllSync<{ transactionId: string; tag: string }>(
+    `SELECT transactionId, tag FROM transactionTags WHERE userId = ? AND transactionId IN (${placeholders})`,
+    userId,
+    ...transactionIds,
+  );
+  return tags.map((tag) => ({ ...tag, id: `${tag.transactionId}:${tag.tag}` }) as unknown as T);
+}
+
+export async function readCategoryTransactions<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  categoryId: string,
+  options?: { limit?: number },
+): Promise<T[]> {
+  requireUser(userId);
+  if (!categoryId) return [];
+  const limit = options?.limit;
+  if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) {
+    throw new Error('INVALID_QUERY_LIMIT');
+  }
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const categoryIds = resolveEntityAliases(db, userId, 'category', categoryId);
+  const sql =
+    limit !== undefined
+      ? 'SELECT payload FROM transactions WHERE userId = ? AND categoryId = ? ORDER BY occurredAt DESC LIMIT ?'
+      : 'SELECT payload FROM transactions WHERE userId = ? AND categoryId = ? ORDER BY occurredAt DESC';
+  const results: T[] = [];
+  for (const candidateId of categoryIds) {
+    const params = limit !== undefined ? [userId, candidateId, limit] : [userId, candidateId];
+    const rows = db.getAllSync<{ payload: string }>(sql, ...params);
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (categoryIds.length > 1) {
+    results.sort((left, right) => Number(right.occurredAt ?? 0) - Number(left.occurredAt ?? 0));
+    if (limit !== undefined && results.length > limit) return results.slice(0, limit);
+  }
+  return results;
+}
+
+export async function readRecentGroupTransactions<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+  limit: number,
+  options?: { status?: string; excludeDeleted?: boolean },
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  if (!Number.isInteger(limit) || limit <= 0) throw new Error('INVALID_QUERY_LIMIT');
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const conditions = ['userId = ?', 'groupId = ?'];
+  const extraParams: (string | number)[] = [];
+  if (options?.status !== undefined) {
+    conditions.push('status = ?');
+    extraParams.push(options.status);
+  }
+  if (options?.excludeDeleted) {
+    conditions.push('deletedAt IS NULL');
+  }
+  const sql = `SELECT payload FROM transactions WHERE ${conditions.join(' AND ')} ORDER BY occurredAt DESC LIMIT ?`;
+  const results: T[] = [];
+  for (const candidateId of groupIds) {
+    const rows = db.getAllSync<{ payload: string }>(
+      sql,
+      userId,
+      candidateId,
+      ...extraParams,
+      limit,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (groupIds.length > 1) {
+    results.sort((left, right) => Number(right.occurredAt ?? 0) - Number(left.occurredAt ?? 0));
+    if (results.length > limit) return results.slice(0, limit);
+  }
+  return results;
+}
+
+export async function readGroupTransactions<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const results: T[] = [];
+  for (const candidateId of groupIds) {
+    const rows = db.getAllSync<{ payload: string }>(
+      'SELECT payload FROM transactions WHERE userId = ? AND groupId = ? ORDER BY occurredAt',
+      userId,
+      candidateId,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (groupIds.length > 1) {
+    results.sort((left, right) => Number(left.occurredAt ?? 0) - Number(right.occurredAt ?? 0));
+  }
+  return results;
+}
+
+export async function readGroupMembers<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const placeholders = groupIds.map(() => '?').join(', ');
+  const rows = db.getAllSync<{ payload: string }>(
+    `SELECT payload FROM groupMembers WHERE userId = ? AND groupId IN (${placeholders})`,
+    userId,
+    ...groupIds,
+  );
+  return rows.map((row) => decode<T>(row.payload));
+}
+
+export async function readGroupExpensePayers<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  return readSplitRowsByGroup<T>(db, 'expensePayers', userId, groupId);
+}
+
+export async function readGroupExpenseParticipants<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  return readSplitRowsByGroup<T>(db, 'expenseParticipants', userId, groupId);
+}
+
+export async function readGroupSettlements<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const results: T[] = [];
+  for (const candidateId of groupIds) {
+    const rows = db.getAllSync<{ payload: string }>(
+      'SELECT payload FROM settlements WHERE userId = ? AND groupId = ? ORDER BY occurredAt',
+      userId,
+      candidateId,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (groupIds.length > 1) {
+    results.sort((left, right) => Number(left.occurredAt ?? 0) - Number(right.occurredAt ?? 0));
+  }
+  return results;
 }
 
 export async function readLocal<T extends LocalRecord>(

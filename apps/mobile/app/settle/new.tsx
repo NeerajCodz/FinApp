@@ -36,9 +36,8 @@ export default function NewSettlementScreen() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<{ title: string; description: string } | null>(null);
   const savingRef = useRef(false);
-  const { isConnected } = useLocalSync();
+  const { userId, isConnected } = useLocalSync();
   const undo = useUndoSettlement();
-  const { userId } = useGroupLedger(undefined);
   const groups = useLocalRecords<LocalRecord>(userId, 'group');
   const accounts = useLocalRecords<LocalRecord>(userId, 'account');
   const availableGroups = groups.data?.filter((item) => item.archivedAt === undefined) ?? [];
