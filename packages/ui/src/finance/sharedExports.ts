@@ -265,6 +265,36 @@ export {
   type QuickAccountWriteInput,
 } from './quickAccount';
 export {
+  QUICK_EXPENSE_CATEGORY_ICONS,
+  QUICK_INCOME_CATEGORY_ICONS,
+  QUICK_TRANSACTION_ACCOUNT_TYPES,
+  buildQuickCategoryCreateWrite,
+  buildQuickTransactionAccountCreateWrite,
+  quickCategoryIconsFor,
+  type QuickCategoryCreateHandler,
+  type QuickCategoryIconOption,
+  type QuickCategoryInput,
+  type QuickCategoryKind,
+  type QuickTransactionAccountCreateHandler,
+  type QuickTransactionAccountInput,
+  type QuickTransactionAccountType,
+} from './quickCreate';
+export {
+  DEFAULT_STARTER_EXPENSE_KEY,
+  DEFAULT_STARTER_INCOME_KEY,
+  STARTER_CATEGORIES,
+  seedStarterCategoriesLocally,
+  starterCategoryClientId,
+  starterCategoryMutationId,
+  starterDefaultCategoryMutationId,
+  type CommitStarterSeedWrite,
+  type SeedStarterCategoriesInput,
+  type SeedStarterCategoriesResult,
+  type StarterSeedWriteEntity,
+  type StarterSeedWriteOptions,
+} from './starterCategories';
+export { safeInternalReturnPath } from './navigation';
+export {
   DEFAULT_LOCK_TIMEOUT,
   LOCK_TIMEOUT_OPTIONS,
   lockLastActiveKey,

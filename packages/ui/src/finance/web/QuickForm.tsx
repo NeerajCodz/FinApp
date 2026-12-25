@@ -316,6 +316,7 @@ export function PickerSheet({
   onSelect,
   onClose,
   empty,
+  children,
   footer,
 }: {
   visible: boolean;
@@ -325,6 +326,7 @@ export function PickerSheet({
   onSelect: (id: string) => void;
   onClose: () => void;
   empty?: string;
+  children?: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   return (
@@ -353,6 +355,7 @@ export function PickerSheet({
       ) : (
         <p className={s.muted}>{empty ?? 'Nothing to choose yet.'}</p>
       )}
+      {children}
       {footer ? <div className={s.sheetActions}>{footer}</div> : null}
     </Sheet>
   );

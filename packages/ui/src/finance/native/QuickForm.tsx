@@ -486,6 +486,7 @@ export function PickerSheet({
   onSelect,
   onClose,
   empty,
+  children,
   footer,
 }: {
   visible: boolean;
@@ -495,6 +496,7 @@ export function PickerSheet({
   onSelect: (id: string) => void;
   onClose: () => void;
   empty?: string;
+  children?: React.ReactNode;
   /** Extra action under the list, e.g. "New group". */
   footer?: React.ReactNode;
 }) {
@@ -502,7 +504,7 @@ export function PickerSheet({
   return (
     <Sheet visible={visible} title={title} onClose={onClose}>
       {options.length ? (
-        <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
+        <ScrollView style={{ maxHeight: children ? 240 : 380 }} keyboardShouldPersistTaps="handled">
           {options.map((option, index) => {
             const selected = option.id === selectedId;
             return (
@@ -548,6 +550,7 @@ export function PickerSheet({
           {empty ?? 'Nothing to choose yet.'}
         </Typography>
       )}
+      {children}
       {footer ? <View style={{ paddingTop: 12 }}>{footer}</View> : null}
     </Sheet>
   );

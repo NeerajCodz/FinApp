@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
+import { currencies } from '@convex/shared/validators';
 import {
   TransactionFormScreen,
   belongsToOwner,
@@ -33,6 +34,7 @@ export default function NewPersonalTransactionScreen() {
     loading: accountState.loading || categoryState.loading || profileState.loading,
     dataError: accountState.error ?? categoryState.error ?? profileState.error,
     filterByOwner: true,
+    currencies,
     commitWrite: commitLocalWrite,
     commitAttachments: files.commit,
     onCreated: (id) => router.push(`/transaction/${encodeURIComponent(id)}`),
@@ -77,9 +79,13 @@ export default function NewPersonalTransactionScreen() {
         void controller.save();
       }}
       onBack={() => router.push('/activity')}
-      onAddAccount={() => router.push('/accounts/new')}
+      onAddAccount={() => router.push('/accounts/new?returnTo=%2Ftransaction%2Fnew')}
       onManageCategories={() =>
-        router.push(controller.categories.length ? '/categories' : '/categories/new')
+        router.push(
+          controller.categories.length
+            ? '/categories'
+            : '/categories/new?returnTo=%2Ftransaction%2Fnew',
+        )
       }
       onSplitExpense={() => router.push('/split/new')}
       receiptScan={receiptScanner.card}
