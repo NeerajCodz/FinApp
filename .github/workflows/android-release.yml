@@ -26,6 +26,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -109,6 +110,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -123,7 +125,7 @@ jobs:
         with:
           path: apks
           merge-multiple: true
-      - name: Attach APKs and checksums to the release
+      - name: Prepare APKs and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ inputs.version }}
@@ -140,14 +142,23 @@ jobs:
             echo "::error::Invalid release tag format."
             exit 1
           fi
-          cd apks
-          sha256sum finapp-v*.apk > SHA256SUMS.txt
-          cat SHA256SUMS.txt
           gh release view "$tag" >/dev/null
-          gh release upload "$tag" finapp-v*.apk SHA256SUMS.txt --clobber
+          (
+            cd apks
+            sha256sum finapp-v*.apk > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+          env_eof="EOF_$(node -p "require('node:crypto').randomBytes(16).toString('hex')")"
+          printf 'RELEASE_TAG<<%s\n%s\n%s\n' "$env_eof" "$tag" "$env_eof" >> "$GITHUB_ENV"
       - name: Attest build provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: |
             apks/finapp-v*.apk
             apks/SHA256SUMS.txt
+      - name: Attach APKs and checksums to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd apks
+          gh release upload "$RELEASE_TAG" finapp-v*.apk SHA256SUMS.txt --clobber

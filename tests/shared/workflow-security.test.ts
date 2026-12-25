@@ -234,7 +234,7 @@ afterEach(async () => {
 describe('workflow supply-chain and credential hardening', () => {
   it('pins all external action references to 40-char commit SHAs with consistent SHAs and semver comments', () => {
     const files = [...collectYamlFiles(workflowsDir), ...collectYamlFiles(actionsDir)];
-    expect(files.length).toBe(5);
+    expect(files.length).toBe(6);
 
     const shaByAction = new Map<string, string>();
     let externalUsesCount = 0;
