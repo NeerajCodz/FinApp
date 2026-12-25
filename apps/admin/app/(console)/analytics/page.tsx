@@ -25,6 +25,7 @@ function Usage({ days }: { days: number }) {
       <Panel title="Active users and sign-ups">
         {growth ? (
           <TimeChart
+            caption={`Active users and sign-ups over the last ${days} days`}
             data={growth}
             series={[
               { key: 'active', label: 'Active users' },
@@ -38,6 +39,7 @@ function Usage({ days }: { days: number }) {
       <Panel title="Activity" description="Sessions, transactions added and chat messages">
         {sessions ? (
           <TimeChart
+            caption={`Daily activity (sign-ins, transactions, group messages, and direct messages) over the last ${days} days`}
             kind="line"
             data={sessions}
             series={[
@@ -144,11 +146,13 @@ function Platforms() {
     <div className="admin-two">
       <Panel title="Users by platform" description="Last platform of users active in 30 days">
         <SplitChart
+          caption="Active users by platform over the last 30 days"
           data={platforms.users.map((row) => ({ label: row.platform, value: row.count }))}
         />
       </Panel>
       <Panel title="Signed-in devices" description="Sessions active in the last 30 days">
         <SplitChart
+          caption="Signed-in devices by platform over the last 30 days"
           data={platforms.sessions.map((row) => ({ label: row.platform, value: row.count }))}
         />
       </Panel>
@@ -182,6 +186,7 @@ function AiMcp({ days }: { days: number }) {
       <div className="admin-two">
         <Panel title="AI requests">
           <TimeChart
+            caption={`AI requests by feature over the last ${days} days`}
             kind="bar"
             data={ai.series}
             series={[
@@ -194,6 +199,7 @@ function AiMcp({ days }: { days: number }) {
         </Panel>
         <Panel title="Tokens and MCP calls">
           <TimeChart
+            caption={`AI tokens and MCP tool calls over the last ${days} days`}
             kind="line"
             data={ai.series}
             series={[
@@ -222,6 +228,7 @@ function Storage({ days }: { days: number }) {
       <div className="admin-two">
         <Panel title="Upload bandwidth">
           <TimeChart
+            caption={`Upload bandwidth over the last ${days} days`}
             kind="bar"
             data={storage.series}
             format={formatBytes}
@@ -230,6 +237,7 @@ function Storage({ days }: { days: number }) {
         </Panel>
         <Panel title="Storage over time">
           <TimeChart
+            caption={`Storage used over the last ${days} days`}
             data={storage.series}
             format={formatBytes}
             series={[{ key: 'storageBytes', label: 'Stored' }]}

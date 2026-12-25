@@ -302,9 +302,133 @@ textarea {
   color: var(--finapp-foreground-subtle);
 }
 
+.admin-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.admin-chart-figure {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+
 .admin-chart {
   width: 100%;
   height: 260px;
+}
+
+.admin-chart__visual {
+  width: 100%;
+  height: 100%;
+}
+
+.admin-chart-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13px;
+  color: var(--finapp-foreground-muted);
+}
+
+.admin-chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-chart-legend svg {
+  flex: none;
+}
+
+.admin-chart-legend--split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px 14px;
+}
+
+.admin-chart-legend--split li {
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--finapp-surface-subtle);
+  border: 1px solid var(--finapp-border-subtle);
+}
+
+.admin-chart-legend__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--finapp-foreground);
+  font-weight: 600;
+  min-width: 0;
+}
+
+.admin-chart-legend__meta {
+  color: var(--finapp-foreground-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-chart-controls {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.admin-chart-toggle {
+  appearance: none;
+  border: 1px solid var(--finapp-border-control);
+  background: var(--finapp-surface-subtle);
+  color: var(--finapp-foreground-muted);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-chart-toggle:hover {
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground);
+}
+
+.admin-chart-toggle:focus-visible {
+  outline: var(--finapp-focus-ring-width, 2px) solid
+    var(--finapp-focus-ring-color, var(--finapp-ring));
+  outline-offset: 2px;
+}
+
+.admin-chart-table-wrap {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 12px;
+}
+
+.admin-chart-table-wrap caption {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--finapp-foreground-muted);
+  border-bottom: 1px solid var(--finapp-border-subtle);
+}
+
+.admin-sparkline {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 22px;
 }
 
 .admin-table-wrap {

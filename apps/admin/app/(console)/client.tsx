@@ -73,6 +73,7 @@ function Dashboard() {
         <Panel title="Active users and sign-ups" description="Last 30 days">
           {growth ? (
             <TimeChart
+              caption="Active users and sign-ups over the last 30 days"
               data={growth}
               series={[
                 { key: 'active', label: 'Active users' },
