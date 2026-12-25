@@ -54,7 +54,7 @@ function bootWidget(id: WidgetId, openai?: object) {
 it('delivers only referenced presets in private MCP metadata and renders them by original result path', async () => {
   const fetchPhoto = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected fetch'));
   const backend = new ConvexHttpClient(origin);
-  vi.spyOn(backend, 'query').mockImplementation(async (ref) => {
+  vi.spyOn(backend, 'query').mockImplementation(async (...[ref]) => {
     if (getFunctionName(ref) === 'avatars/queries:list') return [{ avatarId: 'AV100' }] as never;
     return {
       groupName: 'Weekend',
@@ -114,7 +114,7 @@ it('delivers only referenced presets in private MCP metadata and renders them by
     expect(catalog._meta?.finappAvatars).toBeUndefined();
     expect(fetchPhoto).not.toHaveBeenCalled();
 
-    const publicData = result.structuredContent?.data as { items: object[] };
+    const { data: publicData } = result.structuredContent as { data: { items: object[] } };
     publicData.items.forEach(Object.freeze);
     Object.freeze(publicData.items);
     Object.freeze(publicData);
