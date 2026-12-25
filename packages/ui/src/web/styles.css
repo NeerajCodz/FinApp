@@ -1,14 +1,6 @@
 :root {
   /* WCAG 2.2 SC 2.5.8 minimum interactive pointer target size. */
   --finapp-target-min: 24px;
-  /* Chart colours (mode-invariant). */
-  --finapp-chart-volt: #b7ff4a;
-  --finapp-chart-blue: #5b8cff;
-  --finapp-chart-violet: #9d7bff;
-  --finapp-chart-orange: #ff9a51;
-  --finapp-chart-pink: #ff6e9c;
-  --finapp-chart-cyan: #4eddd0;
-  --finapp-chart-yellow: #ffd75a;
   /* Font roles: brand (display, headings, buttons, logo), sans (reading), ai (FinAI replies). */
   --finapp-font-brand: var(--font-space-grotesk, 'Space Grotesk', 'Avenir Next', sans-serif);
   --finapp-font-sans: var(--font-manrope, 'Manrope', system-ui, sans-serif);
@@ -109,6 +101,13 @@
   --finapp-transfer: #ffd75a;
   --finapp-split: #78a1ff;
   --finapp-settlement: #ff9a51;
+  --finapp-chart-volt: #b7ff4a;
+  --finapp-chart-blue: #5b8cff;
+  --finapp-chart-violet: #9d7bff;
+  --finapp-chart-orange: #ff9a51;
+  --finapp-chart-pink: #ff6e9c;
+  --finapp-chart-cyan: #4eddd0;
+  --finapp-chart-yellow: #ffd75a;
   /* Tinted surfaces for icon tiles, pills and illustration fills. */
   --finapp-primary-soft: color-mix(in srgb, var(--finapp-primary) 14%, transparent);
   --finapp-income-soft: color-mix(in srgb, var(--finapp-income) 14%, transparent);
@@ -160,6 +159,13 @@
   --finapp-transfer: #7a5b00;
   --finapp-split: #2b5bb0;
   --finapp-settlement: #9e4912;
+  --finapp-chart-volt: #3d6b00;
+  --finapp-chart-blue: #2563eb;
+  --finapp-chart-violet: #6d4aff;
+  --finapp-chart-orange: #c2510a;
+  --finapp-chart-pink: #c21e56;
+  --finapp-chart-cyan: #0e7470;
+  --finapp-chart-yellow: #8a6500;
   /* Tinted surfaces for icon tiles, pills and illustration fills. */
   --finapp-primary-soft: color-mix(in srgb, var(--finapp-primary) 14%, transparent);
   --finapp-income-soft: color-mix(in srgb, var(--finapp-income) 14%, transparent);

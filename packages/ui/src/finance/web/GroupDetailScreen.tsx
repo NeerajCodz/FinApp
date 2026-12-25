@@ -1,6 +1,6 @@
 'use client';
 import React from 'react';
-import { Button, ListSkeleton, StatTile } from '@finapp/ui/web';
+import { Button, ListSkeleton, StatTile, useTheme } from '@finapp/ui/web';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -13,7 +13,6 @@ import {
 import { formatMinor } from '@convex/shared/money';
 import type { GroupChatScreenProps } from './GroupChatScreen';
 import { GroupPage, Crumb, Tile, PersonAvatar, s } from './GroupUI';
-import { chartPalette } from '../../tokens';
 import type { BalanceMap, TimelineJoin } from '../groupSettle';
 import {
   useGroupDetailViewModel,
@@ -79,14 +78,15 @@ export type GroupDetailScreenProps = {
   onOpenActivity: (id: string) => void;
   onRetry?: () => void;
 };
-const colors = [
-  chartPalette.volt,
-  chartPalette.yellow,
-  chartPalette.blue,
-  chartPalette.violet,
-  chartPalette.pink,
-];
 export function GroupDetailScreen(p: GroupDetailScreenProps) {
+  const { tokens } = useTheme();
+  const colors = [
+    tokens.chart.volt,
+    tokens.chart.yellow,
+    tokens.chart.blue,
+    tokens.chart.violet,
+    tokens.chart.pink,
+  ];
   const currency = p.group.currency;
   const {
     ready,

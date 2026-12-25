@@ -15,7 +15,7 @@ export const neutralOpacity = {
   white4: '#FFFFFF0A',
 } as const;
 
-export const chartPalette = {
+export const darkChartPalette = {
   volt: '#B7FF4A',
   blue: '#5B8CFF',
   violet: '#9D7BFF',
@@ -25,10 +25,23 @@ export const chartPalette = {
   yellow: '#FFD75A',
 } as const;
 
+export const lightChartPalette = {
+  volt: '#3D6B00',
+  blue: '#2563EB',
+  violet: '#6D4AFF',
+  orange: '#C2510A',
+  pink: '#C21E56',
+  cyan: '#0E7470',
+  yellow: '#8A6500',
+} as const;
+
+/** @deprecated Use `tokens.chart` (or `darkChartPalette` / `lightChartPalette`) instead. */
+export const chartPalette = darkChartPalette;
+
 export const accentPalette: Record<AccentName, string> = {
-  volt: chartPalette.volt,
+  volt: darkChartPalette.volt,
   white: '#FFFFFF',
-  blue: chartPalette.blue,
+  blue: darkChartPalette.blue,
 };
 
 export function isAccentColor(value: string): value is `#${string}` {
@@ -118,7 +131,7 @@ export type ThemeTokens = {
   transfer: string;
   split: string;
   settlement: string;
-  chart: typeof chartPalette;
+  chart: Record<keyof typeof darkChartPalette, string>;
 };
 
 export function createTokens(mode: ThemeMode = 'dark', accentValue: string = 'volt'): ThemeTokens {
@@ -189,11 +202,11 @@ export function createTokens(mode: ThemeMode = 'dark', accentValue: string = 'vo
     income: isDark ? '#4ED37A' : '#116A37',
     expense: isDark ? '#FF6868' : '#B42318',
     positive: isDark ? '#4ED37A' : '#116A37',
-    warning: isDark ? chartPalette.yellow : '#7A5B00',
-    transfer: isDark ? chartPalette.yellow : '#7A5B00',
+    warning: isDark ? darkChartPalette.yellow : '#7A5B00',
+    transfer: isDark ? darkChartPalette.yellow : '#7A5B00',
     split: isDark ? '#78A1FF' : '#2B5BB0',
-    settlement: isDark ? chartPalette.orange : '#9E4912',
-    chart: chartPalette,
+    settlement: isDark ? darkChartPalette.orange : '#9E4912',
+    chart: isDark ? darkChartPalette : lightChartPalette,
   };
 }
 
