@@ -14,7 +14,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { Button, Sheet } from '@finapp/ui/web';
+import { Button, IconButton, Sheet } from '@finapp/ui/web';
 import s from './QuickForm.module.css';
 import type { AttachSource, QuickAttachment, QuickType } from '../types';
 
@@ -448,14 +448,15 @@ export function AttachmentStrip({
               )}
             </button>
             {onRemove ? (
-              <button
-                type="button"
+              <IconButton
+                size="compact-icon"
+                variant="ghost"
                 className={s.thumbRemove}
-                aria-label={`Remove ${item.name}`}
+                label={`Remove ${item.name}`}
                 onClick={() => onRemove(item.key)}
               >
                 <X size={12} aria-hidden />
-              </button>
+              </IconButton>
             ) : null}
           </div>
         );

@@ -24,6 +24,7 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { IconButton } from '../../web/button';
 import { LiveRegion } from '../../web/LiveRegion';
 import { ThinkingOrb } from '../../web/ThinkingOrb';
 import { FinaiLogo } from './FinaiLogo';
@@ -515,14 +516,15 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
                       {file.status === 'error' ? file.error : formatFileSize(file.size)}
                     </small>
                     {p.onRemoveAttachment ? (
-                      <button
-                        type="button"
+                      <IconButton
+                        size="compact-icon"
+                        variant="ghost"
                         className={styles.chipRemove}
-                        aria-label={`Remove ${file.name}`}
+                        label={`Remove ${file.name}`}
                         onClick={() => p.onRemoveAttachment?.(file.key)}
                       >
-                        <X size={12} weight="bold" />
-                      </button>
+                        <X size={12} weight="bold" aria-hidden="true" />
+                      </IconButton>
                     ) : null}
                   </li>
                 ))}

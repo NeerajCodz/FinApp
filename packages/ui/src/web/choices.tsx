@@ -6,30 +6,40 @@ export function Checkbox({
   checked,
   onChange,
   label,
+  hideLabel = false,
   disabled = false,
   className,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
+  hideLabel?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
   const id = useId();
   return (
     <label
-      className={['finapp-choice', disabled && 'is-disabled', className].filter(Boolean).join(' ')}
+      className={[
+        'finapp-choice',
+        hideLabel && 'finapp-choice--icon-only',
+        disabled && 'is-disabled',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
       htmlFor={id}
     >
       <input
         id={id}
         type="checkbox"
+        aria-label={hideLabel ? label : undefined}
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.checked)}
       />
       <span className="finapp-choice__indicator" aria-hidden="true" />
-      <span>{label}</span>
+      <span className={hideLabel ? 'finapp-sr-only' : undefined}>{label}</span>
     </label>
   );
 }
