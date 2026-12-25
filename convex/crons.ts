@@ -25,7 +25,7 @@ crons.daily(
 // Public API housekeeping: idempotency keys, OAuth codes, rate buckets, audit and webhook logs.
 crons.hourly('public API cleanup', { minuteUTC: 23 }, internal.publicApi.maintenance.cleanup, {});
 
-// MCP OAuth housekeeping: prunes stale unused dynamic client registrations in bounded batches.
+// MCP OAuth housekeeping: prunes stale unused DCR and CIMD clients in bounded batches.
 crons.hourly(
   'prune stale MCP DCR clients',
   { minuteUTC: 37 },
