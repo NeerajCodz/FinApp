@@ -25,6 +25,7 @@ import {
   applyAccountBalanceDeltas,
   applyTransactionBalanceDelta,
 } from './accounts/balance';
+import { verifiedNormalizedEmail } from './lists/access';
 
 export const TRASH_KINDS = [
   'transaction',
@@ -398,12 +399,12 @@ async function isListOwner(ctx: MutationCtx, list: Doc<'transactionLists'>, user
     .withIndex('by_list', (q) => q.eq('listId', list._id))
     .collect();
   const user = await ctx.db.get(userId);
-  const email = user?.email?.trim().toLowerCase();
+  const email = verifiedNormalizedEmail(user);
   return grants.some(
     (grant) =>
       grant.role === 'owner' &&
       (grant.userId === userId ||
-        (email !== undefined && grant.email?.trim().toLowerCase() === email)),
+        (!grant.userId && email !== undefined && grant.email?.trim().toLowerCase() === email)),
   );
 }
 

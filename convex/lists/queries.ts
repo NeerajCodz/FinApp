@@ -3,7 +3,13 @@ import { query, type QueryCtx } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { getOptionalUser } from '../shared/auth';
 import { avatarUrlForUser } from '../avatars/helpers';
-import { activeLinkByToken, getListAccess, type ListRole, type ResolvedListAccess } from './access';
+import {
+  activeLinkByToken,
+  getListAccess,
+  verifiedNormalizedEmail,
+  type ListRole,
+  type ResolvedListAccess,
+} from './access';
 
 const pickerLimit = 300;
 
@@ -114,13 +120,15 @@ function hasSharing(
   shares: Doc<'transactionListShares'>[],
   links: Doc<'transactionListLinks'>[],
 ) {
-  const email = user.email?.trim().toLowerCase();
+  const email = verifiedNormalizedEmail(user);
   const now = Date.now();
   return Boolean(
     list.publicToken ||
     list.ownerId !== user._id ||
     (list.creatorId && list.creatorId !== user._id && list.creatorLeftAt === undefined) ||
-    shares.some((share) => (share.userId ? share.userId !== user._id : share.email !== email)) ||
+    shares.some((share) =>
+      share.userId ? share.userId !== user._id : share.email?.trim().toLowerCase() !== email,
+    ) ||
     links.some((link) => link.revokedAt === undefined && (link.expiresAt ?? Infinity) > now),
   );
 }
@@ -147,7 +155,7 @@ export const mine = query({
     const user = await getOptionalUser(ctx);
     if (!user) return [];
 
-    const email = user.email?.trim().toLowerCase();
+    const email = verifiedNormalizedEmail(user);
     const [owned, created, userShares, emailShares, states] = await Promise.all([
       ctx.db
         .query('transactionLists')
