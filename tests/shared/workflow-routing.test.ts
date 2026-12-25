@@ -123,6 +123,7 @@ describe('workflow routing and attestation policy check', () => {
     const dir = copyRepoWorkflowsToTemp();
     const androidPath = join(dir, 'android-release.yml');
     const broken = readFileSync(androidPath, 'utf8')
+      .replaceAll('\r\n', '\n')
       .replaceAll("    if: github.ref == 'refs/heads/prod'\n", '')
       .replace(
         /- name: Attest build provenance[\s\S]*?- name: Attach APKs and checksums to the release[\s\S]*$/,

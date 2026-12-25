@@ -1,9 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { prependExecutablePath } from './workflow-shell';
+import {
+  stubCommandEnvironment,
+  writeCommandLogStub,
+  writeNodeCommandStub,
+} from './workflow-shell';
 
 const root = join(__dirname, '..', '..');
 const scriptPath = join(root, 'scripts', 'validate.mjs');
@@ -13,12 +17,6 @@ function createTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
-}
-
-function writeStubExecutable(dir: string, name: string, scriptBody: string): void {
-  const filePath = join(dir, name);
-  writeFileSync(filePath, `#!/usr/bin/env bash\n${scriptBody}\n`, 'utf8');
-  chmodSync(filePath, 0o755);
 }
 
 afterEach(() => {
@@ -35,15 +33,18 @@ describe('unified validation runner (scripts/validate.mjs)', () => {
     const stubDir = createTempDir('finapp-validate-expo-');
     const envLog = join(stubDir, 'expo-env.log');
 
-    writeStubExecutable(
+    writeNodeCommandStub(
       stubDir,
       'bun',
-      `printf '%s|%s|%s|%s\\n' "$*" "$EXPO_PUBLIC_CONVEX_URL" "$EXPO_PUBLIC_CONVEX_SITE_URL" "$EXPO_PUBLIC_APP_ENV" >> "${envLog}"`,
+      `const { EXPO_PUBLIC_CONVEX_URL, EXPO_PUBLIC_CONVEX_SITE_URL, EXPO_PUBLIC_APP_ENV } = process.env;
+      require('node:fs').appendFileSync(${JSON.stringify(envLog)}, [
+        process.argv.slice(2).join(' '), EXPO_PUBLIC_CONVEX_URL, EXPO_PUBLIC_CONVEX_SITE_URL,
+        EXPO_PUBLIC_APP_ENV,
+      ].join('|') + '\\n');`,
     );
 
     const cleanEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      PATH: prependExecutablePath(stubDir),
+      ...stubCommandEnvironment(stubDir),
       EXPO_PUBLIC_CONVEX_URL: '',
       EXPO_PUBLIC_CONVEX_SITE_URL: '',
       EXPO_PUBLIC_APP_ENV: '',
@@ -78,12 +79,9 @@ describe('unified validation runner (scripts/validate.mjs)', () => {
     const stubDir = createTempDir('finapp-validate-convex-');
     const logFile = join(stubDir, 'bunx.log');
 
-    writeStubExecutable(stubDir, 'bunx', `printf '%s\\n' "$*" >> "${logFile}"`);
+    writeCommandLogStub(stubDir, 'bunx', logFile);
 
-    const baseEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      PATH: prependExecutablePath(stubDir),
-    };
+    const baseEnv = stubCommandEnvironment(stubDir);
 
     const dryRun = spawnSync(process.execPath, [scriptPath, '--only', 'convex:codegen'], {
       cwd: root,
@@ -135,12 +133,11 @@ describe('unified validation runner (scripts/validate.mjs)', () => {
 
   it('fails strictly on non-zero exit codes, unknown options, and unknown steps', () => {
     const stubDir = createTempDir('finapp-validate-fail-');
-    mkdirSync(stubDir, { recursive: true });
-    writeStubExecutable(stubDir, 'bun', 'exit 42');
+    writeNodeCommandStub(stubDir, 'bun', 'process.exit(42);');
 
     const failedStep = spawnSync(process.execPath, [scriptPath, '--only', 'version:check'], {
       cwd: root,
-      env: { ...process.env, PATH: prependExecutablePath(stubDir) },
+      env: stubCommandEnvironment(stubDir),
       encoding: 'utf8',
     });
     expect(failedStep.status).toBe(42);
