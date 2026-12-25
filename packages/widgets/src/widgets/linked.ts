@@ -12,6 +12,7 @@ type InboxRow = {
   id: string;
   displayName: string;
   username?: string;
+  avatarDataUri?: string | null;
   conversationId?: string | null;
   lastMessageAt?: number | null;
   unreadCount?: number;
@@ -20,7 +21,7 @@ type InboxRow = {
   lastSeenAt?: number | null;
 };
 
-export const inbox = defineWidget<{ items?: InboxRow[] }>({
+export const inbox = defineWidget<{ items?: InboxRow[]; truncated?: boolean }>({
   domain: 'chats',
   name: 'inbox',
   title: 'Inbox',
@@ -47,36 +48,49 @@ export const inbox = defineWidget<{ items?: InboxRow[] }>({
     if (!rows.length)
       return k.page(
         k.header('Messages', 'Inbox'),
-        k.empty('No conversations yet', 'Message a friend to start chatting.', 'chat'),
+        d.truncated
+          ? k.empty('No people in this result', 'The inbox result was limited.', 'chat')
+          : k.empty('No conversations yet', 'Message a friend to start chatting.', 'chat'),
       );
-    const unread = k.sum(rows.map((r) => k.num(r.unreadCount)));
+    const unread = k.sum(rows.map((r) => r.unreadCount));
+    const unreadLabel = k.number(unread) + (rows.some((r) => r.unreadCapped) ? '+' : '');
     const activeNow = rows.filter((r) => r.active === true).length;
     return k.page(
-      k.header('Messages', 'Inbox', unread ? k.pill(unread + ' unread', 'accent') : ''),
-      k.stats([
-        { label: 'Conversations', value: k.number(rows.filter((r) => r.conversationId).length) },
-        { label: 'Unread', value: k.number(unread), tone: unread ? 'accent' : null },
-        { label: 'Active now', value: k.number(activeNow), tone: activeNow ? 'income' : null },
-      ]),
+      k.header('Messages', 'Inbox', unread ? k.pill(unreadLabel + ' unread') : ''),
+      k.stats(
+        [
+          {
+            label: 'Conversations shown',
+            value: k.number(rows.filter((r) => r.conversationId).length),
+          },
+          { label: 'Active now', value: k.number(activeNow), tone: activeNow ? 'income' : null },
+        ],
+        105,
+      ),
       k.list(
         rows.map((r) =>
           k.row({
-            lead: k.avatar(r.displayName),
+            lead: k.avatar(r.displayName, 34, r.avatarDataUri),
             title: r.displayName,
-            sub:
-              (r.username ? '@' + r.username + ' · ' : '') +
-              (r.active === true
-                ? 'Active now'
-                : r.lastMessageAt
-                  ? 'Last message ' + k.ago(r.lastMessageAt)
-                  : r.lastSeenAt
-                    ? 'Seen ' + k.ago(r.lastSeenAt)
-                    : 'No messages yet'),
-            badge: r.unreadCount ? String(r.unreadCount) + (r.unreadCapped ? '+' : '') : undefined,
-            muted: !r.conversationId,
+            badge: r.active === true ? k.pill('Active', 'income') : '',
+            sub: [
+              r.username ? '@' + r.username : '',
+              r.lastMessageAt
+                ? 'Last message ' + k.ago(r.lastMessageAt)
+                : r.lastSeenAt
+                  ? 'Seen ' + k.ago(r.lastSeenAt)
+                  : 'No messages yet',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            value: r.unreadCount
+              ? k.number(r.unreadCount) + (r.unreadCapped ? '+' : '')
+              : undefined,
+            valueSub: 'unread',
           }),
         ),
       ),
+      d.truncated ? k.note('Only part of your inbox is shown.') : '',
     );
   },
 });
@@ -84,7 +98,7 @@ export const inbox = defineWidget<{ items?: InboxRow[] }>({
 // ---------- finapp.social.people.analytics ----------
 
 type PersonAnalytics = {
-  profile: { id: string; displayName: string; username?: string };
+  profile: { id: string; displayName: string; username?: string; avatarDataUri?: string | null };
   friends: boolean;
   friendsSince?: number | null;
   conversationSince?: number | null;
@@ -92,8 +106,9 @@ type PersonAnalytics = {
   lastSeenAt?: number | null;
   days: Array<{ dayStart: number; sent: number; received: number }>;
   totalMessages: number;
+  totalMessagesCapped?: boolean;
   mix: { text: number; image: number; audio: number; ai: number };
-  sharedGroups: Array<{ id: string; name: string; icon?: string }>;
+  sharedGroups: Array<{ id: string; name: string; icon?: string; color?: string }>;
 } | null;
 
 export const personAnalytics = defineWidget<PersonAnalytics>({
@@ -149,38 +164,60 @@ export const personAnalytics = defineWidget<PersonAnalytics>({
     const mix = d.mix || { text: 0, image: 0, audio: 0, ai: 0 };
     const groups = k.arr(d.sharedGroups);
     return k.page(
-      k.header(
-        'Last 30 days',
-        d.profile.displayName,
-        d.friends ? k.pill('Friends', 'income') : k.pill('Not friends', 'muted'),
+      k.header('People', 'Activity · last 30 days'),
+      k.card(
+        '<div style="display:flex;align-items:center;gap:10px;min-width:0">' +
+          k.avatar(d.profile.displayName, 42, d.profile.avatarDataUri) +
+          '<div class="grow"><strong>' +
+          k.esc(d.profile.displayName) +
+          '</strong>' +
+          (d.profile.username
+            ? '<div class="sub">' + k.esc('@' + d.profile.username) + '</div>'
+            : '') +
+          '</div>' +
+          k.pill(d.friends ? 'Friends' : 'Not friends') +
+          '</div>',
       ),
-      k.stats([
-        { label: 'Messages', value: k.number(k.num(d.totalMessages)) },
-        { label: 'You sent', value: k.number(sent) },
-        { label: 'They sent', value: k.number(received) },
-        busiest.n
-          ? { label: 'Busiest day', value: k.date(busiest.at, 'day'), sub: busiest.n + ' messages' }
-          : null,
-      ]),
+      k.stats(
+        [
+          {
+            label: 'Messages',
+            value: k.number(k.num(d.totalMessages)) + (d.totalMessagesCapped ? '+' : ''),
+          },
+          { label: 'You sent', value: k.number(sent) },
+          { label: 'They sent', value: k.number(received) },
+          busiest.n
+            ? {
+                label: 'Busiest day',
+                value: k.date(busiest.at, 'day'),
+                sub: busiest.n + ' messages',
+              }
+            : null,
+        ],
+        105,
+      ),
       days.length && k.num(d.totalMessages)
-        ? k.card(
-            k.columns({
-              title: 'Messages per day',
-              format: 'number',
-              mode: 'stacked',
-              labels: days.map((x) => k.date(x.dayStart, 'day')),
-              series: [
-                { name: 'You', values: days.map((x) => k.num(x.sent)), tone: 0 },
-                {
-                  name: d.profile.displayName.split(' ')[0] || 'Them',
-                  values: days.map((x) => k.num(x.received)),
-                  tone: 1,
-                },
-              ],
-              height: 160,
-            }),
+        ? k.section(
+            'Daily messages',
+            k.card(
+              k.columns({
+                title: 'Messages per day',
+                format: 'number',
+                mode: 'stacked',
+                labels: days.map((x) => k.date(x.dayStart, 'day')),
+                series: [
+                  { name: 'You', values: days.map((x) => k.num(x.sent)), tone: 0 },
+                  {
+                    name: d.profile.displayName.split(' ')[0] || 'Them',
+                    values: days.map((x) => k.num(x.received)),
+                    tone: 1,
+                  },
+                ],
+                height: 160,
+              }),
+            ),
           )
-        : k.note('No messages in the last 30 days.'),
+        : k.empty('No recent messages', 'There were no messages in the last 30 days.', 'chat'),
       k.num(d.totalMessages)
         ? k.section(
             'Message mix',
@@ -201,18 +238,37 @@ export const personAnalytics = defineWidget<PersonAnalytics>({
       k.section(
         'Shared groups',
         groups.length
-          ? k.list(groups.map((g) => k.row({ lead: k.glyph(g.name, g.icon), title: g.name })))
-          : k.muted('No shared groups'),
+          ? k.list(
+              groups.map((g) =>
+                k.row({
+                  lead:
+                    g.icon || g.color
+                      ? k.glyph(g.name, g.icon, undefined, 34, g.color)
+                      : k.tile(k.icon('users', 16)),
+                  title: g.name,
+                }),
+              ),
+            )
+          : k.note('No shared groups'),
       ),
-      k.kv([
-        d.friendsSince ? ['Friends since', k.date(d.friendsSince, 'day')] : null,
-        d.conversationSince ? ['Chatting since', k.date(d.conversationSince, 'day')] : null,
-        d.active === true
-          ? ['Status', 'Active now']
-          : d.lastSeenAt
-            ? ['Last seen', k.ago(d.lastSeenAt)]
-            : null,
-      ]),
+      k.section(
+        'Connection',
+        k.card(
+          k.kv([
+            ['Friendship', k.esc(d.friends ? 'Friends' : 'Not friends')],
+            d.friendsSince ? ['Friends since', k.esc(k.date(d.friendsSince, 'day'))] : null,
+            d.conversationSince
+              ? ['Chatting since', k.esc(k.date(d.conversationSince, 'day'))]
+              : null,
+            d.active === true
+              ? ['Status', k.text('Active now', 'income')]
+              : d.lastSeenAt
+                ? ['Last seen', k.esc(k.ago(d.lastSeenAt))]
+                : null,
+          ]),
+        ),
+      ),
+      d.totalMessagesCapped ? k.note('The activity and mix summarize the messages scanned.') : '',
     );
   },
 });
@@ -278,19 +334,16 @@ export const sessions = defineWidget<{ items?: Session[] }>({
       (r) => !r.current && Date.now() - k.num(r.lastSeenAt) > 30 * 86_400_000,
     ).length;
     return k.page(
-      k.header('Security', 'Signed-in devices', k.pill(rows.length + ' signed in', 'info')),
+      k.header('Security', 'Signed-in devices', k.pill(rows.length + ' signed in')),
       k.list(
         rows.map((r) =>
           k.row({
-            lead: k.tile(
-              k.icon(r.platform === 'web' ? 'laptop' : 'device'),
-              r.current ? 'accent' : 'muted',
-            ),
+            lead: k.tile(k.icon(r.platform === 'web' ? 'laptop' : 'device')),
             title: r.label,
-            sub: (r.current ? 'This device · ' : '') + 'Signed in ' + k.date(r.signedInAt, 'day'),
-            value: r.current ? 'Now' : k.ago(r.lastSeenAt),
+            sub: 'Signed in ' + k.date(r.signedInAt, 'day'),
+            value: k.ago(r.lastSeenAt),
             valueSub: 'last used',
-            badge: r.current ? 'This device' : undefined,
+            badge: r.current ? k.pill('This device') : '',
           }),
         ),
       ),
@@ -359,7 +412,7 @@ export const notificationStatus = defineWidget<NotificationState>({
     const keys = Object.keys(prefs);
     const on = keys.filter((key) => prefs[key]).length;
     const unread = k.num(d.unreadCount);
-    if (!unread && !keys.length)
+    if (!unread && !keys.length && !d.unreadCapped)
       return k.page(
         k.header('Notifications', 'Status'),
         k.empty('You’re all caught up', 'No unread notifications.', 'bell'),
@@ -369,19 +422,23 @@ export const notificationStatus = defineWidget<NotificationState>({
       k.hero({
         label: 'Unread',
         value: k.number(unread) + (d.unreadCapped ? '+' : ''),
-        tone: unread ? 'accent' : 'muted',
         sub: unread ? 'Open Finapp to catch up.' : 'You’re all caught up.',
+        aside: k.tile(k.icon('bell', 20), undefined, 42),
       }),
+      d.unreadCapped ? k.note('Unread count covers the newest 500 notifications.') : '',
       keys.length
         ? k.section(
-            'Notifications on',
-            k.card(
-              keys
-                .map((key) => {
-                  const meta = labels[key] || [key, ''];
-                  return k.toggle(Boolean(prefs[key]), meta[0], meta[1]);
-                })
-                .join(''),
+            'Notification preferences',
+            k.list(
+              keys.map((key) => {
+                const meta = labels[key] || [key, ''];
+                return k.row({
+                  title: meta[0],
+                  sub: meta[1],
+                  value: prefs[key] ? 'On' : 'Off',
+                  valueTone: prefs[key] ? 'ink' : 'muted',
+                });
+              }),
             ),
             on + ' of ' + keys.length,
           )
@@ -452,6 +509,7 @@ export const finaiSettings = defineWidget<FinaiSettings>({
       planning: 'Limits & goals',
       groups: 'Groups',
       people: 'People',
+      lists: 'Lists',
     };
     const retention: Record<string, string> = {
       '1h': '1 hour',
@@ -460,48 +518,68 @@ export const finaiSettings = defineWidget<FinaiSettings>({
       '30d': '30 days',
       never: 'Never',
     };
-    const scopes = d.dataScopes || {};
+    const scopes = Object.entries(d.dataScopes || {});
+    const capabilities: Array<[string, boolean | undefined, string?]> = [
+      ['Prepare changes', d.allowActions, 'Confirm-first cards for transactions and more'],
+      ['Answer @finai in chats', d.allowChatMentions],
+      ['Categorise receipts', d.autoCategorizeReceipts],
+      ['Read attachments', d.allowAttachments],
+      ['Floating button', d.showLauncher],
+      ['Show steps', d.showSteps],
+    ];
     return k.page(
       k.header('FinAI', 'Settings', d.enabled ? k.pill('On', 'income') : k.pill('Off', 'muted')),
-      !d.enabled
-        ? k.notice('FinAI is turned off. Turn it on in Finapp → Settings → AI.', 'warn', 'spark')
-        : '',
-      k.kv([
-        ['Tone', cap(d.tone)],
-        ['Answer length', cap(d.length)],
-        ['Language', d.language === 'auto' ? 'Same as you' : cap(d.language)],
-        ['Emoji', d.useEmoji ? 'Yes' : 'No'],
-        d.attachmentRetention
-          ? ['Attachments kept', retention[d.attachmentRetention] || d.attachmentRetention]
-          : null,
-      ]),
-      Object.keys(scopes).length
-        ? k.section(
-            'What FinAI can read',
-            Object.keys(scopes)
-              .map((key) => k.pill(scopeNames[key] || key, scopes[key] ? 'accent' : 'muted'))
-              .join(' '),
-          )
-        : '',
+      !d.enabled ? k.notice('Turn on FinAI in Finapp → Settings → AI.', undefined, 'spark') : '',
       k.section(
-        'What FinAI can do',
+        'Response style',
         k.card(
-          [
-            k.toggle(
-              Boolean(d.allowActions),
-              'Prepare changes',
-              'Confirm-first cards for transactions and more',
-            ),
-            k.toggle(Boolean(d.allowChatMentions), 'Answer @finai in chats'),
-            k.toggle(Boolean(d.autoCategorizeReceipts), 'Categorise receipts'),
-            k.toggle(Boolean(d.allowAttachments), 'Read attachments'),
-            k.toggle(Boolean(d.showLauncher), 'Floating button'),
-            k.toggle(Boolean(d.showSteps), 'Show steps'),
-          ].join(''),
+          k.kv([
+            ['Tone', k.esc(cap(d.tone))],
+            ['Answer length', k.esc(cap(d.length))],
+            ['Language', k.esc(d.language === 'auto' ? 'Same as you' : cap(d.language))],
+            d.useEmoji !== undefined ? ['Emoji', d.useEmoji ? 'Yes' : 'No'] : null,
+            d.attachmentRetention
+              ? [
+                  'Attachments kept',
+                  k.esc(retention[d.attachmentRetention] || d.attachmentRetention),
+                ]
+              : null,
+          ]),
         ),
       ),
-      d.aboutMe ? k.section('About you', k.text(d.aboutMe)) : '',
-      d.customInstructions ? k.section('Custom instructions', k.text(d.customInstructions)) : '',
+      k.section(
+        'Data access',
+        k.list(
+          scopes.map(([key, enabled]) =>
+            k.row({
+              title: scopeNames[key] || key,
+              value: enabled ? 'Allowed' : 'Off',
+              valueTone: enabled ? 'ink' : 'muted',
+            }),
+          ),
+        ),
+      ),
+      k.section(
+        'Capabilities',
+        k.list(
+          capabilities.flatMap(([title, enabled, sub]) =>
+            enabled === undefined
+              ? []
+              : [
+                  k.row({
+                    title,
+                    sub,
+                    value: enabled ? 'On' : 'Off',
+                    valueTone: enabled ? 'ink' : 'muted',
+                  }),
+                ],
+          ),
+        ),
+      ),
+      d.aboutMe ? k.section('About you', k.card(k.text(d.aboutMe))) : '',
+      d.customInstructions
+        ? k.section('Custom instructions', k.card(k.text(d.customInstructions)))
+        : '',
     );
   },
 });
@@ -542,6 +620,7 @@ export const categoryLimitUsage = defineWidget<{ items?: LimitRow[] }>({
         categoryId: 'c' + i,
         name: name as string,
         icon: icon as string,
+        color: ['#9D4A05', '#2F70AD', '#8E456F', '#6952A3'][i],
         currency: CUR,
         limitMinor: limit as number,
         spentMinor: spent as number,
@@ -601,24 +680,36 @@ export const categoryLimitUsage = defineWidget<{ items?: LimitRow[] }>({
             { label: 'Over limit', value: k.number(over), tone: over ? 'expense' : null },
           ])
         : '',
-      k.card(
-        rows
-          .map((r) =>
-            k.meter({
-              lead: k.glyph(r.name, r.icon),
-              label: r.name,
-              value: k.num(r.spentMinor),
-              max: k.num(r.limitMinor),
-              warnAt: k.num(r.alertPercent) / 100 || 0.8,
-              valueText: k.amount(r, 'spent'),
-              maxText: k.amount(r, 'limit'),
-              sub:
-                k.num(r.remainingMinor) < 0
-                  ? k.amount(r, 'remaining').replace(/^[−-]/, '') + ' over'
-                  : k.amount(r, 'remaining') + ' left',
-            }),
-          )
-          .join(''),
+      k.section(
+        'Usage by category',
+        k.card(
+          rows
+            .map((r) =>
+              k.meter({
+                lead: k.categoryGlyph(r.name, r.icon, r.color, 32),
+                label: r.name,
+                value: k.num(r.spentMinor),
+                max: k.num(r.limitMinor),
+                warnAt: k.num(r.alertPercent) / 100,
+                tone:
+                  r.status === 'exceeded'
+                    ? 'expense'
+                    : r.status === 'warning' || r.status === 'near-limit'
+                      ? 'warn'
+                      : 'ink',
+                valueText: k.amount(r, 'spent'),
+                maxText: k.amount(r, 'limit'),
+                sub: [
+                  k.num(r.remainingMinor) < 0
+                    ? k.amount(r, 'remaining').replace(/^[−-]/, '') + ' over'
+                    : k.amount(r, 'remaining') + ' left',
+                  k.number(k.num(r.percentUsed)) + '% used',
+                  'Alerts at ' + k.number(k.num(r.alertPercent)) + '%',
+                ].join(' · '),
+              }),
+            )
+            .join(''),
+        ),
       ),
       first.startAt && first.endAt
         ? k.note(

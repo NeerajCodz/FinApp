@@ -740,7 +740,11 @@ export const currentUser = query({
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
     if (!user || user.deletedAt !== undefined) return null;
-    return { id: user._id, displayName: user.displayName ?? user.name ?? 'Finapp user' };
+    return {
+      id: user._id,
+      displayName: user.displayName ?? user.name ?? 'Finapp user',
+      accent: user.accent,
+    };
   },
 });
 export const listGrants = query({

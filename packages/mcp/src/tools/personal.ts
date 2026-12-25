@@ -27,7 +27,7 @@ export const personalTools: ToolFactory = (client) => [
       if (!profile) return null;
       return {
         id: profile._id,
-        displayName: profile.displayName,
+        displayName: profile.displayName ?? profile.name ?? 'Finapp user',
         username: profile.username,
         defaultCurrency: profile.defaultCurrency,
         timezone: profile.timezone,
@@ -35,6 +35,7 @@ export const personalTools: ToolFactory = (client) => [
         defaultExpenseCategoryId: profile.defaultExpenseCategoryId ?? null,
         defaultIncomeCategoryId: profile.defaultIncomeCategoryId ?? null,
         avatarId: profile.avatarId,
+        avatarUrl: profile.avatarUrl,
         accent: profile.accent,
       };
     },
@@ -106,6 +107,7 @@ export const personalTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listOwnedRecords, {
         resource: 'notifications',
+        includeVisuals: true,
         startAt: args.startAt,
         endAt: args.endAt,
         paginationOpts: page(args),

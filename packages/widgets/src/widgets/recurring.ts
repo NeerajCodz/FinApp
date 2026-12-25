@@ -15,6 +15,9 @@ type Rule = {
   currency?: string;
   type?: string;
   icon?: string;
+  categoryName?: string;
+  categoryIcon?: string;
+  categoryColor?: string;
 };
 
 const RULES: Rule[] = [
@@ -115,52 +118,63 @@ export const rules = defineWidget<{ items?: Rule[]; isDone?: boolean }>({
       .sort(
         (a, b) =>
           (a.enabled === false ? 1 : 0) - (b.enabled === false ? 1 : 0) ||
-          k.num(a.nextOccurrence) - k.num(b.nextOccurrence),
+          (a.nextOccurrence ?? Infinity) - (b.nextOccurrence ?? Infinity),
       );
     if (!items.length)
       return k.page(
         k.header('Recurring', 'Bills & subscriptions'),
-        k.empty(
-          'Nothing recurring yet',
-          'Add rent, subscriptions or salary as recurring to see what is coming.',
-          'repeat',
-        ),
+        d.isDone === false
+          ? k.empty('No rules on this page', 'Ask for the next recurring rules page.', 'repeat')
+          : k.empty(
+              'Nothing recurring yet',
+              'Add rent, subscriptions or salary to see what is coming.',
+              'repeat',
+            ),
       );
-    const every = (r: Rule) =>
-      r.interval && r.interval > 1
-        ? 'Every ' +
-          r.interval +
-          ' ' +
-          String(r.frequency).replace(/ly$/, '').replace('dai', 'day') +
-          's'
-        : String(r.frequency).charAt(0).toUpperCase() + String(r.frequency).slice(1);
+    const units: Record<string, string> = {
+      daily: 'day',
+      weekly: 'week',
+      monthly: 'month',
+      yearly: 'year',
+    };
+    const every = (r: Rule) => {
+      const unit = units[r.frequency];
+      return unit && r.interval && r.interval > 1
+        ? 'Every ' + k.plural(r.interval, unit)
+        : r.frequency.charAt(0).toUpperCase() + r.frequency.slice(1);
+    };
+    const active = items.filter((r) => r.enabled !== false);
+    const row = (r: Rule) =>
+      k.row({
+        lead:
+          r.categoryName || r.categoryIcon || r.categoryColor || r.icon
+            ? k.categoryGlyph(r.categoryName || r.name, r.categoryIcon || r.icon, r.categoryColor)
+            : k.tile(k.icon(r.type === 'income' ? 'cash' : 'repeat', 16)),
+        title: r.name,
+        badge: r.enabled === false ? k.pill('Paused') : r.autoCreate ? k.pill('Auto-posts') : '',
+        sub: [
+          every(r),
+          r.categoryName,
+          r.nextOccurrence ? 'Next ' + k.date(r.nextOccurrence, 'day') : '',
+          r.endDate ? 'Ends ' + k.date(r.endDate, 'month') : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        value:
+          r.amountMinor == null
+            ? undefined
+            : r.currency
+              ? (r.type === 'income' ? '+' : '') + k.money(r.amountMinor, r.currency)
+              : String(r.amountMinor),
+        valueSub: r.amountMinor != null && !r.currency ? 'minor units' : undefined,
+        valueTone: r.type === 'income' ? 'income' : r.type === 'expense' ? 'expense' : null,
+        muted: r.enabled === false,
+      });
     return k.page(
-      k.header(
-        'Recurring',
-        k.plural(items.filter((r) => r.enabled !== false).length, 'active rule'),
-      ),
-      k.list(
-        items.map((r) =>
-          k.row({
-            lead: k.glyph(r.name, r.icon, r.type === 'income' ? 'income' : 'accent'),
-            title: r.name,
-            badge: r.enabled === false ? k.pill('Paused') : r.autoCreate ? k.pill('Auto') : '',
-            sub: [
-              every(r),
-              r.nextOccurrence ? 'Next ' + k.date(r.nextOccurrence, 'day') : '',
-              r.endDate ? 'Ends ' + k.date(r.endDate, 'month') : '',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            value:
-              r.amountMinor !== undefined
-                ? (r.type === 'income' ? '+' : '') + k.money(r.amountMinor, r.currency)
-                : '',
-            valueTone: r.type === 'income' ? 'income' : null,
-            muted: r.enabled === false,
-          }),
-        ),
-      ),
+      k.header('Recurring', 'Bills & schedules', k.pill(k.plural(active.length, 'active rule'))),
+      k.section('Active rules', k.list(active.map(row))),
+      k.section('Paused rules', k.list(items.filter((r) => r.enabled === false).map(row))),
+      d.isDone === false ? k.note('More rules available — ask for the next page.') : '',
     );
   },
 });
@@ -170,7 +184,14 @@ type Calendar = {
   year: number;
   month: number;
   today?: number;
-  items: Array<{ day: number; name: string; amountMinor: Minor; type?: string }>;
+  items: Array<{
+    day: number;
+    name: string;
+    amountMinor: Minor;
+    type?: string;
+    icon?: string;
+    color?: string;
+  }>;
 };
 
 export const billsCalendar = defineWidget<Calendar>({
@@ -207,15 +228,12 @@ export const billsCalendar = defineWidget<Calendar>({
         k.empty('No bills scheduled', 'Recurring bills will appear on the calendar.', 'calendar'),
       );
     const marks: Record<string, Array<{ label: string; tone: 'income' | 'expense' }>> = {};
-    items.forEach(
-      (i) =>
-        (marks[String(i.day)] = (marks[String(i.day)] || []).concat([
-          {
-            label: i.name + ' ' + k.money(i.amountMinor, d.currency),
-            tone: i.type === 'income' ? 'income' : 'expense',
-          },
-        ])),
-    );
+    for (const i of items) {
+      (marks[String(i.day)] ??= []).push({
+        label: i.name + ' ' + k.money(i.amountMinor, d.currency),
+        tone: i.type === 'income' ? 'income' : 'expense',
+      });
+    }
     const out = k.sum(items.filter((i) => i.type !== 'income').map((i) => i.amountMinor));
     const inc = k.sum(items.filter((i) => i.type === 'income').map((i) => i.amountMinor));
     return k.page(
@@ -224,11 +242,36 @@ export const billsCalendar = defineWidget<Calendar>({
         { label: 'Bills', value: k.money(out, d.currency), tone: 'expense' },
         { label: 'Income', value: k.money(inc, d.currency), tone: 'income' },
       ]),
-      k.card(k.calendar({ year: d.year, month: d.month, marks, today: d.today })),
-      k.legend([
-        { label: 'Bill', tone: 'expense' },
-        { label: 'Income', tone: 'income' },
-      ]),
+      k.section(
+        'Month at a glance',
+        k.card(
+          k.calendar({ year: d.year, month: d.month, marks, today: d.today }) +
+            k.legend([
+              { label: 'Bill', tone: 'expense' },
+              { label: 'Income', tone: 'income' },
+            ]),
+        ),
+      ),
+      k.section(
+        'Scheduled entries',
+        k.list(
+          items
+            .slice()
+            .sort((a, b) => a.day - b.day)
+            .map((i) =>
+              k.row({
+                lead:
+                  i.icon || i.color
+                    ? k.categoryGlyph(i.name, i.icon, i.color, 30)
+                    : k.tile(k.icon(i.type === 'income' ? 'cash' : 'receipt', 15), undefined, 30),
+                title: i.name,
+                sub: k.date(Date.UTC(d.year, d.month, i.day, 12), 'weekday'),
+                value: k.money(i.amountMinor, d.currency),
+                valueTone: i.type === 'income' ? 'income' : 'expense',
+              }),
+            ),
+        ),
+      ),
     );
   },
 });
@@ -242,6 +285,7 @@ type Upcoming = {
     account?: string;
     autopay?: boolean;
     icon?: string;
+    color?: string;
   }>;
 };
 
@@ -272,27 +316,44 @@ export const upcoming = defineWidget<Upcoming>({
     if (!items.length)
       return k.page(
         k.header('Bills', 'Upcoming'),
-        k.empty('No upcoming bills', undefined, 'check'),
+        k.empty(
+          'No upcoming bills',
+          'Scheduled bills will appear here as their due dates approach.',
+          'calendar',
+        ),
       );
     return k.page(
-      k.header(
-        'Bills',
-        'Upcoming',
-        k.pill(k.money(k.sum(items.map((i) => i.amountMinor)), d.currency)),
-      ),
-      k.list(
-        items.map((b) => {
-          const days = k.daysUntil(b.dueAt);
-          return k.row({
-            lead: k.glyph(b.name, b.icon, days <= 3 ? 'warn' : 'accent'),
-            title: b.name,
-            badge: b.autopay ? k.pill('Autopay') : '',
-            sub: k.date(b.dueAt, 'weekday') + (b.account ? ' · ' + b.account : ''),
-            value: k.money(b.amountMinor, d.currency),
-            valueSub: days <= 0 ? 'today' : 'in ' + k.plural(days, 'day'),
-            valueTone: days <= 3 ? 'warn' : null,
-          });
-        }),
+      k.header('Bills', 'Coming up', k.pill(k.plural(items.length, 'bill'))),
+      k.hero({
+        label: 'Total due',
+        value: k.money(k.sum(items.map((i) => i.amountMinor)), d.currency),
+        tone: 'expense',
+        aside: k.tile(k.icon('calendar', 20), undefined, 42),
+      }),
+      k.section(
+        'By due date',
+        k.list(
+          items.map((b) => {
+            const days = k.daysUntil(b.dueAt);
+            return k.row({
+              lead:
+                b.icon || b.color
+                  ? k.categoryGlyph(b.name, b.icon, b.color)
+                  : k.tile(k.icon('receipt', 16)),
+              title: b.name,
+              badge: b.autopay ? k.pill('Autopay') : '',
+              sub: k.date(b.dueAt, 'weekday') + (b.account ? ' · ' + b.account : ''),
+              value: k.money(b.amountMinor, d.currency),
+              valueSub:
+                days < 0
+                  ? k.plural(-days, 'day') + ' late'
+                  : days === 0
+                    ? 'Today'
+                    : 'In ' + k.plural(days, 'day'),
+              valueTone: days < 0 ? 'expense' : days <= 3 ? 'warn' : null,
+            });
+          }),
+        ),
       ),
     );
   },
@@ -306,6 +367,8 @@ type Subs = {
     cycle: 'monthly' | 'yearly' | 'weekly';
     nextAt?: number;
     category?: string;
+    categoryIcon?: string;
+    categoryColor?: string;
     lastUsedAt?: number;
   }>;
 };
@@ -316,6 +379,8 @@ const SUBS: Subs['items'] = [
     cycle: 'monthly',
     nextAt: daysAhead(9),
     category: 'Streaming',
+    categoryIcon: '🎬',
+    categoryColor: '#7956B3',
     lastUsedAt: daysAgo(1),
   },
   {
@@ -332,6 +397,8 @@ const SUBS: Subs['items'] = [
     cycle: 'monthly',
     nextAt: daysAhead(14),
     category: 'Streaming',
+    categoryIcon: '🎬',
+    categoryColor: '#7956B3',
     lastUsedAt: daysAgo(3),
   },
   {
@@ -396,27 +463,38 @@ export const subscriptions = defineWidget<Subs>({
     const total = k.sum(items.map(monthly));
     const idle = items.filter((s) => s.lastUsedAt && k.daysUntil(s.lastUsedAt) < -30);
     return k.page(
-      k.header('Subscriptions', k.plural(items.length, 'subscription')),
-      k.stats([
-        { label: 'Per month', value: k.money(total, d.currency) },
-        { label: 'Per year', value: k.money(total * 12, d.currency) },
-        idle.length ? { label: 'Unused 30+ days', value: String(idle.length), tone: 'warn' } : null,
-      ]),
+      k.header('Recurring', 'Subscriptions', k.pill(k.plural(items.length, 'subscription'))),
+      k.hero({
+        label: 'Monthly equivalent',
+        value: k.money(total, d.currency),
+        sub: k.money(total * 12, d.currency) + ' per year',
+        aside: idle.length ? k.pill(idle.length + ' unused 30+ days', 'warn') : '',
+      }),
       k.list(
         items
           .slice()
           .sort((a, b) => monthly(b) - monthly(a))
           .map((s) =>
             k.row({
-              lead: k.glyph(s.name),
+              lead:
+                s.category || s.categoryIcon || s.categoryColor
+                  ? k.categoryGlyph(s.category, s.categoryIcon, s.categoryColor)
+                  : k.tile(k.icon('repeat', 16)),
               title: s.name,
               badge:
                 s.lastUsedAt && k.daysUntil(s.lastUsedAt) < -30 ? k.pill('Unused', 'warn') : '',
-              sub: [s.category, s.nextAt ? 'Next ' + k.date(s.nextAt, 'day') : '']
+              sub: [
+                s.category,
+                s.nextAt ? 'Next ' + k.date(s.nextAt, 'day') : '',
+                s.lastUsedAt ? 'Used ' + k.ago(s.lastUsedAt) : '',
+              ]
                 .filter(Boolean)
                 .join(' · '),
               value: k.money(s.amountMinor, d.currency),
-              valueSub: s.cycle,
+              valueSub:
+                s.cycle === 'monthly'
+                  ? s.cycle
+                  : s.cycle + ' · ' + k.money(monthly(s), d.currency) + '/mo',
             }),
           ),
       ),
@@ -445,25 +523,39 @@ export const subscriptionCost = defineWidget<Subs>({
         : s.cycle === 'weekly'
           ? (k.num(s.amountMinor) * 52) / 12
           : k.num(s.amountMinor);
-    const byCat: Record<string, number> = {};
-    items.forEach(
-      (s) => (byCat[s.category || 'Other'] = (byCat[s.category || 'Other'] || 0) + monthly(s)),
-    );
+    const byCat = new Map<string, number>();
+    for (const s of items) {
+      const category = s.category || 'Uncategorized';
+      byCat.set(category, (byCat.get(category) ?? 0) + monthly(s));
+    }
+    const categories = Array.from(byCat, ([label, value]) => ({ label, value }));
+    const breakdown = k.donut({
+      items: categories,
+      currency: d.currency,
+      centerLabel: 'Per month',
+      title: 'Subscriptions by category',
+    });
     return k.page(
       k.header('Subscriptions', 'Where the money goes'),
-      k.card(
-        k.donut({
-          items: Object.keys(byCat).map((c) => ({ label: c, value: byCat[c]! })),
-          currency: d.currency,
-          centerLabel: 'Per month',
-          title: 'Subscriptions by category',
-        }),
+      k.section(
+        'Monthly by category',
+        breakdown ? k.card(breakdown) : k.notice('No positive monthly subscription charges.'),
       ),
       k.section(
         'Per year',
         k.card(
           k.barList({
-            items: items.map((s) => ({ label: s.name, value: monthly(s) * 12 })),
+            items: items.map((s) => ({
+              label: s.name,
+              value: monthly(s) * 12,
+              sub: s.category,
+              lead:
+                s.category || s.categoryIcon || s.categoryColor
+                  ? k.categoryGlyph(s.category, s.categoryIcon, s.categoryColor, 30)
+                  : k.tile(k.icon('repeat', 15), undefined, 30),
+            })),
+            limit: items.length,
+            tone: 'ink',
             currency: d.currency,
             title: 'Annual cost by subscription',
           }),
@@ -504,19 +596,19 @@ export const priceChanges = defineWidget<Changes>({
       );
     const yearly = k.sum(items.map((i) => (k.num(i.newMinor) - k.num(i.oldMinor)) * 12));
     return k.page(
-      k.header(
-        'Recurring',
-        'Price changes',
-        k.pill(
-          k.money(yearly, d.currency, { sign: true }) + '/yr',
-          yearly > 0 ? 'expense' : 'income',
-        ),
-      ),
+      k.header('Recurring', 'Price changes', k.pill(k.plural(items.length, 'change'))),
+      k.hero({
+        label: 'Estimated annual impact',
+        value: k.money(yearly, d.currency, { sign: true }),
+        tone: yearly > 0 ? 'expense' : yearly < 0 ? 'income' : null,
+        sub: 'Based on monthly charges',
+        aside: k.tile(k.icon('trend', 20), undefined, 42),
+      }),
       k.list(
         items.map((i) => {
           const diff = k.num(i.newMinor) - k.num(i.oldMinor);
           return k.row({
-            lead: k.tile(k.icon(diff > 0 ? 'up' : 'down', 16), diff > 0 ? 'expense' : 'income'),
+            lead: k.tile(k.icon(diff > 0 ? 'up' : diff < 0 ? 'down' : 'repeat', 16)),
             title: i.name,
             sub:
               k.money(i.oldMinor, d.currency) +
@@ -525,8 +617,8 @@ export const priceChanges = defineWidget<Changes>({
               ' · ' +
               k.date(i.changedAt, 'day'),
             value: k.money(diff, d.currency, { sign: true }),
-            valueSub: k.percent(k.num(i.oldMinor) ? diff / k.num(i.oldMinor) : 0),
-            valueTone: diff > 0 ? 'expense' : 'income',
+            valueSub: k.num(i.oldMinor) ? k.percent(diff / k.num(i.oldMinor)) : 'No prior price',
+            valueTone: diff > 0 ? 'expense' : diff < 0 ? 'income' : null,
           });
         }),
       ),
@@ -569,48 +661,64 @@ export const billsThisWeek = defineWidget<Week>({
   empty: { currency: CUR, days: [] },
   render: (d, k) => {
     const days = k.arr(d.days);
-    const total = k.sum(days.map((x) => k.sum(k.arr(x.bills).map((b) => b.amountMinor))));
-    if (!total)
+    const dueByDay = days.map((x) => k.sum(k.arr(x.bills).map((b) => b.amountMinor)));
+    const total = k.sum(dueByDay);
+    if (!days.some((x) => k.arr(x.bills).length))
       return k.page(
         k.header('Bills', 'This week'),
         k.empty('Nothing due this week', undefined, 'check'),
       );
     return k.page(
-      k.header(
-        'Bills',
-        'Due this week',
-        k.pill(
-          k.money(total, d.currency),
-          d.balanceMinor !== undefined && total > k.num(d.balanceMinor) ? 'expense' : null,
-        ),
+      k.header('Bills', 'Due this week'),
+      k.stats(
+        [
+          { label: 'Due', value: k.money(total, d.currency), tone: 'expense' },
+          d.balanceMinor !== undefined
+            ? { label: 'Available to pay', value: k.money(d.balanceMinor, d.currency) }
+            : null,
+        ],
+        105,
       ),
-      k.card(
-        k.columns({
-          labels: days.map((x) => x.label),
-          series: [
-            {
-              name: 'Due',
-              values: days.map((x) => k.sum(k.arr(x.bills).map((b) => b.amountMinor))),
-              tone: 'warn',
-            },
-          ],
-          currency: d.currency,
-          height: 150,
-          title: 'Bills due by day',
-        }),
-      ),
-      k.list(
-        days.flatMap((x) =>
-          k
-            .arr(x.bills)
-            .map((b) =>
-              k.row({ title: b.name, sub: x.label, value: k.money(b.amountMinor, d.currency) }),
-            ),
-        ),
-      ),
-      d.balanceMinor !== undefined
-        ? k.note('Available to pay: ' + k.money(d.balanceMinor, d.currency) + '.')
+      d.balanceMinor !== undefined && total > k.num(d.balanceMinor)
+        ? k.notice(
+            k.money(total - k.num(d.balanceMinor), d.currency) + ' short of the amount due.',
+            'warn',
+            'alert',
+          )
         : '',
+      k.section(
+        'Due by day',
+        k.card(
+          k.columns({
+            labels: days.map((x) => x.label),
+            series: [
+              {
+                name: 'Due',
+                values: dueByDay,
+                tone: 'ink',
+              },
+            ],
+            currency: d.currency,
+            height: 150,
+            title: 'Bills due by day',
+          }),
+        ),
+      ),
+      k.section(
+        'Scheduled bills',
+        k.list(
+          days.flatMap((x) =>
+            k.arr(x.bills).map((b) =>
+              k.row({
+                lead: k.tile(k.icon('receipt', 15), undefined, 30),
+                title: b.name,
+                sub: x.label,
+                value: k.money(b.amountMinor, d.currency),
+              }),
+            ),
+          ),
+        ),
+      ),
     );
   },
 });
@@ -653,21 +761,20 @@ export const missed = defineWidget<Missed>({
         k.empty('Nothing missed', 'Every recurring item happened on time.', 'check'),
       );
     return k.page(
-      k.header('Recurring', 'Missed or late', k.pill(String(items.length), 'warn')),
-      k.list(
-        items.map((i) =>
-          k.row({
-            lead: k.tile(k.icon('alert', 16), 'warn'),
-            title: i.name,
-            sub:
-              i.reason +
-              ' · due ' +
-              k.date(i.expectedAt, 'day') +
-              ' (' +
-              Math.abs(k.daysUntil(i.expectedAt)) +
-              'd ago)',
-            value: k.money(i.amountMinor, d.currency),
-            valueTone: 'warn',
+      k.header('Recurring', 'Missed or late', k.pill(k.plural(items.length, 'item'), 'warn')),
+      k.section(
+        'Needs review',
+        k.list(
+          items.map((i) => {
+            const daysLate = -k.daysUntil(i.expectedAt);
+            return k.row({
+              lead: k.tile(k.icon('clock', 16)),
+              title: i.name,
+              sub: i.reason + ' · Expected ' + k.date(i.expectedAt, 'day'),
+              badge: daysLate > 0 ? k.pill(k.plural(daysLate, 'day') + ' late', 'warn') : '',
+              value: k.money(i.amountMinor, d.currency),
+              valueTone: 'warn',
+            });
           }),
         ),
       ),
@@ -712,18 +819,34 @@ export const committed = defineWidget<Committed>({
       );
     return k.page(
       k.header('Recurring', 'Committed each month'),
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [
-            { name: 'Bills', values: months.map((m) => k.num(m.billsMinor)) },
-            { name: 'Subscriptions', values: months.map((m) => k.num(m.subscriptionsMinor)) },
-            { name: 'Auto-savings', values: months.map((m) => k.num(m.savingsMinor)) },
-          ],
-          mode: 'stacked',
-          currency: d.currency,
-          title: 'Committed spending by month',
-        }),
+      k.hero({
+        label: 'Committed in ' + months[months.length - 1]!.label,
+        value: k.money(
+          k.sum([
+            months[months.length - 1]!.billsMinor,
+            months[months.length - 1]!.subscriptionsMinor,
+            months[months.length - 1]!.savingsMinor,
+          ]),
+          d.currency,
+        ),
+        sub: 'Bills, subscriptions and automatic savings',
+        aside: k.tile(k.icon('repeat', 20), undefined, 42),
+      }),
+      k.section(
+        'Commitments by month',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [
+              { name: 'Bills', values: months.map((m) => k.num(m.billsMinor)) },
+              { name: 'Subscriptions', values: months.map((m) => k.num(m.subscriptionsMinor)) },
+              { name: 'Auto-savings', values: months.map((m) => k.num(m.savingsMinor)) },
+            ],
+            mode: 'stacked',
+            currency: d.currency,
+            title: 'Committed spending by month',
+          }),
+        ),
       ),
     );
   },

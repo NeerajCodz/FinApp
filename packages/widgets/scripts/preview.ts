@@ -1,6 +1,6 @@
 /**
  * Writes a static gallery of every widget rendered with its sample data (and its empty state)
- * to packages/widgets/preview/index.html. Run: `bun run --cwd packages/widgets preview`.
+ * to packages/widgets/preview/index.html. Run: `bun run --cwd packages/widgets preview [accent]`.
  *
  * Each widget renders inside an iframe using its real resource document (same CSS and markup an
  * MCP host shows) as a static snapshot; the browser path itself is covered by tests/widgets.
@@ -12,13 +12,20 @@ import {
   WIDGET_DOMAINS,
   listWidgets,
   renderWidget,
+  resolveWidgetAppearance,
   widgetForTool,
   widgetHtml,
   widgetTooltipScript,
 } from '../src/index';
 
+const appearance = resolveWidgetAppearance(process.argv[2] ?? '');
 const snapshot = (id: string, data: unknown, theme: 'light' | 'dark') =>
-  widgetHtml(id, { theme, body: renderWidget(id, data), staticScript: widgetTooltipScript });
+  widgetHtml(id, {
+    theme,
+    appearance,
+    body: renderWidget(id, data),
+    staticScript: widgetTooltipScript,
+  });
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = join(here, '..', 'preview');
@@ -73,7 +80,7 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>FinApp widget gallery</title>
 <style>
-  :root { color-scheme: dark; --bg: #0b0b0b; --panel: #151515; --line: rgba(255,255,255,.1); --text: #f4f4f0; --muted: #a3a39d; --accent: #b7ff4a; }
+  :root { color-scheme: dark; --bg: #0b0b0b; --panel: #151515; --line: rgba(255,255,255,.1); --text: #f4f4f0; --muted: #a3a39d; --accent: ${appearance.dark.accent}; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, sans-serif; }
   .top { position: sticky; top: 0; z-index: 2; background: rgba(11,11,11,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
   .top h1 { font-size: 16px; margin: 0 12px 0 0; } .top h1 b { color: var(--accent); }

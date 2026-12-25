@@ -312,9 +312,10 @@ describe('MCP plugin tools', () => {
 
   it('returns balances with formatted money, suggested transfers and a text summary', async () => {
     backend.queries = {
-      'groups/queries:balances': () => ({
+      'mcp:groupBalanceVisuals': () => ({
         currency: 'INR',
         status: 'ready',
+        meId: 'user-one',
         members: [
           { userId: 'user-one', displayName: 'Me', current: true, amountMinor: 2500n },
           { userId: 'user-two', displayName: 'Sam', current: true, amountMinor: -2500n },
@@ -327,6 +328,8 @@ describe('MCP plugin tools', () => {
         name: 'Trip',
         currency: 'INR',
         memberRole: 'member',
+        icon: '🚆',
+        color: '#3868C5',
       }),
     };
     const client = await connect();
@@ -339,6 +342,7 @@ describe('MCP plugin tools', () => {
       expect(data(result)).toMatchObject({
         myBalanceMinor: '2500',
         myBalanceFormatted: '₹25.00',
+        group: { name: 'Trip', icon: '🚆', color: '#3868C5' },
         transfers: [
           { fromName: 'Sam', toName: 'Me', amountFormatted: '₹25.00', direction: 'you_receive' },
         ],

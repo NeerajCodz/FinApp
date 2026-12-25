@@ -1,7 +1,12 @@
+import { resolve } from 'node:path';
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@finapp/ui', '@finapp/widgets', '@finapp/mcp'],
+  outputFileTracingRoot: resolve(__dirname, '../..'),
+  outputFileTracingIncludes: {
+    '/mcp': ['../../assets/avatar/low/AV*.webp'],
+  },
   // Never include development-only design and marketing assets in server functions.
   outputFileTracingExcludes: {
     '/*': [

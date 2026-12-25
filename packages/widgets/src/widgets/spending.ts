@@ -10,7 +10,14 @@ import {
 } from '../sample';
 import { defineWidget, type Minor } from '../types';
 
-type Cat = { name: string; icon?: string; amountMinor: Minor; count?: number; changePct?: number };
+type Cat = {
+  name: string;
+  icon?: string;
+  color?: string;
+  amountMinor: Minor;
+  count?: number;
+  changePct?: number;
+};
 type ByCategory = { currency: string; period: string; categories: Cat[] };
 
 const catAmounts = [
@@ -30,7 +37,7 @@ export const byCategory = defineWidget<ByCategory>({
   name: 'byCategory',
   title: 'Spending by category',
   description:
-    'Where the money went: a donut of categories with the total in the centre and a legend table (folds into Other past 8).',
+    'Total spending and category shares, with signed amounts when a category has net refunds.',
   examples: [{ currency: CUR, period: 'November', categories: CATS }],
   empty: emptyCats,
   render: (d, k) => {
@@ -44,28 +51,42 @@ export const byCategory = defineWidget<ByCategory>({
           'spark',
         ),
       );
+    const net = cats.some((c) => k.num(c.amountMinor) < 0);
     return k.page(
-      k.header('Spending by category', d.period),
-      cats.some((c) => k.num(c.amountMinor) < 0)
-        ? k.table(
-            [{ label: 'Category' }, { label: 'Net spent', align: 'right' }],
-            cats.map((c) => [k.esc(c.name), k.esc(k.money(c.amountMinor, d.currency))]),
-            'Net spending by category',
-          )
-        : k.card(
-            k.donut({
-              items: cats.map((c) => ({
-                label: (c.icon ? c.icon + ' ' : '') + c.name,
-                value: k.num(c.amountMinor),
-              })),
-              currency: d.currency,
-              centerLabel: 'Spent',
-              centerValue: k.money(k.sum(cats.map((c) => c.amountMinor)), d.currency, {
-                compact: true,
+      k.header('Spending', 'By category · ' + d.period),
+      k.hero({
+        label: net ? 'Net spending' : 'Total spent',
+        value: k.money(k.sum(cats.map((c) => c.amountMinor)), d.currency),
+        sub: k.plural(cats.length, 'category', 'categories'),
+      }),
+      k.section(
+        net ? 'Net spent by category' : 'Amount spent by category',
+        net
+          ? k.list(
+              cats.map((c) =>
+                k.row({
+                  lead: k.categoryGlyph(c.name, c.icon, c.color),
+                  title: c.name,
+                  value: k.money(c.amountMinor, d.currency),
+                  valueTone: k.num(c.amountMinor) < 0 ? 'income' : null,
+                }),
+              ),
+            )
+          : k.card(
+              k.barList({
+                items: cats.map((c) => ({
+                  label: c.name,
+                  value: k.num(c.amountMinor),
+                  lead: k.categoryGlyph(c.name, c.icon, c.color),
+                })),
+                currency: d.currency,
+                showShare: true,
+                tone: 'accent',
+                limit: cats.length,
+                title: 'Spending by category',
               }),
-              title: 'Spending by category',
-            }),
-          ),
+            ),
+      ),
     );
   },
 });
@@ -85,37 +106,37 @@ export const categoryRanking = defineWidget<ByCategory>({
         k.header('Top categories', d.period),
         k.empty('No spending yet', undefined, 'spark'),
       );
+    cats.sort((a, b) => k.num(b.amountMinor) - k.num(a.amountMinor));
+    const net = cats.some((c) => k.num(c.amountMinor) < 0);
+    const peak = k.num(cats[0]!.amountMinor);
     return k.page(
-      k.header('Top categories', d.period),
-      cats.some((c) => k.num(c.amountMinor) < 0)
-        ? k.table(
-            [{ label: 'Category' }, { label: 'Net spent', align: 'right' }],
-            cats
-              .slice()
-              .sort((a, b) => k.num(b.amountMinor) - k.num(a.amountMinor))
-              .map((c) => [k.esc(c.name), k.esc(k.money(c.amountMinor, d.currency))]),
-            'Net spending by category',
-          )
-        : k.card(
-            k.barList({
-              items: cats.map((c) => ({
-                label: c.name,
-                value: k.num(c.amountMinor),
-                lead: k.glyph(c.name, c.icon),
-                sub: k.join([
-                  c.count ? k.plural(c.count, 'transaction') : '',
-                  c.changePct !== undefined
-                    ? (c.count ? ' · ' : '') +
-                      (c.changePct > 0 ? '▲ ' : c.changePct < 0 ? '▼ ' : '') +
-                      k.percent(Math.abs(c.changePct)) +
-                      ' vs last'
-                    : '',
-                ]),
-              })),
-              currency: d.currency,
-              title: 'Spending by category',
-            }),
-          ),
+      k.header('Spending', 'Category ranking · ' + d.period),
+      k.section(
+        net ? 'Ranked by net spending' : 'Ranked by amount spent',
+        k.list(
+          cats.map((c, i) => {
+            const value = k.money(c.amountMinor, d.currency);
+            const details = [
+              c.count !== undefined ? k.plural(c.count, 'transaction') : '',
+              c.changePct !== undefined
+                ? (c.changePct > 0 ? '↑ ' : c.changePct < 0 ? '↓ ' : '') +
+                  k.percent(Math.abs(c.changePct)) +
+                  ' vs last period'
+                : '',
+            ].filter(Boolean);
+            return k.row({
+              lead: k.categoryGlyph(c.name, c.icon, c.color),
+              title: c.name,
+              sub: details.join(' · '),
+              value,
+              valueSub: '#' + (i + 1),
+              valueTone: i === 0 ? 'accent' : null,
+              tip: c.name + ': ' + value,
+              html: net ? '' : k.progress(k.num(c.amountMinor) / peak, i ? 'neutral' : 'accent'),
+            });
+          }),
+        ),
+      ),
     );
   },
 });
@@ -123,7 +144,14 @@ export const categoryRanking = defineWidget<ByCategory>({
 type Merchants = {
   currency: string;
   period: string;
-  merchants: Array<{ name: string; amountMinor: Minor; visits: number; categoryName?: string }>;
+  merchants: Array<{
+    name: string;
+    amountMinor: Minor;
+    visits: number;
+    categoryName?: string;
+    categoryIcon?: string;
+    categoryColor?: string;
+  }>;
 };
 const mAmounts = series(12, 300_000, 0.9, 81);
 
@@ -156,22 +184,50 @@ export const byMerchant = defineWidget<Merchants>({
           'tag',
         ),
       );
+    const items = list.map((m) => ({
+      label: m.name,
+      value: k.num(m.amountMinor),
+      lead:
+        m.categoryName || m.categoryIcon || m.categoryColor
+          ? k.categoryGlyph(m.categoryName, m.categoryIcon, m.categoryColor)
+          : k.tile(k.icon('tag', 16)),
+      sub: [
+        m.categoryName,
+        k.plural(m.visits, 'visit'),
+        'avg ' + k.money(k.num(m.amountMinor) / Math.max(1, m.visits), d.currency),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    }));
+    const hasRefunds = items.some((m) => m.value < 0);
     return k.page(
-      k.header('Top merchants', d.period),
-      k.card(
-        k.barList({
-          items: list.map((m) => ({
-            label: m.name,
-            value: k.num(m.amountMinor),
-            lead: k.glyph(m.name),
-            sub:
-              k.plural(m.visits, 'visit') +
-              ' · avg ' +
-              k.money(k.num(m.amountMinor) / Math.max(1, m.visits), d.currency),
-          })),
-          currency: d.currency,
-          title: 'Spending by merchant',
-        }),
+      k.header('Spending', 'Top merchants · ' + d.period),
+      k.section(
+        hasRefunds ? 'Ranked by net spending' : 'Ranked by amount spent',
+        hasRefunds
+          ? k.list(
+              items
+                .sort((a, b) => b.value - a.value)
+                .map((m) =>
+                  k.row({
+                    lead: m.lead,
+                    title: m.label,
+                    sub: m.sub,
+                    value: k.money(m.value, d.currency),
+                    valueTone: m.value < 0 ? 'income' : null,
+                    tip: m.label + ': ' + k.money(m.value, d.currency),
+                  }),
+                ),
+            )
+          : k.card(
+              k.barList({
+                items,
+                currency: d.currency,
+                tone: 'accent',
+                limit: items.length,
+                title: 'Spending by merchant',
+              }),
+            ),
       ),
     );
   },
@@ -203,7 +259,7 @@ export const dayOfWeek = defineWidget<Weekday>({
   empty: { currency: CUR, period: 'Last 12 weeks', days: [] },
   render: (d, k) => {
     const days = k.arr(d.days);
-    if (!days.length || !k.sum(days.map((x) => x.amountMinor)))
+    if (!days.some((x) => k.num(x.amountMinor) !== 0))
       return k.page(
         k.header('Weekdays', d.period),
         k.empty(
@@ -215,21 +271,22 @@ export const dayOfWeek = defineWidget<Weekday>({
     const values = days.map((x) => k.num(x.amountMinor));
     const top = values.indexOf(Math.max(...values));
     return k.page(
-      k.header('Spending by weekday', d.period),
-      k.card(
-        k.columns({
-          labels: days.map((x) => x.label),
-          series: [{ name: 'Average spend', values, tone: 0 }],
-          currency: d.currency,
-          highlight: top,
-          title: 'Average spend by weekday',
-        }),
-      ),
-      k.note(
-        days[top]!.label +
-          ' is your priciest day at ' +
-          k.money(values[top], d.currency) +
-          ' on average.',
+      k.header('Spending', 'By weekday · ' + d.period),
+      k.hero({
+        label: days[top]!.label + ' has the highest daily average',
+        value: k.money(values[top], d.currency),
+      }),
+      k.section(
+        'Average per weekday',
+        k.card(
+          k.columns({
+            labels: days.map((x) => x.label),
+            series: [{ name: 'Average spend', values, tone: 'accent' }],
+            currency: d.currency,
+            highlight: top,
+            title: 'Average spend by weekday',
+          }),
+        ),
       ),
     );
   },
@@ -266,16 +323,20 @@ export const hourHeatmap = defineWidget<Hours>({
       h === 0 ? '12a' : h < 12 ? h + 'a' : h === 12 ? '12p' : h - 12 + 'p',
     );
     return k.page(
-      k.header('When you spend', d.period),
-      k.card(
-        k.heatmap({
-          rows: days,
-          cols: hours,
-          values: m,
-          currency: d.currency,
-          colStride: 3,
-          title: 'Spending by weekday and hour',
-        }),
+      k.header('Spending', 'By time of day · ' + d.period),
+      k.section(
+        'Weekday × hour',
+        k.card(
+          k.heatmap({
+            rows: days,
+            cols: hours,
+            values: m,
+            currency: d.currency,
+            colStride: 3,
+            tone: 'accent',
+            title: 'Spending by weekday and hour',
+          }),
+        ),
       ),
       k.note('Peak: ' + days[best.d] + ' around ' + hours[best.h] + '.'),
     );
@@ -318,21 +379,34 @@ export const monthOverMonth = defineWidget<Months>({
       ? (k.num(last.amountMinor) - k.num(last.previousMinor)) / k.num(last.previousMinor)
       : null;
     return k.page(
-      k.header('Spending', 'Month over month', k.delta(change, 'down')),
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [
-            {
-              name: 'Last year',
-              values: months.map((m) => k.num(m.previousMinor)),
-              tone: 'neutral',
-            },
-            { name: 'This year', values: months.map((m) => k.num(m.amountMinor)), tone: 0 },
-          ],
-          currency: d.currency,
-          title: 'Monthly spending vs last year',
-        }),
+      k.header('Spending', 'Month over month'),
+      k.hero({
+        label: last.label + ' spending',
+        value: k.money(last.amountMinor, d.currency),
+        sub: 'Last year: ' + k.money(last.previousMinor, d.currency),
+        aside: k.delta(change, 'down'),
+      }),
+      k.section(
+        'Monthly spending vs last year',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [
+              {
+                name: 'Last year',
+                values: months.map((m) => k.num(m.previousMinor)),
+                tone: 'neutral',
+              },
+              {
+                name: 'This year',
+                values: months.map((m) => k.num(m.amountMinor)),
+                tone: 'accent',
+              },
+            ],
+            currency: d.currency,
+            title: 'Monthly spending vs last year',
+          }),
+        ),
       ),
     );
   },
@@ -343,6 +417,8 @@ type Year = {
   year: number;
   months: Array<{ label: string; spentMinor: Minor; incomeMinor: Minor }>;
   topCategory?: string;
+  topCategoryIcon?: string;
+  topCategoryColor?: string;
   topMerchant?: string;
   transactions?: number;
   noSpendDays?: number;
@@ -397,20 +473,36 @@ export const yearInReview = defineWidget<Year>({
         d.transactions ? { label: 'Transactions', value: k.number(d.transactions) } : null,
         d.noSpendDays ? { label: 'No-spend days', value: String(d.noSpendDays) } : null,
       ]),
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [{ name: 'Spent', values: months.map((m) => k.num(m.spentMinor)), tone: 0 }],
-          currency: d.currency,
-          height: 170,
-          title: 'Spending by month',
-        }),
+      k.section(
+        'Spending by month',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [
+              { name: 'Spent', values: months.map((m) => k.num(m.spentMinor)), tone: 'accent' },
+            ],
+            currency: d.currency,
+            height: 170,
+            title: 'Spending by month',
+          }),
+        ),
       ),
       d.topCategory || d.topMerchant
-        ? k.card(
-            k.kv([
-              d.topCategory ? ['Top category', k.esc(d.topCategory)] : null,
-              d.topMerchant ? ['Favourite merchant', k.esc(d.topMerchant)] : null,
+        ? k.section(
+            'Year highlights',
+            k.list([
+              ...(d.topCategory
+                ? [
+                    k.row({
+                      lead: k.categoryGlyph(d.topCategory, d.topCategoryIcon, d.topCategoryColor),
+                      title: d.topCategory,
+                      sub: 'Top category',
+                    }),
+                  ]
+                : []),
+              ...(d.topMerchant
+                ? [k.row({ title: d.topMerchant, sub: 'Favourite merchant' })]
+                : []),
             ]),
           )
         : '',
@@ -445,26 +537,31 @@ export const trend = defineWidget<Trend>({
     const average = d.averageMinor !== undefined ? k.num(d.averageMinor) : k.avg(v);
     return k.page(
       k.header('Spending', 'Trend', d.granularity ? k.pill(d.granularity) : ''),
+      k.hero({
+        label: 'Latest spending · ' + (d.labels[v.length - 1] || 'latest period'),
+        value: k.money(v[v.length - 1], d.currency),
+        aside: k.delta(
+          v[v.length - 2] ? (v[v.length - 1]! - v[v.length - 2]!) / v[v.length - 2]! : null,
+          'down',
+        ),
+      }),
+      k.section(
+        'Spending over time',
+        k.card(
+          k.lineChart({
+            labels: d.labels,
+            series: [{ name: 'Spent', values: v, tone: 'accent' }],
+            currency: d.currency,
+            area: true,
+            ref: { value: average, label: 'Average' },
+            title: 'Spending over time',
+          }),
+        ),
+      ),
       k.stats([
-        {
-          label: 'Latest',
-          value: k.money(v[v.length - 1], d.currency),
-          delta: v[v.length - 2] ? (v[v.length - 1]! - v[v.length - 2]!) / v[v.length - 2]! : null,
-          goodWhen: 'down',
-        },
         { label: 'Average', value: k.money(average, d.currency) },
         { label: 'Peak', value: k.money(Math.max(...v), d.currency) },
       ]),
-      k.card(
-        k.lineChart({
-          labels: d.labels,
-          series: [{ name: 'Spent', values: v, tone: 0 }],
-          currency: d.currency,
-          area: true,
-          ref: { value: average, label: 'Average' },
-          title: 'Spending over time',
-        }),
-      ),
     );
   },
 });
@@ -525,22 +622,27 @@ export const forecast = defineWidget<Forecast>({
         tone: over ? 'expense' : null,
         sub: d.limitMinor !== undefined ? 'Limit ' + k.money(d.limitMinor, d.currency) : undefined,
       }),
-      k.card(
-        k.lineChart({
-          labels: d.days,
-          series: [
-            { name: 'This month', values: d.actualMinor, tone: 0 },
-            { name: 'Projection', values: d.projectedMinor, tone: 0, dashed: true },
-            ...(d.lastMonthMinor
-              ? [{ name: 'Last month', values: d.lastMonthMinor, tone: 'neutral' as const }]
-              : []),
-          ],
-          currency: d.currency,
-          area: false,
-          ref:
-            d.limitMinor !== undefined ? { value: k.num(d.limitMinor), label: 'Limit' } : undefined,
-          title: 'Cumulative spending this month',
-        }),
+      k.section(
+        'Cumulative spending this month',
+        k.card(
+          k.lineChart({
+            labels: d.days,
+            series: [
+              { name: 'Spent so far', values: d.actualMinor, tone: 'accent' },
+              { name: 'Projection', values: d.projectedMinor, tone: 'accent', dashed: true },
+              ...(d.lastMonthMinor
+                ? [{ name: 'Last month', values: d.lastMonthMinor, tone: 'neutral' as const }]
+                : []),
+            ],
+            currency: d.currency,
+            area: false,
+            ref:
+              d.limitMinor !== undefined
+                ? { value: k.num(d.limitMinor), label: 'Limit' }
+                : undefined,
+            title: 'Cumulative spending this month',
+          }),
+        ),
       ),
     );
   },
@@ -584,8 +686,11 @@ export const dailyAverage = defineWidget<Daily>({
         label: 'Per day, last 30 days',
         value: k.money(d.averageMinor, d.currency),
         sub: d.noSpendDays ? d.noSpendDays + ' no-spend days' : undefined,
-        chart: k.sparkline(d.last30, { bars: true, height: 56, tone: 0 }),
       }),
+      k.section(
+        'Spending each day',
+        k.card(k.sparkline(d.last30, { bars: true, height: 56, tone: 'accent' })),
+      ),
     );
   },
 });
@@ -593,7 +698,7 @@ export const dailyAverage = defineWidget<Daily>({
 type Stacked = {
   currency: string;
   months: string[];
-  categories: Array<{ name: string; valuesMinor: number[] }>;
+  categories: Array<{ name: string; icon?: string; color?: string; valuesMinor: number[] }>;
 };
 
 export const stackedCategories = defineWidget<Stacked>({
@@ -607,7 +712,9 @@ export const stackedCategories = defineWidget<Stacked>({
       months: monthLabels(6),
       categories: CATS.slice(0, 5).map((c, i) => ({
         name: c.name,
-        valuesMinor: series(6, k0(c.amountMinor), 0.3, 120 + i),
+        icon: c.icon,
+        color: c.color,
+        valuesMinor: series(6, Number(c.amountMinor), 0.3, 120 + i),
       })),
     },
   ],
@@ -624,6 +731,8 @@ export const stackedCategories = defineWidget<Stacked>({
         ? cats.slice(0, 7).concat([
             {
               name: 'Other',
+              icon: undefined,
+              color: undefined,
               valuesMinor: d.months.map((_, i) =>
                 k.sum(cats.slice(7).map((c) => c.valuesMinor[i] || 0)),
               ),
@@ -632,27 +741,38 @@ export const stackedCategories = defineWidget<Stacked>({
         : cats;
     return k.page(
       k.header('Spending', 'Category mix by month'),
-      k.card(
-        k.columns({
-          labels: d.months,
-          series: shown.map((c, i) => ({
-            name: c.name,
-            values: c.valuesMinor,
-            tone: c.name === 'Other' && i === 7 ? ('neutral' as const) : i,
-          })),
-          mode: 'stacked',
-          currency: d.currency,
-          height: 210,
-          title: 'Spending by category and month',
-        }),
+      k.section(
+        'Monthly spending by category',
+        k.card(
+          k.columns({
+            labels: d.months,
+            series: shown.map((c, i) => ({
+              name: c.name,
+              values: c.valuesMinor,
+              tone: i === 0 ? 'accent' : i,
+            })),
+            mode: 'stacked',
+            currency: d.currency,
+            height: 210,
+            title: 'Spending by category and month',
+          }),
+        ),
+      ),
+      k.section(
+        'Category totals for the period',
+        k.list(
+          cats.map((c) =>
+            k.row({
+              lead: k.categoryGlyph(c.name, c.icon, c.color),
+              title: c.name,
+              value: k.money(k.sum(c.valuesMinor), d.currency),
+            }),
+          ),
+        ),
       ),
     );
   },
 });
-
-function k0(value: Minor): number {
-  return Number(value);
-}
 
 type Weekly = {
   currency: string;
@@ -692,17 +812,22 @@ export const weekly = defineWidget<Weekly>({
           ? k.pill(over + ' of ' + weeks.length + ' weeks over', over ? 'warn' : 'income')
           : '',
       ),
-      k.card(
-        k.columns({
-          labels: weeks.map((w) => w.label),
-          series: [{ name: 'Spent', values: weeks.map((w) => k.num(w.amountMinor)), tone: 0 }],
-          currency: d.currency,
-          ref:
-            d.targetMinor !== undefined
-              ? { value: k.num(d.targetMinor), label: 'Target' }
-              : undefined,
-          title: 'Weekly spending',
-        }),
+      k.section(
+        'Amount spent by week',
+        k.card(
+          k.columns({
+            labels: weeks.map((w) => w.label),
+            series: [
+              { name: 'Spent', values: weeks.map((w) => k.num(w.amountMinor)), tone: 'accent' },
+            ],
+            currency: d.currency,
+            ref:
+              d.targetMinor !== undefined
+                ? { value: k.num(d.targetMinor), label: 'Target' }
+                : undefined,
+            title: 'Weekly spending',
+          }),
+        ),
       ),
     );
   },
@@ -737,17 +862,34 @@ export const merchantTrend = defineWidget<MerchantTrend>({
         k.header('Merchants', 'Trends'),
         k.empty('No merchant history', undefined, 'trend'),
       );
+    const peak = list.reduce((max, m) => k.max(m.valuesMinor, max), 0);
+    const signed = list.some((m) => m.valuesMinor.some((v) => v < 0));
     return k.page(
-      k.header('Merchants', 'Monthly trends'),
-      k.card(
-        k.lineChart({
-          labels: d.months,
-          series: list.map((m) => ({ name: m.name, values: m.valuesMinor })),
-          currency: d.currency,
-          area: false,
-          markers: true,
-          title: 'Monthly spend by merchant',
-        }),
+      k.header('Merchants', 'Monthly spending trends'),
+      k.note(
+        signed
+          ? 'Each chart shows net spending on its own scale.'
+          : 'All charts use the same spending scale.',
+      ),
+      k.grid(
+        list.map((m) =>
+          k.section(
+            m.name,
+            k.card(
+              k.lineChart({
+                labels: d.months,
+                series: [{ name: m.name, values: m.valuesMinor, tone: 'accent' }],
+                currency: d.currency,
+                area: false,
+                markers: true,
+                height: 152,
+                ref: signed ? undefined : { value: peak, label: 'Shared peak' },
+                title: m.name + ' spending by month',
+              }),
+            ),
+          ),
+        ),
+        286,
       ),
     );
   },
@@ -807,17 +949,24 @@ export const anomalies = defineWidget<Anomalies>({
         k.empty('Nothing unusual', 'Your spending looks like your normal pattern.', 'check'),
       );
     return k.page(
-      k.header('Insights', 'Unusual spending', k.pill(String(items.length), 'warn')),
-      k.list(
-        items.map((a) =>
-          k.row({
-            lead: k.tile(k.icon('alert', 16), 'warn'),
-            title: a.title,
-            sub: a.reason + ' · ' + k.date(a.occurredAt, 'day'),
-            value: k.money(a.amountMinor, d.currency),
-            valueSub: 'usually ' + k.money(a.typicalMinor, d.currency),
-            valueTone: 'expense',
-          }),
+      k.header(
+        'Spending',
+        'Unusual purchases',
+        k.pill(k.plural(items.length, 'flagged purchase'), 'warn'),
+      ),
+      k.section(
+        'Amount vs usual',
+        k.list(
+          items.map((a) =>
+            k.row({
+              lead: k.tile(k.icon('alert', 16), 'warn'),
+              title: a.title,
+              sub: k.date(a.occurredAt, 'day') + ' · ' + a.reason,
+              value: k.money(a.amountMinor, d.currency),
+              valueSub: 'Usually ' + k.money(a.typicalMinor, d.currency),
+              valueTone: 'expense',
+            }),
+          ),
         ),
       ),
     );
@@ -862,17 +1011,20 @@ export const pace = defineWidget<Pace>({
         tone: diff > 0 ? 'expense' : 'income',
         sub: k.money(now, d.currency) + ' now vs ' + k.money(then, d.currency) + ' last month',
       }),
-      k.card(
-        k.lineChart({
-          labels: d.days,
-          series: [
-            { name: 'This month', values: d.thisMonthMinor, tone: 0 },
-            { name: 'Last month', values: d.lastMonthMinor, tone: 'neutral' },
-          ],
-          currency: d.currency,
-          area: false,
-          title: 'Cumulative spending',
-        }),
+      k.section(
+        'Cumulative spending by day',
+        k.card(
+          k.lineChart({
+            labels: d.days,
+            series: [
+              { name: 'This month', values: d.thisMonthMinor, tone: 'accent' },
+              { name: 'Last month', values: d.lastMonthMinor, tone: 'neutral', dashed: true },
+            ],
+            currency: d.currency,
+            area: false,
+            title: 'Cumulative spending',
+          }),
+        ),
       ),
     );
   },
@@ -918,42 +1070,39 @@ export const needsWants = defineWidget<Needs>({
         k.empty('No income recorded', 'Add income to compare your split with 50/30/20.', 'spark'),
       );
     const parts = [
-      { label: 'Needs', value: k.num(d.needsMinor), goal: 0.5 },
-      { label: 'Wants', value: k.num(d.wantsMinor), goal: 0.3 },
-      { label: 'Savings', value: k.num(d.savingsMinor), goal: 0.2 },
+      { label: 'Needs', value: k.num(d.needsMinor), goal: 0.5, tone: 'neutral' as const },
+      { label: 'Wants', value: k.num(d.wantsMinor), goal: 0.3, tone: 'muted' as const },
+      { label: 'Savings', value: k.num(d.savingsMinor), goal: 0.2, tone: 'accent' as const },
     ];
     return k.page(
       k.header('Budget split', d.period, k.pill('50 / 30 / 20')),
-      k.card(
-        k.segments({
-          items: parts.map((p, i) => ({ label: p.label, value: p.value, tone: i })),
-          currency: d.currency,
-          title: 'Needs, wants and savings',
-        }),
+      k.section(
+        'Allocation',
+        k.card(
+          k.segments({ items: parts, currency: d.currency, title: 'Needs, wants and savings' }),
+        ),
       ),
-      k.table(
-        [
-          { label: 'Bucket' },
-          { label: 'Amount', align: 'right' },
-          { label: 'Share', align: 'right' },
-          { label: 'Guide', align: 'right' },
-        ],
-        parts.map((p) => [
-          k.esc(p.label),
-          k.esc(k.money(p.value, d.currency)),
-          k.text(
-            k.percent(p.value / income),
-            p.label === 'Savings'
-              ? p.value / income >= p.goal
-                ? 'income'
-                : 'warn'
-              : p.value / income > p.goal
-                ? 'warn'
-                : null,
-          ),
-          k.esc(k.percent(p.goal)),
-        ]),
-        'Needs, wants and savings',
+      k.section(
+        'Compare with the guide',
+        k.list(
+          parts.map((p) => {
+            const share = p.value / income;
+            return k.row({
+              title: p.label,
+              sub: 'Guide: ' + k.percent(p.goal),
+              value: k.money(p.value, d.currency),
+              valueSub: k.percent(share) + ' of income',
+              valueTone:
+                p.label === 'Savings'
+                  ? share >= p.goal
+                    ? 'income'
+                    : 'warn'
+                  : share > p.goal
+                    ? 'warn'
+                    : null,
+            });
+          }),
+        ),
       ),
     );
   },
@@ -969,7 +1118,7 @@ export const byAccount = defineWidget<ByAccount>({
   domain: 'spending',
   name: 'byAccount',
   title: 'Spending by account',
-  description: 'Which accounts and cards you spend from, as a donut with shares.',
+  description: 'Spending by account and card, with shares or signed net amounts after refunds.',
   examples: [
     {
       currency: CUR,
@@ -990,22 +1139,41 @@ export const byAccount = defineWidget<ByAccount>({
         k.header('Spending', 'By account'),
         k.empty('No spending yet', undefined, 'card'),
       );
+    const net = list.some((a) => k.num(a.spentMinor) < 0);
     return k.page(
-      k.header('Spending by account', d.period),
-      list.some((a) => k.num(a.spentMinor) < 0)
-        ? k.table(
-            [{ label: 'Account' }, { label: 'Net spent', align: 'right' }],
-            list.map((a) => [k.esc(a.name), k.esc(k.money(a.spentMinor, d.currency))]),
-            'Net spending by account',
-          )
-        : k.card(
-            k.donut({
-              items: list.map((a) => ({ label: a.name, value: k.num(a.spentMinor) })),
-              currency: d.currency,
-              centerLabel: 'Spent',
-              title: 'Spending by account',
-            }),
-          ),
+      k.header('Spending', 'By account · ' + d.period),
+      k.hero({
+        label: net ? 'Net spent across accounts' : 'Spent across accounts',
+        value: k.money(k.sum(list.map((a) => a.spentMinor)), d.currency),
+      }),
+      k.section(
+        'Accounts',
+        net
+          ? k.list(
+              list.map((a) =>
+                k.row({
+                  lead: k.accountIcon(a.type),
+                  title: a.name,
+                  value: k.money(a.spentMinor, d.currency),
+                  valueTone: k.num(a.spentMinor) < 0 ? 'income' : null,
+                }),
+              ),
+            )
+          : k.card(
+              k.barList({
+                items: list.map((a) => ({
+                  label: a.name,
+                  value: k.num(a.spentMinor),
+                  lead: k.accountIcon(a.type),
+                })),
+                currency: d.currency,
+                title: 'Spending by account',
+                tone: 'accent',
+                showShare: true,
+                limit: list.length,
+              }),
+            ),
+      ),
     );
   },
 });
@@ -1041,15 +1209,19 @@ export const yearHeatmap = defineWidget<Year365>({
     const zero = rows.reduce((n, r) => n + r.filter((v) => !v).length, 0);
     return k.page(
       k.header('Spending', String(d.year) + ' at a glance', k.pill(zero + ' no-spend days')),
-      k.card(
-        k.heatmap({
-          rows: ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'],
-          cols: cols.map((c, i) => c || 'Week ' + (i + 1)),
-          values: rows,
-          currency: d.currency,
-          colStride: 4,
-          title: 'Daily spending this year',
-        }),
+      k.section(
+        'Daily spending intensity',
+        k.card(
+          k.heatmap({
+            rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+            cols: cols.map((c, i) => c || 'Week ' + (i + 1)),
+            values: rows,
+            currency: d.currency,
+            colStride: 4,
+            tone: 'accent',
+            title: 'Daily spending this year',
+          }),
+        ),
       ),
     );
   },
@@ -1057,7 +1229,7 @@ export const yearHeatmap = defineWidget<Year365>({
 
 type CatDetail = {
   currency: string;
-  category: { name: string; icon?: string };
+  category: { name: string; icon?: string; color?: string };
   monthly: Array<{ label: string; amountMinor: Minor }>;
   merchants: Array<{ name: string; amountMinor: Minor }>;
   limitMinor?: Minor;
@@ -1094,25 +1266,41 @@ export const categoryDetail = defineWidget<CatDetail>({
         k.empty('No spending in this category', undefined, 'tag'),
       );
     return k.page(
-      k.header('Category', (d.category.icon ? d.category.icon + ' ' : '') + d.category.name),
-      k.card(
-        k.columns({
-          labels: monthly.map((m) => m.label),
-          series: [{ name: 'Spent', values: monthly.map((m) => k.num(m.amountMinor)), tone: 0 }],
-          currency: d.currency,
-          ref:
-            d.limitMinor !== undefined ? { value: k.num(d.limitMinor), label: 'Limit' } : undefined,
-          title: 'Monthly spending',
-        }),
+      k.header(
+        'Category',
+        d.category.name,
+        k.categoryGlyph(d.category.name, d.category.icon, d.category.color),
+      ),
+      k.section(
+        'Monthly spending',
+        k.card(
+          k.columns({
+            labels: monthly.map((m) => m.label),
+            series: [
+              { name: 'Spent', values: monthly.map((m) => k.num(m.amountMinor)), tone: 'accent' },
+            ],
+            currency: d.currency,
+            ref:
+              d.limitMinor !== undefined
+                ? { value: k.num(d.limitMinor), label: 'Limit' }
+                : undefined,
+            title: 'Monthly spending',
+          }),
+        ),
       ),
       k.arr(d.merchants).length
         ? k.section(
             'Merchants',
             k.card(
               k.barList({
-                items: d.merchants.map((m) => ({ label: m.name, value: k.num(m.amountMinor) })),
+                items: d.merchants.map((m) => ({
+                  label: m.name,
+                  value: k.num(m.amountMinor),
+                  tone: k.num(m.amountMinor) < 0 ? ('income' as const) : ('accent' as const),
+                })),
                 currency: d.currency,
-                showShare: true,
+                showShare: d.merchants.every((m) => k.num(m.amountMinor) >= 0),
+                limit: d.merchants.length,
                 title: 'Merchants in category',
               }),
             ),
@@ -1170,23 +1358,31 @@ export const merchantDetail = defineWidget<MerchantDetail>({
       );
     const monthly = k.arr(d.monthly);
     return k.page(
-      k.header('Merchant', d.merchant, k.glyph(d.merchant)),
-      k.stats([
-        { label: 'Total', value: k.money(d.totalMinor, d.currency) },
-        { label: 'Visits', value: String(d.visits) },
-        { label: 'Average', value: k.money(d.averageMinor, d.currency) },
-      ]),
+      k.header('Merchant', d.merchant, k.glyph(d.merchant, undefined, 'neutral')),
+      k.hero({
+        label: 'Total spent',
+        value: k.money(d.totalMinor, d.currency),
+        sub:
+          k.plural(d.visits, 'visit') + ' · ' + k.money(d.averageMinor, d.currency) + ' per visit',
+      }),
       monthly.length > 1
-        ? k.card(
-            k.lineChart({
-              labels: monthly.map((m) => m.label),
-              series: [
-                { name: 'Spent', values: monthly.map((m) => k.num(m.amountMinor)), tone: 0 },
-              ],
-              currency: d.currency,
-              markers: true,
-              title: 'Monthly spend',
-            }),
+        ? k.section(
+            'Monthly spending',
+            k.card(
+              k.lineChart({
+                labels: monthly.map((m) => m.label),
+                series: [
+                  {
+                    name: 'Spent',
+                    values: monthly.map((m) => k.num(m.amountMinor)),
+                    tone: 'accent',
+                  },
+                ],
+                currency: d.currency,
+                markers: true,
+                title: 'Monthly spend',
+              }),
+            ),
           )
         : '',
       d.firstAt
@@ -1245,17 +1441,28 @@ export const weekendWeekday = defineWidget<Weekend>({
           sub: ratio ? ratio.toFixed(1) + '× weekdays' : '',
         },
       ]),
-      k.card(
-        k.columns({
-          labels: weeks.map((w) => w.label),
-          series: [
-            { name: 'Weekdays (5 days)', values: weeks.map((w) => k.num(w.weekdayMinor)) },
-            { name: 'Weekend (2 days)', values: weeks.map((w) => k.num(w.weekendMinor)) },
-          ],
-          mode: 'stacked',
-          currency: d.currency,
-          title: 'Weekly spending split',
-        }),
+      k.section(
+        'Weekly totals by day type',
+        k.card(
+          k.columns({
+            labels: weeks.map((w) => w.label),
+            series: [
+              {
+                name: 'Weekdays (5 days)',
+                values: weeks.map((w) => k.num(w.weekdayMinor)),
+                tone: 'neutral',
+              },
+              {
+                name: 'Weekend (2 days)',
+                values: weeks.map((w) => k.num(w.weekendMinor)),
+                tone: 'accent',
+              },
+            ],
+            mode: 'stacked',
+            currency: d.currency,
+            title: 'Weekly spending split',
+          }),
+        ),
       ),
     );
   },
@@ -1320,14 +1527,21 @@ export const smallPurchases = defineWidget<Small>({
         value: k.money(d.totalMinor, d.currency),
         sub: '≈ ' + k.money(d.yearlyMinor, d.currency) + ' a year at this rate',
       }),
-      k.card(
-        k.barList({
-          items: k
-            .arr(d.top)
-            .map((t) => ({ label: t.name, value: k.num(t.amountMinor), sub: t.count + '×' })),
-          currency: d.currency,
-          title: 'Small purchases by merchant',
-        }),
+      k.section(
+        'Where the small purchases add up',
+        k.card(
+          k.barList({
+            items: k.arr(d.top).map((t) => ({
+              label: t.name,
+              value: k.num(t.amountMinor),
+              sub: k.plural(t.count, 'purchase'),
+            })),
+            currency: d.currency,
+            tone: 'accent',
+            limit: k.arr(d.top).length,
+            title: 'Small purchases by merchant',
+          }),
+        ),
       ),
     );
   },
@@ -1366,15 +1580,22 @@ export const sharedVsPersonal = defineWidget<Shared>({
       );
     return k.page(
       k.header('Spending', 'Shared vs personal'),
-      k.card(
-        k.segments({
-          items: [
-            { label: 'Personal', value: k.num(d.personalMinor), tone: 0 },
-            { label: 'Shared (your share)', value: k.num(d.sharedMinor), tone: 1 },
-          ],
-          currency: d.currency,
-          title: 'Shared vs personal',
-        }),
+      k.section(
+        'Your total spending',
+        k.card(
+          k.segments({
+            items: [
+              { label: 'Personal', value: k.num(d.personalMinor), tone: 'neutral' },
+              { label: 'Shared (your share)', value: k.num(d.sharedMinor), tone: 'accent' },
+            ],
+            currency: d.currency,
+            title: 'Shared vs personal',
+          }) +
+            k.kv([
+              ['Personal', k.esc(k.money(d.personalMinor, d.currency))],
+              ['Your share', k.esc(k.money(d.sharedMinor, d.currency))],
+            ]),
+        ),
       ),
       k.arr(d.groups).length
         ? k.section(
@@ -1382,7 +1603,7 @@ export const sharedVsPersonal = defineWidget<Shared>({
             k.list(
               d.groups.map((g) =>
                 k.row({
-                  lead: k.tile(k.icon('users', 16), 1),
+                  lead: k.tile(k.icon('users', 16), 'neutral'),
                   title: g.name,
                   value: k.money(g.myShareMinor, d.currency),
                 }),
@@ -1417,19 +1638,19 @@ export const dailyColumns = defineWidget<Daily30>({
       );
     const values = days.map((x) => k.num(x.amountMinor));
     return k.page(
-      k.header(
-        'Spending',
-        'Last ' + days.length + ' days',
-        k.pill(k.money(k.sum(values), d.currency)),
-      ),
-      k.card(
-        k.columns({
-          labels: days.map((x) => x.label),
-          series: [{ name: 'Spent', values, tone: 0 }],
-          currency: d.currency,
-          ref: { value: k.avg(values), label: 'Average' },
-          title: 'Daily spending',
-        }),
+      k.header('Spending', 'Last ' + days.length + ' days'),
+      k.hero({ label: 'Total spent', value: k.money(k.sum(values), d.currency) }),
+      k.section(
+        'Daily amounts',
+        k.card(
+          k.columns({
+            labels: days.map((x) => x.label),
+            series: [{ name: 'Spent', values, tone: 'accent' }],
+            currency: d.currency,
+            ref: { value: k.avg(values), label: 'Average' },
+            title: 'Daily spending',
+          }),
+        ),
       ),
     );
   },

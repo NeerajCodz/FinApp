@@ -1,3 +1,4 @@
+import { accentPalette, createTokens, isAccentColor, withAlpha } from '@finapp/ui/tokens';
 import { createKit } from './kit';
 import { widgetRuntime } from './runtime';
 import { widgetCss } from './styles';
@@ -50,10 +51,62 @@ export function widgetScript(
   return parts.join('\n').replace(/<\/(script)/gi, '<\\/$1');
 }
 
+type WidgetPalette = { accent: string; ink: string; soft: string };
+
+/** Theme palettes for tool result `_meta.finappAppearance` and static previews. */
+export type WidgetAppearance = { light: WidgetPalette; dark: WidgetPalette };
+
+/** Resolve a saved FinApp accent name or opaque hex using the app's theme rules. */
+export function resolveWidgetAppearance(accent: string): WidgetAppearance {
+  // Unknown preferences should not introduce a brand hue into a neutral widget.
+  const valid =
+    Object.prototype.hasOwnProperty.call(accentPalette, accent) || isAccentColor(accent);
+  const light = createTokens('light', valid ? accent : 'white');
+  const dark = createTokens('dark', valid ? accent : 'white');
+  function palette(primary: string, ink: string, alpha: number): WidgetPalette {
+    return { accent: primary, ink, soft: withAlpha(primary, alpha) };
+  }
+  return {
+    light: palette(
+      valid ? light.primary : light.foreground,
+      valid ? light.primaryForeground : light.background,
+      0.1,
+    ),
+    dark: palette(
+      valid ? dark.primary : dark.foreground,
+      valid ? dark.primaryForeground : dark.background,
+      0.14,
+    ),
+  };
+}
+
+function paletteCss(palette: WidgetPalette): string {
+  const { accent, ink, soft } = palette;
+  if (
+    !isAccentColor(accent) ||
+    !isAccentColor(ink) ||
+    !/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(soft)
+  ) {
+    return '';
+  }
+  return `--accent:${accent};--accent-ink:${ink};--accent-soft:${soft};`;
+}
+
+function appearanceCss({ light, dark }: WidgetAppearance): string {
+  const lightCss = paletteCss(light);
+  const darkCss = paletteCss(dark);
+  return `
+:root {${lightCss}}
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) {${darkCss}} }
+:root[data-theme='dark'] {${darkCss}}`;
+}
+
 export type DocumentOptions = {
   /** Pre-render this data on the server and hand it to the runtime (gallery/previews). */
   sample?: unknown;
   theme?: 'light' | 'dark';
+  /** Optional FinApp accent for previews. Host-provided root overrides still take precedence. */
+  appearance?: WidgetAppearance;
   /** Server-rendered body (skips waiting for the runtime). */
   body?: string;
   /** Static snapshot: no kit or runtime, only this extra script (e.g. tooltips for a gallery). */
@@ -76,7 +129,7 @@ export function widgetDocument(
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>FinApp · ${escapeHtml(widget.title)}</title>
-<style>${widgetCss}</style>
+<style>${widgetCss}${options.appearance ? appearanceCss(options.appearance) : ''}</style>
 </head>
 <body data-widget="${escapeHtml(widget.id)}">
 <main id="app" aria-live="polite">${options.body ?? ''}</main>

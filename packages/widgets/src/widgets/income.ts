@@ -6,7 +6,7 @@ type Summary = {
   period: string;
   totalMinor: Minor;
   previousMinor?: Minor;
-  sources: Array<{ name: string; amountMinor: Minor }>;
+  sources: Array<{ name: string; amountMinor: Minor; icon?: string; color?: string }>;
   trend?: number[];
 };
 
@@ -41,25 +41,34 @@ export const incomeSummary = defineWidget<Summary>({
       ? (k.num(d.totalMinor) - k.num(d.previousMinor)) / k.num(d.previousMinor)
       : null;
     return k.page(
-      k.header('Income', d.period, k.delta(change)),
+      k.header('Income', d.period),
       k.hero({
         label: 'Total income',
         value: k.money(d.totalMinor, d.currency),
         tone: 'income',
+        aside: k.delta(change),
+        sub:
+          d.previousMinor !== undefined
+            ? 'Previous period: ' + k.money(d.previousMinor, d.currency)
+            : undefined,
         chart:
           k.arr(d.trend).length > 1
-            ? k.sparkline(k.arr(d.trend), { tone: 'income', height: 40 })
+            ? '<div class="sub">Income trend</div>' +
+              k.sparkline(k.arr(d.trend), { tone: 'accent', height: 40 })
             : '',
       }),
-      k.list(
-        k.arr(d.sources).map((s) =>
-          k.row({
-            lead: k.glyph(s.name, undefined, 'income'),
-            title: s.name,
-            value: '+' + k.money(s.amountMinor, d.currency),
-            valueTone: 'income',
-            valueSub: k.percent(k.num(s.amountMinor) / k.num(d.totalMinor)),
-          }),
+      k.section(
+        'Income by source',
+        k.list(
+          k.arr(d.sources).map((s) =>
+            k.row({
+              lead: s.icon || s.color ? k.categoryGlyph(s.name, s.icon, s.color) : undefined,
+              title: s.name,
+              value: k.money(s.amountMinor, d.currency, { sign: true }),
+              valueTone: 'income',
+              valueSub: k.percent(k.num(s.amountMinor) / k.num(d.totalMinor)) + ' of income',
+            }),
+          ),
         ),
       ),
     );
@@ -96,16 +105,24 @@ export const incomeSources = defineWidget<Sources>({
     if (!list.length)
       return k.page(k.header('Income', 'By source'), k.empty('No income yet', undefined, 'cash'));
     const total = k.sum(list.map((s) => s.amountMinor));
-    const top = list.slice().sort((a, b) => k.num(b.amountMinor) - k.num(a.amountMinor))[0]!;
+    const top = list.reduce((a, b) => (k.num(b.amountMinor) > k.num(a.amountMinor) ? b : a));
     return k.page(
-      k.header('Income by source', d.period),
-      k.card(
-        k.donut({
-          items: list.map((s) => ({ label: s.name, value: k.num(s.amountMinor) })),
-          currency: d.currency,
-          centerLabel: 'Earned',
-          title: 'Income by source',
-        }),
+      k.header('Income', 'By source · ' + d.period),
+      k.section(
+        'Share of income',
+        k.card(
+          k.donut({
+            items: list.map((s, i) => ({
+              label: s.name,
+              value: k.num(s.amountMinor),
+              tone: s === top ? 'accent' : i,
+            })),
+            currency: d.currency,
+            centerLabel: 'Total earned',
+            title: 'Income by source',
+            size: 150,
+          }),
+        ),
       ),
       k.note(
         top.name +
@@ -135,16 +152,27 @@ export const incomeTrend = defineWidget<Monthly>({
     if (!months.length)
       return k.page(k.header('Income', 'Trend'), k.empty('No income history', undefined, 'trend'));
     const values = months.map((m) => k.num(m.amountMinor));
+    const latest = months[months.length - 1]!;
+    const average = k.avg(values);
     return k.page(
       k.header('Income', 'Monthly trend'),
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [{ name: 'Income', values, tone: 'income' }],
-          currency: d.currency,
-          ref: { value: k.avg(values), label: 'Average' },
-          title: 'Monthly income',
-        }),
+      k.hero({
+        label: 'Income · ' + latest.label,
+        value: k.money(latest.amountMinor, d.currency),
+        sub: 'Monthly average: ' + k.money(average, d.currency),
+        tone: 'income',
+      }),
+      k.section(
+        'Income by month',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [{ name: 'Income', values, tone: 'accent' }],
+            currency: d.currency,
+            ref: { value: average, label: 'Average' },
+            title: 'Monthly income',
+          }),
+        ),
       ),
     );
   },
@@ -181,24 +209,29 @@ export const incomeVsExpenses = defineWidget<VsExp>({
       );
     const kept = k.sum(months.map((m) => k.num(m.incomeMinor) - k.num(m.expenseMinor)));
     return k.page(
-      k.header(
-        'Income vs expenses',
-        months.length + ' months',
-        k.pill(
-          'Kept ' + k.money(kept, d.currency, { compact: true }),
-          kept >= 0 ? 'income' : 'expense',
+      k.header('Income', 'Income vs expenses'),
+      k.hero({
+        label: 'Net over ' + k.plural(months.length, 'month'),
+        value: k.money(kept, d.currency, { sign: true }),
+        tone: k.toneOf(kept),
+      }),
+      k.section(
+        'Compare by month',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [
+              { name: 'Income', values: months.map((m) => k.num(m.incomeMinor)), tone: 'income' },
+              {
+                name: 'Expenses',
+                values: months.map((m) => k.num(m.expenseMinor)),
+                tone: 'expense',
+              },
+            ],
+            currency: d.currency,
+            title: 'Income and expenses by month',
+          }),
         ),
-      ),
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [
-            { name: 'Income', values: months.map((m) => k.num(m.incomeMinor)), tone: 'income' },
-            { name: 'Expenses', values: months.map((m) => k.num(m.expenseMinor)), tone: 'expense' },
-          ],
-          currency: d.currency,
-          title: 'Income and expenses by month',
-        }),
       ),
     );
   },
@@ -255,11 +288,11 @@ export const paydays = defineWidget<Paydays>({
       k.header('Income', 'Paydays'),
       up.length
         ? k.section(
-            'Coming up',
+            'Expected payments',
             k.list(
               up.map((p) =>
                 k.row({
-                  lead: k.tile(k.icon('calendar', 16), 'income'),
+                  lead: k.tile(k.icon('calendar', 16)),
                   title: p.name,
                   sub:
                     k.date(p.expectedAt, 'weekday') +
@@ -267,27 +300,28 @@ export const paydays = defineWidget<Paydays>({
                     Math.max(0, k.daysUntil(p.expectedAt)) +
                     ' days' +
                     (p.account ? ' · ' + p.account : ''),
-                  value: '+' + k.money(p.amountMinor, d.currency),
-                  valueTone: 'income',
+                  value: k.money(p.amountMinor, d.currency, { sign: true }),
                 }),
               ),
             ),
+            k.pill(k.plural(up.length, 'payment'), 'accent'),
           )
         : '',
       got.length
         ? k.section(
-            'Received',
+            'Received this month',
             k.list(
               got.map((p) =>
                 k.row({
-                  lead: k.tile(k.icon('check', 16), 'income'),
+                  lead: k.tile(k.icon('check', 16)),
                   title: p.name,
                   sub: k.date(p.receivedAt, 'day'),
-                  value: '+' + k.money(p.amountMinor, d.currency),
+                  value: k.money(p.amountMinor, d.currency, { sign: true }),
                   valueTone: 'income',
                 }),
               ),
             ),
+            k.plural(got.length, 'payment'),
           )
         : '',
     );
@@ -324,22 +358,21 @@ export const savingsRate = defineWidget<Rate>({
       );
     const hit = d.target === undefined || d.current >= d.target;
     return k.page(
-      k.header(
-        'Savings',
-        'Savings rate',
-        d.target !== undefined
-          ? k.pill('Target ' + k.percent(d.target), hit ? 'income' : 'warn')
-          : '',
-      ),
-      k.card(
-        '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">' +
-          k.ring({
-            value: d.current,
-            size: 112,
-            tone: hit ? 'income' : 'warn',
-            label: 'This month',
-          }) +
-          '<div class="grow" style="min-width:220px">' +
+      k.header('Savings', 'Savings rate'),
+      k.hero({
+        label: 'Share of income kept this month',
+        value: k.percent(d.current),
+        sub: d.target === undefined ? undefined : 'Target: ' + k.percent(d.target),
+        aside: k.ring({
+          value: d.current,
+          size: 80,
+          tone: hit ? 'accent' : 'warn',
+          sub: 'kept',
+        }),
+      }),
+      k.section(
+        'Savings rate by month',
+        k.card(
           k.lineChart({
             labels: months.map((m) => m.label),
             series: [{ name: 'Savings rate', values: months.map((m) => m.rate), tone: 'accent' }],
@@ -347,8 +380,8 @@ export const savingsRate = defineWidget<Rate>({
             height: 150,
             ref: d.target !== undefined ? { value: d.target, label: 'Target' } : undefined,
             title: 'Savings rate by month',
-          }) +
-          '</div></div>',
+          }),
+        ),
       ),
     );
   },
@@ -408,37 +441,43 @@ export const salaryHistory = defineWidget<Salary>({
     const first = k.num(h[0]!.amountMinor);
     const last = k.num(h[h.length - 1]!.amountMinor);
     return k.page(
-      k.header(
-        'Salary',
-        d.employer || 'Take-home pay',
-        k.delta(first ? (last - first) / first : null),
+      k.header('Salary history', d.employer || 'Take-home pay'),
+      k.hero({
+        label: 'Take-home pay · ' + h[h.length - 1]!.label,
+        value: k.money(last, d.currency),
+        sub: 'Started at ' + k.money(first, d.currency),
+        aside: k.delta(first ? (last - first) / first : null),
+      }),
+      k.section(
+        'Take-home pay over time',
+        k.card(
+          k.lineChart({
+            labels: h.map((p) => p.label),
+            series: [
+              {
+                name: 'Monthly take-home',
+                values: h.map((p) => k.num(p.amountMinor)),
+                tone: 'accent',
+              },
+            ],
+            currency: d.currency,
+            zero: false,
+            smooth: false,
+            title: 'Take-home pay',
+          }),
+        ),
       ),
-      k.card(
-        k.lineChart({
-          labels: h.map((p) => p.label),
-          series: [
-            {
-              name: 'Monthly take-home',
-              values: h.map((p) => k.num(p.amountMinor)),
-              tone: 'income',
-            },
-          ],
-          currency: d.currency,
-          zero: false,
-          smooth: false,
-          title: 'Take-home pay',
-        }),
+      k.section(
+        'Recorded raises',
+        k.timeline(
+          k.arr(d.raises).map((r) => ({
+            title: 'Raise of ' + k.percent(r.pct, 1),
+            sub: r.at,
+            tone: 'income' as const,
+            icon: 'up',
+          })),
+        ),
       ),
-      k.arr(d.raises).length
-        ? k.timeline(
-            k.arr(d.raises).map((r) => ({
-              title: 'Raise of ' + k.percent(r.pct, 1),
-              sub: r.at,
-              tone: 'income' as const,
-              icon: 'up',
-            })),
-          )
-        : '',
     );
   },
 });
@@ -481,32 +520,39 @@ export const sideIncome = defineWidget<Side>({
     const total = k.sum(months.map((m) => m.amountMinor));
     return k.page(
       k.header('Income', 'Side income'),
-      d.goalMinor !== undefined
-        ? k.card(
-            k.meter({
-              label: 'Yearly goal',
-              value: total,
-              max: k.num(d.goalMinor),
-              valueText: k.money(total, d.currency),
-              maxText: k.money(d.goalMinor, d.currency),
-              tone: 'income',
-            }),
-          )
-        : '',
-      k.card(
-        k.columns({
-          labels: months.map((m) => m.label),
-          series: [
-            {
-              name: 'Side income',
-              values: months.map((m) => k.num(m.amountMinor)),
-              tone: 'income',
-            },
-          ],
-          currency: d.currency,
-          height: 160,
-          title: 'Side income by month',
-        }),
+      k.hero({
+        label: 'Total side income',
+        value: k.money(total, d.currency),
+        tone: 'income',
+        chart:
+          d.goalMinor !== undefined
+            ? k.meter({
+                label: 'Yearly goal',
+                value: total,
+                max: k.num(d.goalMinor),
+                valueText: k.money(total, d.currency),
+                maxText: k.money(d.goalMinor, d.currency),
+                tone: 'accent',
+              })
+            : '',
+      }),
+      k.section(
+        'Earnings by month',
+        k.card(
+          k.columns({
+            labels: months.map((m) => m.label),
+            series: [
+              {
+                name: 'Side income',
+                values: months.map((m) => k.num(m.amountMinor)),
+                tone: 'accent',
+              },
+            ],
+            currency: d.currency,
+            height: 160,
+            title: 'Side income by month',
+          }),
+        ),
       ),
       k.arr(d.clients).length
         ? k.section(
@@ -517,9 +563,10 @@ export const sideIncome = defineWidget<Side>({
                   label: c.name,
                   value: k.num(c.amountMinor),
                   sub: k.plural(c.invoices, 'invoice'),
-                  tone: 'income',
                 })),
                 currency: d.currency,
+                tone: 'accent',
+                limit: d.clients.length,
                 title: 'Side income by client',
               }),
             ),
