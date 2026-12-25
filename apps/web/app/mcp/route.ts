@@ -178,7 +178,10 @@ export async function POST(request: Request) {
   let receiving = false;
   let response: Response;
   try {
-    server = createMcpServer(client, scopes, principal.grantId, policy.settings, viewerAccent);
+    server = createMcpServer(client, scopes, principal.grantId, policy.settings, {
+      viewerAccent,
+      widgetOrigin: new URL(mcpResourceUrl()).origin,
+    });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

@@ -1,9 +1,9 @@
 {
   "$schema": "./scripts/version.schema.json",
-  "version": "1.14.0",
+  "version": "1.14.1",
   "channel": "stable",
   "components": {
-    "web": "1.14.0",
+    "web": "1.14.1",
     "mobile": "1.14.0",
     "ui": "1.14.0",
     "backend": "1.14.0"

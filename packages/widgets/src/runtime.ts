@@ -1,7 +1,7 @@
 import { widgetTooltipScript } from './tooltip';
 
 /**
- * Browser runtime shared by every widget document. Plain ES2017 JavaScript in a string (no
+ * Browser runtime shared by every widget document. Plain JavaScript in a string (no
  * template interpolation) that expects these globals from the shell:
  *
  * - `KIT`   the instantiated kit (see kit.ts),
@@ -21,16 +21,19 @@ export const widgetRuntime = String.raw`
   var state = { data: undefined, view: WIDGET.id, error: null };
 
   // ---------- Host bridge ----------
-  var nextId = 1, waiting = {}, bridgeReady = false;
-  function post(message) { try { window.parent.postMessage(message, '*'); } catch (e) { /* detached */ } }
+  var nextId = 1, waiting = new Map(), bridgeReady = false, hostResult = false;
+  var protocolVersion = '2026-01-26';
+  var parent = window.parent;
+  function post(message) { parent.postMessage(message, '*'); }
   function request(method, params) {
     return new Promise(function (resolve, reject) {
       var id = nextId++;
-      waiting[id] = { resolve: resolve, reject: reject };
-      post({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
-      setTimeout(function () {
-        if (waiting[id]) { delete waiting[id]; reject(new Error('The host did not respond.')); }
+      var timeout = setTimeout(function () {
+        waiting.delete(id);
+        reject(new Error('The host did not respond.'));
       }, 30000);
+      waiting.set(id, { resolve: resolve, reject: reject, timeout: timeout });
+      post({ jsonrpc: '2.0', id: id, method: method, params: params });
     });
   }
   function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
@@ -126,32 +129,63 @@ export const widgetRuntime = String.raw`
       applyAppearance(meta && meta.finappAppearance !== undefined ? meta : fallbackMeta);
     }
     var content = unwrap(result.structuredContent);
-    if (content === undefined) return;
-    if (result.isError) state.error = textOf(result) || 'The request failed.';
-    else {
+    var metadata = result._meta || {};
+    if (result.isError) {
+      state.error = textOf(result) || 'The request failed.';
+      state.data = undefined;
+    } else if (content !== undefined) {
       state.error = null;
       state.data = withAvatars(content,
-        (result._meta && result._meta.finappAvatars) || (fallbackMeta && fallbackMeta.finappAvatars));
+        metadata.finappAvatars || (fallbackMeta && fallbackMeta.finappAvatars));
+      if (WIDGET.isPreview && content) {
+        state.data = {
+          title: content.title,
+          html: metadata.finappWidgetPreview || (fallbackMeta && fallbackMeta.finappWidgetPreview)
+        };
+      }
       state.view = WIDGET.id;
-    }
+    } else return;
     render();
   }
-  window.addEventListener('message', function (event) {
-    if (event.source !== window.parent) return;
+  function onMessage(event) {
+    if (event.source !== parent) return;
     var message = event.data;
     if (!message || message.jsonrpc !== '2.0') return;
-    if (message.id !== undefined && message.id !== null && !message.method) {
-      var entry = waiting[message.id];
+    if (message.id !== undefined && message.id !== null) {
+      if (message.method) {
+        if (message.method === 'ui/resource-teardown') {
+          post({ jsonrpc: '2.0', id: message.id, result: {} });
+          bridgeReady = false;
+          window.removeEventListener('message', onMessage);
+          if (resizeObserver) resizeObserver.disconnect();
+          waiting.forEach(function (entry) {
+            clearTimeout(entry.timeout);
+            entry.reject(new Error('The widget has closed.'));
+          });
+          waiting.clear();
+        } else {
+          post({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } });
+        }
+        return;
+      }
+      var entry = waiting.get(message.id);
       if (!entry) return;
-      delete waiting[message.id];
+      waiting.delete(message.id);
+      clearTimeout(entry.timeout);
       if (message.error) entry.reject(new Error(message.error.message || 'Request failed.'));
       else entry.resolve(message.result);
       return;
     }
-    if (message.method === 'ui/notifications/tool-result') receive(message.params);
-    else if (message.method === 'ui/notifications/host-context-changed') applyContext(message.params);
-    if (message.method && message.id !== undefined && message.id !== null) post({ jsonrpc: '2.0', id: message.id, result: {} });
-  });
+    if (message.method === 'ui/notifications/tool-result') {
+      if (message.params && (message.params.isError || message.params.structuredContent !== undefined)) hostResult = true;
+      receive(message.params);
+    } else if (message.method === 'ui/notifications/host-context-changed') {
+      applyContext(message.params);
+    } else if (message.method === 'ui/notifications/tool-cancelled') {
+      receive({ isError: true, content: [{ type: 'text', text: 'The request was cancelled.' }] });
+    }
+  }
+  window.addEventListener('message', onMessage);
   function callTool(name, args) {
     var call = bridgeReady
       ? request('tools/call', { name: name, arguments: args })
@@ -168,18 +202,29 @@ export const widgetRuntime = String.raw`
     });
   }
   function sendMessage(text) {
-    if (bridgeReady) return request('ui/message', { role: 'user', content: { type: 'text', text: text } });
+    if (bridgeReady) return request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] })
+      .then(function (result) {
+        if (result && result.isError) throw new Error('The host declined the follow-up message.');
+      });
     if (window.openai && window.openai.sendFollowUpMessage) return Promise.resolve(window.openai.sendFollowUpMessage({ prompt: text }));
     return Promise.reject(new Error('This client cannot send messages from the widget.'));
   }
-  var lastHeight = 0;
+  var lastHeight = 0, lastWidth = 0;
   function reportSize() {
-    var height = Math.ceil(document.documentElement.scrollHeight);
-    if (height === lastHeight) return;
+    if (!bridgeReady) return;
+    var bounds = root.getBoundingClientRect();
+    var height = Math.ceil(bounds.height);
+    var width = Math.ceil(bounds.width);
+    if (height === lastHeight && width === lastWidth) return;
     lastHeight = height;
-    if (bridgeReady) notify('ui/notifications/size-changed', { width: Math.ceil(document.documentElement.scrollWidth), height: height });
+    lastWidth = width;
+    notify('ui/notifications/size-changed', { width: width, height: height });
   }
-  if (window.ResizeObserver) new ResizeObserver(reportSize).observe(document.documentElement);
+  var resizeObserver;
+  if (window.ResizeObserver) {
+    resizeObserver = new ResizeObserver(reportSize);
+    resizeObserver.observe(root);
+  }
 
   // ---------- Rendering ----------
   function noticeHtml(text) { return '<div class="w">' + KIT.notice(text, 'expense') + '</div>'; }
@@ -282,7 +327,7 @@ export const widgetRuntime = String.raw`
   }
   root.addEventListener('click', function (event) {
     var button = event.target && event.target.closest ? event.target.closest('button') : null;
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || button.closest('[data-widget-preview]')) return;
     var prompt = button.getAttribute('data-prompt');
     if (prompt) { sendMessage(prompt).catch(function (error) { flash(button, error.message, 'error'); }); return; }
     var tool = button.getAttribute('data-call');
@@ -320,11 +365,19 @@ export const widgetRuntime = String.raw`
   });
 
   // ---------- Boot ----------
+  var openaiResult, openaiOutput, openaiMetadata;
   function receiveOpenAI(globals) {
-    applyTheme(globals.theme);
-    var meta = globals.toolResponseMetadata;
+    if (!bridgeReady) applyTheme(globals.theme);
+    if (hostResult) return;
+    if (globals.toolResponseMetadata !== undefined) openaiMetadata = globals.toolResponseMetadata;
+    if (globals.toolOutput !== undefined) openaiOutput = globals.toolOutput;
+    var meta = openaiMetadata;
     var result = meta && (meta.mcp_tool_result || meta.call_tool_result);
-    receive(result || { structuredContent: globals.toolOutput || undefined }, meta);
+    var hasNewResult = result && result !== openaiResult;
+    if (hasNewResult) openaiResult = result;
+    if (hasNewResult || globals.toolOutput !== undefined || globals.toolResponseMetadata !== undefined) {
+      receive(result || { structuredContent: openaiOutput ?? undefined }, meta);
+    }
   }
   var theme = document.documentElement.getAttribute('data-theme');
   if (theme !== 'light' && theme !== 'dark') {
@@ -332,21 +385,19 @@ export const widgetRuntime = String.raw`
   }
   if (window.__FINAPP_SAMPLE__ !== undefined) state.data = window.__FINAPP_SAMPLE__;
   render();
-  if (window.openai) {
-    receiveOpenAI(window.openai);
-    window.addEventListener('openai:set_globals', function (event) {
-      receiveOpenAI((event.detail && event.detail.globals) || {});
-    });
-  }
+  if (window.openai) receiveOpenAI(window.openai);
+  window.addEventListener('openai:set_globals', function (event) {
+    receiveOpenAI((event.detail && event.detail.globals) || {});
+  });
+  if (parent === window) return;
   request('ui/initialize', {
-    protocolVersion: '2026-01-26',
+    protocolVersion: protocolVersion,
     appInfo: { name: 'finapp-' + WIDGET.id, version: '1.0.0' },
-    clientInfo: { name: 'finapp-' + WIDGET.id, version: '1.0.0' },
-    appCapabilities: { availableDisplayModes: ['inline'] },
-    capabilities: {}
+    appCapabilities: { availableDisplayModes: ['inline'] }
   }).then(function (result) {
+    if (!result || result.protocolVersion !== protocolVersion) return;
     bridgeReady = true;
-    applyContext(result && result.hostContext);
+    applyContext(result.hostContext);
     notify('ui/notifications/initialized', {});
     reportSize();
   }).catch(function () { /* Not an MCP Apps host; the openai globals path (if any) is used. */ });

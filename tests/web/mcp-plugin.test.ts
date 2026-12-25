@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { chromium } from 'playwright';
+import { mountWidget } from './widget-iframe';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 
@@ -300,12 +303,45 @@ describe('MCP plugin tools', () => {
       const content = read.contents[0] as { text: string; mimeType: string; _meta: unknown };
       expect(content.mimeType).toBe('text/html;profile=mcp-app');
       expect(content._meta).toMatchObject({
-        ui: { csp: { connectDomains: [], resourceDomains: [] } },
+        ui: { domain: 'https://finapp.test', csp: { connectDomains: [], resourceDomains: [] } },
+        'openai/widgetDomain': 'https://finapp.test',
+        'openai/ui': { availableDisplayModes: ['inline'] },
       });
+      expect(
+        widgets.find((widget) => widget.uri === 'ui://finapp/settle-up.v1.html')?._meta,
+      ).toEqual(content._meta);
+      for (const name of ['finapp.groups.nudge', 'finapp.groups.settlements.create']) {
+        expect(tools.find((tool) => tool.name === name)?._meta).toMatchObject({
+          'openai/widgetAccessible': true,
+        });
+      }
       expect(content.text).toContain('data-widget="settleUp"');
       expect(content.text).toContain('ui/initialize');
       expect(content.text).not.toMatch(/<script[^>]+src=|<link[^>]+href=|https?:\/\//i);
       expect(content.text).not.toMatch(/MCP_SIGNING|PRIVATE KEY|Bearer /);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('previews unbound widgets with private, read-only sample markup and no backend reads', async () => {
+    const client = await connect();
+    try {
+      const name = 'finapp.personal.widgets.preview';
+      const tools = (await client.listTools()).tools;
+      const tool = tools.find((entry) => entry.name === name);
+      expect(tool?._meta).toMatchObject({
+        ui: { resourceUri: 'ui://finapp/core.widgetPreview.v1.html' },
+      });
+      const result = await client.callTool({ name, arguments: { widgetId: 'finai.plan' } });
+      expect(data(result)).toMatchObject({ widgetId: 'finai.plan', sample: true });
+      expect(result._meta?.finappWidgetPreview).toContain('Plan');
+      expect(result._meta?.finappWidgetPreview).not.toMatch(/data-(call|prompt)/);
+      expect(text(result)).not.toContain('<div');
+      expect((await client.callTool({ name, arguments: { widgetId: '__proto__' } })).isError).toBe(
+        true,
+      );
+      expect(backend.calls).toEqual([]);
     } finally {
       await client.close();
     }
@@ -353,6 +389,77 @@ describe('MCP plugin tools', () => {
       await client.close();
     }
   });
+
+  it.skipIf(process.env.FINAPP_WIDGET_BROWSER !== '1')(
+    'hydrates authenticated MCP HTML and handles settlement and follow-up in a sandboxed iframe',
+    async () => {
+      backend.queries = {
+        'mcp:groupBalanceVisuals': () => ({
+          currency: 'INR',
+          status: 'ready',
+          meId: 'user-one',
+          members: [
+            { userId: 'user-one', displayName: 'Taylor', amountMinor: -2500n },
+            { userId: 'user-two', displayName: 'Sam', amountMinor: 2500n },
+          ],
+          transfers: [{ fromUserId: 'user-one', toUserId: 'user-two', amountMinor: 2500n }],
+        }),
+        'mcp:groupSummary': () => ({ id: 'group-1', name: 'Fixture Trip', currency: 'INR' }),
+        'mcp:listAccounts': () => [
+          { id: 'account-1', name: 'Fixture Savings', currency: 'INR', balanceMinor: 9000n },
+        ],
+      };
+      backend.mutations = { 'settlements/mutations:create': () => 'fixture-settlement' };
+      const browser = await chromium.launch();
+      const client = await connect();
+      try {
+        const name = 'finapp.groups.settle_up.prepare';
+        const tool = (await client.listTools()).tools.find((tool) => tool.name === name);
+        const uri = tool?._meta?.['openai/outputTemplate'];
+        if (typeof uri !== 'string') throw new Error('The settlement tool has no widget URI');
+        const resource = (await client.readResource({ uri })).contents[0];
+        if (typeof resource?.text !== 'string') throw new Error('The widget has no HTML');
+        const initial = CallToolResultSchema.parse(
+          await client.callTool({ name, arguments: { groupId: 'group-1' } }),
+        );
+        const page = await browser.newPage();
+        const { frame, errors, sizes, followUps } = await mountWidget(
+          page,
+          client,
+          resource.text,
+          initial,
+        );
+        const button = frame.getByRole('button', { name: 'Record settlement' });
+        await frame.getByRole('heading', { name: 'Fixture Trip' }).waitFor();
+        expect(await frame.locator('html').getAttribute('data-theme')).toBe('dark');
+        expect(await frame.getByLabel('Amount (INR)').inputValue()).toBe('25.00');
+
+        await button.click();
+        await frame.getByText(/Missing required scope/).waitFor();
+        expect(await button.isEnabled()).toBe(true);
+        expect(backend.calls.filter((call) => call.kind === 'mutation')).toEqual([]);
+
+        backend.scopes.push('finapp:write:groups');
+        await button.click();
+        await frame.getByText(/Settlement of 25.00 INR recorded/).waitFor();
+        await expect
+          .poll(() => followUps)
+          .toEqual(['I recorded a settlement of 25.00 INR from Taylor to Sam in Fixture Trip.']);
+        expect(backend.calls.filter((call) => call.kind === 'mutation')).toMatchObject([
+          {
+            name: 'settlements/mutations:create',
+            args: { accountId: 'account-1', amountMinor: 2500n },
+          },
+        ]);
+        expect(sizes.some((size) => (size.width ?? 0) > 0 && (size.height ?? 0) > 0)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await client.close();
+        await browser.close();
+      }
+    },
+    15_000,
+  );
 
   it('enforces write scopes before touching the backend', async () => {
     const client = await connect();

@@ -4,12 +4,12 @@
  */
 
 /** The FinApp product release these components shipped in. */
-export const PRODUCT_VERSION = '1.14.0';
+export const PRODUCT_VERSION = '1.14.1';
 export const RELEASE_CHANNEL = 'stable';
 
 /** Independent component versions (SemVer). */
 export const COMPONENT_VERSIONS = {
-  web: '1.14.0',
+  web: '1.14.1',
   mobile: '1.14.0',
   ui: '1.14.0',
   backend: '1.14.0',

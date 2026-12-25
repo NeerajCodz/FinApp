@@ -21,6 +21,7 @@ function bootWidget(id: WidgetId, openai?: object) {
   const requests: Array<{ id?: number; method: string }> = [];
   const root = {
     innerHTML: '',
+    getBoundingClientRect: () => ({ width: 300, height: 100 }),
     addEventListener: (name: string, handler: (event: object) => void) => clicks.set(name, handler),
   };
   const detail = { innerHTML: '' };
@@ -44,6 +45,7 @@ function bootWidget(id: WidgetId, openai?: object) {
     },
     atob,
     setTimeout() {},
+    clearTimeout() {},
   });
   function deliver(message: object) {
     listeners.get('message')!({ source: parent, data: { jsonrpc: '2.0', ...message } });
@@ -141,7 +143,7 @@ it('delivers only referenced presets in private MCP metadata and renders them by
 it('hydrates actor avatars when an expense opens the history action in place', async () => {
   const image = `data:image/webp;base64,${(await readFile(lowWebp)).toString('base64')}`;
   const widget = bootWidget('expense');
-  widget.deliver({ id: widget.requests[0]!.id, result: {} });
+  widget.deliver({ id: widget.requests[0]!.id, result: { protocolVersion: '2026-01-26' } });
   await setImmediate();
   widget.deliver({
     method: 'ui/notifications/tool-result',
