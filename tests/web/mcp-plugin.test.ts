@@ -58,6 +58,7 @@ vi.mock('@finapp/mcp/oauth', () => ({
 
 import { GET, POST } from '../../apps/web/app/mcp/route';
 import { GET as statusGet } from '../../apps/web/app/mcp/status/route';
+import { BACKEND_INFO } from '../../convex/shared/version';
 import { formatMinor, presentMoney } from '@finapp/mcp/money';
 import { toolCatalog } from '@finapp/mcp/server';
 import { listWidgets } from '@finapp/widgets';
@@ -965,10 +966,7 @@ describe('MCP endpoint browser UX', () => {
 
   it('reports a data-free server status', async () => {
     vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.test');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(Response.json({ version: '1.13.2', schemaVersion: 12 })),
-    );
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(BACKEND_INFO)));
     const response = await statusGet();
     const body = (await response.json()) as Record<string, unknown>;
     expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -981,13 +979,17 @@ describe('MCP endpoint browser UX', () => {
     // No signing key in the test env: never advertised as online.
     expect(response.status).toBe(503);
     expect(body.status).not.toBe('ok');
-    expect(body.checks).toMatchObject({ endpoint: 'ok', issuer: 'ok', signing: 'missing' });
+    expect(body.checks).toMatchObject({
+      endpoint: 'ok',
+      issuer: 'ok',
+      signing: 'missing',
+      backend: 'ok',
+    });
   });
   it('reports a reachable Convex deployment with an old app schema as degraded', async () => {
     backend.signerReady = true;
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(Response.json({ version: '1.13.0', schemaVersion: 11 }));
+    const previousBackend = { version: '1.13.5', schemaVersion: 12 };
+    const fetch = vi.fn().mockResolvedValue(Response.json(previousBackend));
     vi.stubGlobal('fetch', fetch);
     const response = await statusGet();
 
@@ -999,7 +1001,7 @@ describe('MCP endpoint browser UX', () => {
     expect(await response.json()).toMatchObject({
       status: 'degraded',
       checks: { signing: 'ok', backend: 'outdated' },
-      backend: { version: '1.13.0', schemaVersion: 11, expectedSchemaVersion: 12 },
+      backend: { ...previousBackend, expectedSchemaVersion: BACKEND_INFO.schemaVersion },
     });
   });
 });
