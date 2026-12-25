@@ -582,13 +582,16 @@ textarea.input {
 
 .thumbs {
   display: flex;
-  gap: 8px;
+  gap: 12px;
   overflow-x: auto;
-  padding: 6px 6px 0 0;
+  padding: 6px 6px 6px 2px;
 }
 
 .thumbWrap {
   position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
   flex: none;
 }
 
@@ -632,20 +635,10 @@ textarea.input {
   white-space: nowrap;
 }
 
-.thumbRemove {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  display: grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
+.thumbWrap .thumbRemove:not(:disabled) {
+  border-color: transparent;
   color: var(--finapp-background);
   background: var(--finapp-foreground);
-  cursor: pointer;
 }
 
 .tiles {
