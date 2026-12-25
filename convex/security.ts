@@ -101,7 +101,7 @@ export const requestDeletion = mutation({
       user._id,
       `security:deletion:${cancel ? 'cancel' : 'request'}:${now}`,
       'security',
-      'account',
+      'accountDeletion',
       String(user._id),
       cancel ? 'Account deletion cancelled' : 'Account deletion requested',
       cancel

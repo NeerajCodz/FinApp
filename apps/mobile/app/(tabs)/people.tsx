@@ -1,7 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { ArrowRight, Bell, MessageCircle, Search, UserPlus, UsersRound } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
@@ -55,13 +55,20 @@ const timeAgo = (timestamp: number) => {
 
 /** People: the web People page at phone width (friends, suggestions, chats, network overview). */
 export default function PeopleScreen() {
+  const params = useLocalSearchParams<{ invitations?: string | string[] }>();
+  const showInvitations = Array.isArray(params.invitations)
+    ? params.invitations.includes('1')
+    : params.invitations === '1';
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const { userId, isConnected, retryNow } = useLocalSync();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<PeopleFilter>('all');
   const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('mutuals');
-  const [inboxOpen, setInboxOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(showInvitations);
+  useEffect(() => {
+    if (showInvitations) setInboxOpen(true);
+  }, [showInvitations]);
   const searchRef = useRef<TextInput>(null);
   const friends = useQuery(api.social.queries.friends, userId && isConnected ? {} : 'skip') as
     Profile[] | undefined;
