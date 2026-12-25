@@ -8,6 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import {
+  CIMD_GLOBAL_BUCKET,
+  CIMD_MAX_ACTIVE_CLIENTS,
+  CIMD_ORIGIN_BUCKET,
+  CIMD_STALE_TTL_MS,
   DCR_GLOBAL_BUCKET,
   DCR_IP_BUCKET,
   DCR_MAX_ACTIVE_CLIENTS,
@@ -16,6 +20,7 @@ import {
 } from '../../convex/mcpOAuth';
 import schema from '../../convex/schema';
 import {
+  CIMD_CACHE_MS,
   CIMD_MAX_BYTES,
   isCimdClientId,
   JWKS_MAX_BYTES,
@@ -940,7 +945,7 @@ describe('DCR rate limiting, caps, and pruning', () => {
     expect(remaining).toHaveLength(DCR_MAX_ACTIVE_CLIENTS);
   });
 
-  it('prunes stale unused DCR clients while preserving active grants, active codes, recent DCR, static, and CIMD clients', async () => {
+  it('prunes stale unused DCR and CIMD clients while preserving active grants, active codes, recent refreshes, recent clients, and static clients', async () => {
     vi.useFakeTimers();
     const baseTime = new Date('2026-06-01T00:00:00Z').getTime();
     vi.setSystemTime(baseTime);
@@ -991,41 +996,356 @@ describe('DCR rate limiting, caps, and pruning', () => {
     const staticClient = await owner.mutation(api.mcpOAuth.createStaticClient, {
       clientName: 'Owner static client',
     });
-    // 6. Stale CIMD client -> must NOT be pruned
-    const cimdId = 'https://chatgpt.com/oauth/client.json';
+    // 6. Stale unused CIMD client -> should be pruned
+    const staleUnusedCimdId = 'https://stale-unused.example/oauth/client.json';
     await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
-      clientId: cimdId,
-      clientName: 'ChatGPT CIMD',
+      clientId: staleUnusedCimdId,
+      clientName: 'Stale unused CIMD',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
+    // 7. Stale CIMD client with an active grant -> must NOT be pruned
+    const staleGrantCimdId = 'https://chatgpt.com/oauth/active-grant.json';
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: staleGrantCimdId,
+      clientName: 'ChatGPT Active Grant CIMD',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
+    const cimdGrantCode = await authorize(staleGrantCimdId);
+    await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
+      code: cimdGrantCode,
+      clientId: staleGrantCimdId,
+      redirectUri,
+      codeVerifier: verifier,
+      authTransport: 'none',
+    });
+    // 8. Stale CIMD client with an active code -> must NOT be pruned
+    const staleCodeCimdId = 'https://chatgpt.com/oauth/active-code.json';
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: staleCodeCimdId,
+      clientName: 'ChatGPT Active Code CIMD',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
+    // 9. Stale-created CIMD client refreshed recently -> must NOT be pruned
+    const refreshedCimdId = 'https://chatgpt.com/oauth/refreshed.json';
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: refreshedCimdId,
+      clientName: 'ChatGPT Refreshed CIMD',
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: 'none',
     });
 
     // Advance past stale TTL
-    vi.setSystemTime(baseTime + DCR_STALE_TTL_MS + 60_000);
+    vi.setSystemTime(baseTime + Math.max(DCR_STALE_TTL_MS, CIMD_STALE_TTL_MS) + 60_000);
 
-    // Issue a fresh (unexpired, unconsumed) authorization code for staleWithActiveCode
+    // Issue fresh (unexpired, unconsumed) authorization codes and refresh metadata
     await authorize(staleWithActiveCode.client_id);
+    await authorize(staleCodeCimdId);
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: refreshedCimdId,
+      clientName: 'ChatGPT Refreshed CIMD',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
 
-    // 7. Recent unused DCR client -> must NOT be pruned
+    // 10. Recent unused DCR and CIMD clients -> must NOT be pruned
     const recentUnused = await t.mutation(internal.mcpOAuth.registerClient, {
       clientName: 'Recent unused DCR',
       redirectUris: [redirectUri],
       callerKey: 'prune-caller-5',
     });
+    const recentUnusedCimdId = 'https://recent.example/oauth/client.json';
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: recentUnusedCimdId,
+      clientName: 'Recent unused CIMD',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
 
     const result = await t.mutation(internal.mcpOAuth.pruneStaleDcrClients, {});
     expect(result.deleted).toBe(2);
     expect(result.skipped).toBe(2);
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
 
     const remainingIds = await t.run(async (ctx) =>
       (await ctx.db.query('mcpOAuthClients').collect()).map((c) => c.clientId),
     );
     expect(remainingIds).not.toContain(staleUnused.client_id);
     expect(remainingIds).not.toContain(staleRevoked.client_id);
+    expect(remainingIds).not.toContain(staleUnusedCimdId);
     expect(remainingIds).toContain(staleWithGrant.client_id);
     expect(remainingIds).toContain(staleWithActiveCode.client_id);
     expect(remainingIds).toContain(recentUnused.client_id);
     expect(remainingIds).toContain(staticClient.clientId);
-    expect(remainingIds).toContain(cimdId);
+    expect(remainingIds).toContain(staleGrantCimdId);
+    expect(remainingIds).toContain(staleCodeCimdId);
+    expect(remainingIds).toContain(refreshedCimdId);
+    expect(remainingIds).toContain(recentUnusedCimdId);
+  });
+
+  it('rate-limits burst resolveClient fetches per origin without issuing extra outbound requests while allowing other origins', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
+    const { t } = await setup();
+    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '104.18.32.47', family: 4 }] as never);
+
+    const requestSpy = vi.spyOn(https, 'request').mockImplementation(((
+      options: { servername?: string; path?: string },
+      callback?: (res: IncomingMessage) => void,
+    ) => {
+      const req = new EventEmitter() as ClientRequest;
+      req.destroy = (() => req) as unknown as ClientRequest['destroy'];
+      req.end = (() => {
+        queueMicrotask(() => {
+          const res = new EventEmitter() as IncomingMessage;
+          res.statusCode = 200;
+          res.headers = { 'content-type': 'application/json' };
+          res.complete = true;
+          res.destroy = (() => res) as unknown as IncomingMessage['destroy'];
+          callback?.(res);
+          const url = `https://${options.servername ?? 'cimd-probe.example'}${options.path ?? '/client.json'}`;
+          res.emit(
+            'data',
+            Buffer.from(
+              JSON.stringify({
+                client_id: url,
+                client_name: 'Probe Client',
+                redirect_uris: [redirectUri],
+                token_endpoint_auth_method: 'none',
+              }),
+            ),
+          );
+          res.emit('end');
+        });
+        return req;
+      }) as unknown as ClientRequest['end'];
+      return req;
+    }) as unknown as typeof https.request);
+
+    let succeeded = 0;
+    let rateLimited = false;
+    for (let i = 0; i < 60; i += 1) {
+      const url = `https://cimd-probe.example/clients/burst-${i}.json`;
+      try {
+        await t.action(api.mcpOAuthActions.resolveClient, { clientId: url });
+        succeeded += 1;
+      } catch (cause) {
+        expect(String(cause)).toContain('RATE_LIMITED');
+        rateLimited = true;
+        break;
+      }
+    }
+
+    expect(rateLimited).toBe(true);
+    expect(succeeded).toBe(CIMD_ORIGIN_BUCKET.capacity);
+    expect(requestSpy).toHaveBeenCalledTimes(CIMD_ORIGIN_BUCKET.capacity);
+
+    // Fresh cached CIMD records return without spending fetch tokens even when the origin bucket is empty.
+    const cached = await t.action(api.mcpOAuthActions.resolveClient, {
+      clientId: 'https://cimd-probe.example/clients/burst-0.json',
+    });
+    expect(cached?.clientName).toBe('Probe Client');
+    expect(requestSpy).toHaveBeenCalledTimes(CIMD_ORIGIN_BUCKET.capacity);
+
+    // A different origin can still resolve legitimately.
+    const otherOrigin = await t.action(api.mcpOAuthActions.resolveClient, {
+      clientId: 'https://other-origin.example/oauth/client.json',
+    });
+    expect(otherOrigin?.clientName).toBe('Probe Client');
+    expect(requestSpy).toHaveBeenCalledTimes(CIMD_ORIGIN_BUCKET.capacity + 1);
+  });
+
+  it('rate-limits burst resolveClient fetches across distinct origins at the global cap', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
+    const { t } = await setup();
+    vi.spyOn(dns, 'lookup').mockResolvedValue([{ address: '104.18.32.47', family: 4 }] as never);
+
+    const requestSpy = vi.spyOn(https, 'request').mockImplementation(((
+      options: { servername?: string; path?: string },
+      callback?: (res: IncomingMessage) => void,
+    ) => {
+      const req = new EventEmitter() as ClientRequest;
+      req.destroy = (() => req) as unknown as ClientRequest['destroy'];
+      req.end = (() => {
+        queueMicrotask(() => {
+          const res = new EventEmitter() as IncomingMessage;
+          res.statusCode = 200;
+          res.headers = { 'content-type': 'application/json' };
+          res.complete = true;
+          res.destroy = (() => res) as unknown as IncomingMessage['destroy'];
+          callback?.(res);
+          const url = `https://${options.servername ?? 'origin.example'}${options.path ?? '/client.json'}`;
+          res.emit(
+            'data',
+            Buffer.from(
+              JSON.stringify({
+                client_id: url,
+                client_name: 'Global Probe',
+                redirect_uris: [redirectUri],
+                token_endpoint_auth_method: 'none',
+              }),
+            ),
+          );
+          res.emit('end');
+        });
+        return req;
+      }) as unknown as ClientRequest['end'];
+      return req;
+    }) as unknown as typeof https.request);
+
+    let succeeded = 0;
+    let rateLimited = false;
+    for (let i = 0; i < 60; i += 1) {
+      const url = `https://origin-${i}.example/oauth/client.json`;
+      try {
+        await t.action(api.mcpOAuthActions.resolveClient, { clientId: url });
+        succeeded += 1;
+      } catch (cause) {
+        expect(String(cause)).toContain('RATE_LIMITED');
+        rateLimited = true;
+        break;
+      }
+    }
+
+    expect(rateLimited).toBe(true);
+    expect(succeeded).toBe(CIMD_GLOBAL_BUCKET.capacity);
+    expect(requestSpy).toHaveBeenCalledTimes(CIMD_GLOBAL_BUCKET.capacity);
+
+    // Even when the global bucket is empty, a fresh cached CIMD entry still resolves.
+    const cached = await t.action(api.mcpOAuthActions.resolveClient, {
+      clientId: 'https://origin-0.example/oauth/client.json',
+    });
+    expect(cached?.clientName).toBe('Global Probe');
+    expect(requestSpy).toHaveBeenCalledTimes(CIMD_GLOBAL_BUCKET.capacity);
+
+    // Once the cache expires and the global bucket is still empty, refresh is rate-limited.
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z').getTime() + CIMD_CACHE_MS + 1);
+    // Refill global tokens only if enough time passed; verify bucket refills after TTL.
+    const refreshed = await t.action(api.mcpOAuthActions.resolveClient, {
+      clientId: 'https://origin-0.example/oauth/client.json',
+    });
+    expect(refreshed?.clientName).toBe('Global Probe');
+    expect(requestSpy).toHaveBeenCalledTimes(CIMD_GLOBAL_BUCKET.capacity + 1);
+  });
+
+  it('evicts the oldest unused CIMD client at cap while preserving active grants, active codes, and in-place refreshes', async () => {
+    const { t, authorize } = await setup();
+    const baseNow = Date.now() - 10_000;
+    const activeGrantCimdId = 'https://cimd-cap.example/clients/0.json';
+    const activeCodeCimdId = 'https://cimd-cap.example/clients/1.json';
+    const oldestUnusedCimdId = 'https://cimd-cap.example/clients/2.json';
+
+    await t.run(async (ctx) => {
+      for (let i = 0; i < CIMD_MAX_ACTIVE_CLIENTS; i += 1) {
+        await ctx.db.insert('mcpOAuthClients', {
+          clientId: `https://cimd-cap.example/clients/${i}.json`,
+          clientName: `existing-cimd-${i}`,
+          redirectUris: [redirectUri],
+          createdAt: baseNow + i,
+          metadataFetchedAt: baseNow + i,
+          registration: 'cimd',
+          tokenEndpointAuthMethod: 'none',
+        });
+      }
+    });
+
+    // Make row 0 active via a grant and row 1 active via an unexpired code.
+    const grantCode = await authorize(activeGrantCimdId);
+    await t.mutation(internal.mcpOAuth.exchangeAuthorizationCode, {
+      code: grantCode,
+      clientId: activeGrantCimdId,
+      redirectUri,
+      codeVerifier: verifier,
+      authTransport: 'none',
+    });
+    await authorize(activeCodeCimdId);
+
+    // Refreshing an existing CIMD row at cap succeeds in place without evicting any row.
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: activeGrantCimdId,
+      clientName: 'Refreshed Active CIMD',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
+    const stillPresent = await t.run((ctx) =>
+      ctx.db
+        .query('mcpOAuthClients')
+        .withIndex('by_client_id', (index) => index.eq('clientId', oldestUnusedCimdId))
+        .unique(),
+    );
+    expect(stillPresent).not.toBeNull();
+
+    // Inserting a new CIMD client at cap evicts the oldest unused row (index 2).
+    const overCapCimdId = 'https://cimd-cap.example/clients/over-cap-501.json';
+    await t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+      clientId: overCapCimdId,
+      clientName: 'Legitimate CIMD at cap',
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: 'none',
+    });
+
+    const remainingIds = await t.run(async (ctx) =>
+      (await ctx.db.query('mcpOAuthClients').collect()).map((c) => c.clientId),
+    );
+    expect(remainingIds).toHaveLength(CIMD_MAX_ACTIVE_CLIENTS);
+    expect(remainingIds).toContain(activeGrantCimdId);
+    expect(remainingIds).toContain(activeCodeCimdId);
+    expect(remainingIds).not.toContain(oldestUnusedCimdId);
+    expect(remainingIds).toContain(overCapCimdId);
+  });
+
+  it('fails closed with RATE_LIMITED when all CIMD clients at cap have active grants or codes', async () => {
+    const { t } = await setup();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const user = await ctx.db.query('users').first();
+      if (!user) throw new Error('expected user');
+      for (let i = 0; i < CIMD_MAX_ACTIVE_CLIENTS; i += 1) {
+        const cimdId = `https://cimd-active-cap.example/clients/${i}.json`;
+        await ctx.db.insert('mcpOAuthClients', {
+          clientId: cimdId,
+          clientName: `active-cimd-${i}`,
+          redirectUris: [redirectUri],
+          createdAt: now + i,
+          metadataFetchedAt: now + i,
+          registration: 'cimd',
+          tokenEndpointAuthMethod: 'none',
+        });
+        if (i % 2 === 0) {
+          await ctx.db.insert('mcpOAuthGrants', {
+            clientId: cimdId,
+            userId: user._id,
+            scopes: ['finapp:read'],
+            createdAt: now,
+          });
+        } else {
+          await ctx.db.insert('mcpOAuthCodes', {
+            codeHash: i.toString(16).padStart(64, 'b'),
+            clientId: cimdId,
+            userId: user._id,
+            redirectUri,
+            codeChallenge: challenge,
+            scopes: ['finapp:read'],
+            expiresAt: now + 60_000,
+            createdAt: now,
+          });
+        }
+      }
+    });
+
+    await expect(
+      t.mutation(internal.mcpOAuth.upsertMetadataClient, {
+        clientId: 'https://cimd-active-cap.example/clients/over-cap.json',
+        clientName: 'Over-cap CIMD',
+        redirectUris: [redirectUri],
+        tokenEndpointAuthMethod: 'none',
+      }),
+    ).rejects.toThrow('RATE_LIMITED');
+
+    const remaining = await t.run((ctx) => ctx.db.query('mcpOAuthClients').collect());
+    expect(remaining).toHaveLength(CIMD_MAX_ACTIVE_CLIENTS);
   });
 });
