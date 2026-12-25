@@ -453,17 +453,34 @@ export type PastExpenseCandidate = {
   participants: readonly InclusionParticipant[];
 };
 
+export function isPastExpenseEditable(
+  expense: Pick<PastExpenseCandidate, 'cloudId' | 'ownerId'>,
+  options: { meId: string; isAdmin: boolean },
+): boolean {
+  return Boolean(expense.cloudId) && (options.isAdmin || expense.ownerId === options.meId);
+}
+
 /**
  * Past expenses a late joiner missed, with a share preview and whether the current user may
  * add them (admins any expense, others only expenses they created).
  */
 export function includablePastExpenses(
   joiner: Pick<LateJoiner, 'userId' | 'missedExpenseIds'>,
-  expenses: readonly PastExpenseCandidate[],
+  expenses: readonly PastExpenseCandidate[] | ReadonlyMap<string, PastExpenseCandidate>,
   options: { meId: string; isAdmin: boolean; currency: string },
 ): IncludableExpense[] {
+  let byId: ReadonlyMap<string, PastExpenseCandidate>;
+  if (Array.isArray(expenses)) {
+    const map = new Map<string, PastExpenseCandidate>();
+    for (const candidate of expenses as readonly PastExpenseCandidate[]) {
+      if (!map.has(candidate.id)) map.set(candidate.id, candidate);
+    }
+    byId = map;
+  } else {
+    byId = expenses as ReadonlyMap<string, PastExpenseCandidate>;
+  }
   return joiner.missedExpenseIds.flatMap((expenseId) => {
-    const expense = expenses.find((candidate) => candidate.id === expenseId);
+    const expense = byId.get(expenseId);
     if (!expense) return [];
     return [
       {
@@ -474,7 +491,7 @@ export function includablePastExpenses(
         currency: options.currency,
         occurredAt: expense.occurredAt,
         preview: previewInclusion(expense.amountMinor, expense.participants, [joiner.userId]),
-        editable: Boolean(expense.cloudId) && (options.isAdmin || expense.ownerId === options.meId),
+        editable: isPastExpenseEditable(expense, options),
       },
     ];
   });

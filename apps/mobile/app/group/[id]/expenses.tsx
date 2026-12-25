@@ -20,6 +20,9 @@ import { useLateJoiners } from '@/hooks/useLateJoiners';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { recordId, recordIds } from '@/lib/ledger';
+import type { LocalRecord } from '@/local/repository';
+
+const EMPTY_EXPENSES: readonly LocalRecord[] = [];
 
 export default function GroupExpensesScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -35,35 +38,39 @@ export default function GroupExpensesScreen() {
     api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
-  const groupIds = recordIds(group ?? {});
-  const currentMembers = remoteGroup
-    ? remoteGroup.members.map((member) => ({
-        userId: member.id,
-        name: member.id === userId ? 'You' : member.displayName,
-        joinedAt: member.joinedAt,
-        role: member.role,
-      }))
-    : (members ?? [])
-        .filter(
-          (member) =>
-            member.deletedAt === undefined &&
-            typeof member.groupId === 'string' &&
-            groupIds.includes(member.groupId),
-        )
-        .map((member) => ({
-          userId: String(member.userId ?? member.memberId ?? ''),
-          name:
-            member.userId === userId
-              ? 'You'
-              : String(member.displayName ?? member.name ?? member.username ?? 'Member'),
-          joinedAt: typeof member.joinedAt === 'number' ? member.joinedAt : undefined,
-          role: typeof member.role === 'string' ? member.role : undefined,
-        }));
+  const groupIds = React.useMemo(() => recordIds(group ?? {}), [group]);
+  const currentMembers = React.useMemo(
+    () =>
+      remoteGroup
+        ? remoteGroup.members.map((member) => ({
+            userId: member.id,
+            name: member.id === userId ? 'You' : member.displayName,
+            joinedAt: member.joinedAt,
+            role: member.role,
+          }))
+        : (members ?? [])
+            .filter(
+              (member) =>
+                member.deletedAt === undefined &&
+                typeof member.groupId === 'string' &&
+                groupIds.includes(member.groupId),
+            )
+            .map((member) => ({
+              userId: String(member.userId ?? member.memberId ?? ''),
+              name:
+                member.userId === userId
+                  ? 'You'
+                  : String(member.displayName ?? member.name ?? member.username ?? 'Member'),
+              joinedAt: typeof member.joinedAt === 'number' ? member.joinedAt : undefined,
+              role: typeof member.role === 'string' ? member.role : undefined,
+            })),
+    [groupIds, members, remoteGroup, userId],
+  );
   const myRole = currentMembers.find((member) => member.userId === userId)?.role;
   const lateJoiners = useLateJoiners({
     cloudGroupId,
     currency: ledger?.currency ?? String(group?.currency ?? ''),
-    expenses: ledger?.expenses ?? [],
+    expenses: ledger?.expenses ?? EMPTY_EXPENSES,
     participants,
     members: currentMembers,
     meId: userId,

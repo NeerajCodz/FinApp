@@ -27,21 +27,31 @@ export default function GroupExpensesPage() {
   const router = useRouter();
   const { id: routeId } = useParams<{ id: string }>();
   const ledger = useGroupLedger(routeId);
-  const { userId, isConnected, group, groupId, cloudGroupId, members, participants, currency } =
+  const { userId, isConnected, group, groupId, cloudGroupId, allMembers, participants, currency } =
     ledger;
   const { records: categories } = useLocalRecords<Category>('category');
   const remoteGroup = useQuery(
     api.groups.queries.metadata,
     isConnected && cloudGroupId ? { groupId: cloudGroupId as Id<'groups'> } : 'skip',
   );
-  const currentMembers = remoteGroup
-    ? remoteGroup.members.map((member) => ({
+  const currentMembers = React.useMemo(() => {
+    if (remoteGroup) {
+      return remoteGroup.members.map((member) => ({
         userId: member.id,
         name: member.id === userId ? 'You' : member.displayName,
         joinedAt: member.joinedAt,
         role: member.role as string | undefined,
-      }))
-    : members.map((member) => ({
+      }));
+    }
+    const groupIds = group ? recordAliases(group) : [];
+    return allMembers
+      .filter(
+        (member) =>
+          member.deletedAt === undefined &&
+          typeof member.groupId === 'string' &&
+          groupIds.includes(member.groupId),
+      )
+      .map((member) => ({
         userId: String(member.userId ?? member.memberId ?? ''),
         name:
           member.userId === userId
@@ -50,6 +60,7 @@ export default function GroupExpensesPage() {
         joinedAt: member.joinedAt,
         role: member.role,
       }));
+  }, [allMembers, group, remoteGroup, userId]);
   const myRole = currentMembers.find((member) => member.userId === userId)?.role;
   const lateJoiners = useLateJoiners({
     cloudGroupId,

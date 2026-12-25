@@ -23,6 +23,8 @@ import { recordId, recordIds } from '@/lib/ledger';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
 
+const EMPTY_EXPENSES: readonly LocalRecord[] = [];
+
 export default function GroupHomeScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -32,13 +34,17 @@ export default function GroupHomeScreen() {
   const localSettlements = useLocalRecords(userId, 'settlement');
   const categories = useLocalRecords(userId, 'category');
   const accounts = useLocalRecords(userId, 'account');
-  const groupMembers =
-    members?.filter(
-      (record) =>
-        record.deletedAt === undefined &&
-        typeof record.groupId === 'string' &&
-        recordIds(group ?? {}).includes(record.groupId),
-    ) ?? [];
+  const groupMembers = React.useMemo(() => {
+    const groupIds = recordIds(group ?? {});
+    return (
+      members?.filter(
+        (record) =>
+          record.deletedAt === undefined &&
+          typeof record.groupId === 'string' &&
+          groupIds.includes(record.groupId),
+      ) ?? []
+    );
+  }, [group, members]);
   const recent = [...(ledger?.expenses ?? [])]
     .sort((a, b) => Number(b.occurredAt) - Number(a.occurredAt))
     .slice(0, 8);
@@ -123,28 +129,41 @@ export default function GroupHomeScreen() {
       ai: message.ai,
     };
   });
-  const detailMembers: GroupDetailMember[] = remoteGroup?.members
-    ? remoteGroup.members.map((member) => ({
-        id: member.id,
-        name: member.id === userId ? 'You' : member.displayName,
-        username: member.username,
-        avatarId: member.avatarId,
-        avatarUrl: member.avatarUrl,
-        role: member.role,
+  const detailMembers: GroupDetailMember[] = React.useMemo(
+    () =>
+      remoteGroup?.members
+        ? remoteGroup.members.map((member) => ({
+            id: member.id,
+            name: member.id === userId ? 'You' : member.displayName,
+            username: member.username,
+            avatarId: member.avatarId,
+            avatarUrl: member.avatarUrl,
+            role: member.role,
+            joinedAt: member.joinedAt,
+          }))
+        : groupMembers.map((member) => ({
+            id: String(member.userId ?? member.memberId ?? recordId(member)),
+            name:
+              member.userId === userId
+                ? 'You'
+                : String(member.displayName ?? member.name ?? member.username ?? 'Member'),
+            username: typeof member.username === 'string' ? member.username : undefined,
+            avatarUrl: typeof member.avatarUrl === 'string' ? member.avatarUrl : null,
+            avatarId: typeof member.avatarId === 'string' ? member.avatarId : undefined,
+            role: typeof member.role === 'string' ? member.role : undefined,
+            joinedAt: typeof member.joinedAt === 'number' ? member.joinedAt : undefined,
+          })),
+    [groupMembers, remoteGroup?.members, userId],
+  );
+  const joinMembers = React.useMemo(
+    () =>
+      detailMembers.map((member) => ({
+        userId: member.id,
+        name: member.name,
         joinedAt: member.joinedAt,
-      }))
-    : groupMembers.map((member) => ({
-        id: String(member.userId ?? member.memberId ?? recordId(member)),
-        name:
-          member.userId === userId
-            ? 'You'
-            : String(member.displayName ?? member.name ?? member.username ?? 'Member'),
-        username: typeof member.username === 'string' ? member.username : undefined,
-        avatarUrl: typeof member.avatarUrl === 'string' ? member.avatarUrl : null,
-        avatarId: typeof member.avatarId === 'string' ? member.avatarId : undefined,
-        role: typeof member.role === 'string' ? member.role : undefined,
-        joinedAt: typeof member.joinedAt === 'number' ? member.joinedAt : undefined,
-      }));
+      })),
+    [detailMembers],
+  );
   const myRole = detailMembers.find((member) => member.id === userId)?.role;
   const isAdmin =
     (remoteGroup ? remoteGroup.ownerId === userId : group?.ownerId === userId) ||
@@ -153,13 +172,9 @@ export default function GroupHomeScreen() {
   const lateJoiners = useLateJoiners({
     cloudGroupId,
     currency: ledger?.currency ?? String(group?.currency ?? ''),
-    expenses: ledger?.expenses ?? [],
+    expenses: ledger?.expenses ?? EMPTY_EXPENSES,
     participants,
-    members: detailMembers.map((member) => ({
-      userId: member.id,
-      name: member.name,
-      joinedAt: member.joinedAt,
-    })),
+    members: joinMembers,
     meId: userId,
     isAdmin,
     isConnected,

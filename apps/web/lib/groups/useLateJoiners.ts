@@ -24,6 +24,7 @@ export function useLateJoiners(options: {
   meId: string | null | undefined;
   isAdmin: boolean;
   isConnected: boolean;
+  enabled?: boolean;
 }) {
   const addMembers = useMutation(api.groups.mutations.addMembersToExpenses);
   return useSharedLateJoiners({
