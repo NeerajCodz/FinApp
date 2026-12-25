@@ -69,42 +69,46 @@ export const feed = defineWidget<Feed>({
       win: 'star',
       tip: 'info',
     };
-    const tone: Record<string, 'income' | 'warn' | 'accent' | 'info'> = {
-      saving: 'income',
-      warning: 'warn',
-      trend: 'info',
-      win: 'income',
-      tip: 'accent',
+    const labels: Record<string, string> = {
+      saving: 'Savings opportunity',
+      warning: 'Needs attention',
+      trend: 'Trend',
+      win: 'Win',
+      tip: 'Tip',
     };
     return k.page(
-      k.header('Insights', 'For you'),
+      k.header('Insights', 'For you', k.pill(k.plural(items.length, 'insight'))),
       items
-        .map((i) =>
-          k.card(
+        .map((i) => {
+          const status = i.kind === 'warning' ? 'warn' : i.kind === 'win' ? 'income' : null;
+          return k.card(
             '<div style="display:flex;gap:10px;align-items:flex-start">' +
-              k.tile(k.icon(icon[i.kind] || 'spark', 16), tone[i.kind]) +
-              '<div class="grow" style="display:grid;gap:4px"><strong>' +
+              k.tile(k.icon(icon[i.kind] || 'spark', 16)) +
+              '<div class="grow" style="display:grid;gap:5px">' +
+              '<div class="chips">' +
+              k.pill(labels[i.kind] || 'Insight', status) +
+              '</div>' +
+              '<h3>' +
               k.esc(i.title) +
-              '</strong><span class="sub">' +
+              '</h3><div class="sub">' +
               k.esc(i.body) +
-              '</span>' +
-              (i.prompt
-                ? '<div class="actions" style="margin-top:4px">' +
-                  k.ask(i.prompt, i.prompt) +
-                  '</div>'
-                : '') +
               '</div>' +
               (i.amountMinor !== undefined
-                ? '<span class="amount ' +
-                  k.toneClass(tone[i.kind] === 'warn' ? 'warn' : 'income') +
-                  '">' +
-                  k.esc(k.money(i.amountMinor, d.currency, { compact: true })) +
-                  '</span>'
+                ? '<div class="amount">' +
+                  k.text(
+                    k.money(i.amountMinor, d.currency),
+                    i.kind === 'warning'
+                      ? 'warn'
+                      : i.kind === 'saving'
+                        ? 'income'
+                        : k.toneOf(k.num(i.amountMinor)),
+                  ) +
+                  '</div>'
                 : '') +
-              '</div>',
-            { tone: tone[i.kind] },
-          ),
-        )
+              (i.prompt ? k.actions(k.ask(i.prompt, i.prompt)) : '') +
+              '</div></div>',
+          );
+        })
         .join(''),
     );
   },
@@ -149,28 +153,29 @@ export const healthScore = defineWidget<Score>({
         'Money health',
         d.previous !== undefined ? k.delta((d.score - d.previous) / Math.max(1, d.previous)) : '',
       ),
-      k.card(
-        '<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">' +
-          k.ring({
-            value: d.score / 100,
-            size: 124,
-            tone,
-            center: String(Math.round(d.score)),
-            sub: 'of 100',
-          }) +
-          '<div class="grow" style="min-width:220px">' +
+      k.hero({
+        label: 'Current score',
+        value: k.number(Math.round(d.score)) + ' / 100',
+        sub: d.previous !== undefined ? 'Previous score: ' + k.number(d.previous) : '',
+        tone,
+        aside: k.ring({ value: d.score / 100, size: 88, tone, center: k.percent(d.score / 100) }),
+      }),
+      k.section(
+        'What affects your score',
+        k.card(
           d.factors
             .map((f) =>
               k.meter({
                 label: f.label,
                 value: f.score,
                 max: 1,
-                valueText: f.note,
+                valueText: k.percent(f.score),
+                sub: f.note,
                 tone: f.score >= 0.75 ? 'income' : f.score >= 0.5 ? 'warn' : 'expense',
               }),
             )
-            .join('') +
-          '</div></div>',
+            .join(''),
+        ),
       ),
     );
   },
@@ -182,7 +187,7 @@ type Monthly = {
   incomeMinor: Minor;
   spentMinor: Minor;
   savedMinor: Minor;
-  topCategories: Array<{ name: string; amountMinor: Minor }>;
+  topCategories: Array<{ name: string; amountMinor: Minor; icon?: string; color?: string }>;
   biggest?: { title: string; amountMinor: Minor };
   noSpendDays?: number;
   vsLastMonthPct?: number;
@@ -202,9 +207,9 @@ export const monthlyReport = defineWidget<Monthly>({
       spentMinor: 3_904_000,
       savedMinor: 6_296_000,
       topCategories: [
-        { name: 'Food & dining', amountMinor: 1_120_000 },
-        { name: 'Shopping', amountMinor: 980_000 },
-        { name: 'Groceries', amountMinor: 820_000 },
+        { name: 'Food & dining', amountMinor: 1_120_000, icon: '🍔', color: '#9D4A05' },
+        { name: 'Shopping', amountMinor: 980_000, icon: '🛍️', color: '#8E456F' },
+        { name: 'Groceries', amountMinor: 820_000, icon: '🥦', color: '#347454' },
       ],
       biggest: { title: 'IndiGo — BLR → GOI', amountMinor: 812_000 },
       noSpendDays: 5,
@@ -220,50 +225,84 @@ export const monthlyReport = defineWidget<Monthly>({
     topCategories: [],
   },
   render: (d, k) => {
-    if (!k.num(d.incomeMinor) && !k.num(d.spentMinor))
+    const cats = k.arr(d.topCategories);
+    if (
+      !k.num(d.incomeMinor) &&
+      !k.num(d.spentMinor) &&
+      !k.num(d.savedMinor) &&
+      !cats.length &&
+      !d.biggest &&
+      d.noSpendDays === undefined &&
+      d.vsLastMonthPct === undefined
+    )
       return k.page(
         k.header('Report', d.month),
         k.empty('No activity this month', undefined, 'calendar'),
       );
     return k.page(
       k.header('Monthly report', d.month),
-      k.stats([
-        { label: 'Income', value: k.money(d.incomeMinor, d.currency), tone: 'income' },
-        {
-          label: 'Spent',
-          value: k.money(d.spentMinor, d.currency),
-          tone: 'expense',
-          delta: d.vsLastMonthPct,
-          goodWhen: 'down',
-        },
-        { label: 'Saved', value: k.money(d.savedMinor, d.currency), tone: 'accent' },
-      ]),
-      k.arr(d.topCategories).length
+      k.hero({
+        label: 'Saved this month',
+        value: k.money(d.savedMinor, d.currency),
+        tone: k.toneOf(k.num(d.savedMinor)),
+        sub: k.num(d.incomeMinor)
+          ? k.percent(k.num(d.savedMinor) / k.num(d.incomeMinor)) + ' of income'
+          : 'No income recorded',
+        aside: k.tile(k.icon('wallet', 20), undefined, 42),
+      }),
+      k.stats(
+        [
+          { label: 'Income', value: k.money(d.incomeMinor, d.currency), tone: 'income' },
+          {
+            label: 'Spent',
+            value: k.money(d.spentMinor, d.currency),
+            tone: 'expense',
+            delta: d.vsLastMonthPct,
+            goodWhen: 'down',
+          },
+        ],
+        105,
+      ),
+      cats.length
         ? k.section(
             'Top categories',
             k.card(
               k.barList({
-                items: d.topCategories.map((c) => ({ label: c.name, value: k.num(c.amountMinor) })),
+                items: cats.map((c) => ({
+                  label: c.name,
+                  value: k.num(c.amountMinor),
+                  lead: k.categoryGlyph(c.name, c.icon, c.color, 30),
+                })),
+                limit: cats.length,
+                tone: 'ink',
                 currency: d.currency,
                 title: 'Top categories',
               }),
             ),
           )
         : '',
-      k.card(
-        k.kv([
-          d.biggest
-            ? [
-                'Biggest purchase',
-                k.esc(d.biggest.title + ' · ' + k.money(d.biggest.amountMinor, d.currency)),
-              ]
-            : null,
-          d.noSpendDays !== undefined ? ['No-spend days', k.esc(String(d.noSpendDays))] : null,
+      k.section(
+        'Month highlights',
+        k.list(
           [
-            'Savings rate',
-            k.esc(k.percent(k.num(d.incomeMinor) ? k.num(d.savedMinor) / k.num(d.incomeMinor) : 0)),
-          ],
-        ]),
+            d.biggest
+              ? k.row({
+                  lead: k.tile(k.icon('receipt', 16)),
+                  title: d.biggest.title,
+                  sub: 'Biggest purchase',
+                  value: k.money(d.biggest.amountMinor, d.currency),
+                  valueTone: 'expense',
+                })
+              : '',
+            d.noSpendDays !== undefined
+              ? k.row({
+                  lead: k.tile(k.icon('calendar', 16)),
+                  title: 'No-spend days',
+                  value: k.number(d.noSpendDays),
+                })
+              : '',
+          ].filter(Boolean),
+        ),
       ),
     );
   },
@@ -271,7 +310,13 @@ export const monthlyReport = defineWidget<Monthly>({
 
 type Peers = {
   currency: string;
-  items: Array<{ category: string; youMinor: Minor; typicalMinor: Minor }>;
+  items: Array<{
+    category: string;
+    youMinor: Minor;
+    typicalMinor: Minor;
+    icon?: string;
+    color?: string;
+  }>;
 };
 
 export const vsTypical = defineWidget<Peers>({
@@ -299,33 +344,45 @@ export const vsTypical = defineWidget<Peers>({
         k.header('Insights', 'You vs usual'),
         k.empty('Not enough history', undefined, 'trend'),
       );
-    const biggest = items
-      .slice()
-      .sort(
-        (a, b) =>
-          k.num(b.youMinor) - k.num(b.typicalMinor) - (k.num(a.youMinor) - k.num(a.typicalMinor)),
-      )[0]!;
+    const differences = items
+      .map((item) => ({
+        item,
+        diff: k.num(item.youMinor) - k.num(item.typicalMinor),
+      }))
+      .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
     return k.page(
       k.header('Insights', 'This month vs your usual'),
-      k.card(
-        k.columns({
-          labels: items.map((i) => i.category),
-          series: [
-            { name: 'Usual', values: items.map((i) => k.num(i.typicalMinor)), tone: 'neutral' },
-            { name: 'This month', values: items.map((i) => k.num(i.youMinor)), tone: 0 },
-          ],
-          currency: d.currency,
-          title: 'This month vs usual by category',
-        }),
+      k.section(
+        'Spending compared',
+        k.card(
+          k.columns({
+            labels: items.map((i) => i.category),
+            series: [
+              { name: 'Usual', values: items.map((i) => k.num(i.typicalMinor)), tone: 1 },
+              { name: 'This month', values: items.map((i) => k.num(i.youMinor)), tone: 'ink' },
+            ],
+            currency: d.currency,
+            title: 'This month vs usual by category',
+          }),
+        ),
       ),
-      k.note(
-        'Biggest jump: ' +
-          biggest.category +
-          ' (' +
-          k.money(k.num(biggest.youMinor) - k.num(biggest.typicalMinor), d.currency, {
-            sign: true,
-          }) +
-          ').',
+      k.section(
+        'Difference by category',
+        k.list(
+          differences.map(({ item, diff }) =>
+            k.row({
+              lead: k.categoryGlyph(item.category, item.icon, item.color, 30),
+              title: item.category,
+              sub:
+                k.money(item.youMinor, d.currency) +
+                ' now · ' +
+                k.money(item.typicalMinor, d.currency) +
+                ' usual',
+              value: k.money(diff, d.currency, { sign: true }),
+              valueTone: diff > 0 ? 'expense' : diff < 0 ? 'income' : null,
+            }),
+          ),
+        ),
       ),
     );
   },
@@ -360,23 +417,24 @@ export const streaks = defineWidget<Streaks>({
       );
     return k.page(
       k.header('Insights', 'Streaks'),
-      k.grid(
-        items.map((s) =>
-          k.card(
-            '<div style="display:grid;gap:6px">' +
-              k.tile(k.icon(s.icon, 18), s.active ? 'warn' : 'neutral') +
-              '<div class="big" style="font-size:26px">' +
-              s.days +
-              '</div><div class="title" style="font-weight:600">' +
-              k.esc(s.label) +
-              '</div><div class="sub">Best ' +
-              s.best +
-              '</div>' +
-              k.progress(s.best ? s.days / s.best : 0, s.active ? 'warn' : 'neutral') +
-              '</div>',
-          ),
+      k.section(
+        'Current vs personal best',
+        k.card(
+          items
+            .map((s) =>
+              k.meter({
+                lead: k.tile(k.icon(s.icon, 16)),
+                label: s.label,
+                value: s.days,
+                max: s.best,
+                valueText: k.number(s.days),
+                maxText: k.number(s.best),
+                sub: s.active ? 'Active streak' : 'Not active',
+                tone: s.active ? 'ink' : 'muted',
+              }),
+            )
+            .join(''),
         ),
-        160,
       ),
     );
   },
@@ -436,26 +494,34 @@ export const savingsOpportunities = defineWidget<Opps>({
         k.header('Insights', 'Ways to save'),
         k.empty('Nothing obvious to cut', 'Your spending is already lean.', 'check'),
       );
+    const total = k.sum(items.map((i) => i.yearlyMinor));
     return k.page(
       k.header(
         'Insights',
         'Ways to save',
-        k.pill(
-          k.money(k.sum(items.map((i) => i.yearlyMinor)), d.currency, { compact: true }) + '/yr',
-          'income',
-        ),
+        k.pill(k.plural(items.length, 'opportunity', 'opportunities')),
       ),
-      k.card(
-        k.barList({
-          items: items.map((i) => ({
-            label: i.title,
-            value: k.num(i.yearlyMinor),
-            sub: i.detail + ' · ' + i.effort,
-            tone: 'income',
-          })),
-          currency: d.currency,
-          title: 'Yearly savings by opportunity',
-        }),
+      k.hero({
+        label: 'Potential annual savings',
+        value: k.money(total, d.currency),
+        tone: k.toneOf(total),
+        aside: k.tile(k.icon('wallet', 20), undefined, 42),
+      }),
+      k.section(
+        'Ranked by yearly impact',
+        k.card(
+          k.barList({
+            items: items.map((i) => ({
+              label: i.title,
+              value: k.num(i.yearlyMinor),
+              sub: i.detail + ' · ' + i.effort + ' effort',
+              tone: 'ink',
+            })),
+            currency: d.currency,
+            title: 'Yearly savings by opportunity',
+            limit: items.length,
+          }),
+        ),
       ),
     );
   },
@@ -488,22 +554,47 @@ export const achievements = defineWidget<Achieve>({
         k.header('Insights', 'Milestones'),
         k.empty('Your first milestone is close', undefined, 'star'),
       );
+    const earned = items.filter((a) => a.earnedAt);
+    const remaining = items.filter((a) => !a.earnedAt);
     return k.page(
-      k.header('Insights', 'Milestones'),
-      k.list(
-        items.map((a) =>
-          k.row({
-            lead: k.tile(k.icon(a.icon, 16), a.earnedAt ? 'warn' : 'neutral'),
-            title: a.title,
-            sub: a.earnedAt ? 'Earned ' + k.date(a.earnedAt) : 'In progress',
-            html: a.earnedAt
-              ? ''
-              : '<div style="margin-top:6px">' + k.progress(a.progress || 0) + '</div>',
-            value: a.earnedAt ? '✓' : k.percent(a.progress || 0),
-            valueTone: a.earnedAt ? 'income' : 'muted',
-          }),
+      k.header(
+        'Insights',
+        'Milestones',
+        k.pill(earned.length + ' earned', earned.length ? 'income' : null),
+      ),
+      k.section(
+        'Earned',
+        k.list(
+          earned.map((a) =>
+            k.row({
+              lead: k.tile(k.icon(a.icon, 16)),
+              title: a.title,
+              sub: k.date(a.earnedAt),
+              value: 'Earned',
+              valueTone: 'income',
+            }),
+          ),
         ),
       ),
+      remaining.length
+        ? k.section(
+            'In progress',
+            k.card(
+              remaining
+                .map((a) =>
+                  k.meter({
+                    lead: k.tile(k.icon(a.icon, 16)),
+                    label: a.title,
+                    value: a.progress ?? 0,
+                    max: 1,
+                    valueText: a.progress === undefined ? 'Not measured' : k.percent(a.progress),
+                    tone: 'ink',
+                  }),
+                )
+                .join(''),
+            ),
+          )
+        : '',
     );
   },
 });
@@ -541,11 +632,28 @@ export const checkup = defineWidget<Checkup>({
         'This month',
         k.pill(done + '/' + items.length, done === items.length ? 'income' : null),
       ),
-      k.card(
-        k.progress(done / items.length, 'income') +
-          '<div style="margin-top:12px">' +
-          k.steps(items) +
-          '</div>',
+      k.hero({
+        label: 'Tasks completed',
+        value: done + ' of ' + items.length,
+        sub:
+          done === items.length
+            ? 'Everything is complete'
+            : k.plural(items.length - done, 'task') + ' left',
+        chart: k.progress(done / items.length, done === items.length ? 'income' : 'ink'),
+      }),
+      k.section(
+        'Checklist',
+        k.list(
+          items.map((i) =>
+            k.row({
+              lead: k.tile(k.icon(i.done ? 'check' : 'clock', 16)),
+              title: i.label,
+              sub: i.sub,
+              value: i.done ? 'Done' : 'Open',
+              valueTone: i.done ? 'income' : null,
+            }),
+          ),
+        ),
       ),
     );
   },
@@ -593,19 +701,22 @@ export const answer = defineWidget<Answer>({
   render: (d, k) => {
     if (!d.answer)
       return k.page(
+        k.header('FinAI', 'Ask about your money'),
         k.empty(
-          'Ask FinAI anything',
-          'Questions about your money get answered here with numbers and charts.',
+          'No answer yet',
+          'Your answers can include key figures, a chart and follow-up questions.',
           'spark',
         ),
       );
     return k.page(
-      '<header class="hd"><div class="hd-t" style="display:flex;gap:10px;align-items:center">' +
-        k.tile(k.icon('spark', 16), 'accent') +
-        '<div><p class="eyebrow">FinAI</p><h2>' +
-        k.esc(d.question) +
-        '</h2></div></div></header>',
-      k.card('<p style="margin:0;font-size:15px;line-height:1.5">' + k.esc(d.answer) + '</p>'),
+      k.header('FinAI answer', d.question || 'Your answer'),
+      k.card(
+        '<div style="display:flex;align-items:flex-start;gap:10px">' +
+          k.tile(k.icon('spark', 16)) +
+          '<p class="grow" style="margin:0;white-space:pre-wrap">' +
+          k.esc(d.answer) +
+          '</p></div>',
+      ),
       k.arr(d.figures).length
         ? k.stats(
             d.figures!.map((f) => ({
@@ -615,21 +726,25 @@ export const answer = defineWidget<Answer>({
             })),
           )
         : '',
-      d.chart
-        ? k.card(
-            k.columns({
-              labels: d.chart.labels,
-              series: [{ name: d.chart.label, values: d.chart.valuesMinor, tone: 0 }],
-              currency: d.currency,
-              height: 160,
-              title: d.chart.label,
-            }),
+      d.chart && k.arr(d.chart.labels).length
+        ? k.section(
+            d.chart.label,
+            k.card(
+              k.columns({
+                labels: d.chart.labels,
+                series: [{ name: d.chart.label, values: d.chart.valuesMinor, tone: 'ink' }],
+                currency: d.currency,
+                height: 160,
+                title: d.chart.label,
+              }),
+            ),
           )
         : '',
       k.arr(d.sources).length ? k.note('Based on ' + d.sources!.join(' · ')) : '',
-      k.arr(d.followUps).length
-        ? '<div class="actions">' + d.followUps!.map((q) => k.ask(q, q)).join('') + '</div>'
-        : '',
+      k.section(
+        'Ask a follow-up',
+        k.arr(d.followUps).length ? k.actions(...d.followUps!.map((q) => k.ask(q, q))) : '',
+      ),
     );
   },
 });
@@ -638,7 +753,13 @@ type Plan = {
   currency: string;
   title: string;
   incomeMinor: Minor;
-  rows: Array<{ category: string; currentMinor: Minor; suggestedMinor: Minor }>;
+  rows: Array<{
+    category: string;
+    currentMinor: Minor;
+    suggestedMinor: Minor;
+    icon?: string;
+    color?: string;
+  }>;
   note?: string;
 };
 
@@ -673,31 +794,39 @@ export const plan = defineWidget<Plan>({
       );
     const freed = k.sum(rows.map((r) => k.num(r.currentMinor) - k.num(r.suggestedMinor)));
     return k.page(
-      k.header(
-        'FinAI plan',
-        d.title,
-        k.pill('Frees ' + k.money(freed, d.currency, { compact: true }) + '/mo', 'income'),
-      ),
-      k.table(
+      k.header('FinAI plan', d.title),
+      k.stats(
         [
-          { label: 'Category' },
-          { label: 'Now', align: 'right' },
-          { label: 'Plan', align: 'right' },
-          { label: 'Change', align: 'right' },
+          { label: 'Monthly income', value: k.money(d.incomeMinor, d.currency) },
+          {
+            label: 'Monthly savings change',
+            value: k.money(freed, d.currency, { sign: true }),
+            tone: k.toneOf(freed),
+          },
         ],
-        rows.map((r) => {
-          const diff = k.num(r.suggestedMinor) - k.num(r.currentMinor);
-          return [
-            k.esc(r.category),
-            k.esc(k.money(r.currentMinor, d.currency)),
-            '<strong>' + k.esc(k.money(r.suggestedMinor, d.currency)) + '</strong>',
-            k.text(
-              k.money(diff, d.currency, { sign: true }),
-              diff < 0 ? 'income' : diff > 0 ? 'expense' : null,
-            ),
-          ];
-        }),
-        'Spending plan',
+        105,
+      ),
+      k.section(
+        'Suggested category limits',
+        k.list(
+          rows.map((r) => {
+            const diff = k.num(r.suggestedMinor) - k.num(r.currentMinor);
+            return k.row({
+              lead: k.categoryGlyph(r.category, r.icon, r.color, 30),
+              title: r.category,
+              sub: k.money(r.currentMinor, d.currency) + ' now',
+              html:
+                '<div class="sub">' +
+                k.text(
+                  k.money(diff, d.currency, { sign: true }) + ' change',
+                  diff < 0 ? 'income' : diff > 0 ? 'expense' : null,
+                ) +
+                '</div>',
+              value: k.money(r.suggestedMinor, d.currency),
+              valueSub: 'plan',
+            });
+          }),
+        ),
       ),
       d.note ? k.note(d.note) : '',
       k.actions(k.ask('Apply as category limits', 'Apply this plan as my category limits.')),
@@ -743,7 +872,12 @@ export const whatIf = defineWidget<WhatIf>({
   render: (d, k) => {
     if (!k.arr(d.months).length)
       return k.page(
-        k.empty('Try a what-if', 'Ask “what if I saved ₹5,000 more a month?”', 'spark'),
+        k.header('FinAI', 'What if'),
+        k.empty(
+          'Try a what-if',
+          'Compare a change in saving or spending with your current path.',
+          'spark',
+        ),
       );
     return k.page(
       k.header('FinAI · What if', d.scenario),
@@ -752,18 +886,21 @@ export const whatIf = defineWidget<WhatIf>({
         value: k.money(d.deltaMinor, d.currency, { sign: true }),
         tone: k.toneOf(k.num(d.deltaMinor)),
       }),
-      k.card(
-        k.lineChart({
-          labels: d.months,
-          series: [
-            { name: 'Current path', values: d.baselineMinor, tone: 'neutral' },
-            { name: 'With change', values: d.scenarioMinor, tone: 'accent' },
-          ],
-          currency: d.currency,
-          area: false,
-          zero: false,
-          title: 'Projected savings',
-        }),
+      k.section(
+        'Projected savings',
+        k.card(
+          k.lineChart({
+            labels: d.months,
+            series: [
+              { name: 'Current path', values: d.baselineMinor, tone: 'muted', dashed: true },
+              { name: 'With change', values: d.scenarioMinor, tone: 'ink' },
+            ],
+            currency: d.currency,
+            area: false,
+            zero: false,
+            title: 'Projected savings',
+          }),
+        ),
       ),
     );
   },
@@ -799,23 +936,43 @@ export const actionItems = defineWidget<Actions>({
   ],
   empty: { items: [] },
   render: (d, k) => {
-    const items = k.arr(d.items).filter((i) => !i.done);
+    const items = k.arr(d.items);
     if (!items.length)
       return k.page(
         k.header('FinAI', 'Suggested actions'),
         k.empty('Nothing needs doing', 'You are on top of things.', 'check'),
       );
+    const pending = items.filter((a) => !a.done);
+    const done = items.filter((a) => a.done);
     return k.page(
-      k.header('FinAI', 'Suggested actions'),
-      k.list(
-        items.map((a) =>
-          k.row({
-            lead: k.tile(k.icon('spark', 16), 'accent'),
-            title: a.title,
-            sub: a.detail,
-            html:
-              '<div class="actions" style="margin-top:6px">' + k.ask('Do it', a.prompt) + '</div>',
-          }),
+      k.header('FinAI', 'Suggested actions', k.pill(k.plural(pending.length, 'open action'))),
+      pending.length
+        ? k.section(
+            'Next steps',
+            k.list(
+              pending.map((a) =>
+                k.row({
+                  lead: k.tile(k.icon('spark', 16)),
+                  title: a.title,
+                  sub: a.detail,
+                  html: k.actions(k.ask('Do it', a.prompt)),
+                }),
+              ),
+            ),
+          )
+        : '',
+      k.section(
+        'Completed',
+        k.list(
+          done.map((a) =>
+            k.row({
+              lead: k.tile(k.icon('check', 16)),
+              title: a.title,
+              sub: a.detail,
+              value: 'Done',
+              valueTone: 'income',
+            }),
+          ),
         ),
       ),
     );
@@ -849,22 +1006,41 @@ export const briefing = defineWidget<Quick>({
   ],
   empty: { currency: CUR, greeting: 'Hello', tiles: [], line: '' },
   render: (d, k) => {
-    if (!k.arr(d.tiles).length && !d.line)
-      return k.page(k.empty('Your briefing will appear here', undefined, 'sun'));
+    const tiles = k.arr(d.tiles);
+    if (!tiles.length && !d.line)
+      return k.page(
+        k.header('FinAI', 'Daily briefing'),
+        k.empty(
+          'No briefing yet',
+          'A daily snapshot will appear when there is activity to review.',
+          'sun',
+        ),
+      );
     return k.page(
-      k.header('FinAI', d.greeting, k.icon('sun', 18)),
-      k.stats(
-        d.tiles.map((t) => ({
-          label: t.label,
-          value: k.money(t.valueMinor, d.currency),
-          tone: t.tone,
-        })),
-      ),
+      k.header('FinAI · Daily briefing', d.greeting),
       d.line
-        ? k.card('<p style="margin:0;line-height:1.5">' + k.esc(d.line) + '</p>', {
-            tone: 'accent',
-          })
+        ? k.section(
+            'What to know',
+            k.card(
+              '<div style="display:flex;align-items:flex-start;gap:10px">' +
+                k.tile(k.icon('sun', 16)) +
+                '<div class="grow">' +
+                k.esc(d.line) +
+                '</div></div>',
+            ),
+          )
         : '',
+      k.section(
+        'Your snapshot',
+        k.stats(
+          tiles.map((t) => ({
+            label: t.label,
+            value: k.money(t.valueMinor, d.currency),
+            tone: t.tone,
+          })),
+          105,
+        ),
+      ),
     );
   },
 });
@@ -876,14 +1052,19 @@ type ProfileData = {
   id?: string;
   displayName?: string;
   username?: string;
+  avatarDataUri?: string | null;
   defaultCurrency?: string;
   timezone?: string;
   defaultAccountId?: string | null;
   defaultAccountName?: string;
   defaultExpenseCategoryId?: string | null;
   defaultExpenseCategoryName?: string;
+  defaultExpenseCategoryIcon?: string;
+  defaultExpenseCategoryColor?: string;
   defaultIncomeCategoryId?: string | null;
   defaultIncomeCategoryName?: string;
+  defaultIncomeCategoryIcon?: string;
+  defaultIncomeCategoryColor?: string;
   accent?: string;
 } | null;
 
@@ -904,21 +1085,26 @@ export const profileSettings = defineWidget<ProfileData>({
       defaultAccountName: 'HDFC Savings',
       defaultExpenseCategoryId: 'c1',
       defaultExpenseCategoryName: 'Food & dining',
+      defaultExpenseCategoryIcon: '🍔',
+      defaultExpenseCategoryColor: '#9D4A05',
       defaultIncomeCategoryId: null,
-      accent: 'volt',
     },
   ],
   empty: null,
   render: (d, k) => {
     if (!d || !d.displayName)
-      return k.page(k.empty('Profile unavailable', 'Sign in again to load your profile.', 'user'));
+      return k.page(
+        k.header('Settings', 'Your profile'),
+        k.empty('Profile unavailable', 'Sign in again to load your profile.', 'user'),
+      );
     return k.page(
+      k.header('Settings', 'Your profile'),
       k.card(
         '<div style="display:flex;gap:14px;align-items:center">' +
-          k.avatar(d.displayName, 56) +
-          '<div><h2>' +
+          k.avatar(d.displayName, 48, d.avatarDataUri) +
+          '<div class="grow"><h3>' +
           k.esc(d.displayName) +
-          '</h2><div class="sub">' +
+          '</h3><div class="sub">' +
           k.esc(d.username ? '@' + d.username : 'No username yet') +
           '</div></div></div>',
       ),
@@ -934,21 +1120,31 @@ export const profileSettings = defineWidget<ProfileData>({
       ),
       k.section(
         'Defaults for new transactions',
-        k.card(
-          k.kv([
-            ['Account', k.esc(d.defaultAccountName || (d.defaultAccountId ? 'Set' : 'Not set'))],
-            [
-              'Expense category',
-              k.esc(
-                d.defaultExpenseCategoryName || (d.defaultExpenseCategoryId ? 'Set' : 'Not set'),
-              ),
-            ],
-            [
-              'Income category',
-              k.esc(d.defaultIncomeCategoryName || (d.defaultIncomeCategoryId ? 'Set' : 'Not set')),
-            ],
-          ]),
-        ),
+        k.list([
+          k.row({
+            lead: k.tile(k.icon('wallet', 16)),
+            title: 'Account',
+            value: d.defaultAccountName || (d.defaultAccountId ? 'Set' : 'Not set'),
+          }),
+          k.row({
+            lead: k.categoryGlyph(
+              d.defaultExpenseCategoryName,
+              d.defaultExpenseCategoryIcon,
+              d.defaultExpenseCategoryColor,
+            ),
+            title: 'Expense category',
+            value: d.defaultExpenseCategoryName || (d.defaultExpenseCategoryId ? 'Set' : 'Not set'),
+          }),
+          k.row({
+            lead: k.categoryGlyph(
+              d.defaultIncomeCategoryName,
+              d.defaultIncomeCategoryIcon,
+              d.defaultIncomeCategoryColor,
+            ),
+            title: 'Income category',
+            value: d.defaultIncomeCategoryName || (d.defaultIncomeCategoryId ? 'Set' : 'Not set'),
+          }),
+        ]),
       ),
     );
   },
@@ -956,11 +1152,15 @@ export const profileSettings = defineWidget<ProfileData>({
 
 type Privacy = {
   showOnline?: boolean;
+  showActive?: boolean;
   showLastSeen?: boolean;
   discoverable?: boolean;
   readReceipts?: boolean;
   allowFriendRequests?: boolean;
+  friendRequests?: 'everyone' | 'nobody';
   shareActivity?: boolean;
+  signInAlerts?: boolean;
+  deletionRequestedAt?: number;
 };
 
 export const privacy = defineWidget<Privacy>({
@@ -981,23 +1181,57 @@ export const privacy = defineWidget<Privacy>({
   ],
   empty: {},
   render: (d, k) => {
-    const rows: Array<[string, boolean | undefined, string]> = [
-      ['Discoverable by username', d.discoverable, 'People can find you in search'],
-      ['Friend requests', d.allowFriendRequests, 'Anyone can send you a request'],
-      ['Online status', d.showOnline, 'Friends see when you are active'],
+    const discovery: Array<[string, boolean | undefined, string]> = [
+      ['People search', d.discoverable, 'Exact username or email can still find your profile'],
+      [
+        'Friend requests',
+        d.friendRequests ? d.friendRequests === 'everyone' : d.allowFriendRequests,
+        'Anyone can send you a request when this is on',
+      ],
+    ];
+    const visibility: Array<[string, boolean | undefined, string]> = [
+      ['Online status', d.showActive ?? d.showOnline, 'Friends see when you are active'],
       ['Last seen', d.showLastSeen, 'Friends see when you were last active'],
       ['Read receipts', d.readReceipts, 'Others see when you read messages'],
-      ['Share activity with groups', d.shareActivity, 'Group members see your recent activity'],
+      ['Group activity', d.shareActivity, 'Group members see your recent activity'],
     ];
-    const known = rows.filter((r) => r[1] !== undefined);
-    if (!known.length)
-      return k.page(
-        k.header('Settings', 'Privacy'),
-        k.empty('Default privacy', 'You have not changed any privacy settings.', 'eye'),
+    const rows = (items: typeof discovery) =>
+      k.list(
+        items.flatMap(([title, enabled, sub]) =>
+          enabled === undefined ? [] : [k.row({ title, sub, value: enabled ? 'On' : 'Off' })],
+        ),
       );
+    const discoveryRows = rows(discovery);
+    const visibilityRows = rows(visibility);
     return k.page(
       k.header('Settings', 'Privacy'),
-      k.list(known.map((r) => k.toggle(!!r[1], r[0], r[2]))),
+      !discoveryRows && !visibilityRows && d.signInAlerts === undefined && !d.deletionRequestedAt
+        ? k.empty(
+            'No privacy settings to show',
+            'Open Finapp to review your current preferences.',
+            'eye',
+          )
+        : '',
+      k.section('Who can find you', discoveryRows),
+      k.section('What people can see', visibilityRows),
+      k.section(
+        'Account',
+        k.list(
+          [
+            d.signInAlerts !== undefined
+              ? k.row({ title: 'New-device alerts', value: d.signInAlerts ? 'On' : 'Off' })
+              : '',
+            d.deletionRequestedAt
+              ? k.row({
+                  title: 'Deletion requested',
+                  sub: k.date(d.deletionRequestedAt),
+                  value: 'Pending',
+                  valueTone: 'warn',
+                })
+              : '',
+          ].filter(Boolean),
+        ),
+      ),
     );
   },
 });
@@ -1050,23 +1284,29 @@ export const connectedApps = defineWidget<Connected>({
         ),
       );
     return k.page(
-      k.header('Settings', 'Connected AI apps'),
-      k.list(
-        items.map((a) =>
-          k.row({
-            lead: k.tile(k.icon('spark', 16), 'accent'),
-            title: a.client,
-            sub:
-              'Connected ' +
-              k.date(a.connectedAt, 'day') +
-              (a.lastUsedAt ? ' · used ' + k.ago(a.lastUsedAt) : ''),
-            html:
-              '<div class="chips" style="margin-top:6px">' +
-              a.scopes.map((s) => k.pill(s, s === 'read' ? null : 'warn')).join('') +
-              '</div>',
-            value: a.calls !== undefined ? String(a.calls) : '',
-            valueSub: a.calls !== undefined ? 'calls' : '',
-          }),
+      k.header('Settings', 'Connected AI apps', k.pill(k.plural(items.length, 'connection'))),
+      k.section(
+        'Access and recent use',
+        k.list(
+          items.map((a) =>
+            k.row({
+              lead: k.tile(k.icon('link', 16)),
+              title: a.client,
+              sub:
+                'Connected ' +
+                k.date(a.connectedAt, 'day') +
+                (a.lastUsedAt ? ' · used ' + k.ago(a.lastUsedAt) : ''),
+              html: k.arr(a.scopes).length
+                ? '<div class="chips" style="margin-top:6px">' +
+                  a.scopes
+                    .map((s) => k.pill(s, /^(?:finapp:)?write(?:[:.]|$)/.test(s) ? 'warn' : null))
+                    .join('') +
+                  '</div>'
+                : '',
+              value: a.calls !== undefined ? k.number(a.calls) : undefined,
+              valueSub: 'calls',
+            }),
+          ),
         ),
       ),
     );
@@ -1104,24 +1344,40 @@ export const dataExport = defineWidget<Export>({
   ],
   empty: { includes: [] },
   render: (d, k) => {
-    if (!k.arr(d.includes).length)
+    const includes = k.arr(d.includes);
+    if (
+      !includes.length &&
+      !d.lastExportAt &&
+      !d.format &&
+      d.rows === undefined &&
+      d.sizeKb === undefined
+    )
       return k.page(
         k.header('Settings', 'Export'),
         k.empty('No exports yet', 'Export everything from Settings → Data.', 'download'),
       );
     return k.page(
       k.header('Settings', 'Data export'),
-      k.card(
-        k.kv([
-          ['Last export', k.esc(d.lastExportAt ? k.date(d.lastExportAt) : 'Never')],
-          d.format ? ['Format', k.esc(d.format)] : null,
-          d.rows ? ['Rows', k.esc(k.number(d.rows))] : null,
-          d.sizeKb ? ['Size', k.esc(d.sizeKb + ' KB')] : null,
-        ]),
+      k.hero({
+        label: 'Last export',
+        value: d.lastExportAt ? k.date(d.lastExportAt) : 'Never',
+        sub: d.format,
+        aside: k.tile(k.icon('download', 20), undefined, 42),
+      }),
+      k.stats(
+        [
+          d.rows !== undefined ? { label: 'Rows', value: k.number(d.rows) } : null,
+          d.sizeKb !== undefined ? { label: 'File size', value: k.number(d.sizeKb) + ' KB' } : null,
+        ],
+        105,
       ),
       k.section(
-        'Includes',
-        '<div class="chips">' + d.includes.map((i) => k.pill(i)).join('') + '</div>',
+        'Included data',
+        k.list(
+          includes.map((title) =>
+            k.row({ title, lead: k.tile(k.icon('check', 15), undefined, 28) }),
+          ),
+        ),
       ),
     );
   },
@@ -1145,7 +1401,7 @@ export const appearance = defineWidget<Appearance>({
   examples: [
     {
       theme: 'dark',
-      accent: 'Volt',
+      accent: 'Blue',
       currencyFormat: '₹1,23,456.00',
       weekStartsOn: 'Monday',
       language: 'English',
@@ -1161,7 +1417,7 @@ export const appearance = defineWidget<Appearance>({
     language: 'English',
   },
   render: (d, k) =>
-    !d.accent
+    !d.accent && !d.currencyFormat && d.haptics === undefined && d.sounds === undefined
       ? k.page(
           k.header('Settings', 'App preferences'),
           k.empty(
@@ -1175,29 +1431,39 @@ export const appearance = defineWidget<Appearance>({
           k.card(
             k.kv([
               ['Theme', k.esc(d.theme)],
-              [
-                'Accent',
-                '<span style="display:inline-flex;gap:6px;align-items:center"><i style="width:12px;height:12px;border-radius:50%;background:var(--volt);display:inline-block"></i>' +
-                  k.esc(d.accent) +
-                  '</span>',
-              ],
+              d.accent ? ['Accent', k.esc(d.accent)] : null,
               d.currencyFormat ? ['Numbers', k.esc(d.currencyFormat)] : null,
               ['Week starts', k.esc(d.weekStartsOn)],
               ['Language', k.esc(d.language)],
             ]),
           ),
-          d.haptics !== undefined || d.sounds !== undefined
-            ? k.list(
-                [
-                  d.haptics !== undefined ? k.toggle(d.haptics, 'Haptics') : '',
-                  d.sounds !== undefined ? k.toggle(d.sounds, 'Sounds') : '',
-                ].filter(Boolean),
-              )
-            : '',
+          k.section(
+            'Feedback',
+            k.list(
+              [
+                d.haptics !== undefined
+                  ? k.row({ title: 'Haptics', value: d.haptics ? 'On' : 'Off' })
+                  : '',
+                d.sounds !== undefined
+                  ? k.row({ title: 'Sounds', value: d.sounds ? 'On' : 'Off' })
+                  : '',
+              ].filter(Boolean),
+            ),
+          ),
         ),
 });
 
-type Defaults = { currency: string; items: Array<{ label: string; value: string; hint?: string }> };
+type Defaults = {
+  currency: string;
+  items: Array<{
+    label: string;
+    value: string;
+    hint?: string;
+    kind?: 'account' | 'category' | 'split' | 'reminder' | 'retention';
+    icon?: string;
+    color?: string;
+  }>;
+};
 
 export const defaults = defineWidget<Defaults>({
   domain: 'settings',
@@ -1209,11 +1475,17 @@ export const defaults = defineWidget<Defaults>({
     {
       currency: CUR,
       items: [
-        { label: 'Default account', value: 'HDFC Savings' },
-        { label: 'Expense category', value: 'Food & dining' },
-        { label: 'Split method', value: 'Equally', hint: 'For new group expenses' },
-        { label: 'Payment reminders', value: 'After 7 days' },
-        { label: 'Trash retention', value: '30 days' },
+        { label: 'Default account', value: 'HDFC Savings', kind: 'account' },
+        {
+          label: 'Expense category',
+          value: 'Food & dining',
+          kind: 'category',
+          icon: '🍔',
+          color: '#9D4A05',
+        },
+        { label: 'Split method', value: 'Equally', hint: 'For new group expenses', kind: 'split' },
+        { label: 'Payment reminders', value: 'After 7 days', kind: 'reminder' },
+        { label: 'Trash retention', value: '30 days', kind: 'retention' },
       ],
     },
   ],
@@ -1226,8 +1498,29 @@ export const defaults = defineWidget<Defaults>({
         k.empty('Using FinApp defaults', undefined, 'gear'),
       );
     return k.page(
-      k.header('Settings', 'Defaults'),
-      k.list(items.map((i) => k.row({ title: i.label, sub: i.hint, value: i.value }))),
+      k.header('Settings', 'Defaults', d.currency ? k.pill(d.currency) : ''),
+      k.section(
+        'Applied to new activity',
+        k.list(
+          items.map((i) => {
+            const icons = {
+              account: 'wallet',
+              split: 'split',
+              reminder: 'bell',
+              retention: 'trash',
+            };
+            return k.row({
+              lead:
+                i.kind === 'category'
+                  ? k.categoryGlyph(i.value, i.icon, i.color)
+                  : k.tile(k.icon(i.kind ? icons[i.kind] : 'gear', 16)),
+              title: i.label,
+              sub: i.hint,
+              value: i.value,
+            });
+          }),
+        ),
+      ),
     );
   },
 });
@@ -1264,31 +1557,52 @@ export const securityOverview = defineWidget<SecurityOverview>({
   empty: { score: 0, checks: [] },
   render: (d, k) => {
     const checks = k.arr(d.checks);
-    if (!checks.length)
+    if (!checks.length && !d.lastSignInAt && !d.lastSignInPlace && !d.score)
       return k.page(
         k.header('Security', 'Overview'),
-        k.empty('Security status unavailable', undefined, 'shield'),
+        k.empty(
+          'Security status unavailable',
+          'Open Finapp to review your account safeguards.',
+          'shield',
+        ),
       );
+    const done = checks.filter((c) => c.done).length;
+    const tone = done === checks.length ? 'income' : 'warn';
     return k.page(
       k.header('Security', 'Overview'),
-      k.card(
-        '<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">' +
-          k.ring({
-            value: d.score,
-            size: 104,
-            tone: d.score >= 0.8 ? 'income' : 'warn',
-            center: checks.filter((c) => c.done).length + '/' + checks.length,
-            sub: 'done',
-          }) +
-          '<div class="grow">' +
-          k.steps(checks) +
-          '</div></div>',
+      checks.length || d.score
+        ? k.hero({
+            label: 'Security score',
+            value: k.percent(d.score),
+            sub: checks.length ? done + ' of ' + checks.length + ' safeguards complete' : '',
+            aside: k.ring({ value: d.score, size: 86, tone, center: k.percent(d.score) }),
+          })
+        : '',
+      k.section(
+        'Safeguards',
+        k.list(
+          checks.map((c) =>
+            k.row({
+              lead: k.tile(k.icon(c.done ? 'check' : 'shield', 16)),
+              title: c.label,
+              sub: c.sub,
+              value: c.done ? 'Complete' : 'Review',
+              valueTone: c.done ? 'income' : 'warn',
+            }),
+          ),
+        ),
       ),
-      d.lastSignInAt
-        ? k.note(
-            'Last sign-in ' +
-              k.ago(d.lastSignInAt) +
-              (d.lastSignInPlace ? ' · ' + d.lastSignInPlace : ''),
+      d.lastSignInAt || d.lastSignInPlace
+        ? k.section(
+            'Recent sign-in',
+            k.list([
+              k.row({
+                lead: k.tile(k.icon('clock', 16)),
+                title: d.lastSignInPlace || 'Last sign-in',
+                sub: d.lastSignInAt ? k.date(d.lastSignInAt, 'datetime') : undefined,
+                value: d.lastSignInAt ? k.ago(d.lastSignInAt) : undefined,
+              }),
+            ]),
           )
         : '',
     );
@@ -1331,10 +1645,17 @@ export const devices = defineWidget<Devices>({
     const items = k.arr(d.items);
     if (!items.length)
       return k.page(k.header('Security', 'Devices'), k.empty('No devices', undefined, 'device'));
+    const sorted = items
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.current)) - Number(Boolean(a.current)) ||
+          b.lastActiveAt - a.lastActiveAt,
+      );
     return k.page(
-      k.header('Security', k.plural(items.length, 'device')),
+      k.header('Security', 'Signed-in devices', k.pill(k.plural(items.length, 'device'))),
       k.list(
-        items.map((x) =>
+        sorted.map((x) =>
           k.row({
             lead: k.tile(
               k.icon(
@@ -1345,12 +1666,12 @@ export const devices = defineWidget<Devices>({
                     : 'globe',
                 16,
               ),
-              x.current ? 'income' : 'neutral',
             ),
             title: x.name,
-            badge: x.current ? k.pill('This device', 'income') : '',
-            sub: [x.place, 'active ' + k.ago(x.lastActiveAt)].filter(Boolean).join(' · '),
-            muted: k.daysUntil(x.lastActiveAt) < -14,
+            badge: x.current ? k.pill('This device') : '',
+            sub: x.place,
+            value: k.ago(x.lastActiveAt),
+            valueSub: 'last active',
           }),
         ),
       ),
@@ -1386,45 +1707,55 @@ export const loginActivity = defineWidget<Logins>({
   ],
   empty: { matrix: [], events: [] },
   render: (d, k) => {
-    if (!k.arr(d.events).length && !k.arr(d.matrix).length)
+    const events = k.arr(d.events);
+    const matrix = k.arr(d.matrix);
+    if (!events.length && !matrix.length)
       return k.page(
         k.header('Security', 'Sign-ins'),
         k.empty('No sign-in history', undefined, 'lock'),
       );
-    const failed = k.arr(d.events).filter((e) => !e.ok).length;
+    const failed = events.filter((e) => !e.ok).length;
     return k.page(
       k.header(
         'Security',
         'Sign-in activity',
         failed ? k.pill(k.plural(failed, 'failed attempt'), 'expense') : '',
       ),
-      k.arr(d.matrix).length
-        ? k.card(
-            k.heatmap({
-              rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-              cols: Array.from({ length: 24 }, (_, h) => String(h)),
-              values: d.matrix,
-              format: 'number',
-              colStride: 3,
-              tone: 6,
-              title: 'Sign-ins by weekday and hour',
-            }),
+      matrix.length
+        ? k.section(
+            'When sign-ins occur',
+            k.card(
+              k.heatmap({
+                rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                cols: Array.from({ length: 24 }, (_, h) => String(h)),
+                values: matrix,
+                format: 'number',
+                colStride: 3,
+                tone: 'ink',
+                title: 'Sign-ins by weekday and hour',
+              }),
+            ),
           )
         : '',
-      k.list(
-        k.arr(d.events).map((e) =>
-          k.row({
-            lead: k.tile(k.icon(e.ok ? 'check' : 'alert', 16), e.ok ? 'income' : 'expense'),
-            title: e.ok ? 'Signed in' : 'Failed sign-in',
-            sub: e.place + ' · ' + e.method + ' · ' + k.date(e.at, 'datetime'),
-          }),
+      k.section(
+        'Recent attempts',
+        k.list(
+          events.map((e) =>
+            k.row({
+              lead: k.tile(k.icon(e.ok ? 'check' : 'alert', 16)),
+              title: e.ok ? 'Signed in' : 'Failed sign-in',
+              sub: e.place + ' · ' + e.method + ' · ' + k.date(e.at, 'datetime'),
+              value: e.ok ? 'Success' : 'Failed',
+              valueTone: e.ok ? 'income' : 'expense',
+            }),
+          ),
         ),
       ),
     );
   },
 });
 
-/** Shape close to `finapp.personal.security.get` (securityPreferences). */
+/** `finapp.personal.security.get` supplies 2FA and authenticator status, not local app lock settings. */
 type Lock = {
   appLockEnabled?: boolean;
   lockAfterMinutes?: number;
@@ -1432,6 +1763,15 @@ type Lock = {
   mfaEnabled?: boolean;
   mfaMethod?: string;
   hideBalances?: boolean;
+  twoFactorEnabled?: boolean;
+  authenticator?: {
+    available?: boolean;
+    totp: boolean;
+    totpSince?: number | null;
+    recoveryTotal?: number;
+    recoveryRemaining?: number;
+    recoveryCreatedAt?: number | null;
+  } | null;
 };
 
 export const lockSettings = defineWidget<Lock>({
@@ -1451,27 +1791,72 @@ export const lockSettings = defineWidget<Lock>({
   ],
   empty: {},
   render: (d, k) => {
-    if (d.appLockEnabled === undefined && d.mfaEnabled === undefined)
+    const mfa = d.twoFactorEnabled ?? d.mfaEnabled;
+    const auth = d.authenticator;
+    const deviceSettings: Array<[string, boolean | undefined, string?]> = [
+      [
+        'App lock',
+        d.appLockEnabled,
+        d.lockAfterMinutes !== undefined
+          ? 'After ' + k.plural(d.lockAfterMinutes, 'minute') + ' away'
+          : undefined,
+      ],
+      ['Biometric unlock', d.biometrics],
+      ['Hide balances on open', d.hideBalances],
+    ];
+    const deviceRows = deviceSettings.flatMap(([title, enabled, sub]) =>
+      enabled === undefined ? [] : [k.row({ title, sub, value: enabled ? 'On' : 'Off' })],
+    );
+    if (!deviceRows.length && mfa === undefined && !auth)
       return k.page(
-        k.header('Security', 'Lock'),
-        k.empty('Security settings unavailable', undefined, 'lock'),
+        k.header('Security', 'App lock & 2FA'),
+        k.empty(
+          'Security settings unavailable',
+          'Open Finapp to check your sign-in and app lock settings.',
+          'lock',
+        ),
       );
     return k.page(
       k.header('Security', 'App lock & 2FA'),
-      k.list(
-        [
-          k.toggle(
-            !!d.appLockEnabled,
-            'App lock',
-            d.appLockEnabled && d.lockAfterMinutes !== undefined
-              ? 'After ' + k.plural(d.lockAfterMinutes, 'minute') + ' away'
-              : undefined,
-          ),
-          d.biometrics !== undefined ? k.toggle(d.biometrics, 'Biometric unlock') : '',
-          k.toggle(!!d.mfaEnabled, 'Two-factor authentication', d.mfaMethod),
-          d.hideBalances !== undefined ? k.toggle(d.hideBalances, 'Hide balances on open') : '',
-        ].filter(Boolean),
+      k.section(
+        'Sign-in safeguards',
+        k.list(
+          [
+            mfa !== undefined
+              ? k.row({
+                  lead: k.tile(k.icon('shield', 16)),
+                  title: 'Two-factor authentication',
+                  sub: d.mfaMethod,
+                  value: mfa ? 'On' : 'Off',
+                  valueTone: mfa ? 'income' : null,
+                })
+              : '',
+            auth
+              ? k.row({
+                  lead: k.tile(k.icon('lock', 16)),
+                  title: 'Authenticator app',
+                  sub: auth.totpSince ? 'Enabled ' + k.date(auth.totpSince) : undefined,
+                  value: auth.totp ? 'On' : auth.available === false ? 'Unavailable' : 'Off',
+                  valueTone: auth.totp ? 'income' : null,
+                })
+              : '',
+            auth?.recoveryRemaining !== undefined
+              ? k.row({
+                  lead: k.tile(k.icon('receipt', 16)),
+                  title: 'Recovery codes left',
+                  sub: auth.recoveryCreatedAt
+                    ? 'Generated ' + k.date(auth.recoveryCreatedAt)
+                    : undefined,
+                  value:
+                    k.number(auth.recoveryRemaining) +
+                    (auth.recoveryTotal !== undefined ? ' / ' + k.number(auth.recoveryTotal) : ''),
+                  valueTone: auth.recoveryRemaining <= 2 ? 'warn' : null,
+                })
+              : '',
+          ].filter(Boolean),
+        ),
       ),
+      k.section('On this device', k.list(deviceRows)),
     );
   },
 });
@@ -1498,31 +1883,27 @@ export const recovery = defineWidget<Recovery>({
   ],
   empty: { codesLeft: 0, codesTotal: 0 },
   render: (d, k) => {
-    if (!d.codesTotal)
-      return k.page(
-        k.header('Security', 'Recovery'),
-        k.empty(
-          'No recovery codes',
-          'Generate recovery codes so you can always get back in.',
-          'shield',
-        ),
-      );
+    const tone = d.codesLeft <= 2 ? 'expense' : d.codesLeft <= 4 ? 'warn' : 'ink';
+    const details = k.kv([
+      d.generatedAt ? ['Generated', k.esc(k.date(d.generatedAt))] : null,
+      d.recoveryEmail ? ['Recovery email', k.esc(d.recoveryEmail)] : null,
+    ]);
     return k.page(
-      k.header('Security', 'Recovery'),
-      k.card(
-        k.meter({
-          label: 'Recovery codes left',
-          value: d.codesLeft,
-          max: d.codesTotal,
-          valueText: String(d.codesLeft),
-          maxText: String(d.codesTotal),
-          tone: d.codesLeft <= 2 ? 'expense' : d.codesLeft <= 4 ? 'warn' : 'income',
-        }) +
-          k.kv([
-            d.generatedAt ? ['Generated', k.esc(k.date(d.generatedAt))] : null,
-            d.recoveryEmail ? ['Recovery email', k.esc(d.recoveryEmail)] : null,
-          ]),
-      ),
+      k.header('Security', 'Account recovery'),
+      d.codesTotal
+        ? k.hero({
+            label: 'Recovery codes remaining',
+            value: k.number(d.codesLeft) + ' / ' + k.number(d.codesTotal),
+            tone,
+            aside: k.tile(k.icon('shield', 20), undefined, 42),
+            chart: k.progress(d.codesLeft / d.codesTotal, tone),
+          })
+        : k.empty(
+            'No recovery codes',
+            'Generate recovery codes in Finapp to help you get back in.',
+            'shield',
+          ),
+      k.section('Recovery details', details ? k.card(details) : ''),
     );
   },
 });
@@ -1564,21 +1945,35 @@ export const securityAlerts = defineWidget<Alerts>({
         k.header('Security', 'Alerts'),
         k.empty('No security alerts', 'Nothing unusual on your account.', 'shield'),
       );
-    const tone: Record<string, 'info' | 'warn' | 'expense'> = {
-      info: 'info',
-      warn: 'warn',
-      critical: 'expense',
-    };
+    const critical = items.filter((a) => a.severity === 'critical').length;
     return k.page(
-      k.header('Security', 'Alerts'),
-      k.card(
-        k.timeline(
-          items.map((a) => ({
-            title: a.title,
-            sub: [a.detail, k.ago(a.at)].filter(Boolean).join(' · '),
-            tone: tone[a.severity],
-            icon: a.severity === 'info' ? 'info' : 'alert',
-          })),
+      k.header('Security', 'Alerts', critical ? k.pill(critical + ' critical', 'expense') : ''),
+      k.section(
+        'Recent events',
+        k.card(
+          k.timeline(
+            items
+              .slice()
+              .sort((a, b) => b.at - a.at)
+              .map((a) => ({
+                title: a.title,
+                time: k.date(a.at, 'day'),
+                sub: [
+                  a.severity === 'critical'
+                    ? 'Critical'
+                    : a.severity === 'warn'
+                      ? 'Warning'
+                      : 'Info',
+                  a.detail,
+                  k.ago(a.at),
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                tone:
+                  a.severity === 'critical' ? 'expense' : a.severity === 'warn' ? 'warn' : 'ink',
+                icon: a.severity === 'info' ? 'info' : 'alert',
+              })),
+          ),
         ),
       ),
     );

@@ -81,14 +81,13 @@ function invitationUrl(token: string): string {
 }
 
 async function loadBalances(client: ConvexHttpClient, groupId: string) {
-  const [balances, me, group] = await Promise.all([
-    client.query(api.groups.queries.balances, { groupId }),
-    client.query(api.users.queries.current, {}),
-    client.query(api.mcp.groupSummary, { groupId: id<'groups'>(groupId) }),
+  const [balances, group] = await Promise.all([
+    client.query(api.mcp.groupBalanceVisuals, { groupId }),
+    client.query(api.mcp.groupSummary, { groupId: id<'groups'>(groupId), includeVisuals: true }),
   ]);
-  if (!balances || !me) throw new Error('NOT_MEMBER');
+  if (!balances) throw new Error('NOT_MEMBER');
   const names = new Map(balances.members.map((member) => [member.userId, member.displayName]));
-  const myId = String(me._id);
+  const myId = balances.meId;
   const transfers = balances.transfers.map((transfer) => ({
     fromUserId: transfer.fromUserId,
     fromName: names.get(transfer.fromUserId) ?? 'Former member',
@@ -100,7 +99,14 @@ async function loadBalances(client: ConvexHttpClient, groupId: string) {
   }));
   const mine = balances.members.find((member) => member.userId === myId)?.amountMinor ?? 0n;
   return {
-    group: { id: group.id, name: group.name, currency: group.currency, role: group.memberRole },
+    group: {
+      id: group.id,
+      name: group.name,
+      currency: group.currency,
+      role: group.memberRole,
+      icon: group.icon,
+      color: group.color,
+    },
     currency: balances.currency,
     status: balances.status,
     meId: myId,
@@ -127,7 +133,8 @@ export const groupTools: ToolFactory = (client) => [
     description: 'One page of groups you belong to.',
     scope: 'finapp:read',
     input: { limit, cursor },
-    run: (args) => client.query(api.mcp.listGroups, { paginationOpts: page(args) }),
+    run: (args) =>
+      client.query(api.mcp.listGroups, { paginationOpts: page(args), includeVisuals: true }),
   }),
   defineTool({
     name: 'finapp.groups.detail.get',
@@ -136,7 +143,11 @@ export const groupTools: ToolFactory = (client) => [
       'Group metadata (name, currency, type, dates) and your role. Use members/expenses/balances tools for the rest.',
     scope: 'finapp:read',
     input: { groupId: docId('Group') },
-    run: (args) => client.query(api.mcp.groupSummary, { groupId: id<'groups'>(args.groupId) }),
+    run: (args) =>
+      client.query(api.mcp.groupSummary, {
+        groupId: id<'groups'>(args.groupId),
+        includeVisuals: true,
+      }),
   }),
   defineTool({
     name: 'finapp.groups.create',
@@ -208,6 +219,7 @@ export const groupTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listGroupMembers, {
         groupId: id<'groups'>(args.groupId),
+        includeVisuals: true,
         paginationOpts: page(args),
       }),
   }),
@@ -398,7 +410,7 @@ export const groupTools: ToolFactory = (client) => [
     run: async (args) => {
       const [balances, accounts] = await Promise.all([
         loadBalances(client, args.groupId),
-        client.query(api.accounts.queries.list, {}),
+        client.query(api.mcp.listAccounts, {}),
       ]);
       return {
         ...balances,
@@ -408,8 +420,14 @@ export const groupTools: ToolFactory = (client) => [
           .map((account) => ({
             id: account.id,
             name: account.name,
+            type: account.type,
+            customType: account.customType,
+            icon: account.icon,
+            color: account.color,
+            provider: account.provider,
             currency: account.currency,
             balanceMinor: account.balanceMinor,
+            balanceStatus: account.balanceStatus,
           })),
       };
     },
@@ -441,6 +459,7 @@ export const groupTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listGroupExpenses, {
         groupId: id<'groups'>(args.groupId),
+        includeVisuals: true,
         ...window(args),
         paginationOpts: page(args),
       }),
@@ -453,7 +472,8 @@ export const groupTools: ToolFactory = (client) => [
     scope: 'finapp:read',
     widget: 'expense',
     input: { expenseId: docId('Expense transaction') },
-    run: (args) => client.query(api.mcp.getTransaction, { transactionId: args.expenseId }),
+    run: (args) =>
+      client.query(api.mcp.getTransaction, { transactionId: args.expenseId, includeVisuals: true }),
   }),
   defineTool({
     name: 'finapp.groups.expenses.history',
@@ -462,14 +482,7 @@ export const groupTools: ToolFactory = (client) => [
       'Audit trail of one group expense (created, edited, deleted, members added), oldest first, with who did it and the balance impact.',
     scope: 'finapp:read',
     input: { expenseId: docId('Expense transaction') },
-    run: async (args) => {
-      const [events, expense] = await Promise.all([
-        client.query(api.groups.queries.expenseHistory, { transactionId: args.expenseId }),
-        client.query(api.mcp.getTransaction, { transactionId: args.expenseId }),
-      ]);
-      if (!events) throw new Error('NOT_MEMBER');
-      return { currency: expense.currency, title: expense.title, events };
-    },
+    run: (args) => client.query(api.mcp.groupExpenseHistory, { transactionId: args.expenseId }),
   }),
   defineTool({
     name: 'finapp.groups.expenses.create',
@@ -606,6 +619,7 @@ export const groupTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listGroupSettlements, {
         groupId: id<'groups'>(args.groupId),
+        includeVisuals: true,
         ...window(args),
         paginationOpts: page(args),
       }),

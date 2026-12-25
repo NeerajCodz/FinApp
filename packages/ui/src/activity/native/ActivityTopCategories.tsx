@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../native/Pressable';
 import { Text } from '../../native/typography';
+import { CategoryIcon } from '../../finance/native/CategoryIcon';
 import { useTheme } from '../../native/ThemeProvider';
 import { ActivitySectionHeading, activityCardStyle } from './ActivityCard';
 
@@ -39,32 +40,31 @@ export function ActivityTopCategories({
             onPress={() => onSelect(item.id)}
             style={({ pressed }) => ({
               gap: 7,
-              paddingVertical: 7,
+              minHeight: 56,
+              paddingVertical: 9,
               borderBottomWidth: index === items.length - 1 ? 0 : 1,
               borderBottomColor: tokens.borderSubtle,
               opacity: pressed ? 0.72 : 1,
             })}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View
-                style={{
-                  width: 27,
-                  height: 27,
-                  borderRadius: 8,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: tokens.surfaceRaised,
-                }}
-              >
-                <Text style={{ fontSize: 14, lineHeight: 18 }}>{item.icon}</Text>
-              </View>
+              <CategoryIcon label={item.name} icon={item.icon} />
               <Text
                 numberOfLines={1}
                 style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17 }}
               >
                 {item.name}
               </Text>
-              <Text style={{ fontSize: 12, lineHeight: 17, fontVariant: ['tabular-nums'] }}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{
+                  maxWidth: '45%',
+                  fontSize: 13,
+                  lineHeight: 18,
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
                 {item.amount}
               </Text>
             </View>

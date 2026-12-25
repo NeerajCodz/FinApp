@@ -7,8 +7,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
-  CaretRight,
   ChartBar,
+  Info,
   MagnifyingGlass,
   Plus,
   Wallet,
@@ -16,8 +16,7 @@ import {
 import { Pressable } from '../../native/Pressable';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { Button, IconButton, Text, useTheme } from '@finapp/ui/native';
-import { CategoryIcon } from './CategoryIcon';
-import { Money } from './Money';
+import { TransactionListRow } from './TransactionListRow';
 import { formatMinor } from '@convex/shared/money';
 import type { TransactionsScreenProps, TransactionTableItem } from '../web/TransactionsScreen';
 import { compareTransactionAmounts } from '../transactionComparison';
@@ -66,21 +65,15 @@ export function TransactionCards({
         const checked = selectedIds?.includes(item.id) ?? false;
         const selectable = selectableIds?.has(item.id) ?? false;
         return (
-          <Pressable
+          <View
             key={item.id}
-            accessibilityRole={onSelect ? 'button' : undefined}
-            accessibilityLabel={`${item.title}, ${item.category}, ${item.date}`}
-            onPress={() => onSelect?.(item.id)}
-            style={({ pressed }) => ({
-              minHeight: 60,
+            style={{
               flexDirection: 'row',
               alignItems: 'center',
               gap: 12,
-              paddingVertical: 10,
               borderBottomWidth: index === items.length - 1 ? 0 : 1,
               borderColor: tokens.borderSubtle,
-              opacity: pressed ? 0.7 : 1,
-            })}
+            }}
           >
             {!!onToggleSelect && (
               <Pressable
@@ -88,11 +81,8 @@ export function TransactionCards({
                 accessibilityLabel={`Select ${item.title}`}
                 accessibilityState={{ checked, disabled: !selectable }}
                 disabled={!selectable}
-                hitSlop={8}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onToggleSelect(item.id);
-                }}
+                hitSlop={12}
+                onPress={() => onToggleSelect(item.id)}
                 style={{
                   width: 20,
                   height: 20,
@@ -104,23 +94,8 @@ export function TransactionCards({
                 }}
               />
             )}
-            <CategoryIcon label={item.category} icon={item.categoryIcon} />
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text numberOfLines={1} style={{ fontFamily: 'Manrope_600SemiBold', fontSize: 14 }}>
-                {item.title}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{ color: tokens.foregroundMuted, fontSize: 12, lineHeight: 16 }}
-              >
-                {[item.note || item.merchant || item.category, item.date]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            </View>
-            <Money amountMinor={item.amountMinor} currency={item.currency} type={item.type} />
-            {!!onSelect && <CaretRight size={17} color={tokens.foregroundSubtle} />}
-          </Pressable>
+            <TransactionListRow item={item} onSelect={onSelect} />
+          </View>
         );
       })}
     </View>
@@ -337,6 +312,11 @@ function TypeSelect({ value, onChange }: { value: string; onChange: (value: stri
 export function TransactionsScreen(p: TransactionsScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
+  const isAllCurrencies = p.currencyScope === 'ALL';
+  const showCurrencySwitcher = Boolean(
+    p.currencies && p.currencies.length > 1 && p.onCurrencyChange,
+  );
+  const selectedScope = p.currencyScope ?? p.currency;
   const average = p.expenseCount ? p.totalExpense / BigInt(p.expenseCount) : 0n;
   const previousAverage =
     p.previousExpenseCount && p.previousExpenseCount > 0
@@ -345,16 +325,20 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
   const metrics = [
     {
       label: 'Total spending',
-      value: formatMinor(p.totalExpense, p.currency),
-      note: compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
-      fallback: `${p.currency} · selected month`,
+      value: isAllCurrencies ? '—' : formatMinor(p.totalExpense, p.currency),
+      note: isAllCurrencies
+        ? null
+        : compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} · selected month`,
       Icon: ArrowDownRight,
     },
     {
       label: 'Total income',
-      value: formatMinor(p.totalIncome, p.currency),
-      note: compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
-      fallback: `${p.currency} · selected month`,
+      value: isAllCurrencies ? '—' : formatMinor(p.totalIncome, p.currency),
+      note: isAllCurrencies
+        ? null
+        : compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} · selected month`,
       Icon: ArrowUpRight,
     },
     {
@@ -366,9 +350,9 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
     },
     {
       label: 'Average expense',
-      value: formatMinor(average, p.currency),
-      note: compareTransactionAmounts(average, previousAverage, true),
-      fallback: `${p.currency} expenses`,
+      value: isAllCurrencies ? '—' : formatMinor(average, p.currency),
+      note: isAllCurrencies ? null : compareTransactionAmounts(average, previousAverage, true),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} expenses`,
       Icon: ChartBar,
     },
   ];
@@ -456,7 +440,78 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
             <TypeSelect value={p.typeFilter} onChange={p.onTypeFilterChange} />
           </View>
           <MonthPicker month={p.month} onChange={p.onMonthChange} />
+          {showCurrencySwitcher ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ alignItems: 'center' }}
+            >
+              <View
+                accessibilityLabel="Currency switcher"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 3,
+                  padding: 3,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: tokens.borderSubtle,
+                  backgroundColor: tokens.surfaceSubtle,
+                }}
+              >
+                {[...p.currencies!, 'ALL'].map((option) => {
+                  const active = selectedScope === option;
+                  const label = option === 'ALL' ? 'All' : option;
+                  return (
+                    <Pressable
+                      key={option}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => p.onCurrencyChange!(option)}
+                      style={{
+                        minHeight: 34,
+                        paddingHorizontal: 14,
+                        borderRadius: 999,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: active ? tokens.primary : 'transparent',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: active ? 'Manrope_600SemiBold' : 'Manrope_500Medium',
+                          fontSize: 13,
+                          lineHeight: 18,
+                          color: active ? tokens.primaryForeground : tokens.foregroundMuted,
+                        }}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          ) : null}
         </View>
+        {!!p.currencyNote && (
+          <View
+            accessibilityLiveRegion="polite"
+            style={{
+              ...panel,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+            }}
+          >
+            <Info size={16} color={tokens.foregroundMuted} />
+            <Text style={{ flex: 1, color: tokens.foregroundMuted, fontSize: 13, lineHeight: 18 }}>
+              {p.currencyNote}
+            </Text>
+          </View>
+        )}
         <View
           accessibilityLabel="Transaction totals"
           style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}

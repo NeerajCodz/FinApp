@@ -1,3 +1,5 @@
+import { widgetTooltipScript } from './tooltip';
+
 /**
  * Browser runtime shared by every widget document. Plain ES2017 JavaScript in a string (no
  * template interpolation) that expects these globals from the shell:
@@ -8,7 +10,8 @@
  *
  * It talks to the host through the MCP Apps bridge (JSON-RPC over postMessage: ui/initialize,
  * ui/notifications/tool-result, host-context-changed, tools/call, ui/message, size-changed) and
- * falls back to the ChatGPT Apps SDK globals (window.openai.toolOutput / theme / callTool).
+ * falls back to the ChatGPT Apps SDK globals (window.openai.toolOutput / toolResponseMetadata /
+ * theme / callTool).
  * Rendered HTML only ever contains kit-escaped strings; tooltips and flashes use textContent.
  */
 export const widgetRuntime = String.raw`
@@ -31,20 +34,106 @@ export const widgetRuntime = String.raw`
     });
   }
   function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
-  function applyTheme(theme) { if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme); }
+  var appearance = null;
+  function isHex(color, length) {
+    return typeof color === 'string' && color.length === length && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(color);
+  }
+  function readPalette(palette) {
+    if (!palette || typeof palette !== 'object') return null;
+    var accent = palette.accent, ink = palette.ink, soft = palette.soft;
+    if (!isHex(accent, 7) || !isHex(ink, 7) || !isHex(soft, 9)) return null;
+    return { accent: accent, ink: ink, soft: soft };
+  }
+  function paintAccent() {
+    if (!appearance) return;
+    var html = document.documentElement;
+    var palette = html.getAttribute('data-theme') === 'dark' ? appearance.dark : appearance.light;
+    html.style.setProperty('--accent', palette.accent);
+    html.style.setProperty('--accent-ink', palette.ink);
+    html.style.setProperty('--accent-soft', palette.soft);
+  }
+  function applyAppearance(meta) {
+    var value = meta && meta.finappAppearance;
+    if (!value || typeof value !== 'object') return;
+    var light = readPalette(value.light), dark = readPalette(value.dark);
+    if (!light || !dark) return;
+    appearance = { light: light, dark: dark };
+    paintAccent();
+  }
+  function applyTheme(theme) {
+    if (theme !== 'light' && theme !== 'dark') return;
+    document.documentElement.setAttribute('data-theme', theme);
+    paintAccent();
+  }
   function applyContext(context) { if (context && context.theme) applyTheme(context.theme); }
   function unwrap(content) { return content && typeof content === 'object' && 'data' in content ? content.data : content; }
+  // Resolve private, result-relative slots without ever mutating the host's model-visible object.
+  function withAvatars(data, media) {
+    if (!data || typeof data !== 'object' || !media ||
+        !Array.isArray(media.images) || media.images.length > 128 ||
+        !Array.isArray(media.placements) || media.placements.length > 512) return data;
+    var copies = new WeakMap();
+    function copy(node) {
+      var edited = copies.get(node);
+      if (!edited) {
+        edited = Array.isArray(node) ? node.slice() : Object.assign(Object.create(null), node);
+        copies.set(node, edited);
+      }
+      return edited;
+    }
+    for (var i = 0; i < media.placements.length; i++) {
+      var entry = media.placements[i];
+      if (!Array.isArray(entry) || entry.length !== 3) continue;
+      var path = entry[0], slot = entry[1], index = entry[2];
+      if (!Array.isArray(path) || path.length > 6 || !Number.isInteger(index) ||
+          index < 0 || index >= media.images.length ||
+          typeof slot !== 'string' || !/^(?:avatar|(?:sender|actor|from|to|payer)Avatar)$/.test(slot)) continue;
+      var image = media.images[index];
+      if (typeof image !== 'string' || image.length > 90 * 1024 ||
+          !/^data:image\/(?:png|jpeg|webp);base64,/.test(image)) continue;
+      var original = data, target = copy(data);
+      for (var j = 0; j < path.length; j++) {
+        var step = path[j];
+        var valid = Array.isArray(original)
+          ? Number.isInteger(step) && step >= 0 && step < original.length
+          : typeof step === 'string' && /^[a-zA-Z][a-zA-Z0-9]*$/.test(step) &&
+            step !== 'constructor' && step !== 'prototype';
+        if (!valid || !Object.prototype.hasOwnProperty.call(original, step)) break;
+        var child = original[step];
+        if (!child || typeof child !== 'object') break;
+        var edited = copy(child);
+        target[step] = edited;
+        original = child;
+        target = edited;
+      }
+      if (j !== path.length || Array.isArray(original)) continue;
+      target[slot + 'DataUri'] = image;
+      // The legacy expense, balance and list renderers already pass avatarUrl through the
+      // inline-only avatar kit. Give those views the same validated render-local bytes.
+      if (slot === 'avatar') target.avatarUrl = image;
+    }
+    return copies.get(data) || data;
+  }
   function textOf(result) {
     var blocks = (result && result.content) || [];
     for (var i = 0; i < blocks.length; i++) if (blocks[i] && blocks[i].type === 'text') return blocks[i].text;
     return '';
   }
-  function receive(result) {
+  function receive(result, fallbackMeta) {
     if (!result) return;
+    if (!result.isError) {
+      var meta = result._meta;
+      applyAppearance(meta && meta.finappAppearance !== undefined ? meta : fallbackMeta);
+    }
     var content = unwrap(result.structuredContent);
     if (content === undefined) return;
     if (result.isError) state.error = textOf(result) || 'The request failed.';
-    else { state.error = null; state.data = content; state.view = WIDGET.id; }
+    else {
+      state.error = null;
+      state.data = withAvatars(content,
+        (result._meta && result._meta.finappAvatars) || (fallbackMeta && fallbackMeta.finappAvatars));
+      state.view = WIDGET.id;
+    }
     render();
   }
   window.addEventListener('message', function (event) {
@@ -71,7 +160,11 @@ export const widgetRuntime = String.raw`
         : Promise.reject(new Error('This client cannot run actions from the widget. Ask in chat instead.'));
     return call.then(function (result) {
       if (result && result.isError) throw new Error(textOf(result) || 'The action failed.');
-      return unwrap(result && result.structuredContent);
+      if (result) applyAppearance(result._meta);
+      return withAvatars(
+        unwrap(result && result.structuredContent),
+        result && result._meta && result._meta.finappAvatars
+      );
     });
   }
   function sendMessage(text) {
@@ -109,25 +202,8 @@ export const widgetRuntime = String.raw`
   }
 
   // ---------- Tooltips ----------
-  var tip = null;
-  function hideTip() { if (tip) tip.style.display = 'none'; }
-  function showTip(target, x, y) {
-    var text = target.getAttribute('data-tip');
-    if (!text) return hideTip();
-    if (!tip) { tip = document.createElement('div'); tip.id = 'fa-tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); }
-    tip.textContent = text;
-    tip.style.display = 'block';
-    var w = tip.offsetWidth, h = tip.offsetHeight;
-    var left = Math.min(window.innerWidth - w - 6, Math.max(6, x + 12));
-    var top = y - h - 10 < 4 ? y + 16 : y - h - 10;
-    tip.style.left = left + 'px';
-    tip.style.top = top + 'px';
-  }
-  document.addEventListener('pointermove', function (event) {
-    var target = event.target && event.target.closest ? event.target.closest('[data-tip]') : null;
-    if (target) showTip(target, event.clientX, event.clientY); else hideTip();
-  });
-  document.addEventListener('pointerleave', hideTip);
+  function hideTip() { if (window.__faHideTip) window.__faHideTip(); }
+  /*__WIDGET_TOOLTIP__*/
 
   // ---------- Actions ----------
   function flash(from, text, tone) {
@@ -244,16 +320,22 @@ export const widgetRuntime = String.raw`
   });
 
   // ---------- Boot ----------
-  applyTheme(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  function receiveOpenAI(globals) {
+    applyTheme(globals.theme);
+    var meta = globals.toolResponseMetadata;
+    var result = meta && (meta.mcp_tool_result || meta.call_tool_result);
+    receive(result || { structuredContent: globals.toolOutput || undefined }, meta);
+  }
+  var theme = document.documentElement.getAttribute('data-theme');
+  if (theme !== 'light' && theme !== 'dark') {
+    applyTheme(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  }
   if (window.__FINAPP_SAMPLE__ !== undefined) state.data = window.__FINAPP_SAMPLE__;
   render();
   if (window.openai) {
-    applyTheme(window.openai.theme);
-    if (window.openai.toolOutput) receive({ structuredContent: window.openai.toolOutput });
+    receiveOpenAI(window.openai);
     window.addEventListener('openai:set_globals', function (event) {
-      var globals = (event.detail && event.detail.globals) || {};
-      if (globals.theme) applyTheme(globals.theme);
-      if (globals.toolOutput) receive({ structuredContent: globals.toolOutput });
+      receiveOpenAI((event.detail && event.detail.globals) || {});
     });
   }
   request('ui/initialize', {
@@ -269,4 +351,4 @@ export const widgetRuntime = String.raw`
     reportSize();
   }).catch(function () { /* Not an MCP Apps host; the openai globals path (if any) is used. */ });
 })();
-`;
+`.replace('/*__WIDGET_TOOLTIP__*/', () => widgetTooltipScript);

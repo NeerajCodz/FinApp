@@ -8,6 +8,8 @@ type Person = {
   username?: string;
   displayName?: string;
   name?: string;
+  avatarDataUri?: string | null;
+  mutualFriendCount?: number;
   mutualFriends?: number;
   mutualGroups?: number;
   balanceMinor?: Minor;
@@ -17,7 +19,7 @@ const PEOPLE_LIST: Person[] = PEOPLE.map((name, i) => ({
   id: 'u' + i,
   displayName: name,
   username: name.split(' ')[0]!.toLowerCase() + (i + 1),
-  mutualFriends: (i * 3) % 7,
+  mutualFriendCount: (i * 3) % 7,
   mutualGroups: i % 3,
 }));
 
@@ -46,13 +48,14 @@ export const friends = defineWidget<{ items?: Person[] }>({
         k.empty('No friends yet', 'Find people by username and send a friend request.', 'users'),
       );
     return k.page(
-      k.header('People', k.plural(items.length, 'friend')),
+      k.header('People', 'Friends', k.pill(k.plural(items.length, 'friend'))),
       k.list(
         items.map((p) => {
           const name = p.displayName || p.name || p.username || 'Finapp user';
           const b = p.balanceMinor === undefined ? null : k.num(p.balanceMinor);
           return k.person({
             name,
+            image: p.avatarDataUri,
             sub: [
               p.username ? '@' + p.username : '',
               p.mutualGroups ? k.plural(p.mutualGroups, 'shared group') : '',
@@ -63,8 +66,8 @@ export const friends = defineWidget<{ items?: Person[] }>({
               b === null
                 ? ''
                 : b === 0
-                  ? 'settled'
-                  : (b > 0 ? 'owes you ' : 'you owe ') + k.money(Math.abs(b), p.currency),
+                  ? 'Settled'
+                  : (b > 0 ? 'Owes you ' : 'You owe ') + k.money(Math.abs(b), p.currency),
             valueTone: b === null ? null : k.toneOf(b),
           });
         }),
@@ -114,11 +117,12 @@ export const requests = defineWidget<Requests>({
       k.list(
         items.map((r) =>
           k.person({
-            name: r.person.displayName || r.person.username || 'Finapp user',
-            sub:
-              (r.person.username ? '@' + r.person.username + ' · ' : '') +
-              (d.direction === 'outgoing' ? 'sent ' : 'received ') +
-              k.ago(r.createdAt),
+            name: r.person.displayName || r.person.name || r.person.username || 'Finapp user',
+            image: r.person.avatarDataUri,
+            sub: [r.person.username ? '@' + r.person.username : '', k.ago(r.createdAt)]
+              .filter(Boolean)
+              .join(' · '),
+            badge: k.pill(d.direction === 'outgoing' ? 'Sent' : 'Incoming'),
           }),
         ),
       ),
@@ -138,17 +142,23 @@ export const search = defineWidget<{ query?: string; items?: Person[] }>({
   empty: { query: 'zz', items: [] },
   render: (d, k) => {
     const items = k.arr(d.items);
+    const header = k.header(
+      'People',
+      'Search results',
+      d.query ? k.pill('@' + d.query.replace(/^@+/, '')) : '',
+    );
     if (!items.length)
       return k.page(
-        k.header('Search', d.query ? '@' + d.query : 'People'),
+        header,
         k.empty('No one found', 'Check the spelling — usernames match from the start.', 'search'),
       );
     return k.page(
-      k.header('Search', k.plural(items.length, 'person', 'people')),
+      header,
       k.list(
         items.map((p) =>
           k.person({
-            name: p.displayName || p.name || 'Finapp user',
+            name: p.displayName || p.name || p.username || 'Finapp user',
+            image: p.avatarDataUri,
             sub: p.username ? '@' + p.username : '',
           }),
         ),
@@ -157,14 +167,28 @@ export const search = defineWidget<{ query?: string; items?: Person[] }>({
   },
 });
 
+type SharedGroup = { name: string; icon?: string; color?: string; memberCount?: number };
+
 type Profile = {
   displayName: string;
   username?: string;
   bio?: string;
-  relationship?: 'friends' | 'request_sent' | 'request_received' | 'none';
+  avatarDataUri?: string | null;
+  relationship?:
+    | 'friends'
+    | 'request_sent'
+    | 'request_received'
+    | 'none'
+    | {
+        status: 'friends' | 'incoming' | 'outgoing' | 'none' | 'self' | 'unknown';
+        profile?: Person;
+        mutualFriends?: Person[];
+        sharedGroups?: SharedGroup[];
+      }
+    | null;
   joinedAt?: number;
-  mutualFriends?: string[];
-  sharedGroups?: string[];
+  mutualFriends?: Array<string | Person>;
+  sharedGroups?: Array<string | SharedGroup>;
   netMinor?: Minor;
   currency?: string;
 } | null;
@@ -180,10 +204,17 @@ export const profile = defineWidget<Profile>({
       displayName: 'Meera Iyer',
       username: 'meera2',
       bio: 'Product designer · chai over coffee',
-      relationship: 'friends',
+      relationship: {
+        status: 'friends',
+        mutualFriends: PEOPLE_LIST.filter((p) =>
+          ['Aarav Shah', 'Kabir Rao', 'Diya Menon'].includes(p.displayName || ''),
+        ),
+        sharedGroups: [
+          { name: 'Flat 4B', icon: '🏠', color: '#E5DAF8', memberCount: 3 },
+          { name: 'Goa trip', icon: '🏖️', color: '#B9E6DA', memberCount: 4 },
+        ],
+      },
       joinedAt: Date.UTC(2025, 3, 2),
-      mutualFriends: ['Aarav Shah', 'Kabir Rao', 'Diya Menon'],
-      sharedGroups: ['Flat 4B', 'Goa trip'],
       netMinor: -128_000,
       currency: CUR,
     },
@@ -198,40 +229,50 @@ export const profile = defineWidget<Profile>({
           'user',
         ),
       );
-    const rel: Record<string, string> = {
+    const labels: Record<string, string> = {
       friends: 'Friends',
+      incoming: 'Wants to be friends',
+      outgoing: 'Request sent',
       request_sent: 'Request sent',
       request_received: 'Wants to be friends',
       none: 'Not connected',
+      self: 'Your profile',
     };
+    const connection = d.relationship && typeof d.relationship === 'object' ? d.relationship : null;
+    const status = connection?.status || (typeof d.relationship === 'string' ? d.relationship : '');
+    const label = Object.hasOwn(labels, status) ? labels[status]! : '';
+    const mutuals = k.arr(connection?.mutualFriends ?? d.mutualFriends).map((p) =>
+      typeof p === 'string'
+        ? { name: p }
+        : {
+            name: p.displayName || p.name || p.username || 'Finapp user',
+            image: p.avatarDataUri,
+          },
+    );
+    const groups = k.arr(connection?.sharedGroups ?? d.sharedGroups);
+    const sub = [
+      d.username ? '@' + d.username : '',
+      d.joinedAt ? 'Joined ' + k.date(d.joinedAt, 'month') : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     const net = d.netMinor === undefined ? null : k.num(d.netMinor);
     return k.page(
-      k.card(
-        '<div style="display:flex;gap:14px;align-items:center">' +
-          k.avatar(d.displayName, 64) +
-          '<div class="grow"><h2>' +
-          k.esc(d.displayName) +
-          '</h2><div class="sub">' +
-          k.esc(
-            [
-              d.username ? '@' + d.username : '',
-              d.joinedAt ? 'joined ' + k.date(d.joinedAt, 'month') : '',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          ) +
-          '</div>' +
-          (d.bio ? '<p class="note" style="margin-top:6px">' + k.esc(d.bio) + '</p>' : '') +
-          '</div>' +
-          (d.relationship
-            ? k.pill(
-                rel[d.relationship] || d.relationship,
-                d.relationship === 'friends' ? 'income' : null,
-              )
-            : '') +
-          '</div>',
+      k.header(
+        'People',
+        d.displayName,
+        k.avatar(d.displayName, 44, d.avatarDataUri ?? connection?.profile?.avatarDataUri),
       ),
-      net !== null
+      sub || label || d.bio
+        ? k.card(
+            '<div class="chips">' +
+              (sub ? '<span class="sub">' + k.esc(sub) + '</span>' : '') +
+              (label ? k.pill(label, status === 'friends' ? 'accent' : null) : '') +
+              '</div>' +
+              (d.bio ? k.note(d.bio) : ''),
+          )
+        : '',
+      net !== null && d.currency
         ? k.stats([
             {
               label: net === 0 ? 'All square' : net > 0 ? 'Owes you' : 'You owe',
@@ -240,27 +281,38 @@ export const profile = defineWidget<Profile>({
             },
           ])
         : '',
-      k.arr(d.mutualFriends).length
+      mutuals.length
         ? k.section(
             'Mutual friends',
             k.card(
               '<div style="display:flex;gap:10px;align-items:center">' +
-                k.avatars(d.mutualFriends!) +
+                k.avatars(mutuals) +
                 '<span class="sub">' +
                 k.esc(
-                  d.mutualFriends!.slice(0, 2).join(', ') +
-                    (d.mutualFriends!.length > 2
-                      ? ' and ' + (d.mutualFriends!.length - 2) + ' more'
-                      : ''),
+                  mutuals
+                    .slice(0, 2)
+                    .map((p) => p.name)
+                    .join(', ') +
+                    (mutuals.length > 2 ? ' and ' + (mutuals.length - 2) + ' more' : ''),
                 ) +
                 '</span></div>',
             ),
+            k.pill(String(mutuals.length)),
           )
         : '',
-      k.arr(d.sharedGroups).length
+      groups.length
         ? k.section(
             'Shared groups',
-            '<div class="chips">' + d.sharedGroups!.map((g) => k.pill(g)).join('') + '</div>',
+            k.list(
+              groups.map((g) => {
+                const group: SharedGroup = typeof g === 'string' ? { name: g } : g;
+                return k.row({
+                  lead: k.glyph(group.name, group.icon || 'users', 'accent', 30, group.color),
+                  title: group.name,
+                  sub: group.memberCount ? k.plural(group.memberCount, 'member') : '',
+                });
+              }),
+            ),
           )
         : '',
     );
@@ -283,27 +335,21 @@ export const suggestions = defineWidget<{ items?: Person[] }>({
       );
     return k.page(
       k.header('People', 'You may know'),
-      k.grid(
-        items.map((p) =>
-          k.card(
-            '<div style="display:grid;justify-items:center;gap:6px;text-align:center">' +
-              k.avatar(p.displayName || 'User', 48) +
-              '<strong>' +
-              k.esc(p.displayName || p.username || 'Finapp user') +
-              '</strong><span class="sub">' +
-              k.esc(
-                p.mutualFriends
-                  ? k.plural(p.mutualFriends, 'mutual friend')
-                  : p.mutualGroups
-                    ? k.plural(p.mutualGroups, 'shared group')
-                    : p.username
-                      ? '@' + p.username
-                      : '',
-              ) +
-              '</span></div>',
-          ),
-        ),
-        150,
+      k.list(
+        items.map((p) => {
+          const mutuals = p.mutualFriendCount ?? p.mutualFriends;
+          return k.person({
+            name: p.displayName || p.name || p.username || 'Finapp user',
+            image: p.avatarDataUri,
+            sub: [
+              p.username ? '@' + p.username : '',
+              mutuals ? k.plural(mutuals, 'mutual friend') : '',
+              p.mutualGroups ? k.plural(p.mutualGroups, 'shared group') : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          });
+        }),
       ),
     );
   },
@@ -311,7 +357,12 @@ export const suggestions = defineWidget<{ items?: Person[] }>({
 
 type Frequent = {
   currency: string;
-  items: Array<{ name: string; count: number; totalMinor: Minor }>;
+  items: Array<{
+    name: string;
+    avatarDataUri?: string | null;
+    transactionCount: number;
+    amountMinor: Minor;
+  }>;
 };
 
 export const frequent = defineWidget<Frequent>({
@@ -325,8 +376,8 @@ export const frequent = defineWidget<Frequent>({
       currency: CUR,
       items: PEOPLE.slice(0, 5).map((name, i) => ({
         name,
-        count: [42, 31, 18, 9, 4][i]!,
-        totalMinor: [8_400_000, 4_120_000, 1_960_000, 720_000, 240_000][i]!,
+        transactionCount: [42, 31, 18, 9, 4][i]!,
+        amountMinor: [8_400_000, 4_120_000, 1_960_000, 720_000, 240_000][i]!,
       })),
     },
   ],
@@ -335,7 +386,7 @@ export const frequent = defineWidget<Frequent>({
     const items = k.arr(d.items);
     if (!items.length)
       return k.page(
-        k.header('People', 'Frequent'),
+        k.header('People', 'Split with most'),
         k.empty('No shared expenses yet', undefined, 'users'),
       );
     return k.page(
@@ -344,10 +395,10 @@ export const frequent = defineWidget<Frequent>({
         k.barList({
           items: items.map((p) => ({
             label: p.name,
-            value: p.count,
-            valueText: k.plural(p.count, 'expense'),
-            lead: k.avatar(p.name, 28),
-            sub: k.money(p.totalMinor, d.currency) + ' together',
+            value: p.transactionCount,
+            valueText: k.plural(p.transactionCount, 'expense'),
+            lead: k.avatar(p.name, 28, p.avatarDataUri),
+            sub: k.amount(p, 'amount', d.currency) + ' together',
             tone: 1,
           })),
           format: 'number',
@@ -358,7 +409,10 @@ export const frequent = defineWidget<Frequent>({
   },
 });
 
-type FriendBalances = { currency: string; items: Array<{ name: string; balanceMinor: Minor }> };
+type FriendBalances = {
+  currency: string;
+  items: Array<{ name: string; balanceMinor: Minor; avatarDataUri?: string | null }>;
+};
 
 export const friendBalances = defineWidget<FriendBalances>({
   domain: 'people',
@@ -417,8 +471,10 @@ export const friendBalances = defineWidget<FriendBalances>({
                   k.money(Math.abs(v), d.currency),
               ) +
               '" style="padding:4px 0">' +
-              k.avatar(p.name, 28) +
-              '<div class="grow" style="display:grid;grid-template-columns:1fr 1fr;align-items:center"><div style="display:flex;justify-content:flex-end;border-right:1px solid var(--line)">' +
+              k.avatar(p.name, 28, p.avatarDataUri) +
+              '<div class="grow"><div class="title">' +
+              k.esc(p.name) +
+              '</div><div aria-hidden="true" style="display:grid;grid-template-columns:1fr 1fr;align-items:center;margin-top:4px"><div style="display:flex;justify-content:flex-end;border-right:1px solid var(--line)">' +
               (v < 0
                 ? '<i style="display:block;height:10px;width:' +
                   w +
@@ -430,12 +486,12 @@ export const friendBalances = defineWidget<FriendBalances>({
                   w +
                   '%;background:var(--income);border-radius:0 4px 4px 0"></i>'
                 : '') +
-              '</div></div><div class="val" style="min-width:110px"><span class="title" style="font-weight:550">' +
-              k.esc(p.name.split(' ')[0]) +
-              '</span><span class="amount ' +
+              '</div></div></div><div class="val"><span class="amount ' +
               (v > 0 ? 'pos' : 'neg') +
               '">' +
               k.esc(k.money(v, d.currency, { sign: true })) +
+              '</span><span class="sub">' +
+              (v > 0 ? 'Owes you' : 'You owe') +
               '</span></div></div>'
             );
           })
@@ -502,19 +558,20 @@ export const conversations = defineWidget<Conversations>({
         k.empty('No conversations yet', 'Start a chat with a friend.', 'chat'),
       );
     return k.page(
-      k.header('Messages', k.plural(items.length, 'conversation')),
+      k.header('Messages', 'Conversations', k.pill(k.plural(items.length, 'chat'))),
       k.list(
-        items.map((c) =>
-          k.row({
-            lead: k.avatar(c.person.displayName || 'User'),
-            title: c.person.displayName || c.person.username || 'Finapp user',
-            badge: c.pinned ? k.icon('pin', 12) : '',
+        items.map((c) => {
+          const name = c.person.displayName || c.person.name || c.person.username || 'Finapp user';
+          return k.row({
+            lead: k.avatar(name, 34, c.person.avatarDataUri),
+            title: name,
+            badge: c.pinned ? k.pill('Pinned') : '',
             sub: c.lastMessage || (c.person.username ? '@' + c.person.username : ''),
-            value: c.unread ? String(c.unread) : '',
-            valueTone: 'accent',
-            valueSub: k.ago(c.updatedAt),
-          }),
-        ),
+            value: c.unread ? k.plural(c.unread, 'unread message') : k.ago(c.updatedAt),
+            valueTone: c.unread ? 'accent' : 'muted',
+            valueSub: c.unread ? k.ago(c.updatedAt) : '',
+          });
+        }),
       ),
     );
   },
@@ -523,6 +580,7 @@ export const conversations = defineWidget<Conversations>({
 /** Linked to `finapp.social.direct_messages.list`. */
 type Thread = {
   withName?: string;
+  avatarDataUri?: string | null;
   meName?: string;
   items?: Array<{
     id: string;
@@ -530,6 +588,8 @@ type Thread = {
     text?: string;
     createdAt: number;
     senderName: string;
+    senderAvatarDataUri?: string | null;
+    mine?: boolean;
   }>;
   isDone?: boolean;
 };
@@ -586,37 +646,57 @@ export const thread = defineWidget<Thread>({
   empty: { items: [], isDone: true },
   render: (d, k) => {
     const items = k.arr(d.items).slice().reverse();
+    const header = k.header(
+      'Direct messages',
+      d.withName || 'Conversation',
+      d.withName ? k.avatar(d.withName, 36, d.avatarDataUri) : '',
+    );
     if (!items.length)
       return k.page(
-        k.header('Messages', d.withName || 'Conversation'),
+        header,
         k.empty('No messages in this window', 'Try an earlier date range.', 'chat'),
       );
-    const me = d.meName || 'You';
     return k.page(
-      k.header('Messages', d.withName || 'Conversation'),
+      header,
+      d.isDone === false ? k.note('Older messages available') : '',
       '<div class="thread">' +
         items
-          .map((m) =>
-            m.kind && m.kind !== 'text'
-              ? '<p class="note" style="text-align:center">' +
-                k.icon('swap', 12) +
-                ' ' +
-                k.esc(k.str(m.text, m.kind)) +
-                '</p>'
-              : k.bubble({
-                  text: k.str(m.text),
+          .map((m) => {
+            const time = k.date(m.createdAt, 'time');
+            switch (m.kind) {
+              case 'payment':
+              case 'system':
+                return (
+                  '<p class="note" style="text-align:center">' +
+                  k.icon(m.kind === 'payment' ? 'swap' : 'info', 12) +
+                  ' ' +
+                  k.esc(k.str(m.text, m.kind)) +
+                  '</p>'
+                );
+              case 'ai':
+                return k.bubble({ text: k.str(m.text, 'FinAI reply'), from: 'FinAI', time });
+              default:
+                return k.bubble({
+                  text: k.str(
+                    m.text,
+                    m.kind === 'audio' ? 'Voice message' : m.kind === 'image' ? 'Image' : '',
+                  ),
                   from: m.senderName,
-                  mine: m.senderName === me,
-                  time: k.date(m.createdAt, 'time'),
-                }),
-          )
+                  image: m.senderAvatarDataUri,
+                  mine: m.mine ?? m.senderName === (d.meName || 'You'),
+                  time,
+                });
+            }
+          })
           .join('') +
         '</div>',
     );
   },
 });
 
-type DmUnread = { items: Array<{ name: string; count: number; lastAt: number }> };
+type DmUnread = {
+  items: Array<{ name: string; count: number; lastAt: number; avatarDataUri?: string | null }>;
+};
 
 export const dmUnread = defineWidget<DmUnread>({
   domain: 'chats',
@@ -642,8 +722,9 @@ export const dmUnread = defineWidget<DmUnread>({
         items.map((i) =>
           k.person({
             name: i.name,
+            image: i.avatarDataUri,
             sub: k.ago(i.lastAt),
-            value: String(i.count),
+            value: k.plural(i.count, 'message'),
             valueTone: 'accent',
           }),
         ),
@@ -652,10 +733,13 @@ export const dmUnread = defineWidget<DmUnread>({
   },
 });
 
-type DmPinned = {
-  withName: string;
-  items: Array<{ text: string; senderName: string; createdAt: number }>;
+type DmPinnedMessage = {
+  text: string;
+  senderName: string;
+  senderAvatarDataUri?: string | null;
+  createdAt: number;
 };
+type DmPinned = { withName?: string; pinned?: DmPinnedMessage[]; items?: DmPinnedMessage[] };
 
 export const dmPinned = defineWidget<DmPinned>({
   domain: 'chats',
@@ -666,22 +750,30 @@ export const dmPinned = defineWidget<DmPinned>({
     {
       withName: 'Meera Iyer',
       items: [
-        { text: 'My UPI: meera@okhdfc', senderName: 'Meera Iyer', createdAt: daysAgo(30) },
-        { text: 'Flight PNR: X7K2QP', senderName: 'You', createdAt: daysAgo(9) },
+        {
+          text: 'Meet at the station entrance at 8',
+          senderName: 'Meera Iyer',
+          createdAt: daysAgo(30),
+        },
+        { text: 'The tickets are in our trip folder', senderName: 'You', createdAt: daysAgo(9) },
       ],
     },
   ],
   empty: { withName: 'Friend', items: [] },
   render: (d, k) => {
-    const items = k.arr(d.items);
-    if (!items.length)
-      return k.page(k.header('Pinned', d.withName), k.empty('Nothing pinned', undefined, 'pin'));
+    const items = k.arr(d.pinned ?? d.items);
+    const header = k.header(
+      d.withName || 'Direct messages',
+      'Pinned messages',
+      items.length ? k.pill(String(items.length)) : '',
+    );
+    if (!items.length) return k.page(header, k.empty('Nothing pinned', undefined, 'pin'));
     return k.page(
-      k.header('Pinned', d.withName),
+      header,
       k.list(
         items.map((m) =>
           k.row({
-            lead: k.tile(k.icon('pin', 16), 'warn'),
+            lead: k.avatar(m.senderName, 30, m.senderAvatarDataUri),
             title: m.text,
             sub: m.senderName + ' · ' + k.date(m.createdAt, 'day'),
           }),
@@ -696,6 +788,8 @@ type Requests2 = {
   items: Array<{
     from: string;
     to: string;
+    avatarDataUri?: string | null;
+    currency?: string;
     amountMinor: Minor;
     note?: string;
     createdAt: number;
@@ -748,19 +842,16 @@ export const paymentRequests = defineWidget<Requests2>({
         k.empty('No payment requests', undefined, 'swap'),
       );
     return k.page(
-      k.header('Messages', 'Payment requests'),
+      k.header('Messages', 'Payment requests', k.pill(k.plural(items.length, 'request'))),
       k.list(
         items.map((r) =>
           k.row({
-            lead: k.avatar(r.from === 'You' ? r.to : r.from),
+            lead: k.avatar(r.from === 'You' ? r.to : r.from, 34, r.avatarDataUri),
             title: r.from === 'You' ? 'You asked ' + r.to : r.from + ' asked you',
             sub: [r.note, k.ago(r.createdAt)].filter(Boolean).join(' · '),
-            badge: k.pill(
-              r.status,
-              r.status === 'paid' ? 'income' : r.status === 'declined' ? 'expense' : 'warn',
-            ),
-            value: k.money(r.amountMinor, d.currency),
-            valueTone: r.from === 'You' ? 'income' : 'expense',
+            badge: k.pill(r.status, r.status === 'pending' ? 'accent' : null),
+            value: k.amount(r, 'amount', d.currency),
+            valueTone: r.status === 'declined' ? 'muted' : r.from === 'You' ? 'income' : 'expense',
           }),
         ),
       ),
@@ -778,6 +869,8 @@ type Notifs = {
     title: string;
     body?: string;
     entityType?: string;
+    actorName?: string;
+    actorAvatarDataUri?: string | null;
     createdAt: number;
     readAt?: number | null;
   }>;
@@ -802,14 +895,14 @@ export const notifications = defineWidget<Notifs>({
         },
         {
           id: 'n2',
-          type: 'expense',
+          type: 'split',
           title: 'Meera added Scooter rental',
           body: 'Goa trip · your share ₹600',
           createdAt: daysAgo(1, 18),
         },
         {
           id: 'n3',
-          type: 'limit',
+          type: 'budget',
           title: 'Shopping is over its limit',
           body: '₹14,200 of ₹12,000',
           createdAt: daysAgo(2),
@@ -817,14 +910,14 @@ export const notifications = defineWidget<Notifs>({
         },
         {
           id: 'n4',
-          type: 'friend',
+          type: 'social',
           title: 'Diya Menon accepted your request',
           createdAt: daysAgo(4),
           readAt: daysAgo(3),
         },
         {
           id: 'n5',
-          type: 'reminder',
+          type: 'recurring',
           title: 'Rent is due in 3 days',
           body: '₹28,000 from HDFC Savings',
           createdAt: daysAgo(5),
@@ -844,31 +937,36 @@ export const notifications = defineWidget<Notifs>({
       );
     const unread = items.filter((n) => !n.readAt).length;
     const icons: Record<string, string> = {
-      settlement: 'swap',
-      expense: 'receipt',
-      limit: 'alert',
-      friend: 'user',
-      reminder: 'calendar',
+      transaction: 'receipt',
+      budget: 'alert',
       goal: 'target',
+      recurring: 'calendar',
+      group: 'users',
+      split: 'receipt',
+      settlement: 'swap',
       security: 'shield',
-      message: 'chat',
+      sync: 'alert',
+      social: 'user',
+      list: 'receipt',
     };
     return k.page(
       k.header(
+        'Inbox',
         'Notifications',
-        unread ? unread + ' unread' : 'All read',
-        unread ? k.pill(String(unread), 'accent') : '',
+        unread ? k.pill(unread + ' unread', 'accent') : k.pill('All read'),
       ),
       k.list(
         items.map((n) =>
           k.row({
-            lead: k.tile(
-              k.icon(icons[n.type || ''] || 'bell', 16),
-              n.readAt ? 'neutral' : n.type === 'limit' ? 'warn' : 'accent',
-            ),
+            lead: n.actorName
+              ? k.avatar(n.actorName, 34, n.actorAvatarDataUri)
+              : k.tile(
+                  k.icon(n.type && Object.hasOwn(icons, n.type) ? icons[n.type]! : 'bell', 16),
+                  n.readAt ? 'neutral' : 'accent',
+                ),
             title: n.title,
             sub: [n.body, k.ago(n.createdAt)].filter(Boolean).join(' · '),
-            badge: n.readAt ? '' : '<span class="pill acc" style="padding:0 6px">new</span>',
+            badge: n.readAt ? '' : k.pill('New', 'accent'),
             muted: !!n.readAt,
           }),
         ),
@@ -911,7 +1009,11 @@ export const notificationSummary = defineWidget<NotifSummary>({
         k.empty('No notifications', undefined, 'bell'),
       );
     return k.page(
-      k.header('Notifications', d.period, d.unread ? k.pill(d.unread + ' unread', 'accent') : ''),
+      k.header(
+        d.period,
+        'Notification summary',
+        d.unread ? k.pill(d.unread + ' unread', 'accent') : '',
+      ),
       k.card(
         k.barList({
           items: items.map((t) => ({ label: t.type, value: t.count })),
@@ -953,10 +1055,13 @@ export const notificationPreferences = defineWidget<Prefs>({
         k.header('Settings', 'Notifications'),
         k.empty('Default notification settings', 'You have not customised notifications.', 'bell'),
       );
-    const mark = (on: boolean) =>
-      on ? '<span class="pos">' + k.icon('check', 14) + '</span>' : '<span class="muted">—</span>';
+    const mark = (on: boolean) => (on ? k.text('On', 'accent') : k.text('Off', 'muted'));
     return k.page(
-      k.header('Settings', 'Notifications', d.quietHours ? k.pill('Quiet ' + d.quietHours) : ''),
+      k.header(
+        'Settings',
+        'Notifications',
+        d.quietHours ? k.pill('Quiet hours: ' + d.quietHours) : '',
+      ),
       k.table(
         [
           { label: 'Notification' },
@@ -975,7 +1080,9 @@ type Reminders = {
   currency: string;
   items: Array<{
     person: string;
+    avatarDataUri?: string | null;
     group: string;
+    currency?: string;
     amountMinor: Minor;
     sentAt: number;
     direction: 'sent' | 'received';
@@ -1011,20 +1118,18 @@ export const reminders = defineWidget<Reminders>({
   empty: { currency: CUR, items: [] },
   render: (d, k) => {
     const items = k.arr(d.items);
-    if (!items.length)
-      return k.page(k.header('Reminders', 'Payments'), k.empty('No reminders', undefined, 'bell'));
+    const header = k.header('Notifications', 'Payment reminders');
+    if (!items.length) return k.page(header, k.empty('No reminders', undefined, 'bell'));
     return k.page(
-      k.header('Reminders', 'Payments'),
+      header,
       k.list(
         items.map((r) =>
           k.person({
             name: r.person,
-            sub:
-              (r.direction === 'sent' ? 'You reminded · ' : 'Reminded you · ') +
-              r.group +
-              ' · ' +
-              k.ago(r.sentAt),
-            value: k.money(r.amountMinor, d.currency),
+            image: r.avatarDataUri,
+            sub: [r.group, k.ago(r.sentAt)].filter(Boolean).join(' · '),
+            badge: k.pill(r.direction === 'sent' ? 'Sent' : 'Received'),
+            value: k.amount(r, 'amount', d.currency),
             valueTone: r.direction === 'sent' ? 'income' : 'expense',
           }),
         ),
@@ -1040,6 +1145,8 @@ type Digest = {
   changePct?: number;
   highlights: string[];
   topCategory?: string;
+  categoryIcon?: string;
+  categoryColor?: string;
   upcomingBills?: number;
 };
 
@@ -1056,6 +1163,8 @@ export const digest = defineWidget<Digest>({
       spentMinor: 1_082_000,
       changePct: -0.12,
       topCategory: 'Food & dining',
+      categoryIcon: '🍜',
+      categoryColor: '#F8DEB5',
       upcomingBills: 3,
       highlights: [
         'You stayed under your Food limit for the 4th week',
@@ -1068,11 +1177,11 @@ export const digest = defineWidget<Digest>({
   render: (d, k) => {
     if (!k.num(d.spentMinor) && !k.arr(d.highlights).length)
       return k.page(
-        k.header('Digest', d.weekLabel),
+        k.header(d.weekLabel, 'Weekly digest'),
         k.empty('A quiet week', 'Nothing to report.', 'sun'),
       );
     return k.page(
-      k.header('Weekly digest', d.weekLabel),
+      k.header(d.weekLabel, 'Weekly digest'),
       k.stats([
         {
           label: 'Spent',
@@ -1080,13 +1189,24 @@ export const digest = defineWidget<Digest>({
           delta: d.changePct,
           goodWhen: 'down',
         },
-        d.topCategory ? { label: 'Top category', value: d.topCategory } : null,
         d.upcomingBills !== undefined
           ? { label: 'Bills next week', value: String(d.upcomingBills) }
           : null,
       ]),
+      d.topCategory
+        ? k.list([
+            k.row({
+              lead: k.categoryGlyph(d.topCategory, d.categoryIcon, d.categoryColor),
+              title: d.topCategory,
+              sub: 'Top spending category',
+            }),
+          ])
+        : '',
       k.arr(d.highlights).length
-        ? k.card(k.steps(d.highlights.map((h) => ({ label: h, done: true }))))
+        ? k.section(
+            'Highlights',
+            k.card(k.steps(d.highlights.map((h) => ({ label: h, done: true })))),
+          )
         : '',
     );
   },
@@ -1101,6 +1221,8 @@ type Trash = {
     id: string;
     title: string;
     subtitle?: string;
+    icon?: string;
+    color?: string;
     deletedAt: number;
     purgeAt?: number | null;
   }>;
@@ -1139,6 +1261,8 @@ export const trash = defineWidget<Trash>({
           id: 'c1',
           title: 'Misc',
           subtitle: 'Category · expense',
+          icon: '🗂️',
+          color: '#E5DAF8',
           deletedAt: daysAgo(26),
           purgeAt: daysAgo(-4),
         },
@@ -1156,37 +1280,45 @@ export const trash = defineWidget<Trash>({
   empty: { items: [], retentionDays: 30 },
   render: (d, k) => {
     const items = k.arr(d.items);
-    if (!items.length)
-      return k.page(
-        k.header('Trash', 'Deleted items'),
-        k.empty(
-          'Trash is empty',
-          d.retentionDays ? 'Deleted items stay here for ' + d.retentionDays + ' days.' : undefined,
-          'trash',
-        ),
-      );
-    const icons: Record<string, string> = {
-      transaction: 'receipt',
-      account: 'wallet',
-      category: 'tag',
-      budget: 'target',
-      goal: 'target',
-      recurring: 'repeat',
+    const retention =
+      d.retentionDays === 0
+        ? 'No automatic deletion'
+        : d.retentionDays
+          ? 'Retained ' + k.plural(d.retentionDays, 'day')
+          : '';
+    const header = k.header('Deleted items', 'Trash', retention ? k.pill(retention) : '');
+    if (!items.length) return k.page(header, k.empty('Trash is empty', undefined, 'trash'));
+    const kinds: Record<string, { icon: string; label: string }> = {
+      transaction: { icon: 'receipt', label: 'Transaction' },
+      account: { icon: 'wallet', label: 'Account' },
+      category: { icon: 'tag', label: 'Category' },
+      budget: { icon: 'target', label: 'Budget' },
+      goal: { icon: 'target', label: 'Goal' },
+      recurring: { icon: 'repeat', label: 'Recurring' },
+      list: { icon: 'receipt', label: 'List' },
     };
     return k.page(
-      k.header(
-        'Trash',
-        k.plural(items.length, 'item'),
-        d.retentionDays ? k.pill('Kept ' + d.retentionDays + ' days') : '',
-      ),
+      header,
       k.list(
         items.map((t) => {
           const left = t.purgeAt ? k.daysUntil(t.purgeAt) : null;
+          const kind = Object.hasOwn(kinds, t.kind) ? kinds[t.kind] : undefined;
           return k.row({
-            lead: k.tile(k.icon(icons[t.kind] || 'trash', 16), 'neutral'),
+            lead:
+              t.kind === 'category' && t.icon
+                ? k.categoryGlyph(t.title, t.icon, t.color)
+                : k.glyph(t.title, t.icon || kind?.icon || 'trash', 'neutral', 34, t.color),
             title: t.title,
-            sub: [t.subtitle, 'deleted ' + k.ago(t.deletedAt)].filter(Boolean).join(' · '),
-            value: left === null ? 'kept' : left <= 0 ? 'today' : left + 'd left',
+            sub: [t.subtitle || kind?.label, 'Deleted ' + k.ago(t.deletedAt)]
+              .filter(Boolean)
+              .join(' · '),
+            value:
+              left === null
+                ? 'No purge date'
+                : left <= 0
+                  ? 'Due now'
+                  : k.plural(left, 'day') + ' left',
+            valueSub: t.purgeAt ? 'Deletes ' + k.date(t.purgeAt, 'day') : '',
             valueTone: left !== null && left <= 7 ? 'warn' : 'muted',
           });
         }),
@@ -1230,7 +1362,9 @@ export const trashSummary = defineWidget<TrashSummary>({
       k.header(
         'Trash',
         'Summary',
-        d.purgingThisWeek ? k.pill(d.purgingThisWeek + ' purge this week', 'warn') : '',
+        d.purgingThisWeek
+          ? k.pill(k.plural(d.purgingThisWeek, 'item') + ' due this week', 'warn')
+          : '',
       ),
       k.card(
         k.segments({
@@ -1239,7 +1373,11 @@ export const trashSummary = defineWidget<TrashSummary>({
           title: 'Trash by type',
         }),
       ),
-      k.note('Items are deleted for good after ' + d.retentionDays + ' days.'),
+      k.note(
+        d.retentionDays
+          ? 'Eligible items are deleted for good after ' + k.plural(d.retentionDays, 'day') + '.'
+          : 'Automatic deletion is off.',
+      ),
     );
   },
 });
@@ -1263,15 +1401,16 @@ export const restored = defineWidget<Restored>({
   render: (d, k) => {
     if (!d || !d.title) return k.page(k.empty('Nothing was restored', undefined, 'restore'));
     return k.page(
-      k.notice('Restored ' + d.kind + ': ' + d.title, 'income', 'restore'),
-      d.location
-        ? k.card(
-            k.kv([
-              ['Back in', k.esc(d.location)],
-              ['Restored', k.esc(k.date(d.restoredAt, 'datetime'))],
-            ]),
-          )
-        : '',
+      k.header('Trash', 'Restored', k.pill('Complete', 'accent')),
+      k.list([
+        k.row({
+          lead: k.tile(k.icon('restore', 16), 'accent'),
+          title: d.title,
+          sub: d.location || d.kind,
+          value: k.date(d.restoredAt, 'datetime'),
+          valueTone: 'muted',
+        }),
+      ]),
     );
   },
 });
@@ -1303,17 +1442,19 @@ export const purgingSoon = defineWidget<Purge>({
         k.empty('Nothing deleting this week', undefined, 'check'),
       );
     return k.page(
-      k.header('Trash', 'Deleting soon', k.pill(String(items.length), 'warn')),
-      k.card(
-        k.timeline(
-          items.map((t) => ({
+      k.header('Trash', 'Deleting soon', k.pill(k.plural(items.length, 'item'), 'warn')),
+      k.list(
+        items.map((t) => {
+          const left = k.daysUntil(t.purgeAt);
+          return k.row({
+            lead: k.tile(k.icon('clock', 16), 'accent'),
             title: t.title,
             sub: t.kind,
-            time: 'in ' + Math.max(0, k.daysUntil(t.purgeAt)) + 'd',
-            tone: 'warn' as const,
-            icon: 'trash',
-          })),
-        ),
+            value: left <= 0 ? 'Due now' : k.plural(left, 'day') + ' left',
+            valueSub: 'Deletes ' + k.date(t.purgeAt, 'day'),
+            valueTone: 'warn',
+          });
+        }),
       ),
     );
   },

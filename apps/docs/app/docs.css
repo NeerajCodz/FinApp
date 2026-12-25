@@ -15,6 +15,7 @@ html {
   --sidebar-width: 264px;
   --toc-width: 220px;
   --radius: 14px;
+  --docs-border-control: var(--finapp-border-control);
 }
 
 body {
@@ -35,21 +36,6 @@ code,
 kbd,
 pre {
   font-family: var(--font-mono);
-}
-
-.skip {
-  position: absolute;
-  left: -9999px;
-  top: 8px;
-  z-index: 100;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--finapp-primary);
-  color: var(--finapp-primary-foreground);
-}
-
-.skip:focus {
-  left: 12px;
 }
 
 :focus-visible {
@@ -132,7 +118,7 @@ pre {
   height: 36px;
   min-width: 36px;
   padding: 0 10px;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--docs-border-control);
   border-radius: 10px;
   background: var(--finapp-surface-subtle);
   color: inherit;
@@ -428,8 +414,13 @@ pre {
 }
 
 .copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   padding: 3px 10px;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--docs-border-control);
   border-radius: 8px;
   background: transparent;
   color: inherit;
@@ -519,7 +510,10 @@ html[data-theme='dark'] .shiki span {
 }
 
 .toc a {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   padding: 3px 0 3px 10px;
   border-left: 2px solid var(--finapp-border-subtle);
   color: var(--finapp-foreground-muted);
@@ -596,7 +590,7 @@ html[data-theme='dark'] .shiki span {
   align-items: center;
   height: 42px;
   padding: 0 18px;
-  border: 1px solid var(--finapp-border);
+  border: 1px solid var(--docs-border-control);
   border-radius: 12px;
   font-family: var(--font-brand);
   font-weight: 700;
@@ -756,11 +750,16 @@ html[data-theme='dark'] .shiki span {
   padding: 16px 18px;
   border: 0;
   border-bottom: 1px solid var(--finapp-border-subtle);
+  border-radius: 17px 17px 0 0;
   background: transparent;
   color: inherit;
   font: inherit;
   font-size: 1.05rem;
-  outline: none;
+}
+
+.search-dialog input:focus-visible {
+  outline: 2px solid var(--finapp-ring);
+  outline-offset: -2px;
 }
 
 .search-results {
@@ -851,7 +850,7 @@ html[data-theme='dark'] .shiki span {
     transition: transform 160ms ease;
   }
 
-  body.nav-open .sidebar {
+  .sidebar[data-open='true'] {
     transform: none;
   }
 
@@ -862,4 +861,11 @@ html[data-theme='dark'] .shiki span {
 
 .shiki.plain {
   color: var(--finapp-foreground-strong);
+}
+
+@media (forced-colors: active) {
+  .search-dialog input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

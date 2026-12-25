@@ -15,6 +15,15 @@ import {
 import { Button, Sheet } from '@finapp/ui/web';
 import { formDateLabel } from '../datetime';
 import {
+  QUICK_TRANSACTION_ACCOUNT_TYPES,
+  quickCategoryIconsFor,
+  type QuickCategoryCreateHandler,
+  type QuickCategoryKind,
+  type QuickTransactionAccountCreateHandler,
+  type QuickTransactionAccountType,
+} from '../quickCreate';
+import { describeSyncError } from '../syncErrors';
+import {
   useTransactionFormViewModel,
   type TransactionFormOption,
   type TransactionFormScreenProps as SharedTransactionFormScreenProps,
@@ -217,14 +226,22 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
           <LinkLine
             text={`No other ${account.currency ?? ''} account.`}
             action="Add"
-            onPress={p.onAddAccount}
+            onPress={p.onCreateAccount ? () => setPicker('destination') : p.onAddAccount}
           />
         ) : null}
         {!p.accounts.length ? (
-          <LinkLine text="No accounts." action="Add" onPress={p.onAddAccount} />
+          <LinkLine
+            text="No accounts."
+            action="Add"
+            onPress={p.onCreateAccount ? () => setPicker('account') : p.onAddAccount}
+          />
         ) : null}
         {p.type !== 'transfer' && !p.categories.length ? (
-          <LinkLine text="No categories." action="Create" onPress={p.onManageCategories} />
+          <LinkLine
+            text="No categories."
+            action="Create"
+            onPress={p.onCreateCategory ? () => setPicker('category') : p.onManageCategories}
+          />
         ) : null}
         <AttachmentStrip
           items={attachments}
@@ -296,7 +313,18 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
             </Button>
           ) : null
         }
-      />
+      >
+        {p.onCreateCategory ? (
+          <InlineCategoryCreate
+            defaultKind={p.type === 'income' ? 'income' : 'expense'}
+            onCreate={p.onCreateCategory}
+            onCreated={(id) => {
+              p.onCategoryChange(id);
+              setPicker(null);
+            }}
+          />
+        ) : null}
+      </PickerSheet>
       <PickerSheet
         visible={picker === 'account' || picker === 'destination'}
         title={
@@ -331,7 +359,21 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
             </Button>
           ) : null
         }
-      />
+      >
+        {p.onCreateAccount ? (
+          <InlineAccountCreate
+            defaultCurrency={itemCurrency || p.currency || 'USD'}
+            lockedCurrency={picker === 'destination' ? account?.currency : undefined}
+            currencies={p.currencies}
+            onCreate={p.onCreateAccount}
+            onCreated={(id) => {
+              if (picker === 'destination') p.onDestinationChange(id);
+              else p.onAccountChange(id);
+              setPicker(null);
+            }}
+          />
+        ) : null}
+      </PickerSheet>
       <Sheet visible={picker === 'date'} title="Date" onClose={() => setPicker(null)}>
         <DateTimePicker value={p.occurredAt} showTime={p.hasTime} onChange={p.onDateChange} />
         <div className={s.sheetActions}>
@@ -346,6 +388,253 @@ export function TransactionFormScreen(p: TransactionFormScreenProps) {
         </div>
       </Sheet>
     </>
+  );
+}
+
+function InlineCategoryCreate({
+  defaultKind,
+  onCreate,
+  onCreated,
+}: {
+  defaultKind: QuickCategoryKind;
+  onCreate: QuickCategoryCreateHandler;
+  onCreated: (id: string) => void;
+}) {
+  const [kind, setKind] = React.useState<QuickCategoryKind>(defaultKind);
+  const icons = quickCategoryIconsFor(kind);
+  const [name, setName] = React.useState('');
+  const [icon, setIcon] = React.useState(icons[0]!.value);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setKind(defaultKind);
+    setIcon(quickCategoryIconsFor(defaultKind)[0]!.value);
+  }, [defaultKind]);
+
+  const handleKindChange = (next: QuickCategoryKind) => {
+    setKind(next);
+    const nextIcons = quickCategoryIconsFor(next);
+    if (!nextIcons.some((item) => item.value === icon)) setIcon(nextIcons[0]!.value);
+  };
+
+  const submit = async () => {
+    if (saving) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Enter a category name.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const id = await onCreate({ name: trimmed, kind, icon });
+      setName('');
+      onCreated(id);
+    } catch (cause) {
+      setError(describeSyncError(cause, 'Could not create this category.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={s.quickCreate}>
+      <div className={s.quickCreateHeader}>
+        <p className={s.quickCreateTitle}>New category</p>
+        <div role="radiogroup" aria-label="Category type" className={s.quickCreateKindToggle}>
+          {(['expense', 'income'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={kind === option}
+              disabled={saving}
+              className={s.quickCreateKindBtn}
+              onClick={() => handleKindChange(option)}
+            >
+              {option === 'expense' ? 'Expense' : 'Income'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <input
+        className={`${s.input} ${s.quickCreateInput}`}
+        aria-label="Category name"
+        placeholder="Category name"
+        value={name}
+        maxLength={60}
+        disabled={saving}
+        onChange={(event) => {
+          setName(event.currentTarget.value);
+          if (error) setError(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            void submit();
+          }
+        }}
+      />
+      <div role="radiogroup" aria-label="Category icon" className={s.quickCreateIcons}>
+        {icons.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            role="radio"
+            aria-label={item.label}
+            aria-checked={icon === item.value}
+            disabled={saving}
+            className={s.quickCreateIconBtn}
+            onClick={() => setIcon(item.value)}
+          >
+            <EntityIcon value={item.value} size={20} />
+          </button>
+        ))}
+      </div>
+      {error ? <InlineError text={error} /> : null}
+      <Button
+        onPress={() => {
+          void submit();
+        }}
+        disabled={saving || !name.trim()}
+      >
+        {saving ? 'Creating…' : 'Create & select'}
+      </Button>
+    </div>
+  );
+}
+
+function InlineAccountCreate({
+  defaultCurrency,
+  lockedCurrency,
+  currencies,
+  onCreate,
+  onCreated,
+}: {
+  defaultCurrency: string;
+  lockedCurrency?: string;
+  currencies?: readonly string[];
+  onCreate: QuickTransactionAccountCreateHandler;
+  onCreated: (id: string) => void;
+}) {
+  const effectiveDefault = (lockedCurrency || defaultCurrency || 'USD').toUpperCase();
+  const currencyOptions = React.useMemo(() => {
+    const set = new Set<string>(currencies?.length ? currencies : [effectiveDefault]);
+    set.add(effectiveDefault);
+    return [...set];
+  }, [currencies, effectiveDefault]);
+
+  const [name, setName] = React.useState('');
+  const [type, setType] = React.useState<QuickTransactionAccountType>('bank');
+  const [currency, setCurrency] = React.useState(effectiveDefault);
+  const [openingBalance, setOpeningBalance] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setCurrency(effectiveDefault);
+  }, [effectiveDefault]);
+
+  const submit = async () => {
+    if (saving) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Enter an account name.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const id = await onCreate({
+        name: trimmed,
+        type,
+        currency: lockedCurrency || currency,
+        openingBalance,
+      });
+      setName('');
+      setOpeningBalance('');
+      onCreated(id);
+    } catch (cause) {
+      setError(describeSyncError(cause, 'Could not create this account.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={s.quickCreate}>
+      <p className={s.quickCreateTitle}>New account</p>
+      <input
+        className={`${s.input} ${s.quickCreateInput}`}
+        aria-label="Account name"
+        placeholder="Account name"
+        value={name}
+        maxLength={80}
+        disabled={saving}
+        onChange={(event) => {
+          setName(event.currentTarget.value);
+          if (error) setError(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            void submit();
+          }
+        }}
+      />
+      <div role="radiogroup" aria-label="Account type" className={s.quickCreateTypes}>
+        {QUICK_TRANSACTION_ACCOUNT_TYPES.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={type === option.value}
+            disabled={saving}
+            className={s.quickCreateTypeChip}
+            onClick={() => setType(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <div className={s.quickCreateRow}>
+        <select
+          aria-label="Account currency"
+          className={s.quickCreateSelect}
+          value={lockedCurrency || currency}
+          disabled={saving || Boolean(lockedCurrency)}
+          onChange={(event) => setCurrency(event.currentTarget.value)}
+        >
+          {currencyOptions.map((code) => (
+            <option key={code} value={code}>
+              {code}
+            </option>
+          ))}
+        </select>
+        <input
+          className={`${s.input} ${s.quickCreateInput}`}
+          aria-label="Opening balance"
+          placeholder="Opening balance (optional)"
+          inputMode="decimal"
+          value={openingBalance}
+          disabled={saving}
+          onChange={(event) => {
+            setOpeningBalance(event.currentTarget.value);
+            if (error) setError(null);
+          }}
+        />
+      </div>
+      {error ? <InlineError text={error} /> : null}
+      <Button
+        onPress={() => {
+          void submit();
+        }}
+        disabled={saving || !name.trim()}
+      >
+        {saving ? 'Creating…' : 'Create & select'}
+      </Button>
+    </div>
   );
 }
 

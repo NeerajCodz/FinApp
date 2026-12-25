@@ -22,6 +22,39 @@ export type LocalEntity =
   | 'notification'
   | 'receiptMetadata';
 
+const LOCAL_ENTITIES: readonly LocalEntity[] = [
+  'profile',
+  'settings',
+  'account',
+  'accountMember',
+  'category',
+  'transaction',
+  'transactionTag',
+  'group',
+  'groupMember',
+  'groupInvite',
+  'expensePayer',
+  'expenseParticipant',
+  'settlement',
+  'budget',
+  'goal',
+  'goalContribution',
+  'recurringRule',
+  'notification',
+  'receiptMetadata',
+];
+
+export const ACTIVE_OUTBOX_STATUSES = ['pending', 'syncing', 'failed', 'conflict'] as const;
+const REWRITABLE_OUTBOX_STATUSES = ['pending', 'failed', 'syncing'] as const;
+export const SYNCED_OUTBOX_RETENTION_MS = 5 * 60 * 1000;
+export const SYNCED_OUTBOX_MAX_RETAINED = 100;
+
+export type PruneSyncedOutboxOptions = {
+  olderThanMs?: number;
+  maxRetained?: number;
+  now?: number;
+};
+
 export type LocalChangeScope = LocalEntity | 'syncStatus' | 'rangeCoverage' | '*';
 export type CloudPageBatchItem = {
   entityType: LocalEntity;
@@ -92,6 +125,12 @@ type SyncState = {
   cursor: string | null;
   revision: string;
   lastSyncedAt: number | null;
+  /** Timestamp of the most recent completed incremental pull (never advanced by mutation receipts). */
+  lastPulledAt?: number | null;
+  /** Revision of the most recent completed incremental pull (never advanced by mutation receipts). */
+  lastPulledRevision?: string | null;
+  /** Verified pull watermark timestamp per coverage scope (e.g. 'transactions', 'group:<id>'). */
+  scopePullWatermarks?: Record<string, number>;
   bootstrapComplete: boolean;
   syncWindow?: LocalSyncWindow;
   pendingSyncWindowBackfill?: boolean;
@@ -116,6 +155,38 @@ type RangeCoverageRow = {
   startAt: number;
   endAt: number;
   completedAt: number;
+  liveTail?: boolean;
+  /** Upper timestamp bound verified when this coverage row was fetched. */
+  verifiedThrough?: number;
+};
+
+export type RangeCoverageOptions = {
+  liveTail?: boolean;
+  verifiedAt?: number;
+};
+
+export type RangeCoverageCheckOptions = {
+  /**
+   * When true, allows live-tail coverage rows to cover requests extending past the verified
+   * per-scope pull watermark while live sync is active and caught up, bounded by each row's
+   * verified downloaded upper horizon (`row.endAt`). Defaults to false so offline and direct
+   * callers distinguish incomplete results beyond the verified watermark.
+   */
+  allowLiveTail?: boolean;
+  /**
+   * Latest known remote revision from the reactive sync subscription. If this exceeds the last
+   * verified pull revision, live-tail coverage is disabled so delayed pulls do not skip fetches.
+   */
+  expectedRevision?: string;
+};
+
+export type ApplyCloudChangesOptions = {
+  /** Whether this batch completes a full pull to the current server head (default: true). */
+  pullCompleted?: boolean;
+  /** Timestamp captured when the pull completed (defaults to Date.now()). */
+  pulledAt?: number;
+  /** Highest server revision verified by this completed pull (e.g. page.latestRevision). */
+  pulledRevision?: bigint | string;
 };
 
 type ScopedListener = {
@@ -138,6 +209,33 @@ function requireUser(userId: string): void {
 function assertDateRange(startAt: number, endAt: number): void {
   if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt >= endAt)
     throw new Error('INVALID_DATE_RANGE');
+}
+
+const IGNORED_COMPARISON_KEYS = new Set([
+  '_id',
+  '_creationTime',
+  'id',
+  'clientId',
+  'cloudId',
+  'updatedAt',
+  'clientUpdatedAt',
+]);
+
+function sameFinancialContent(left: LocalRecord, right: LocalRecord): boolean {
+  const normalize = (value: unknown): unknown => {
+    if (typeof value === 'bigint') return { $bigint: value.toString() };
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value)
+          .filter(([key, item]) => item !== undefined && !IGNORED_COMPARISON_KEYS.has(key))
+          .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+          .map(([key, item]) => [key, normalize(item)]),
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
 }
 
 function recordKey(userId: string, entityType: LocalEntity, id: string): string {
@@ -338,7 +436,8 @@ export async function commitLocalWrite(
   const isCreate =
     operation.endsWith('.create') ||
     operation === 'group.addExpense' ||
-    operation === 'goal.contribute';
+    operation === 'goal.contribute' ||
+    operation === 'recurring.recordOccurrence';
   const sourceId = options.recordId ?? (typeof record.id === 'string' ? record.id : undefined);
   const requestedId = isCreate
     ? sourceId
@@ -515,30 +614,33 @@ export async function upsertCloudPages(
         const existingRequest = rows.get(key);
         existingRequest.onsuccess = () => {
           const existing = existingRequest.result as RecordRow | undefined;
-          if (existing?.clientUpdatedAt !== undefined && options?.skipLocalWrites) {
-            skipped = true;
-            return;
-          }
-          if (
-            existing?.clientUpdatedAt !== undefined &&
-            (options?.preserveLocalWrites || existing.clientUpdatedAt > updatedAt)
-          ) {
-            skipped = true;
-            conflictRecorded = true;
-            conflicts.put({
-              conflictId: `${entityType}:${localId}:${updatedAt}`,
-              userId,
-              entityType,
-              recordId: localId,
-              local: existing.record,
-              cloud: record,
-              localUpdatedAt: existing.clientUpdatedAt,
-              cloudUpdatedAt: updatedAt,
-              createdAt: Date.now(),
-              resolvedAt: null,
-            } satisfies ConflictRow);
-            markOutboxConflict(outbox, userId, entityType, localId);
-            return;
+          if (existing?.clientUpdatedAt !== undefined) {
+            if (options?.skipLocalWrites) {
+              skipped = true;
+              return;
+            }
+            if (!sameFinancialContent(existing.record, record)) {
+              skipped = true;
+              conflictRecorded = true;
+              conflicts.put({
+                conflictId: `${entityType}:${localId}:${updatedAt}`,
+                userId,
+                entityType,
+                recordId: localId,
+                local: existing.record,
+                cloud: record,
+                localUpdatedAt: existing.clientUpdatedAt,
+                cloudUpdatedAt: updatedAt,
+                createdAt: Date.now(),
+                resolvedAt: null,
+              } satisfies ConflictRow);
+              markOutboxConflict(outbox, userId, entityType, localId);
+              return;
+            }
+            if (options?.preserveLocalWrites) {
+              skipped = true;
+              return;
+            }
           }
           rows.put({
             key,
@@ -569,6 +671,13 @@ export async function upsertCloudPage(
   return upsertCloudPages(userId, [{ entityType, records: incoming, options }]);
 }
 
+function compareOutboxOrder(left: OutboxEntry, right: OutboxEntry): number {
+  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+  if (left.localId < right.localId) return -1;
+  if (left.localId > right.localId) return 1;
+  return 0;
+}
+
 export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
   requireUser(userId);
   const db = await openWebDatabase();
@@ -582,6 +691,79 @@ export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
   )) as OutboxEntry[];
   await done;
   return entries;
+}
+
+export async function listActiveOutbox(
+  userId: string,
+  statuses: readonly OutboxStatus[] = ACTIVE_OUTBOX_STATUSES,
+): Promise<OutboxEntry[]> {
+  requireUser(userId);
+  if (statuses.length === 0) return [];
+  const db = await openWebDatabase();
+  const transaction = db.transaction('outbox', 'readonly');
+  const done = transactionComplete(transaction);
+  const index = transaction.objectStore('outbox').index('by-user-status');
+  const groups = await Promise.all(
+    statuses.map(
+      (status) =>
+        requestResultFor(index.getAll(IDBKeyRange.only([userId, status]))) as Promise<
+          OutboxEntry[]
+        >,
+    ),
+  );
+  await done;
+  return groups.flat().sort(compareOutboxOrder);
+}
+
+export async function getOutboxEntry(userId: string, localId: string): Promise<OutboxEntry | null> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction('outbox', 'readonly');
+  const done = transactionComplete(transaction);
+  const entry = (await requestResultFor(transaction.objectStore('outbox').get(localId))) as
+    OutboxEntry | undefined;
+  await done;
+  return entry?.userId === userId ? entry : null;
+}
+
+export async function pruneSyncedOutbox(
+  userId: string,
+  options: PruneSyncedOutboxOptions = {},
+): Promise<number> {
+  requireUser(userId);
+  const olderThanMs = Math.max(0, options.olderThanMs ?? SYNCED_OUTBOX_RETENTION_MS);
+  const maxRetained = Math.max(0, Math.floor(options.maxRetained ?? SYNCED_OUTBOX_MAX_RETAINED));
+  const now = options.now ?? Date.now();
+  const cutoff = now - olderThanMs;
+  const db = await openWebDatabase();
+  const transaction = db.transaction('outbox', 'readwrite');
+  const done = transactionComplete(transaction);
+  const store = transaction.objectStore('outbox');
+  let deleted = 0;
+  const request = store.index('by-user-status').getAll(IDBKeyRange.only([userId, 'synced']));
+  request.onsuccess = () => {
+    const entries = request.result as OutboxEntry[];
+    if (entries.length === 0) return;
+    const retained: OutboxEntry[] = [];
+    for (const entry of entries) {
+      if (entry.createdAt < cutoff) {
+        store.delete(entry.localId);
+        deleted += 1;
+      } else {
+        retained.push(entry);
+      }
+    }
+    if (retained.length > maxRetained) {
+      retained.sort(compareOutboxOrder);
+      const excess = retained.length - maxRetained;
+      for (let i = 0; i < excess; i += 1) {
+        store.delete(retained[i]!.localId);
+        deleted += 1;
+      }
+    }
+  };
+  await done;
+  return deleted;
 }
 
 export async function updateOutboxStatus(
@@ -629,12 +811,8 @@ export async function getMappedCloudId(
   return mapping?.cloudId ?? null;
 }
 
-export async function areDependenciesMapped(
-  userId: string,
-  dependencies: readonly string[],
-): Promise<boolean> {
+export async function getMappedLocalIds(userId: string): Promise<Set<string>> {
   requireUser(userId);
-  if (dependencies.length === 0) return true;
   const db = await openWebDatabase();
   const transaction = db.transaction('idMappings', 'readonly');
   const done = transactionComplete(transaction);
@@ -645,8 +823,38 @@ export async function areDependenciesMapped(
       .getAll(IDBKeyRange.bound([userId, '', ''], [userId, '\uffff', '\uffff'])),
   )) as MappingRow[];
   await done;
-  const mapped = new Set(rows.flatMap((row) => [row.localId, `${row.entityType}:${row.localId}`]));
-  return dependencies.every((dependency) => mapped.has(dependency));
+  return new Set(rows.flatMap((row) => [row.localId, `${row.entityType}:${row.localId}`]));
+}
+
+export async function areDependenciesMapped(
+  userId: string,
+  dependencies: readonly string[],
+): Promise<boolean> {
+  requireUser(userId);
+  if (dependencies.length === 0) return true;
+  const db = await openWebDatabase();
+  const transaction = db.transaction('idMappings', 'readonly');
+  const done = transactionComplete(transaction);
+  const index = transaction.objectStore('idMappings').index('by-user-entity-local');
+  const checks = await Promise.all(
+    dependencies.map(async (dependency) => {
+      const separator = dependency.indexOf(':');
+      if (separator >= 1) {
+        const entityType = dependency.slice(0, separator);
+        const localId = dependency.slice(separator + 1);
+        const key = await requestResultFor(index.getKey([userId, entityType, localId]));
+        return key !== undefined;
+      }
+      const keys = await Promise.all(
+        LOCAL_ENTITIES.map((entityType) =>
+          requestResultFor(index.getKey([userId, entityType, dependency])),
+        ),
+      );
+      return keys.some((key) => key !== undefined);
+    }),
+  );
+  await done;
+  return checks.every(Boolean);
 }
 
 function rewriteForeignIds(value: unknown, localId: string, cloudId: string): unknown {
@@ -714,28 +922,28 @@ export async function markSynced(
     if (entry?.userId === userId)
       outbox.put({ ...entry, status: 'synced', lastError: undefined, nextRetryAt: undefined });
   };
-  const allEntriesRequest = outbox
-    .index('by-user-created')
-    .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '\uffff']));
-  allEntriesRequest.onsuccess = () => {
-    for (const entry of allEntriesRequest.result as OutboxEntry[]) {
-      if (entry.status !== 'pending' && entry.status !== 'failed' && entry.status !== 'syncing')
-        continue;
-      const dependencyKeys = new Set([recordId, `${entityType}:${recordId}`]);
-      const dependencies = entry.dependencies.filter(
-        (dependency) => !dependencyKeys.has(dependency),
-      );
-      if (dependencies.length === entry.dependencies.length) continue;
-      outbox.put({
-        ...entry,
-        payload: rewriteForeignIds(entry.payload, recordId, receipt.serverId) as Record<
-          string,
-          unknown
-        >,
-        dependencies,
-      });
-    }
-  };
+  const dependencyKeys = new Set([recordId, `${entityType}:${recordId}`]);
+  for (const status of REWRITABLE_OUTBOX_STATUSES) {
+    const statusEntriesRequest = outbox
+      .index('by-user-status')
+      .getAll(IDBKeyRange.only([userId, status]));
+    statusEntriesRequest.onsuccess = () => {
+      for (const entry of statusEntriesRequest.result as OutboxEntry[]) {
+        const dependencies = entry.dependencies.filter(
+          (dependency) => !dependencyKeys.has(dependency),
+        );
+        if (dependencies.length === entry.dependencies.length) continue;
+        outbox.put({
+          ...entry,
+          payload: rewriteForeignIds(entry.payload, recordId, receipt.serverId) as Record<
+            string,
+            unknown
+          >,
+          dependencies,
+        });
+      }
+    };
+  }
   const stateStore = transaction.objectStore('syncState');
   const stateRequest = stateStore.get(userId);
   stateRequest.onsuccess = () => {
@@ -819,9 +1027,9 @@ export async function dropRejectedDefault(
     // Requests in one transaction complete in order, so these results are ready for the row.
     const byCloud = mappings.index('by-user-entity-cloud').get([userId, target, rejectedId]);
     const byLocal = mappings.get(mappingKey(userId, target, rejectedId));
-    const queued = outbox
-      .index('by-user-created')
-      .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '￿']));
+    const queuedRequests = ACTIVE_OUTBOX_STATUSES.map((status) =>
+      outbox.index('by-user-status').getAll(IDBKeyRange.only([userId, status])),
+    );
     const rowRequest = records.get(recordKey(userId, entityType, recordId));
     rowRequest.onsuccess = () => {
       const row = rowRequest.result as RecordRow | undefined;
@@ -838,14 +1046,10 @@ export async function dropRejectedDefault(
         delete record[field];
         changed = true;
       }
-      const stillQueued = (queued.result as OutboxEntry[]).some(
-        (other) =>
-          other.entityType === entityType &&
-          other.recordId === recordId &&
-          (other.status === 'pending' ||
-            other.status === 'failed' ||
-            other.status === 'syncing' ||
-            other.status === 'conflict'),
+      const stillQueued = queuedRequests.some((queuedRequest) =>
+        ((queuedRequest.result as OutboxEntry[] | undefined) ?? []).some(
+          (other) => other.entityType === entityType && other.recordId === recordId,
+        ),
       );
       // With nothing else queued for the profile, cloud changes apply to it again directly.
       if (!stillQueued && row.clientUpdatedAt !== undefined) {
@@ -866,15 +1070,31 @@ export async function dropRejectedDefault(
   notify(userId, mutatedEntity ? [mutatedEntity, 'syncStatus'] : ['syncStatus']);
 }
 
+function parseRevisionCursor(cursor: string): bigint {
+  if (!cursor.startsWith('revision:')) return 0n;
+  const value = cursor.slice('revision:'.length);
+  return /^\d+$/.test(value) ? BigInt(value) : 0n;
+}
+
+function isPullCaughtUp(state: SyncState | undefined, expectedRevision?: string): boolean {
+  if (!state?.bootstrapComplete || state.lastPulledAt == null) return false;
+  const pulledRevision = BigInt(state.lastPulledRevision ?? '0');
+  const localRevision = BigInt(state.revision ?? '0');
+  const remoteRevision = expectedRevision ? BigInt(expectedRevision) : 0n;
+  if (pulledRevision < localRevision || pulledRevision < remoteRevision) return false;
+  return state.lastSyncedAt == null || state.lastPulledAt >= state.lastSyncedAt;
+}
+
 export async function applyCloudChanges(
   userId: string,
   changes: readonly CloudChange[],
   cursor: string,
+  options: ApplyCloudChangesOptions = {},
 ): Promise<void> {
   requireUser(userId);
   const db = await openWebDatabase();
   const transaction = db.transaction(
-    ['records', 'idMappings', 'conflicts', 'syncState', 'outbox'],
+    ['records', 'idMappings', 'conflicts', 'syncState', 'outbox', 'rangeCoverage'],
     'readwrite',
   );
   const done = transactionComplete(transaction);
@@ -918,25 +1138,27 @@ export async function applyCloudChanges(
           _id: change.documentId,
           cloudId: change.documentId,
         };
-        if (
-          existing?.clientUpdatedAt !== undefined &&
-          (change.entityType === 'account' || existing.clientUpdatedAt > change.updatedAt)
-        ) {
-          const conflictId = `${change.entityType}:${localId}:${revision}`;
-          conflicts.put({
-            conflictId,
-            userId,
-            entityType: change.entityType,
-            recordId: localId,
-            local: existing.record,
-            cloud: cloudRecord,
-            localUpdatedAt: existing.clientUpdatedAt,
-            createdAt: Date.now(),
-            cloudUpdatedAt: change.updatedAt,
-            resolvedAt: null,
-          } satisfies ConflictRow);
-          markOutboxConflict(outbox, userId, change.entityType, localId);
-          return;
+        if (existing?.clientUpdatedAt !== undefined) {
+          if (!sameFinancialContent(existing.record, cloudRecord)) {
+            const conflictId = `${change.entityType}:${localId}:${revision}`;
+            conflicts.put({
+              conflictId,
+              userId,
+              entityType: change.entityType,
+              recordId: localId,
+              local: existing.record,
+              cloud: cloudRecord,
+              localUpdatedAt: existing.clientUpdatedAt,
+              createdAt: Date.now(),
+              cloudUpdatedAt: change.updatedAt,
+              resolvedAt: null,
+            } satisfies ConflictRow);
+            markOutboxConflict(outbox, userId, change.entityType, localId);
+            return;
+          }
+          if (change.entityType === 'account') {
+            return;
+          }
         }
         records.put({
           key,
@@ -952,22 +1174,177 @@ export async function applyCloudChanges(
       };
     };
   }
+  const pullCompleted = options.pullCompleted !== false;
+  const pulledAt = options.pulledAt ?? Date.now();
+  const coverageRequest = pullCompleted
+    ? transaction
+        .objectStore('rangeCoverage')
+        .index('by-user-scope')
+        .getAll(IDBKeyRange.bound([userId, ''], [userId, '\uffff']))
+    : null;
   const stateStore = transaction.objectStore('syncState');
   const stateRequest = stateStore.get(userId);
   stateRequest.onsuccess = () => {
     const state = stateRequest.result as SyncState | undefined;
     const currentRevision = BigInt(state?.revision ?? '0');
-    stateStore.put({
-      ...state,
-      userId,
-      cursor,
-      revision: (maxRevision > currentRevision ? maxRevision : currentRevision).toString(),
-      lastSyncedAt: Date.now(),
-      bootstrapComplete: state?.bootstrapComplete ?? false,
-    });
+    const nextRevisionBigInt = maxRevision > currentRevision ? maxRevision : currentRevision;
+    const nextRevision = nextRevisionBigInt.toString();
+    if (pullCompleted) {
+      const cursorRevision = parseRevisionCursor(cursor);
+      const optionRevision =
+        options.pulledRevision !== undefined ? BigInt(options.pulledRevision) : 0n;
+      let nextPulledRevision = nextRevisionBigInt;
+      if (cursorRevision > nextPulledRevision) nextPulledRevision = cursorRevision;
+      if (optionRevision > nextPulledRevision) nextPulledRevision = optionRevision;
+      const coverageRows = (coverageRequest?.result as RangeCoverageRow[] | undefined) ?? [];
+      const nextWatermarks: Record<string, number> = {
+        ...(state?.scopePullWatermarks ?? {}),
+      };
+      for (const row of coverageRows) {
+        if (row.liveTail === true) {
+          nextWatermarks[row.scope] = Math.max(nextWatermarks[row.scope] ?? 0, pulledAt);
+        }
+      }
+      stateStore.put({
+        ...state,
+        userId,
+        cursor,
+        revision: nextRevision,
+        lastSyncedAt: pulledAt,
+        lastPulledAt: pulledAt,
+        lastPulledRevision: nextPulledRevision.toString(),
+        scopePullWatermarks: nextWatermarks,
+        bootstrapComplete: state?.bootstrapComplete ?? false,
+      });
+    } else {
+      stateStore.put({
+        ...state,
+        userId,
+        cursor,
+        revision: nextRevision,
+        lastSyncedAt: pulledAt,
+        bootstrapComplete: state?.bootstrapComplete ?? false,
+      });
+    }
   };
   await done;
   notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
+}
+
+export async function recordRangeCoverage(
+  userId: string,
+  scope: string,
+  startAt: number,
+  endAt: number,
+  options: RangeCoverageOptions = {},
+): Promise<void> {
+  requireUser(userId);
+  if (!scope) throw new Error('RANGE_SCOPE_REQUIRED');
+  assertDateRange(startAt, endAt);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readwrite');
+  const done = transactionComplete(transaction);
+  const completedAt = Date.now();
+  const verifiedAt = options.verifiedAt ?? completedAt;
+  const stateStore = transaction.objectStore('syncState');
+  const state = (await requestResultFor(stateStore.get(userId))) as SyncState | undefined;
+  const liveTail = options.liveTail !== undefined ? options.liveTail : endAt >= verifiedAt;
+  const verifiedThrough = liveTail ? Math.min(endAt, verifiedAt + 1) : endAt;
+  transaction.objectStore('rangeCoverage').put({
+    key: `${userId}\u0000${scope}\u0000${startAt}\u0000${endAt}`,
+    userId,
+    scope,
+    startAt,
+    endAt,
+    completedAt,
+    liveTail,
+    verifiedThrough,
+  } satisfies RangeCoverageRow);
+  if (liveTail && state && isPullCaughtUp(state)) {
+    stateStore.put({
+      ...state,
+      scopePullWatermarks: {
+        ...(state.scopePullWatermarks ?? {}),
+        [scope]: Math.max(state.scopePullWatermarks?.[scope] ?? 0, verifiedAt),
+      },
+    });
+  }
+  await done;
+  notify(userId, ['rangeCoverage']);
+}
+
+export async function isRangeCovered(
+  userId: string,
+  scope: string,
+  startAt: number,
+  endAt: number,
+  options: RangeCoverageCheckOptions = {},
+): Promise<boolean> {
+  requireUser(userId);
+  if (!scope) throw new Error('RANGE_SCOPE_REQUIRED');
+  assertDateRange(startAt, endAt);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readonly');
+  const done = transactionComplete(transaction);
+  const [rows, state] = (await Promise.all([
+    requestResultFor(
+      transaction
+        .objectStore('rangeCoverage')
+        .index('by-user-scope')
+        .getAll(IDBKeyRange.only([userId, scope])),
+    ),
+    requestResultFor(transaction.objectStore('syncState').get(userId)),
+  ])) as [RangeCoverageRow[], SyncState | undefined];
+  await done;
+  const scopeWatermark = state?.scopePullWatermarks?.[scope] ?? null;
+  const hasVerifiedPull = scopeWatermark != null && isPullCaughtUp(state, options.expectedRevision);
+  const allowLiveTail = Boolean(options.allowLiveTail) && hasVerifiedPull;
+  return rows.some((row) => {
+    if (row.startAt > startAt) return false;
+    if (row.liveTail === true) {
+      if (allowLiveTail) return row.endAt >= endAt;
+      const verifiedEndAt = Math.min(
+        row.endAt,
+        Math.max(
+          row.verifiedThrough ?? Math.min(row.endAt, row.completedAt + 1),
+          scopeWatermark != null ? scopeWatermark + 1 : 0,
+        ),
+      );
+      return verifiedEndAt >= endAt;
+    }
+    return row.endAt >= endAt;
+  });
+}
+
+export async function clearRangeCoverage(userId: string): Promise<void> {
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['rangeCoverage', 'syncState'], 'readwrite');
+  const done = transactionComplete(transaction);
+  const rangeCoverage = transaction.objectStore('rangeCoverage');
+  const coverageCursor = rangeCoverage
+    .index('by-user-scope')
+    .openCursor(IDBKeyRange.bound([userId, ''], [userId, '\uffff']));
+  coverageCursor.onsuccess = () => {
+    const cursor = coverageCursor.result;
+    if (cursor) {
+      cursor.delete();
+      cursor.continue();
+    }
+  };
+  const stateStore = transaction.objectStore('syncState');
+  const stateRequest = stateStore.get(userId);
+  stateRequest.onsuccess = () => {
+    const state = stateRequest.result as SyncState | undefined;
+    if (state?.scopePullWatermarks !== undefined) {
+      stateStore.put({
+        ...state,
+        scopePullWatermarks: undefined,
+      });
+    }
+  };
+  await done;
+  notify(userId, ['rangeCoverage']);
 }
 
 export async function recordGroupRangeCoverage(
@@ -975,24 +1352,10 @@ export async function recordGroupRangeCoverage(
   groupId: string,
   startAt: number,
   endAt: number,
+  options?: RangeCoverageOptions,
 ): Promise<void> {
-  requireUser(userId);
   if (!groupId) throw new Error('GROUP_ID_REQUIRED');
-  assertDateRange(startAt, endAt);
-  const db = await openWebDatabase();
-  const transaction = db.transaction('rangeCoverage', 'readwrite');
-  const done = transactionComplete(transaction);
-  const scope = `group:${groupId}`;
-  transaction.objectStore('rangeCoverage').put({
-    key: `${userId}\u0000${scope}\u0000${startAt}\u0000${endAt}`,
-    userId,
-    scope,
-    startAt,
-    endAt,
-    completedAt: Date.now(),
-  } satisfies RangeCoverageRow);
-  await done;
-  notify(userId, ['rangeCoverage']);
+  return recordRangeCoverage(userId, `group:${groupId}`, startAt, endAt, options);
 }
 
 export async function isGroupRangeCovered(
@@ -1000,22 +1363,10 @@ export async function isGroupRangeCovered(
   groupId: string,
   startAt: number,
   endAt: number,
+  options?: RangeCoverageCheckOptions,
 ): Promise<boolean> {
-  requireUser(userId);
   if (!groupId) throw new Error('GROUP_ID_REQUIRED');
-  assertDateRange(startAt, endAt);
-  const db = await openWebDatabase();
-  const transaction = db.transaction('rangeCoverage', 'readonly');
-  const done = transactionComplete(transaction);
-  const scope = `group:${groupId}`;
-  const rows = (await requestResultFor(
-    transaction
-      .objectStore('rangeCoverage')
-      .index('by-user-scope')
-      .getAll(IDBKeyRange.only([userId, scope])),
-  )) as RangeCoverageRow[];
-  await done;
-  return rows.some((row) => row.startAt <= startAt && row.endAt >= endAt);
+  return isRangeCovered(userId, `group:${groupId}`, startAt, endAt, options);
 }
 export async function clearLocalData(userId: string): Promise<void> {
   requireUser(userId);
@@ -1357,14 +1708,45 @@ export async function markBootstrapCompleted(userId: string): Promise<void> {
   notify(userId, ['syncStatus']);
 }
 
+export function summarizeLocalSyncStatus(
+  entries: readonly OutboxEntry[],
+  lastSyncedAt: number | null,
+): LocalSyncStatus {
+  let pending = 0;
+  let syncing = 0;
+  let failed = 0;
+  let conflicts = 0;
+  for (const entry of entries) {
+    if (entry.status === 'pending') pending += 1;
+    else if (entry.status === 'syncing') syncing += 1;
+    else if (entry.status === 'failed') failed += 1;
+    else if (entry.status === 'conflict') conflicts += 1;
+  }
+  return { pending, syncing, failed, conflicts, lastSyncedAt };
+}
+
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
-  const [entries, cursorState] = await Promise.all([listOutbox(userId), getSyncState(userId)]);
+  requireUser(userId);
+  const db = await openWebDatabase();
+  const transaction = db.transaction(['outbox', 'syncState'], 'readonly');
+  const done = transactionComplete(transaction);
+  const index = transaction.objectStore('outbox').index('by-user-status');
+  const [pending, syncing, failed, conflicts, state] = await Promise.all([
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'pending']))),
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'syncing']))),
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'failed']))),
+    requestResultFor(index.count(IDBKeyRange.only([userId, 'conflict']))),
+    requestResultFor(transaction.objectStore('syncState').get(userId)) as Promise<
+      SyncState | undefined
+    >,
+  ]);
+  await done;
   return {
-    pending: entries.filter((entry) => entry.status === 'pending').length,
-    syncing: entries.filter((entry) => entry.status === 'syncing').length,
-    failed: entries.filter((entry) => entry.status === 'failed').length,
-    conflicts: entries.filter((entry) => entry.status === 'conflict').length,
-    lastSyncedAt: cursorState.lastSyncedAt,
+    pending,
+    syncing,
+    failed,
+    conflicts,
+    lastSyncedAt: state?.lastSyncedAt ?? null,
   };
 }
 
@@ -1420,13 +1802,16 @@ export async function recoverInterruptedSync(userId: string): Promise<void> {
   const done = transactionComplete(transaction);
   const store = transaction.objectStore('outbox');
   const request = store.index('by-user-status').getAll(IDBKeyRange.only([userId, 'syncing']));
+  let recovered = 0;
   request.onsuccess = () => {
-    for (const entry of request.result as OutboxEntry[]) {
+    const entries = request.result as OutboxEntry[];
+    recovered = entries.length;
+    for (const entry of entries) {
       store.put({ ...entry, status: 'pending', nextRetryAt: undefined });
     }
   };
   await done;
-  notify(userId, ['syncStatus']);
+  if (recovered > 0) notify(userId, ['syncStatus']);
 }
 
 export async function recordOutboxConflict(
@@ -1532,75 +1917,121 @@ export async function discardFailedEntry(
   const done = transactionComplete(transaction);
   const outboxStore = transaction.objectStore('outbox');
   const recordsStore = transaction.objectStore('records');
-  let mutatedEntity: LocalEntity | undefined;
+  const mutatedScopes = new Set<LocalChangeScope>(['syncStatus']);
 
-  const entryRequest = outboxStore.get(localId);
-  entryRequest.onsuccess = () => {
-    const entry = entryRequest.result as OutboxEntry | undefined;
-    if (!entry || entry.userId !== userId || entry.status !== 'failed') return;
-    outboxStore.delete(localId);
-    if (!entry.entityType || !entry.recordId) return;
-    const { entityType, recordId } = entry;
-    const queuedRequest = outboxStore
-      .index('by-user-created')
-      .getAll(IDBKeyRange.bound([userId, 0, ''], [userId, Number.MAX_SAFE_INTEGER, '\uffff']));
-    const key = recordKey(userId, entityType, recordId);
-    const rowRequest = recordsStore.get(key);
-    rowRequest.onsuccess = () => {
-      const row = rowRequest.result as RecordRow | undefined;
-      if (!row) return;
-      const stillQueued = ((queuedRequest.result as OutboxEntry[] | undefined) ?? []).some(
-        (other) =>
-          other.localId !== localId &&
-          other.entityType === entityType &&
-          other.recordId === recordId &&
-          (other.status === 'pending' ||
-            other.status === 'failed' ||
-            other.status === 'syncing' ||
-            other.status === 'conflict'),
+  const activeRequests = ACTIVE_OUTBOX_STATUSES.map((status) =>
+    outboxStore.index('by-user-status').getAll(IDBKeyRange.only([userId, status])),
+  );
+  let loaded = 0;
+  const onActiveLoaded = () => {
+    loaded += 1;
+    if (loaded < activeRequests.length) return;
+    const activeEntries = activeRequests.flatMap(
+      (request) => (request.result as OutboxEntry[] | undefined) ?? [],
+    );
+    const root = activeEntries.find((entry) => entry.localId === localId);
+    if (!root || root.status !== 'failed') return;
+
+    const discardedIds = new Set<string>([root.localId]);
+    const discardedKeys = new Set<string>();
+    if (root.entityType && root.recordId) {
+      discardedKeys.add(root.recordId);
+      discardedKeys.add(`${root.entityType}:${root.recordId}`);
+    }
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const entry of activeEntries) {
+        if (discardedIds.has(entry.localId)) continue;
+        if (entry.dependencies.some((dependency) => discardedKeys.has(dependency))) {
+          discardedIds.add(entry.localId);
+          changed = true;
+          if (entry.entityType && entry.recordId) {
+            discardedKeys.add(entry.recordId);
+            discardedKeys.add(`${entry.entityType}:${entry.recordId}`);
+          }
+        }
+      }
+    }
+
+    for (const id of discardedIds) {
+      outboxStore.delete(id);
+    }
+
+    const remainingActive = activeEntries.filter((entry) => !discardedIds.has(entry.localId));
+
+    const affectedRecords = new Map<
+      string,
+      { entityType: LocalEntity; recordId: string; isRoot: boolean }
+    >();
+    for (const entry of activeEntries) {
+      if (!discardedIds.has(entry.localId) || !entry.entityType || !entry.recordId) continue;
+      const targetKey = `${entry.entityType}:${entry.recordId}`;
+      const existing = affectedRecords.get(targetKey);
+      affectedRecords.set(targetKey, {
+        entityType: entry.entityType,
+        recordId: entry.recordId,
+        isRoot: (existing?.isRoot ?? false) || entry.localId === root.localId,
+      });
+    }
+
+    for (const { entityType, recordId, isRoot } of affectedRecords.values()) {
+      const stillQueued = remainingActive.some(
+        (other) => other.entityType === entityType && other.recordId === recordId,
       );
-      if (stillQueued) return;
+      if (stillQueued) continue;
 
-      const restored = cloudRecord ?? row.lastCloudRecord;
-      if (restored) {
-        const cleanRecord: LocalRecord = { ...restored, id: recordId };
+      const key = recordKey(userId, entityType, recordId);
+      const rowRequest = recordsStore.get(key);
+      rowRequest.onsuccess = () => {
+        const row = rowRequest.result as RecordRow | undefined;
+        if (!row) return;
+
+        const restored = (isRoot ? cloudRecord : undefined) ?? row.lastCloudRecord;
+        if (restored) {
+          const cleanRecord: LocalRecord = { ...restored, id: recordId };
+          delete cleanRecord.clientUpdatedAt;
+          const restoredUpdatedAt =
+            typeof cleanRecord.updatedAt === 'number'
+              ? cleanRecord.updatedAt
+              : (row.cloudUpdatedAt ?? Date.now());
+          mutatedScopes.add(entityType);
+          recordsStore.put({
+            ...row,
+            updatedAt: restoredUpdatedAt,
+            cloudUpdatedAt: row.cloudUpdatedAt ?? restoredUpdatedAt,
+            clientUpdatedAt: undefined,
+            lastCloudRecord: undefined,
+            record: cleanRecord,
+          } satisfies RecordRow);
+          return;
+        }
+
+        if (!row.cloudId && row.cloudUpdatedAt === undefined) {
+          mutatedScopes.add(entityType);
+          recordsStore.delete(key);
+          return;
+        }
+
+        const cleanRecord: LocalRecord = { ...row.record };
         delete cleanRecord.clientUpdatedAt;
-        const restoredUpdatedAt =
-          typeof cleanRecord.updatedAt === 'number'
-            ? cleanRecord.updatedAt
-            : (row.cloudUpdatedAt ?? Date.now());
-        mutatedEntity = entityType;
+        mutatedScopes.add(entityType);
         recordsStore.put({
           ...row,
-          updatedAt: restoredUpdatedAt,
-          cloudUpdatedAt: row.cloudUpdatedAt ?? restoredUpdatedAt,
           clientUpdatedAt: undefined,
           lastCloudRecord: undefined,
           record: cleanRecord,
         } satisfies RecordRow);
-        return;
-      }
-
-      if (!row.cloudId && row.cloudUpdatedAt === undefined) {
-        mutatedEntity = entityType;
-        recordsStore.delete(key);
-        return;
-      }
-
-      const cleanRecord: LocalRecord = { ...row.record };
-      delete cleanRecord.clientUpdatedAt;
-      mutatedEntity = entityType;
-      recordsStore.put({
-        ...row,
-        clientUpdatedAt: undefined,
-        lastCloudRecord: undefined,
-        record: cleanRecord,
-      } satisfies RecordRow);
-    };
+      };
+    }
   };
+  for (const request of activeRequests) {
+    request.onsuccess = onActiveLoaded;
+  }
 
   await done;
-  notify(userId, mutatedEntity ? [mutatedEntity, 'syncStatus'] : ['syncStatus']);
+  notify(userId, mutatedScopes);
 }
 
 export function nextRetryDelay(retryCount: number): number {

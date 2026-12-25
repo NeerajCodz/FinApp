@@ -2,6 +2,7 @@
   --finance-panel: var(--finapp-surface-raised);
   --finance-panel-raise: var(--finapp-surface-subtle);
   --finance-line: var(--finapp-border);
+  --finance-line-control: var(--finapp-border-control);
   --finance-muted: var(--finapp-foreground-muted);
   --finance-dim: var(--finapp-foreground-subtle);
   --finance-lime: var(--finapp-primary);
@@ -292,7 +293,7 @@
 .finance-secondary-action {
   min-height: 42px;
   margin-top: 17px;
-  border-color: var(--finance-line);
+  border-color: var(--finance-line-control);
   background: transparent;
   color: var(--finance-text);
 }
@@ -1369,7 +1370,8 @@
   padding: 14px 16px;
 }
 .activity-period-switch,
-.activity-type-switch {
+.activity-type-switch,
+.activity-currency-switch {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -1378,7 +1380,8 @@
   padding: 3px;
 }
 .activity-period-switch button,
-.activity-type-switch button {
+.activity-type-switch button,
+.activity-currency-switch button {
   min-height: 32px;
   border: 0;
   border-radius: 7px;
@@ -1391,16 +1394,19 @@
   cursor: pointer;
 }
 .activity-period-switch button:hover,
-.activity-type-switch button:hover {
+.activity-type-switch button:hover,
+.activity-currency-switch button:hover {
   color: var(--finance-text);
 }
 .activity-period-switch button.active,
-.activity-type-switch button.active {
+.activity-type-switch button.active,
+.activity-currency-switch button.active {
   background: var(--finapp-foreground);
   color: var(--finapp-background);
 }
 .activity-period-switch > span,
-.activity-type-switch > span {
+.activity-type-switch > span,
+.activity-currency-switch > span {
   margin-right: 14px;
   color: var(--finance-muted);
   font-size: 13px;
@@ -1608,7 +1614,7 @@
 }
 .activity-sidebar-links {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .activity-sidebar-link {
@@ -2100,6 +2106,11 @@
   min-width: 0;
   gap: 18px;
 }
+.finance-home-header-stack {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
 .finance-home-toolbar {
   position: relative;
   display: flex;
@@ -2108,6 +2119,82 @@
   justify-content: space-between;
   gap: 22px;
   padding: 4px 0 3px;
+}
+.finance-home-currency-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--finance-line);
+  border-radius: 999px;
+  background: var(--finance-panel);
+  box-sizing: border-box;
+}
+.finance-home-controls .finance-home-currency-switch button {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--finance-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.finance-home-controls .finance-home-currency-switch button:hover {
+  border-color: transparent;
+  color: var(--finance-text);
+}
+.finance-home-controls .finance-home-currency-switch button.active {
+  background: var(--finapp-primary);
+  color: var(--finapp-primary-foreground);
+  font-weight: 600;
+}
+.finance-home-currency-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 16px;
+  border: 1px solid var(--finance-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--finance-panel) 78%, transparent);
+}
+.finance-home-currency-notice-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--finance-muted);
+  font-size: 0.875rem;
+}
+.finance-home-currency-notice-copy svg {
+  flex: 0 0 auto;
+}
+.finance-home-currency-notice-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.finance-home-currency-notice-action {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--finapp-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.finance-home-currency-notice-action:hover {
+  text-decoration: underline;
 }
 /* Notifications + sync sit at the end of the same row, same size as the other controls. */
 .finance-home-status-actions {
@@ -2251,6 +2338,24 @@
 .finance-home-summary {
   display: grid;
   gap: 9px;
+}
+.finance-home-banners {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.finance-home-status-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  padding: 8px 14px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 12px;
+  background: var(--finapp-card);
+  color: var(--finapp-foreground-muted);
+  font-size: 0.8125rem;
+  line-height: 1.3;
 }
 .finance-home-shortcuts {
   display: grid;
@@ -3378,6 +3483,71 @@
 .activity-transaction-row {
   display: block;
   cursor: default;
+}
+.activity-transaction-row--selectable {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.activity-transaction-row--selected {
+  background: color-mix(in srgb, var(--finance-panel-raise) 55%, transparent);
+  border-radius: 10px;
+  padding-inline: 8px;
+}
+.activity-transaction-row__body {
+  flex: 1;
+  min-width: 0;
+}
+.activity-row-checkbox {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  accent-color: var(--finapp-primary);
+  cursor: pointer;
+}
+.activity-row-checkbox:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.activity-section-heading > .activity-selection-bar,
+.activity-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.activity-selection-count {
+  color: var(--finapp-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.activity-selection-clear {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--finance-muted);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+.activity-selection-clear:hover:not(:disabled) {
+  background: var(--finance-panel-raise);
+  color: var(--finance-text);
+}
+.activity-selection-clear:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.activity-selection-delete {
+  border-color: var(--finapp-expense) !important;
+  color: var(--finapp-expense) !important;
+}
+.activity-action-error {
+  margin: 0;
+  color: var(--finapp-expense);
+  font-size: 0.78rem;
 }
 .activity-transaction-row > div {
   min-height: 48px;

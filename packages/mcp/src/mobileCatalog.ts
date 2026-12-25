@@ -32,6 +32,8 @@ export const MOBILE_MCP_TOOL_NAMES = [
   'finapp.finance.goal_contributions.list',
   'finapp.finance.recurring.list',
   'finapp.finance.recurring.create',
+  'finapp.finance.recurring.update',
+  'finapp.finance.recurring.record_occurrence',
   'finapp.finance.recurring.set_enabled',
   'finapp.finance.recurring.delete',
   'finapp.finance.trash.list',

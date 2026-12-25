@@ -42,7 +42,12 @@ import {
   Typography,
   useTheme,
 } from '@finapp/ui/native';
-import { EntityIcon } from '@finapp/ui/finance';
+import {
+  EntityIcon,
+  OfflineStateNotice,
+  formatTransactionDate,
+  resolveOnlineQueryState,
+} from '@finapp/ui/finance';
 import { Illustration } from '@finapp/ui/illustrations';
 import {
   isListShared,
@@ -51,7 +56,9 @@ import {
   type ListRole,
 } from '@finapp/ui/finance/list-access';
 import { formatMinor } from '@finapp/ui/finance/money';
+import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { toast } from '@/lib/toast';
+import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 type ListId = Id<'transactionLists'>;
 type ShareId = Id<'transactionListLinks'>;
@@ -308,7 +315,9 @@ function SearchField({
 
 export function ListsIndexScreen() {
   const { tokens } = useTheme();
-  const lists = useQuery(api.lists.queries.mine, {});
+  const { isConnected, retryNow } = useLocalSync();
+  const lists = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
+  const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const [search, setSearch] = React.useState('');
   const [roleFilter, setRoleFilter] = React.useState('all');
   const [sort, setSort] = React.useState('updated');
@@ -343,7 +352,7 @@ export function ListsIndexScreen() {
       if (action === 'trash' || action === 'remove') router.replace('/lists' as never);
     } catch (cause) {
       toast.error('Could not update the list', {
-        description: cause instanceof Error ? cause.message : 'Try again.',
+        description: describeSyncError(cause, 'Could not update the list. Try again.'),
       });
     }
   }
@@ -417,9 +426,14 @@ export function ListsIndexScreen() {
           ]}
         />
       </View>
-      {lists === undefined ? (
+      {listsState === 'offline' ? (
+        <OfflineStateNotice
+          description="Lists need an internet connection to load your personal and shared lists."
+          onRetry={retryNow}
+        />
+      ) : listsState === 'loading' ? (
         <Typography variant="small">Loading your lists…</Typography>
-      ) : filtered.length ? (
+      ) : listsState === 'ready' && filtered.length ? (
         <View style={{ gap: 8 }}>
           {filtered.map((list) => (
             <View
@@ -571,7 +585,9 @@ function ListActionsSheet({
 
 export function ListsArchiveScreen() {
   const { tokens } = useTheme();
-  const lists = useQuery(api.lists.queries.archived, {});
+  const { isConnected, retryNow } = useLocalSync();
+  const lists = useQuery(api.lists.queries.archived, isConnected ? {} : 'skip');
+  const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const unarchive = useMutation(api.lists.lifecycle.unarchive);
   const [search, setSearch] = React.useState('');
   const rows = (lists ?? []).filter(
@@ -588,9 +604,14 @@ export function ListsArchiveScreen() {
         back={() => router.replace('/lists' as never)}
       />
       <SearchField value={search} onChangeText={setSearch} placeholder="Search archived lists" />
-      {lists === undefined ? (
+      {listsState === 'offline' ? (
+        <OfflineStateNotice
+          description="Archived lists need an internet connection to load."
+          onRetry={retryNow}
+        />
+      ) : listsState === 'loading' ? (
         <Typography variant="small">Loading archive…</Typography>
-      ) : rows.length ? (
+      ) : listsState === 'ready' && rows.length ? (
         rows.map((list) => (
           <View
             key={list.id}
@@ -750,7 +771,7 @@ function ListShareSheet({
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not update sharing. Try again.');
+      setError(describeSyncError(cause, 'Could not update sharing. Try again.'));
     } finally {
       setBusy('');
     }
@@ -1202,11 +1223,13 @@ function AddTransactionsSheet({
   onAdded: () => void;
 }) {
   const { tokens } = useTheme();
+  const { isConnected, retryNow } = useLocalSync();
   const [hasOpened, setHasOpened] = React.useState(false);
   const transactions = useQuery(
     api.lists.queries.transactionsForPicker,
-    visible || hasOpened ? {} : 'skip',
+    (visible || hasOpened) && isConnected ? {} : 'skip',
   );
+  const transactionsState = resolveOnlineQueryState({ isConnected, data: transactions });
   React.useEffect(() => {
     if (visible) setHasOpened(true);
   }, [visible]);
@@ -1248,7 +1271,7 @@ function AddTransactionsSheet({
       onClose();
     } catch (cause) {
       toast.error('Could not add transactions', {
-        description: cause instanceof Error ? cause.message : 'Try again.',
+        description: describeSyncError(cause, 'Could not add transactions. Try again.'),
       });
     } finally {
       setBusy(false);
@@ -1262,9 +1285,15 @@ function AddTransactionsSheet({
         contentContainerStyle={{ gap: 2 }}
         keyboardShouldPersistTaps="handled"
       >
-        {transactions === undefined ? (
+        {transactionsState === 'offline' ? (
+          <OfflineStateNotice
+            description="Connect to the internet to load transactions you can add."
+            onRetry={retryNow}
+            compact
+          />
+        ) : transactionsState === 'loading' ? (
           <Typography variant="small">Loading transactions…</Typography>
-        ) : rows.length ? (
+        ) : transactionsState === 'ready' && rows.length ? (
           rows.map((transaction) => {
             const checked = selected.includes(transaction.id);
             return (
@@ -1656,11 +1685,7 @@ export function ListTransactionSection({
                   ) : null}
                   {showDateTime && item.occurredAt ? (
                     <Typography variant="caption">
-                      {new Date(item.occurredAt).toLocaleDateString('en-GB', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
+                      {formatTransactionDate(item.occurredAt)}
                     </Typography>
                   ) : null}
                 </View>
@@ -1818,8 +1843,13 @@ export function ListTransactionSection({
 export function ListDetailScreen({ listId, linkToken }: { listId: string; linkToken?: string }) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
+  const { isConnected, retryNow } = useLocalSync();
   const id = listId as ListId;
-  const list = useQuery(api.lists.queries.get, { listId: id, ...(linkToken ? { linkToken } : {}) });
+  const list = useQuery(
+    api.lists.queries.get,
+    isConnected ? { listId: id, ...(linkToken ? { linkToken } : {}) } : 'skip',
+  );
+  const listState = resolveOnlineQueryState({ isConnected, data: list });
   const removeItem = useMutation(api.lists.mutations.removeItem);
   const trash = useMutation(api.lists.mutations.remove);
   const archive = useMutation(api.lists.lifecycle.archive);
@@ -1836,7 +1866,11 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
       listId: id,
       itemId: itemId as Id<'transactionListItems'>,
       ...(linkToken ? { linkToken } : {}),
-    }).catch(() => toast.error('Could not remove transaction'));
+    }).catch((cause) =>
+      toast.error('Could not remove transaction', {
+        description: describeSyncError(cause, 'Could not remove this transaction. Try again.'),
+      }),
+    );
   }
 
   async function perform(action: 'archive' | 'remove' | 'leave' | 'trash') {
@@ -1851,7 +1885,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
       router.replace('/lists' as never);
     } catch (cause) {
       toast.error('Could not update the list', {
-        description: cause instanceof Error ? cause.message : 'Try again.',
+        description: describeSyncError(cause, 'Could not update the list. Try again.'),
       });
     } finally {
       setBusy(false);
@@ -1890,7 +1924,29 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
     ]);
   }
 
-  if (list === undefined)
+  if (listState === 'offline')
+    return (
+      <View
+        style={{
+          flex: 1,
+          padding: 16,
+          paddingTop: insets.top + 8,
+          gap: 13,
+          backgroundColor: tokens.background,
+        }}
+      >
+        <ListHeader
+          title="List"
+          subtitle="Needs a connection"
+          back={() => router.push('/lists' as never)}
+        />
+        <OfflineStateNotice
+          description="Connect to the internet to open this list."
+          onRetry={retryNow}
+        />
+      </View>
+    );
+  if (listState === 'loading')
     return (
       <View
         style={{
@@ -1903,7 +1959,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         <Typography variant="small">Loading list…</Typography>
       </View>
     );
-  if (!list)
+  if (listState === 'empty' || !list)
     return (
       <View style={{ flex: 1, padding: 20, backgroundColor: tokens.background }}>
         <Typography variant="body">This list isn’t available to your account.</Typography>
@@ -2071,14 +2127,22 @@ export function PublicListScreen({ token }: { token: string }) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const auth = useConvexAuth();
-  const list = useQuery(api.lists.queries.getPublic, { token });
+  const { isConnected, retryNow } = useLocalSync();
+  const list = useQuery(api.lists.queries.getPublic, isConnected ? { token } : 'skip');
   const rememberVisit = useMutation(api.lists.lifecycle.rememberLinkVisit);
   const [infoOpen, setInfoOpen] = React.useState(false);
   const lastRememberedToken = React.useRef<string | null>(null);
   const authenticatedList = useQuery(
     api.lists.queries.get,
-    list?.id && auth.isAuthenticated ? { listId: list.id as ListId, linkToken: token } : 'skip',
+    isConnected && list?.id && auth.isAuthenticated
+      ? { listId: list.id as ListId, linkToken: token }
+      : 'skip',
   );
+  const listState = resolveOnlineQueryState({ isConnected, data: list });
+  const authenticatedListState = resolveOnlineQueryState({
+    isConnected,
+    data: authenticatedList,
+  });
 
   React.useEffect(() => {
     if (!auth.isAuthenticated || !list || lastRememberedToken.current === token) return;
@@ -2086,7 +2150,32 @@ export function PublicListScreen({ token }: { token: string }) {
     void rememberVisit({ token }).catch(() => undefined);
   }, [auth.isAuthenticated, list, rememberVisit, token]);
 
-  if (list === undefined || (auth.isAuthenticated && list?.id && authenticatedList === undefined))
+  if (listState === 'offline')
+    return (
+      <View
+        style={{
+          flex: 1,
+          padding: 16,
+          paddingTop: insets.top + 8,
+          gap: 13,
+          backgroundColor: tokens.background,
+        }}
+      >
+        <ListHeader
+          title="Shared list"
+          subtitle="Needs a connection"
+          back={() => (router.canGoBack() ? router.back() : router.replace('/lists' as never))}
+        />
+        <OfflineStateNotice
+          description="Connect to the internet to open this shared list."
+          onRetry={retryNow}
+        />
+      </View>
+    );
+  if (
+    listState === 'loading' ||
+    (auth.isAuthenticated && list?.id && authenticatedListState === 'loading')
+  )
     return (
       <View
         style={{
@@ -2102,7 +2191,7 @@ export function PublicListScreen({ token }: { token: string }) {
         </Typography>
       </View>
     );
-  if (!list)
+  if (listState === 'empty' || !list)
     return (
       <View
         style={{

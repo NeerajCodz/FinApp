@@ -657,6 +657,7 @@ export type AccountDetailViewProps = {
   rangeNotice?: string | null;
   topInset?: number;
   bottomInset?: number;
+  onEdit?: () => void;
   onRename: (name: string) => Promise<boolean>;
   onArchive: () => Promise<boolean>;
   onSetIcon: (icon: string | null) => void;
@@ -675,6 +676,7 @@ export function AccountDetailView({
   rangeNotice,
   topInset = 0,
   bottomInset = 0,
+  onEdit,
   onRename,
   onArchive,
   onSetIcon,
@@ -803,6 +805,11 @@ export function AccountDetailView({
           </View>
           {!isArchived && (
             <View style={styles.detailActions}>
+              {onEdit ? (
+                <Button size="sm" variant="outline" onPress={onEdit}>
+                  Edit details
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 variant="outline"

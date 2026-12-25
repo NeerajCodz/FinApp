@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { currencies } from '@convex/shared/validators';
 import { parseMinor } from '@/lib/money';
-import { AccountFormScreen, type AccountFormValue } from '@finapp/ui/finance';
+import {
+  AccountFormScreen,
+  safeInternalReturnPath,
+  type AccountFormValue,
+} from '@finapp/ui/finance';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { commitLocalWrite } from '@/local/commands';
 import type { LocalRecord } from '@/local/repository';
@@ -12,6 +16,10 @@ import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 type ProfileRecord = LocalRecord & { defaultCurrency?: string };
 const maxInt64 = 9_223_372_036_854_775_807n;
 export default function NewAccountScreen() {
+  const { returnTo: rawReturnTo } = useLocalSearchParams<{ returnTo?: string | string[] }>();
+  const returnTo = safeInternalReturnPath(
+    Array.isArray(rawReturnTo) ? rawReturnTo[0] : rawReturnTo,
+  );
   const { userId } = useLocalSync();
   const profileState = useLocalRecords<ProfileRecord>(userId, 'profile');
   const profile = profileState.data?.[0];
@@ -37,7 +45,6 @@ export default function NewAccountScreen() {
     if (form.type === 'other' && !customType) return setError('Name your custom account type.');
     if (!(currencies as readonly string[]).includes(form.currency))
       return setError('Choose a supported currency.');
-    if (!form.color) return setError('Choose an account color.');
     setSaving(true);
     setError('');
     try {
@@ -54,7 +61,7 @@ export default function NewAccountScreen() {
           name,
           type: form.type,
           ...(form.icon ? { icon: form.icon } : {}),
-          color: form.color,
+          ...(form.color ? { color: form.color } : {}),
           ...(form.type === 'other' ? { customType } : {}),
           currency: form.currency,
           openingBalanceMinor,
@@ -69,7 +76,7 @@ export default function NewAccountScreen() {
           name,
           type: form.type,
           ...(form.icon ? { icon: form.icon } : {}),
-          color: form.color,
+          ...(form.color ? { color: form.color } : {}),
           ...(form.type === 'other' ? { customType } : {}),
           currency: form.currency,
           openingBalanceMinor,
@@ -78,7 +85,8 @@ export default function NewAccountScreen() {
           includeInAnalytics: form.includeInAnalytics !== false,
         },
       );
-      router.back();
+      if (returnTo) router.replace(returnTo as never);
+      else router.back();
     } catch (cause) {
       setError(describeSyncError(cause, 'Could not create account.'));
     } finally {

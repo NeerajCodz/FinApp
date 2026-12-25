@@ -6,7 +6,16 @@ import { useParams } from 'next/navigation';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { ArrowLeft, Sparkles } from 'lucide-react';
-import { Button, Input } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  Button,
+  Input,
+  InteractiveTableRow,
+  InteractiveTableRowAction,
+  TableHead,
+  TableHeaderCell,
+  useDocumentTitle,
+} from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import type { StackFrame } from '@convex/admin/crashDomain';
@@ -52,31 +61,40 @@ function StackView({
         </div>
       ) : null}
       {frames.length ? (
-        <div className="admin-table-wrap">
-          <table
-            className="admin-table"
-            style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
-          >
-            <tbody>
-              {frames.map((frame, index) => (
-                <tr key={index} style={frame.inApp ? undefined : { opacity: 0.55 }}>
-                  <td style={{ width: 28 }} className="admin-muted">
-                    {index}
-                  </td>
-                  <td>
-                    <strong>{frame.fn}</strong>
-                  </td>
-                  <td>
-                    {frame.file}
-                    {frame.line !== null ? `:${frame.line}` : ''}
-                    {frame.column !== null ? `:${frame.column}` : ''}
-                  </td>
-                  <td>{frame.inApp ? <Pill tone="accent">app</Pill> : <Pill>library</Pill>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AccessibleTable
+          caption="Stack frames"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+          style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell style={{ width: 28 }}>#</TableHeaderCell>
+              <TableHeaderCell>Function</TableHeaderCell>
+              <TableHeaderCell>Location</TableHeaderCell>
+              <TableHeaderCell>Origin</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {frames.map((frame, index) => (
+              <tr key={index} style={frame.inApp ? undefined : { opacity: 0.55 }}>
+                <td style={{ width: 28 }} className="admin-muted">
+                  {index}
+                </td>
+                <td>
+                  <strong>{frame.fn}</strong>
+                </td>
+                <td>
+                  {frame.file}
+                  {frame.line !== null ? `:${frame.line}` : ''}
+                  {frame.column !== null ? `:${frame.column}` : ''}
+                </td>
+                <td>{frame.inApp ? <Pill tone="accent">app</Pill> : <Pill>library</Pill>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </AccessibleTable>
       ) : (
         <Empty>No stack frames.</Empty>
       )}
@@ -251,6 +269,7 @@ function Diagnosis({
 
 function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
   const group = useQuery(api.admin.crashes.groupDetail, { groupId });
+  useDocumentTitle(group?.name, 'Finapp Admin');
   const can = useCan();
   const [selected, setSelected] = useState<Id<'crashReports'> | null>(null);
   const occurrence = useQuery(
@@ -296,7 +315,12 @@ function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
         <Kpi label="Latest version" value={group.lastVersion} />
       </div>
       <Panel title="Occurrences per day" description="Last 30 days">
-        <TimeChart kind="bar" data={group.series} series={[{ key: 'count', label: 'Crashes' }]} />
+        <TimeChart
+          caption={`Daily crash occurrences for ${group.name} over the last 30 days`}
+          kind="bar"
+          data={group.series}
+          series={[{ key: 'count', label: 'Crashes' }]}
+        />
       </Panel>
       <div className="admin-two">
         <Panel title="Versions">
@@ -341,31 +365,45 @@ function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
         <Diagnosis groupId={groupId} diagnosis={group.diagnosis} diagnosedAt={group.diagnosedAt} />
       </div>
       <Panel title="Occurrences" description="Most recent 25. Click one to see its stack.">
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>User</th>
-                <th>Platform</th>
-                <th>App</th>
-                <th>Backend</th>
-                <th>Device</th>
-                <th>Screen</th>
-                <th>Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {group.occurrences.map((row) => (
-                <tr
+        <AccessibleTable
+          caption="Crash occurrences"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+        >
+          <TableHead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">User</th>
+              <th scope="col">Platform</th>
+              <th scope="col">App</th>
+              <th scope="col">Backend</th>
+              <th scope="col">Device</th>
+              <th scope="col">Screen</th>
+              <th scope="col">Notes</th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {group.occurrences.map((row) => {
+              const whenLabel = formatDate(row.receivedAt, true);
+              return (
+                <InteractiveTableRow
                   key={row.id}
-                  onClick={() => setSelected(row.id)}
-                  style={{
-                    cursor: 'pointer',
-                    ...(selected === row.id ? { background: 'var(--finapp-surface-raised)' } : {}),
-                  }}
+                  selected={selected === row.id}
+                  onActivate={() => setSelected(row.id)}
+                  style={
+                    selected === row.id ? { background: 'var(--finapp-surface-raised)' } : undefined
+                  }
                 >
-                  <td>{formatDate(row.receivedAt, true)}</td>
+                  <td>
+                    <InteractiveTableRowAction
+                      aria-pressed={selected === row.id}
+                      aria-label={`Inspect occurrence from ${whenLabel}`}
+                      onClick={() => setSelected(row.id)}
+                    >
+                      {whenLabel}
+                    </InteractiveTableRowAction>
+                  </td>
                   <td>
                     {row.user ? (
                       <UserCell user={row.user} link={can('VIEW_USERS')} />
@@ -402,11 +440,11 @@ function CrashGroup({ groupId }: { groupId: Id<'crashGroups'> }) {
                       {row.skew ? <Pill tone="bad">{row.skew.split(':', 1)[0]}</Pill> : null}
                     </span>
                   </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                </InteractiveTableRow>
+              );
+            })}
+          </tbody>
+        </AccessibleTable>
       </Panel>
       <Panel
         title="Support tickets"

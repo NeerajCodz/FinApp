@@ -38,7 +38,7 @@ EAS Updates do not replace native binary changes. App icons and other native con
 
 ## App icons
 
-The universal icon is **assets/icon.png**. Android adaptive icons use **assets/android-icon-foreground.png**, a black background, and **assets/android-icon-monochrome.png** for themed icons. The web favicon uses **assets/favicon.png**. The primary vector and raster masters live in the repository’s [logo assets](../../assets/logo/README.md).
+The universal icon is **assets/icon.png**. Android adaptive icons use **assets/android-icon-foreground.png**, a black background, and **assets/android-icon-monochrome.png** for themed icons. Both adaptive layers have transparent padding to fit the full F inside Android’s 66 dp safe zone on a 108 dp canvas. To regenerate them, render the transparent and monochrome [logo masters](../../assets/logo/README.md) at 716 × 716 and center them on a transparent 1024 × 1024 canvas. The web favicon uses **assets/favicon.png**.
 
 ## Checks and builds
 

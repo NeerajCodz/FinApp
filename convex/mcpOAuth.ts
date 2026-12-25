@@ -1,5 +1,5 @@
-import { v } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
+import { ConvexError, v } from 'convex/values';
+import type { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import {
   internalMutation,
@@ -12,7 +12,9 @@ import {
 import { getOptionalUser, requireUser } from './shared/auth';
 import { createNotification } from './notifications/mutations';
 import { trackUsage } from './admin/usage';
+import { takeToken, type BucketConfig } from './publicApi/rateLimit';
 import {
+  isCimdClientId,
   isConfidentialSecretMethod,
   isIssuedClientId,
   isValidClientId,
@@ -33,6 +35,51 @@ const allowedScopes: Record<string, true> = {
 
 /** ChatGPT's connector callbacks, preset for dashboard-created clients. */
 export const CHATGPT_REDIRECT_URIS = ['https://chatgpt.com/connector_platform_oauth_redirect'];
+
+/** Per-caller-IP token bucket for unauthenticated Dynamic Client Registration. */
+export const DCR_IP_BUCKET: BucketConfig = { capacity: 5, refillPerSecond: 1 / 300 };
+/** Global token bucket for Dynamic Client Registration (guards direct Convex callers too). */
+export const DCR_GLOBAL_BUCKET: BucketConfig = { capacity: 30, refillPerSecond: 1 / 2 };
+/** Maximum active DCR clients allowed before new registrations are throttled. */
+export const DCR_MAX_ACTIVE_CLIENTS = 500;
+/** Age after which an unused DCR client (no active grants or codes) is eligible for pruning. */
+export const DCR_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+/** Maximum DCR client rows inspected per pruning batch. */
+export const DCR_PRUNE_BATCH = 100;
+
+/** Per-origin token bucket for outbound Client ID Metadata Document (CIMD) fetches. */
+export const CIMD_ORIGIN_BUCKET: BucketConfig = { capacity: 15, refillPerSecond: 1 / 12 };
+/** Global token bucket for outbound CIMD fetches across all origins. */
+export const CIMD_GLOBAL_BUCKET: BucketConfig = { capacity: 30, refillPerSecond: 1 / 2 };
+/** Maximum cached CIMD clients allowed before unused rows are evicted or throttled. */
+export const CIMD_MAX_ACTIVE_CLIENTS = 500;
+/** Age after which an unused CIMD client (no active grants or codes) is eligible for pruning. */
+export const CIMD_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function consumeRateLimitBucket(
+  ctx: MutationCtx,
+  key: string,
+  config: BucketConfig,
+  now: number,
+): Promise<void> {
+  const bucket = await ctx.db
+    .query('apiRateLimits')
+    .withIndex('by_key', (index) => index.eq('key', key))
+    .unique();
+  const taken = takeToken(
+    bucket ? { tokens: bucket.tokens, updatedAt: bucket.updatedAt } : null,
+    now,
+    config,
+  );
+  if (!taken.allowed) {
+    throw new ConvexError({
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: taken.retryAfterSeconds,
+    });
+  }
+  if (bucket) await ctx.db.patch(bucket._id, taken.state);
+  else await ctx.db.insert('apiRateLimits', { key, ...taken.state });
+}
 
 function base64url(bytes: Uint8Array): string {
   return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
@@ -114,24 +161,90 @@ const tokenAuthMethod = v.union(
   v.literal('private_key_jwt'),
 );
 
-/** Dynamic Client Registration (RFC 7591). Secret clients get their secret once, here. */
-export const registerClient = mutation({
+async function isUnusedOAuthClient(
+  ctx: MutationCtx,
+  client: Doc<'mcpOAuthClients'>,
+  now: number,
+): Promise<boolean> {
+  if (client.ownerId !== undefined) return false;
+  const activeGrant = await ctx.db
+    .query('mcpOAuthGrants')
+    .withIndex('by_client', (index) => index.eq('clientId', client.clientId))
+    .filter((q) => q.eq(q.field('revokedAt'), undefined))
+    .first();
+  if (activeGrant) return false;
+  const activeCode = await ctx.db
+    .query('mcpOAuthCodes')
+    .withIndex('by_client_expiresAt', (index) =>
+      index.eq('clientId', client.clientId).gt('expiresAt', now),
+    )
+    .filter((q) => q.eq(q.field('consumedAt'), undefined))
+    .first();
+  if (activeCode) return false;
+  return true;
+}
+
+/** Consumes per-origin and global rate-limit tokens before an outbound CIMD metadata fetch. */
+export const consumeCimdFetchToken = internalMutation({
+  args: { clientId: v.string() },
+  handler: async (ctx, { clientId }) => {
+    if (!isCimdClientId(clientId)) throw new Error('INVALID_CLIENT_METADATA');
+    const now = Date.now();
+    const originDigest = await hash(new URL(clientId).origin);
+    await consumeRateLimitBucket(ctx, `mcp:cimd:origin:${originDigest}`, CIMD_ORIGIN_BUCKET, now);
+    await consumeRateLimitBucket(ctx, 'mcp:cimd:global', CIMD_GLOBAL_BUCKET, now);
+    return null;
+  },
+});
+
+/** Dynamic Client Registration (RFC 7591). Server-only; secret clients get their secret once. */
+export const registerClient = internalMutation({
   args: {
     clientName: v.string(),
     redirectUris: v.array(v.string()),
     tokenEndpointAuthMethod: v.optional(tokenAuthMethod),
     jwksUri: v.optional(v.string()),
+    callerKey: v.string(),
   },
-  handler: async (ctx, { clientName, redirectUris, tokenEndpointAuthMethod, jwksUri }) => {
+  handler: async (
+    ctx,
+    { clientName, redirectUris, tokenEndpointAuthMethod, jwksUri, callerKey },
+  ) => {
+    const now = Date.now();
+    const trimmedCallerKey = callerKey.trim();
+    if (!trimmedCallerKey) {
+      throw new Error('INVALID_CALLER_KEY');
+    }
+    const ipDigest = /^[0-9a-f]{64}$/.test(trimmedCallerKey)
+      ? trimmedCallerKey
+      : await hash(trimmedCallerKey);
+    await consumeRateLimitBucket(ctx, `mcp:dcr:ip:${ipDigest}`, DCR_IP_BUCKET, now);
+    await consumeRateLimitBucket(ctx, 'mcp:dcr:global', DCR_GLOBAL_BUCKET, now);
     const name = clientName.trim();
     if (!name || name.length > 128) throw new Error('INVALID_CLIENT_METADATA');
     const redirects = normalizeRedirects(redirectUris);
     const method = tokenEndpointAuthMethod ?? 'none';
     if (method === 'private_key_jwt' && !validJwksUri(jwksUri))
       throw new Error('INVALID_CLIENT_METADATA');
+    const existingDcr = await ctx.db
+      .query('mcpOAuthClients')
+      .withIndex('by_registration_createdAt', (index) => index.eq('registration', 'dcr'))
+      .take(DCR_MAX_ACTIVE_CLIENTS);
+    if (existingDcr.length >= DCR_MAX_ACTIVE_CLIENTS) {
+      let evicted = false;
+      for (const candidate of existingDcr) {
+        if (await isUnusedOAuthClient(ctx, candidate, now)) {
+          await ctx.db.delete(candidate._id);
+          evicted = true;
+          break;
+        }
+      }
+      if (!evicted) {
+        throw new ConvexError({ code: 'RATE_LIMITED', retryAfterSeconds: 3600 });
+      }
+    }
     const clientId = randomCode();
     const secret = isConfidentialSecretMethod(method) ? randomSecret() : undefined;
-    const now = Date.now();
     await ctx.db.insert('mcpOAuthClients', {
       clientId,
       clientName: name,
@@ -153,6 +266,84 @@ export const registerClient = mutation({
       ...(secret ? { client_secret: secret, client_secret_expires_at: 0 } : {}),
       ...(method === 'private_key_jwt' && jwksUri ? { jwks_uri: jwksUri } : {}),
     };
+  },
+});
+
+/** Deletes stale unused DCR and CIMD clients in bounded batches; preserves clients with active grants or codes. */
+export const pruneStaleDcrClients = internalMutation({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    phase: v.optional(v.union(v.literal('dcr'), v.literal('legacy'), v.literal('cimd'))),
+  },
+  handler: async (ctx, { cursor, phase }) => {
+    const now = Date.now();
+    const dcrCutoff = now - DCR_STALE_TTL_MS;
+    const cimdCutoff = now - CIMD_STALE_TTL_MS;
+    const currentPhase = phase ?? 'dcr';
+    const cutoff = currentPhase === 'cimd' ? cimdCutoff : dcrCutoff;
+    const registration =
+      currentPhase === 'dcr' ? 'dcr' : currentPhase === 'cimd' ? 'cimd' : undefined;
+    const page = await ctx.db
+      .query('mcpOAuthClients')
+      .withIndex('by_registration_createdAt', (index) =>
+        index.eq('registration', registration).lt('createdAt', cutoff),
+      )
+      .paginate({ numItems: DCR_PRUNE_BATCH, cursor: cursor ?? null });
+
+    let deleted = 0;
+    let skipped = 0;
+    for (const client of page.page) {
+      if (
+        (currentPhase === 'cimd' && (client.metadataFetchedAt ?? client.createdAt) >= cimdCutoff) ||
+        !(await isUnusedOAuthClient(ctx, client, now))
+      ) {
+        skipped += 1;
+        continue;
+      }
+      await ctx.db.delete(client._id);
+      deleted += 1;
+    }
+
+    const scheduleCimdIfNeeded = async () => {
+      const hasCimd = await ctx.db
+        .query('mcpOAuthClients')
+        .withIndex('by_registration_createdAt', (index) =>
+          index.eq('registration', 'cimd').lt('createdAt', cimdCutoff),
+        )
+        .first();
+      if (hasCimd) {
+        await ctx.scheduler.runAfter(0, internal.mcpOAuth.pruneStaleDcrClients, {
+          cursor: null,
+          phase: 'cimd',
+        });
+      }
+    };
+
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.mcpOAuth.pruneStaleDcrClients, {
+        cursor: page.continueCursor,
+        phase: currentPhase,
+      });
+    } else if (currentPhase === 'dcr') {
+      const hasLegacy = await ctx.db
+        .query('mcpOAuthClients')
+        .withIndex('by_registration_createdAt', (index) =>
+          index.eq('registration', undefined).lt('createdAt', dcrCutoff),
+        )
+        .first();
+      if (hasLegacy) {
+        await ctx.scheduler.runAfter(0, internal.mcpOAuth.pruneStaleDcrClients, {
+          cursor: null,
+          phase: 'legacy',
+        });
+      } else {
+        await scheduleCimdIfNeeded();
+      }
+    } else if (currentPhase === 'legacy') {
+      await scheduleCimdIfNeeded();
+    }
+
+    return { scanned: page.page.length, deleted, skipped };
   },
 });
 
@@ -328,6 +519,23 @@ export const upsertMetadataClient = internalMutation({
       if ((existing.registration ?? 'dcr') !== 'cimd') throw new Error('INVALID_CLIENT');
       await ctx.db.patch(existing._id, fields);
     } else {
+      const existingCimd = await ctx.db
+        .query('mcpOAuthClients')
+        .withIndex('by_registration_createdAt', (index) => index.eq('registration', 'cimd'))
+        .take(CIMD_MAX_ACTIVE_CLIENTS);
+      if (existingCimd.length >= CIMD_MAX_ACTIVE_CLIENTS) {
+        let evicted = false;
+        for (const candidate of existingCimd) {
+          if (await isUnusedOAuthClient(ctx, candidate, now)) {
+            await ctx.db.delete(candidate._id);
+            evicted = true;
+            break;
+          }
+        }
+        if (!evicted) {
+          throw new ConvexError({ code: 'RATE_LIMITED', retryAfterSeconds: 3600 });
+        }
+      }
       await ctx.db.insert('mcpOAuthClients', {
         clientId: args.clientId,
         createdAt: now,
@@ -558,30 +766,6 @@ export const refreshAccessGrant = internalMutation({
   handler: async (ctx, { clientSecret, authTransport, ...args }) =>
     refreshGrant(ctx, args, { clientSecret, authTransport, assertionVerified: false }),
 });
-/** Looks up refresh scopes only within server-authenticated flows. */
-export const refreshTokenScopes = internalQuery({
-  args: { refreshToken: v.string(), clientId: v.string() },
-  handler: async (ctx, { refreshToken, clientId }) => {
-    if (!refreshToken || refreshToken.length > 256 || !isValidClientId(clientId))
-      throw new Error('INVALID_GRANT');
-    if (!(await findClient(ctx, clientId))) throw new Error('INVALID_GRANT');
-    const refreshTokenHash = await hash(refreshToken);
-    const grant = await ctx.db
-      .query('mcpOAuthGrants')
-      .withIndex('by_refresh_hash', (index) => index.eq('refreshTokenHash', refreshTokenHash))
-      .unique();
-    if (
-      !grant ||
-      grant.clientId !== clientId ||
-      grant.revokedAt !== undefined ||
-      (grant.refreshExpiresAt ?? 0) <= Date.now()
-    )
-      throw new Error('INVALID_GRANT');
-    const user = await ctx.db.get(grant.userId);
-    if (!user || user.deletedAt !== undefined) throw new Error('INVALID_GRANT');
-    return grant.scopes;
-  },
-});
 
 /** Refresh, validate/reduce scopes, and rotate in one atomic transaction. */
 export const refreshAccessGrantWithAssertion = internalMutation({
@@ -621,7 +805,11 @@ export const currentUser = query({
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
     if (!user || user.deletedAt !== undefined) return null;
-    return { id: user._id, displayName: user.displayName ?? user.name ?? 'Finapp user' };
+    return {
+      id: user._id,
+      displayName: user.displayName ?? user.name ?? 'Finapp user',
+      accent: user.accent,
+    };
   },
 });
 export const listGrants = query({
@@ -654,15 +842,27 @@ export const listGrants = query({
   },
 });
 
+async function findActiveGrant(ctx: QueryCtx, grantId: Id<'mcpOAuthGrants'>) {
+  const user = await getOptionalUser(ctx);
+  if (!user || user.deletedAt !== undefined) return null;
+  const grant = await ctx.db.get(grantId);
+  if (
+    !grant ||
+    grant.userId !== user._id ||
+    grant.revokedAt !== undefined ||
+    !(await findClient(ctx, grant.clientId))
+  )
+    return null;
+  return { user, grant };
+}
+
+/**
+ * @deprecated Use `api.mcpOAuth.accessPolicy` instead. Retained as a compatibility alias
+ * until deployed-client rollout is verified.
+ */
 export const activeGrant = query({
   args: { grantId: v.id('mcpOAuthGrants') },
-  handler: async (ctx, { grantId }) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) return false;
-    const grant = await ctx.db.get(grantId);
-    if (!grant || grant.userId !== user._id || grant.revokedAt !== undefined) return false;
-    return Boolean(await findClient(ctx, grant.clientId));
-  },
+  handler: async (ctx, { grantId }) => Boolean(await findActiveGrant(ctx, grantId)),
 });
 
 export const revokeGrant = mutation({
@@ -869,16 +1069,11 @@ export const updateGrantScopes = mutation({
 export const accessPolicy = query({
   args: { grantId: v.id('mcpOAuthGrants') },
   handler: async (ctx, { grantId }) => {
-    const user = await getOptionalUser(ctx);
-    if (!user || user.deletedAt !== undefined) return null;
-    const grant = await ctx.db.get(grantId);
-    if (
-      !grant ||
-      grant.userId !== user._id ||
-      grant.revokedAt !== undefined ||
-      !(await findClient(ctx, grant.clientId))
-    )
-      return null;
-    return { scopes: grant.scopes, settings: await mcpSettingsFor(ctx, user._id) };
+    const active = await findActiveGrant(ctx, grantId);
+    if (!active) return null;
+    return {
+      scopes: active.grant.scopes,
+      settings: await mcpSettingsFor(ctx, active.user._id),
+    };
   },
 });

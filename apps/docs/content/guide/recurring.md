@@ -7,21 +7,25 @@ order: 6
 Recurring reminders keep regular payments, such as rent, subscriptions, bills and EMIs, in view so you know what's coming up. Open **Recurring** (`/recurring` on web).
 
 :::note
-Recurring reminders are **reminder only**. FinApp does not create transactions automatically when a reminder is due. When you pay, record the payment yourself as a [transaction](/guide/transactions).
+Recurring reminders are **reminder only**. FinApp never creates transactions automatically in the background. When a payment or paycheck happens, use **Record payment** or **Record income** on the reminder detail page to post a linked [transaction](/guide/transactions) in one click.
 :::
 
 ## Create a reminder
 
 Choose **New recurring reminder** and fill in:
 
-| Field     | Rules                                                                |
-| --------- | -------------------------------------------------------------------- |
-| Name      | Required. It's also used as the reminder's title.                    |
-| Amount    | Required, greater than zero.                                         |
-| Account   | An active account you own. The reminder uses the account's currency. |
-| Frequency | Daily, weekly, monthly or yearly.                                    |
+| Field          | Rules                                                                             |
+| -------------- | --------------------------------------------------------------------------------- |
+| Name           | Required. It's also used as the reminder's title.                                 |
+| Type           | **Expense** (bills, subscriptions, rent) or **Income** (salary, freelance, etc.). |
+| Amount         | Required, greater than zero.                                                      |
+| Account        | An active account you own. The reminder uses the account's currency.              |
+| Category       | Optional. Filtered to match the selected Type (or leave as **Unassigned**).       |
+| Frequency      | Daily, weekly, monthly or yearly.                                                 |
+| First due date | Required future calendar date. A live schedule preview confirms the next date.    |
+| Note           | Optional note carried over when you record an occurrence.                         |
 
-New reminders are created as **recurring expenses**, repeat every 1 period, and start active. The first due date is one period from when you create the reminder. For example, a monthly reminder created on 10 March is first due on 10 April.
+New reminders start active and repeat every 1 period by default (you can adjust the repeat interval when editing).
 
 ### How due dates advance
 
@@ -37,20 +41,28 @@ New reminders are created as **recurring expenses**, repeat every 1 period, and 
 The page summarizes your reminders:
 
 - **Total recurring**, **Monthly expenses**, **Monthly income** and **Upcoming this week**,
-- a search box ("Search recurring…"),
-- a table with the merchant or title, category, account, frequency and **next due** date.
+- a search box ("Search recurring…") and **All**, **Expenses**, **Income**, and **Active** filter tabs,
+- a table with the merchant or title, resolved category, account, frequency and **next due** date.
 
 When you're offline, the page shows reminders saved on your device.
 
-## Reminder details
+## Reminder details, editing, and recording
 
 Open a reminder (`/recurring/:recurringId` on web) to see:
 
-- the amount per occurrence and a **yearly estimate** based on the frequency,
-- the **next reminder** date and **status** (Active or Paused),
-- recurring details: name, amount, frequency, interval, created date, account and behaviour ("Reminder only"),
+- header actions to **Record payment** (or **Record income**), **Edit reminder**, and **Pause / Resume reminder**,
+- the amount per occurrence, **next reminder** date, and **status** (with yearly estimate),
+- **Recurring details**: type, category, account, frequency, next due date, behaviour ("Reminder only") and optional note,
 - **Next reminders**: the upcoming dates,
-- **Transaction history**: recorded transactions associated with this reminder.
+- **Transaction history**: recorded transactions linked to this reminder.
+
+### Edit a reminder
+
+Choose **Edit reminder** to update the name, type, amount, account, category, frequency, interval, next due date, or note without deleting the rule. Changes save offline-first and sync across your devices.
+
+### Record a payment or income
+
+Choose **Record payment** (for expenses) or **Record income** (for income). You can keep the default amount and today's date or adjust them before confirming. Confirming posts a single linked transaction, updates the account balance, advances the reminder's next due date by one interval, and adds the entry to **Transaction history**.
 
 ## Pause and resume
 

@@ -460,7 +460,7 @@ function ChatHistory({
 export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
   const { tokens } = useTheme();
   const [view, setView] = React.useState<'chat' | 'history'>('chat');
-  const messages = p.messages ?? [];
+  const messages = React.useMemo(() => p.messages ?? [], [p.messages]);
   const conversations = p.conversations ?? [];
   const busy = p.sending || messages.some((message) => isFinaiBusy(message));
   const files = p.attachments ?? [];

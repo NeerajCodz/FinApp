@@ -1,4 +1,6 @@
+import type { ConvexHttpClient } from 'convex/browser';
 import { api } from '../../../../convex/_generated/api';
+import { aggregateAccountCurrencyTotals } from '../../../../convex/shared/accountTotals';
 import { z } from 'zod';
 import { formatMinor } from '../money';
 import {
@@ -54,12 +56,23 @@ function bulkSummary(data: unknown, action: string) {
     : summary;
 }
 
+async function loadCategoryVisuals(
+  client: ConvexHttpClient,
+  transactions: ReadonlyArray<{ categoryId?: string }>,
+) {
+  const keys = [
+    ...new Set(transactions.flatMap((row) => (row.categoryId ? [row.categoryId] : []))),
+  ];
+  const categories = keys.length ? await client.query(api.mcp.ownedCategoryVisuals, { keys }) : [];
+  return new Map(categories.map(({ key, ...visuals }) => [key, visuals]));
+}
+
 export const financeTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.overview',
     title: 'Financial overview',
     description:
-      'Dashboard snapshot: income, net spending (expenses less refunds) and net for a window (default last 30 days, in the default currency), every active account balance with per-currency totals, category limit usage this month and recent transactions. Refunds are not income. Renders an overview card in supporting clients.',
+      'Dashboard snapshot: income, net spending (expenses less refunds) and net for a window (default last 30 days, in the default currency), every active account balance with completed per-currency totals (plus incompleteTotals with knownSubtotalMinor when any included account balance is still updating), category limit usage this month and recent transactions. Refunds are not income. Renders an overview card in supporting clients.',
     scope: 'finapp:read',
     input: optionalWindow,
     widget: 'overview',
@@ -70,11 +83,9 @@ export const financeTools: ToolFactory = (client) => [
         client.query(api.accounts.queries.list, {}),
         client.query(api.categories.queries.limits, {}),
       ]);
-      const totals = new Map<string, bigint>();
-      for (const account of accounts) {
-        if (!account.isIncludedInTotal) continue;
-        totals.set(account.currency, (totals.get(account.currency) ?? 0n) + account.balanceMinor);
-      }
+      const recent = summary?.recent ?? [];
+      const categoryVisuals = await loadCategoryVisuals(client, recent);
+      const { totals, incompleteTotals } = aggregateAccountCurrencyTotals(accounts);
       return {
         period: range,
         currency: summary?.currency ?? 'INR',
@@ -82,37 +93,53 @@ export const financeTools: ToolFactory = (client) => [
         spentMinor: summary?.spentMinor ?? 0n,
         netMinor: (summary?.incomeMinor ?? 0n) - (summary?.spentMinor ?? 0n),
         spendingTrend: summary?.chart ?? [],
-        totals: [...totals].map(([code, balanceMinor]) => ({ currency: code, balanceMinor })),
+        totals,
+        incompleteTotals,
         accounts: accounts.map((account) => ({
           id: account.id,
           name: account.name,
           type: account.type,
+          customType: account.customType,
+          icon: account.icon,
+          color: account.color,
           currency: account.currency,
           balanceMinor: account.balanceMinor,
+          balanceStatus: account.balanceStatus,
           isIncludedInTotal: account.isIncludedInTotal,
         })),
         categoryLimits: limits.slice(0, 6).map((limit) => ({
           categoryId: limit.categoryId,
           name: limit.name,
+          icon: limit.icon,
+          color: limit.color,
           currency: limit.currency,
           limitMinor: limit.limitMinor,
           spentMinor: limit.spentMinor,
           remainingMinor: limit.remainingMinor,
           progress: limit.percentUsed / 100,
         })),
-        recent: (summary?.recent ?? []).map((transaction) => ({
+        recent: recent.map((transaction) => ({
           id: transaction._id,
           title: transaction.title,
           type: transaction.type,
           amountMinor: transaction.amountMinor,
           currency: transaction.currency,
           occurredAt: transaction.occurredAt,
+          ...(transaction.categoryId ? categoryVisuals.get(transaction.categoryId) : undefined),
         })),
       };
     },
     summarize: (data) => {
-      const value = data as { currency: string; incomeMinor: bigint; spentMinor: bigint };
-      return `Income ${formatMinor(value.incomeMinor, value.currency)}, spent ${formatMinor(value.spentMinor, value.currency)} in this window.`;
+      const value = data as {
+        currency: string;
+        incomeMinor: bigint;
+        spentMinor: bigint;
+        incompleteTotals?: Array<{ currency: string }>;
+      };
+      const base = `Income ${formatMinor(value.incomeMinor, value.currency)}, spent ${formatMinor(value.spentMinor, value.currency)} in this window.`;
+      if (!value.incompleteTotals?.length) return base;
+      const currencies = value.incompleteTotals.map((entry) => entry.currency).join(', ');
+      return `${base} Balance totals for ${currencies} are incomplete while account balances finish updating.`;
     },
   }),
   defineTool({
@@ -142,6 +169,7 @@ export const financeTools: ToolFactory = (client) => [
         search: args.search,
         minAmountMinor: args.minAmountMinor,
         maxAmountMinor: args.maxAmountMinor,
+        includeVisuals: true,
         paginationOpts: page(args),
       }),
     summarize: countSummary('transactions'),
@@ -154,7 +182,11 @@ export const financeTools: ToolFactory = (client) => [
     scope: 'finapp:read',
     widget: 'expense',
     input: { transactionId: docId('Transaction') },
-    run: (args) => client.query(api.mcp.getTransaction, { transactionId: args.transactionId }),
+    run: (args) =>
+      client.query(api.mcp.getTransaction, {
+        transactionId: args.transactionId,
+        includeVisuals: true,
+      }),
   }),
   defineTool({
     name: 'finapp.finance.transactions.create',
@@ -400,7 +432,7 @@ export const financeTools: ToolFactory = (client) => [
       'Active accounts with their live balances (opening balance plus posted transactions).',
     scope: 'finapp:read',
     input: {},
-    run: async () => ({ items: await client.query(api.accounts.queries.list, {}) }),
+    run: async () => ({ items: await client.query(api.mcp.listAccounts, {}) }),
     summarize: countSummary('accounts'),
   }),
   defineTool({
@@ -414,10 +446,12 @@ export const financeTools: ToolFactory = (client) => [
         accountId: id<'accounts'>(args.accountId),
       });
       if (!detail) return null;
+      const categoryVisuals = await loadCategoryVisuals(client, detail.transactions);
       const { ownerId: _owner, ...account } = detail.account;
       return {
         account: { ...account, id: account._id },
         balanceMinor: detail.balanceMinor,
+        balanceStatus: detail.balanceStatus,
         currency: account.currency,
         transactions: detail.transactions.map((transaction) => ({
           id: transaction._id,
@@ -426,6 +460,7 @@ export const financeTools: ToolFactory = (client) => [
           amountMinor: transaction.amountMinor,
           currency: transaction.currency,
           occurredAt: transaction.occurredAt,
+          ...(transaction.categoryId ? categoryVisuals.get(transaction.categoryId) : undefined),
         })),
       };
     },
@@ -761,11 +796,15 @@ export const financeTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.goals.list',
     title: 'List savings goals',
-    description: 'One page of active savings goals with saved and target amounts.',
+    description: 'One page of active savings goals with target amounts and appearance.',
     scope: 'finapp:read',
     input: { limit, cursor },
     run: (args) =>
-      client.query(api.mcp.listOwnedRecords, { resource: 'goals', paginationOpts: page(args) }),
+      client.query(api.mcp.listOwnedRecords, {
+        resource: 'goals',
+        includeVisuals: true,
+        paginationOpts: page(args),
+      }),
     summarize: countSummary('goals'),
   }),
   defineTool({
@@ -886,6 +925,7 @@ export const financeTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listOwnedRecords, {
         resource: 'goalContributions',
+        includeVisuals: true,
         startAt: args.startAt,
         endAt: args.endAt,
         paginationOpts: page(args),
@@ -903,6 +943,7 @@ export const financeTools: ToolFactory = (client) => [
     run: (args) =>
       client.query(api.mcp.listOwnedRecords, {
         resource: 'recurringRules',
+        includeVisuals: true,
         paginationOpts: page(args),
       }),
     summarize: countSummary('recurring rules'),
@@ -910,25 +951,93 @@ export const financeTools: ToolFactory = (client) => [
   defineTool({
     name: 'finapp.finance.recurring.create',
     title: 'Create recurring rule',
-    description: 'Schedule a recurring expense reminder on an owned account.',
+    description: 'Schedule a recurring expense or income reminder on an owned account.',
     scope: 'finapp:write:finance',
     input: {
       name: z.string().min(1).max(120),
+      type: z.enum(['expense', 'income']).optional(),
       amountMinor: minorUnits,
       currency,
       accountId: docId('Account'),
+      categoryId: docId('Category').optional(),
+      note: z.string().max(500).optional(),
       frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
+      interval: z.number().int().min(1).optional(),
       nextOccurrence: timestamp,
       clientMutationId: mutationId,
     },
     run: (args) =>
       client.mutation(api.recurring.mutations.create, {
         name: args.name,
+        ...(args.type ? { type: args.type } : {}),
         amountMinor: args.amountMinor,
         currency: args.currency,
         accountId: id<'accounts'>(args.accountId),
+        ...(args.categoryId ? { categoryId: id<'categories'>(args.categoryId) } : {}),
+        ...(args.note !== undefined ? { note: args.note } : {}),
         frequency: args.frequency,
+        ...(args.interval !== undefined ? { interval: args.interval } : {}),
         nextOccurrence: args.nextOccurrence,
+        clientMutationId: idempotencyKey(args.clientMutationId),
+      }),
+  }),
+  defineTool({
+    name: 'finapp.finance.recurring.update',
+    title: 'Update recurring rule',
+    description:
+      'Edit an existing recurring expense or income reminder (only supplied fields change).',
+    scope: 'finapp:write:finance',
+    input: {
+      ruleId: docId('Recurring rule'),
+      name: z.string().min(1).max(120).optional(),
+      type: z.enum(['expense', 'income']).optional(),
+      amountMinor: minorUnits.optional(),
+      currency: currency.optional(),
+      accountId: docId('Account').optional(),
+      categoryId: z.union([docId('Category'), z.null()]).optional(),
+      note: z.union([z.string().max(500), z.null()]).optional(),
+      frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']).optional(),
+      interval: z.number().int().min(1).optional(),
+      nextOccurrence: timestamp.optional(),
+      clientMutationId: mutationId,
+    },
+    run: (args) =>
+      client.mutation(api.recurring.mutations.update, {
+        ruleId: id<'recurringRules'>(args.ruleId),
+        ...(args.name !== undefined ? { name: args.name } : {}),
+        ...(args.type !== undefined ? { type: args.type } : {}),
+        ...(args.amountMinor !== undefined ? { amountMinor: args.amountMinor } : {}),
+        ...(args.currency !== undefined ? { currency: args.currency } : {}),
+        ...(args.accountId !== undefined ? { accountId: id<'accounts'>(args.accountId) } : {}),
+        ...(args.categoryId !== undefined
+          ? { categoryId: args.categoryId === null ? null : id<'categories'>(args.categoryId) }
+          : {}),
+        ...(args.note !== undefined ? { note: args.note } : {}),
+        ...(args.frequency !== undefined ? { frequency: args.frequency } : {}),
+        ...(args.interval !== undefined ? { interval: args.interval } : {}),
+        ...(args.nextOccurrence !== undefined ? { nextOccurrence: args.nextOccurrence } : {}),
+        clientMutationId: idempotencyKey(args.clientMutationId),
+      }),
+  }),
+  defineTool({
+    name: 'finapp.finance.recurring.record_occurrence',
+    title: 'Record recurring occurrence',
+    description:
+      'Record a payment or income transaction linked to a recurring reminder and advance its next due date by one interval.',
+    scope: 'finapp:write:finance',
+    input: {
+      ruleId: docId('Recurring rule'),
+      amountMinor: minorUnits.optional(),
+      occurredAt: timestamp.optional(),
+      note: z.string().max(500).optional(),
+      clientMutationId: mutationId,
+    },
+    run: (args) =>
+      client.mutation(api.recurring.mutations.recordOccurrence, {
+        ruleId: id<'recurringRules'>(args.ruleId),
+        ...(args.amountMinor !== undefined ? { amountMinor: args.amountMinor } : {}),
+        ...(args.occurredAt !== undefined ? { occurredAt: args.occurredAt } : {}),
+        ...(args.note !== undefined ? { note: args.note } : {}),
         clientMutationId: idempotencyKey(args.clientMutationId),
       }),
   }),

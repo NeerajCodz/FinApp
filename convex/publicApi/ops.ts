@@ -43,6 +43,10 @@ export type Principal = {
   userId: Id<'users'>;
   /** Set for OAuth app tokens. */
   appId?: Id<'developerApps'>;
+  /** Set for personal access tokens. */
+  tokenId?: Id<'personalAccessTokens'>;
+  /** Granted scopes for PAT requests (used to validate webhook event subscriptions). */
+  scopes?: readonly string[];
 };
 
 export type ApiInput = {
@@ -316,8 +320,19 @@ export const OPS: Record<string, Op> = {
     );
     return fromConvexPage(op, page);
   },
-  getTransaction: async (op) =>
-    item(await call(mcp.getTransaction, op.ctx, { transactionId: op.input.params.transactionId })),
+  getTransaction: async (op) => {
+    const transactionId = idOf(
+      op.ctx,
+      'transactions',
+      op.input.params.transactionId,
+      'Transaction',
+    );
+    const doc = await op.ctx.db.get(transactionId);
+    if (!doc || doc.groupId !== undefined) apiError('not_found', 404, 'Transaction not found.');
+    const result = await call<{ group: unknown }>(mcp.getTransaction, op.ctx, { transactionId });
+    if (result.group !== null) apiError('not_found', 404, 'Transaction not found.');
+    return item(result);
+  },
   createTransaction: async ({ ctx, input, mutationId }) => {
     const body = input.body;
     const amountMinor = body.amountMinor as bigint;
@@ -560,8 +575,14 @@ export const OPS: Record<string, Op> = {
       }),
     );
   },
-  getExpense: async (op) =>
-    item(await call(mcp.getTransaction, op.ctx, { transactionId: op.input.params.expenseId })),
+  getExpense: async (op) => {
+    const transactionId = idOf(op.ctx, 'transactions', op.input.params.expenseId, 'Expense');
+    const doc = await op.ctx.db.get(transactionId);
+    if (!doc || doc.groupId === undefined) apiError('not_found', 404, 'Expense not found.');
+    const result = await call<{ group: unknown }>(mcp.getTransaction, op.ctx, { transactionId });
+    if (result.group === null) apiError('not_found', 404, 'Expense not found.');
+    return item(result);
+  },
   createGroupExpense: async (op) => {
     const { ctx, input } = op;
     const body = input.body;

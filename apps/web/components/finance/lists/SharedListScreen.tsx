@@ -23,9 +23,17 @@ import {
 } from 'lucide-react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button, CustomSelect, Dialog, Input, InputGroup, useTheme } from '@finapp/ui/web';
+import {
+  Button,
+  CustomSelect,
+  Dialog,
+  Input,
+  InputGroup,
+  useConfirm,
+  useTheme,
+} from '@finapp/ui/web';
 import { Illustration } from '@finapp/ui/illustrations';
-import { EntityIcon } from '@finapp/ui/finance';
+import { EntityIcon, formatTransactionDate } from '@finapp/ui/finance';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { clearPendingListLink, rememberPendingListLink } from '@/lib/authRoutes';
 import s from './ListScreens.module.css';
@@ -57,11 +65,6 @@ export function useListVars(): CSSProperties {
     '--list-danger': tokens.destructive,
   } as CSSProperties;
 }
-const transactionDateFormatter = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
 export function SearchField({
   value,
   onChangeText,
@@ -338,7 +341,7 @@ function TransactionRow({
             <small className={s.transactionMeta}>
               {showCategory && item.categoryName ? item.categoryName : item.type}
               {showDateTime && item.occurredAt !== undefined
-                ? ` · ${transactionDateFormatter.format(new Date(item.occurredAt))}`
+                ? ` · ${formatTransactionDate(item.occurredAt)}`
                 : ''}
             </small>
           </span>
@@ -376,6 +379,7 @@ export function ListTransactionSection({
   action?: ReactNode;
 }) {
   const vars = useListVars();
+  const confirm = useConfirm();
   const removeItem = useMutation(api.lists.mutations.removeItem);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -427,12 +431,13 @@ export function ListTransactionSection({
       (item) => item.canRemove && items.some((row) => row.id === item.id && row.canRemove),
     );
     if (!allowed.length) return;
-    if (
-      !window.confirm(
-        `Remove ${allowed.length === 1 ? `“${allowed[0].title}”` : `${allowed.length} transactions`} from this list? The underlying transactions will not be deleted.`,
-      )
-    )
-      return;
+    const confirmed = await confirm({
+      title: `Remove ${allowed.length === 1 ? `“${allowed[0].title}”` : `${allowed.length} transactions`} from this list?`,
+      description: 'The underlying transactions will not be deleted.',
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setPending(true);
     setError('');
     const results = await Promise.allSettled(
@@ -621,7 +626,7 @@ export function ListTransactionSection({
                 {showDateTime && detail.occurredAt !== undefined ? (
                   <div>
                     <dt>Date and time</dt>
-                    <dd>{transactionDateFormatter.format(new Date(detail.occurredAt))}</dd>
+                    <dd>{formatTransactionDate(detail.occurredAt)}</dd>
                   </div>
                 ) : null}
                 {showCategory && detail.categoryName ? (

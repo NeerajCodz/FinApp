@@ -6,30 +6,40 @@ export function Checkbox({
   checked,
   onChange,
   label,
+  hideLabel = false,
   disabled = false,
   className,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
+  hideLabel?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
   const id = useId();
   return (
     <label
-      className={['finapp-choice', disabled && 'is-disabled', className].filter(Boolean).join(' ')}
+      className={[
+        'finapp-choice',
+        hideLabel && 'finapp-choice--icon-only',
+        disabled && 'is-disabled',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
       htmlFor={id}
     >
       <input
         id={id}
         type="checkbox"
+        aria-label={hideLabel ? label : undefined}
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.checked)}
       />
       <span className="finapp-choice__indicator" aria-hidden="true" />
-      <span>{label}</span>
+      <span className={hideLabel ? 'finapp-sr-only' : undefined}>{label}</span>
     </label>
   );
 }
@@ -106,62 +116,202 @@ export function Switch({
   );
 }
 
+export type TabItem = {
+  label: React.ReactNode;
+  value: string;
+  id?: string;
+  panelId?: string;
+};
+
+export type TabPanelProps = {
+  id: string;
+  labelledBy: string;
+  hidden?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+};
+
+export function TabPanel({
+  id,
+  labelledBy,
+  hidden = false,
+  className,
+  style,
+  children,
+}: TabPanelProps) {
+  return (
+    <div
+      id={id}
+      role="tabpanel"
+      aria-labelledby={labelledBy}
+      hidden={hidden}
+      className={className}
+      style={style}
+    >
+      {children}
+    </div>
+  );
+}
+
+export type TabsProps = {
+  tabs: TabItem[];
+  value: string;
+  onChange: (value: string) => void;
+  label?: string;
+  className?: string;
+  idPrefix?: string;
+  panelId?: string;
+  variant?: 'tabs' | 'segmented';
+  renderPanel?: (value: string) => React.ReactNode;
+  children?: React.ReactNode;
+  panelClassName?: string;
+  panelStyle?: React.CSSProperties;
+};
+
 export function Tabs({
   tabs,
   value,
   onChange,
   label,
   className,
-}: {
-  tabs: { label: string; value: string }[];
-  value: string;
-  onChange: (value: string) => void;
-  label?: string;
-  className?: string;
-}) {
+  idPrefix,
+  panelId,
+  variant = 'tabs',
+  renderPanel,
+  children,
+  panelClassName,
+  panelStyle,
+}: TabsProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const id = useId().replace(/:/g, '');
+  const generatedId = useId().replace(/:/g, '');
+  const prefix = idPrefix ?? generatedId;
+  const activeIndex = tabs.findIndex((tab) => tab.value === value);
+  const fallbackIndex = activeIndex >= 0 ? activeIndex : 0;
+  const hasInlinePanel =
+    variant === 'tabs' && (renderPanel !== undefined || children !== undefined);
+
+  const getTabId = (tab: TabItem, index: number) => tab.id ?? `${prefix}-tab-${index}`;
+  const getPanelId = (tab: TabItem, index: number) =>
+    tab.panelId ?? panelId ?? (hasInlinePanel ? `${prefix}-panel-${index}` : undefined);
+
   const selectByKeyboard: React.KeyboardEventHandler<HTMLDivElement> = (event) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || tabs.length === 0)
+    if (
+      variant !== 'tabs' ||
+      !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
+      tabs.length === 0
+    )
       return;
     event.preventDefault();
-    const current = tabs.findIndex((tab) => tab.value === value);
+    const current = hasInlinePanel ? fallbackIndex : activeIndex;
     const next =
       event.key === 'Home'
         ? 0
         : event.key === 'End'
           ? tabs.length - 1
-          : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          : current < 0
+            ? event.key === 'ArrowRight'
+              ? 0
+              : tabs.length - 1
+            : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     const selected = tabs[next];
     if (!selected) return;
     onChange(selected.value);
     refs.current[next]?.focus();
   };
-  return (
+
+  if (variant === 'segmented') {
+    return (
+      <div
+        role="group"
+        aria-label={label ?? 'Options'}
+        className={['finapp-tabs', className].filter(Boolean).join(' ')}
+      >
+        {tabs.map((tab, index) => (
+          <button
+            key={tab.value}
+            id={getTabId(tab, index)}
+            type="button"
+            aria-pressed={tab.value === value}
+            onClick={() => onChange(tab.value)}
+            className="finapp-tab"
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  const tablist = (
     <div
       role="tablist"
       aria-label={label ?? 'Sections'}
       onKeyDown={selectByKeyboard}
       className={['finapp-tabs', className].filter(Boolean).join(' ')}
     >
-      {tabs.map((tab, index) => (
-        <button
-          key={tab.value}
-          id={`${id}-tab-${index}`}
-          ref={(element) => {
-            refs.current[index] = element;
-          }}
-          type="button"
-          role="tab"
-          aria-selected={tab.value === value}
-          tabIndex={tab.value === value ? 0 : -1}
-          onClick={() => onChange(tab.value)}
-          className="finapp-tab"
-        >
-          {tab.label}
-        </button>
-      ))}
+      {tabs.map((tab, index) => {
+        const selected = hasInlinePanel ? index === fallbackIndex : tab.value === value;
+        const resolvedPanelId = getPanelId(tab, index);
+        return (
+          <button
+            key={tab.value}
+            id={getTabId(tab, index)}
+            ref={(element) => {
+              refs.current[index] = element;
+            }}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={resolvedPanelId}
+            tabIndex={index === fallbackIndex ? 0 : -1}
+            onClick={() => onChange(tab.value)}
+            className="finapp-tab"
+          >
+            {tab.label}
+          </button>
+        );
+      })}
     </div>
+  );
+
+  if (!hasInlinePanel || tabs.length === 0) return tablist;
+
+  const activeTab = tabs[fallbackIndex]!;
+  const activeTabId = getTabId(activeTab, fallbackIndex);
+  const activePanelId = getPanelId(activeTab, fallbackIndex) ?? `${prefix}-panel-${fallbackIndex}`;
+  const panelContent = renderPanel ? renderPanel(activeTab.value) : children;
+
+  const panels: Array<{ id: string; labelledBy: string; active: boolean }> = [];
+  const seenPanelIds = new Set<string>();
+  tabs.forEach((tab, index) => {
+    const resolvedPanelId = getPanelId(tab, index) ?? `${prefix}-panel-${index}`;
+    if (seenPanelIds.has(resolvedPanelId)) return;
+    seenPanelIds.add(resolvedPanelId);
+    const active = resolvedPanelId === activePanelId;
+    panels.push({
+      id: resolvedPanelId,
+      labelledBy: active ? activeTabId : getTabId(tab, index),
+      active,
+    });
+  });
+
+  return (
+    <>
+      {tablist}
+      {panels.map((panel) => (
+        <TabPanel
+          key={panel.id}
+          id={panel.id}
+          labelledBy={panel.labelledBy}
+          hidden={!panel.active}
+          className={panel.active ? panelClassName : undefined}
+          style={panel.active ? panelStyle : undefined}
+        >
+          {panel.active ? panelContent : null}
+        </TabPanel>
+      ))}
+    </>
   );
 }
 
@@ -315,7 +465,7 @@ export function Select({
           minHeight: 44,
           padding: '10px 12px',
           textAlign: 'left',
-          border: '1px solid var(--finapp-border)',
+          border: '1px solid var(--finapp-border-control)',
           borderRadius: 10,
           background: 'var(--finapp-input)',
           color: 'var(--finapp-foreground)',
@@ -381,7 +531,7 @@ export function Select({
             margin: 0,
             padding: 4,
             listStyle: 'none',
-            border: '1px solid var(--finapp-border)',
+            border: '1px solid var(--finapp-border-control)',
             borderRadius: 10,
             background: 'var(--finapp-popover, var(--finapp-background))',
             color: 'var(--finapp-popover-foreground, var(--finapp-foreground))',

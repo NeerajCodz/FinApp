@@ -126,4 +126,116 @@ describe('direct-message conversation previews', () => {
       myReaction: '👍',
     });
   });
+
+  it('returns active peer profile fields from conversationMeta', async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await t.run(async (ctx) => {
+      const actorId = await ctx.db.insert('users', {
+        email: 'actor@example.com',
+        displayName: 'Actor',
+      });
+      const peerId = await ctx.db.insert('users', {
+        email: 'peer@example.com',
+        displayName: 'Peer Name',
+        username: 'peerhandle',
+        avatarId: 'avatar-1',
+        image: 'https://example.com/peer.png',
+      });
+      const conversationId = await ctx.db.insert('directConversations', {
+        userLowId: actorId,
+        userHighId: peerId,
+        createdAt: 1,
+        updatedAt: 2,
+      });
+      return { actorId, peerId, conversationId };
+    });
+    const actor = t.withIdentity({ subject: `${fixture.actorId}|session` });
+
+    const meta = await actor.query(api.directMessages.queries.conversationMeta, {
+      conversationId: fixture.conversationId,
+    });
+
+    expect(meta).toMatchObject({
+      peerId: fixture.peerId,
+      displayName: 'Peer Name',
+      username: 'peerhandle',
+      avatarId: 'avatar-1',
+      avatarUrl: 'https://example.com/peer.png',
+      myLastReadAt: 0,
+      peerLastReadAt: 0,
+      unreadCount: 0,
+      pinned: [],
+    });
+  });
+
+  it('omits peer profile fields when the peer account is soft-deleted', async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await t.run(async (ctx) => {
+      const actorId = await ctx.db.insert('users', {
+        email: 'actor@example.com',
+        displayName: 'Actor',
+      });
+      const peerId = await ctx.db.insert('users', {
+        email: 'deleted@example.com',
+        displayName: 'Deleted Peer',
+        username: 'deletedpeer',
+        avatarId: 'avatar-2',
+        image: 'https://example.com/deleted.png',
+        deletedAt: 100,
+      });
+      const conversationId = await ctx.db.insert('directConversations', {
+        userLowId: actorId,
+        userHighId: peerId,
+        createdAt: 1,
+        updatedAt: 2,
+      });
+      return { actorId, peerId, conversationId };
+    });
+    const actor = t.withIdentity({ subject: `${fixture.actorId}|session` });
+
+    const meta = await actor.query(api.directMessages.queries.conversationMeta, {
+      conversationId: fixture.conversationId,
+    });
+
+    expect(meta).toEqual({
+      peerId: fixture.peerId,
+      myLastReadAt: 0,
+      peerLastReadAt: 0,
+      unreadCount: 0,
+      pinned: [],
+    });
+    expect(meta).not.toHaveProperty('displayName');
+    expect(meta).not.toHaveProperty('username');
+    expect(meta).not.toHaveProperty('avatarId');
+    expect(meta).not.toHaveProperty('avatarUrl');
+  });
+
+  it('returns null from conversationMeta for outsiders and invalid conversation IDs', async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await t.run(async (ctx) => {
+      const actorId = await ctx.db.insert('users', { email: 'actor@example.com' });
+      const peerId = await ctx.db.insert('users', { email: 'peer@example.com' });
+      const outsiderId = await ctx.db.insert('users', { email: 'outsider@example.com' });
+      const conversationId = await ctx.db.insert('directConversations', {
+        userLowId: actorId,
+        userHighId: peerId,
+        createdAt: 1,
+        updatedAt: 2,
+      });
+      return { actorId, outsiderId, conversationId };
+    });
+    const actor = t.withIdentity({ subject: `${fixture.actorId}|session` });
+    const outsider = t.withIdentity({ subject: `${fixture.outsiderId}|session` });
+
+    expect(
+      await outsider.query(api.directMessages.queries.conversationMeta, {
+        conversationId: fixture.conversationId,
+      }),
+    ).toBeNull();
+    expect(
+      await actor.query(api.directMessages.queries.conversationMeta, {
+        conversationId: 'not-a-valid-conversation-id',
+      }),
+    ).toBeNull();
+  });
 });

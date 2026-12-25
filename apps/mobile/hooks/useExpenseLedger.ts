@@ -1,7 +1,19 @@
 import type { ExpenseLedger } from '@finapp/ui/finance/expense-impact';
-import type { LocalRecord } from '@/local/repository';
-import { useMemo } from 'react';
-import { useLocalGroupRange, useLocalRecords } from '@/hooks/useLocalRecords';
+import {
+  readGroupExpenseParticipants,
+  readGroupExpensePayers,
+  readGroupMembers,
+  readGroupSettlements,
+  readGroupTransactions,
+  type LocalChangeScope,
+  type LocalRecord,
+} from '@/local/repository';
+import { useCallback, useMemo } from 'react';
+import {
+  useLocalGroupRange,
+  useLocalRecords,
+  useLocalScopedRecords,
+} from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { recordId, recordIds } from '@/lib/ledger';
 
@@ -14,6 +26,19 @@ export type GroupPerson = {
 };
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+const GROUP_MEMBER_SCOPES: readonly LocalChangeScope[] = ['groupMember'];
+const GROUP_TRANSACTION_SCOPES: readonly LocalChangeScope[] = ['transaction', 'rangeCoverage'];
+const EXPENSE_PAYER_SCOPES: readonly LocalChangeScope[] = [
+  'expensePayer',
+  'transaction',
+  'rangeCoverage',
+];
+const EXPENSE_PARTICIPANT_SCOPES: readonly LocalChangeScope[] = [
+  'expenseParticipant',
+  'transaction',
+  'rangeCoverage',
+];
+const GROUP_SETTLEMENT_SCOPES: readonly LocalChangeScope[] = ['settlement', 'rangeCoverage'];
 
 /**
  * Everything the expense composer, detail and impact preview need for one group, read from
@@ -24,14 +49,71 @@ const ALL_TIME_END = Date.UTC(9999, 0, 1);
 
 export function useExpenseLedger(userId: string | null, groupId: string | undefined) {
   const groups = useLocalRecords<LocalRecord>(userId, 'group');
-  const memberships = useLocalRecords<LocalRecord>(userId, 'groupMember');
   const profiles = useLocalRecords<LocalRecord>(userId, 'profile');
-  const transactions = useLocalRecords<LocalRecord>(userId, 'transaction');
-  const payers = useLocalRecords<LocalRecord>(userId, 'expensePayer');
-  const participants = useLocalRecords<LocalRecord>(userId, 'expenseParticipant');
-  const settlements = useLocalRecords<LocalRecord>(userId, 'settlement');
   const accounts = useLocalRecords<LocalRecord>(userId, 'account');
   const categories = useLocalRecords<LocalRecord>(userId, 'category');
+  const group = groupId
+    ? groups.data?.find((item) => recordIds(item).includes(groupId))
+    : undefined;
+  const groupIds = group ? recordIds(group) : [];
+  const activeGroupId = group ? recordId(group) : (groupId ?? null);
+  const loadMemberships = useCallback(
+    (uid: string) =>
+      activeGroupId ? readGroupMembers<LocalRecord>(uid, activeGroupId) : Promise.resolve([]),
+    [activeGroupId],
+  );
+  const loadTransactions = useCallback(
+    (uid: string) =>
+      activeGroupId ? readGroupTransactions<LocalRecord>(uid, activeGroupId) : Promise.resolve([]),
+    [activeGroupId],
+  );
+  const loadPayers = useCallback(
+    (uid: string) =>
+      activeGroupId ? readGroupExpensePayers<LocalRecord>(uid, activeGroupId) : Promise.resolve([]),
+    [activeGroupId],
+  );
+  const loadParticipants = useCallback(
+    (uid: string) =>
+      activeGroupId
+        ? readGroupExpenseParticipants<LocalRecord>(uid, activeGroupId)
+        : Promise.resolve([]),
+    [activeGroupId],
+  );
+  const loadSettlements = useCallback(
+    (uid: string) =>
+      activeGroupId ? readGroupSettlements<LocalRecord>(uid, activeGroupId) : Promise.resolve([]),
+    [activeGroupId],
+  );
+  const memberships = useLocalScopedRecords<LocalRecord>(
+    userId,
+    activeGroupId ? `groupMembers:${activeGroupId}` : null,
+    GROUP_MEMBER_SCOPES,
+    loadMemberships,
+  );
+  const transactions = useLocalScopedRecords<LocalRecord>(
+    userId,
+    activeGroupId ? `groupTransactions:${activeGroupId}` : null,
+    GROUP_TRANSACTION_SCOPES,
+    loadTransactions,
+  );
+  const payers = useLocalScopedRecords<LocalRecord>(
+    userId,
+    activeGroupId ? `groupExpensePayers:${activeGroupId}` : null,
+    EXPENSE_PAYER_SCOPES,
+    loadPayers,
+  );
+  const participants = useLocalScopedRecords<LocalRecord>(
+    userId,
+    activeGroupId ? `groupExpenseParticipants:${activeGroupId}` : null,
+    EXPENSE_PARTICIPANT_SCOPES,
+    loadParticipants,
+  );
+  const settlements = useLocalScopedRecords<LocalRecord>(
+    userId,
+    activeGroupId ? `groupSettlements:${activeGroupId}` : null,
+    GROUP_SETTLEMENT_SCOPES,
+    loadSettlements,
+  );
   const states = [
     groups,
     memberships,
@@ -43,10 +125,6 @@ export function useExpenseLedger(userId: string | null, groupId: string | undefi
     accounts,
     categories,
   ];
-  const group = groupId
-    ? groups.data?.find((item) => recordIds(item).includes(groupId))
-    : undefined;
-  const groupIds = group ? recordIds(group) : [];
   // The whole group history (not just the device sync window), so balances are complete.
   const { fetchGroupRange } = useLocalSync();
   // Expenses may be dated in the future, so "all time" has no end.

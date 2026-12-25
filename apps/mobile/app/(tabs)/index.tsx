@@ -4,13 +4,20 @@ import { router } from 'expo-router';
 import {
   HomeDashboard,
   buildHomeDashboard,
+  filterHomeRecentTransactions,
   formatHomeDateLabel,
   homeCopy,
   homePeriodRange,
   parseHomeCustomDate,
   type HomeRecord,
 } from '@finapp/ui/home';
-import { resolveDefaultCurrency } from '@finapp/ui/finance';
+import {
+  buildOtherCurrencyAccountGroups,
+  collectAvailableCurrencies,
+  resolveActiveCurrency,
+  resolveDefaultCurrency,
+  useActiveCurrency,
+} from '@finapp/ui/finance';
 import { Spinner, useTheme } from '@finapp/ui/native';
 import { layoutTokens } from '@finapp/ui/tokens';
 import { SpendingPeriodSheet } from '@/components/home/SpendingPeriodSheet';
@@ -89,7 +96,22 @@ export default function HomeScreen() {
   // Reading one snapshot avoids an older range result overwriting a pending local edit.
   const transactions = transactionsState.data ?? none;
 
-  const currency = resolveDefaultCurrency(profiles, settings) ?? 'INR';
+  const defaultCurrency = resolveDefaultCurrency(profiles, settings) ?? 'INR';
+  const { activeCurrency, setActiveCurrency } = useActiveCurrency();
+  const availableCurrencies = useMemo(
+    () =>
+      collectAvailableCurrencies({
+        defaultCurrency,
+        accounts,
+        transactions,
+      }),
+    [accounts, defaultCurrency, transactions],
+  );
+  const currency = resolveActiveCurrency(activeCurrency, availableCurrencies, defaultCurrency);
+  const otherCurrencyAccounts = useMemo(
+    () => buildOtherCurrencyAccountGroups(accounts, currency, availableCurrencies),
+    [accounts, availableCurrencies, currency],
+  );
   const timeZone = typeof profiles[0]?.timezone === 'string' ? profiles[0].timezone : undefined;
   const eligibleAccounts = accounts.filter(
     (account) =>
@@ -106,7 +128,7 @@ export default function HomeScreen() {
     ? selectedAccountId
     : '';
 
-  const data = useMemo(
+  const baseData = useMemo(
     () =>
       buildHomeDashboard({
         now,
@@ -115,7 +137,6 @@ export default function HomeScreen() {
         currency,
         timeZone,
         accountId: activeAccountId,
-        search,
         accounts,
         transactions,
         categories,
@@ -137,11 +158,41 @@ export default function HomeScreen() {
       range.endAt,
       range.startAt,
       recurringRules,
-      search,
       activeAccountId,
       timeZone,
       transactions,
     ],
+  );
+  const filteredTransactions = useMemo(
+    () =>
+      search.trim()
+        ? filterHomeRecentTransactions({
+            currency,
+            timeZone,
+            accountId: activeAccountId,
+            search,
+            accounts,
+            transactions,
+            categories,
+          })
+        : baseData.transactions,
+    [
+      accounts,
+      activeAccountId,
+      baseData.transactions,
+      categories,
+      currency,
+      search,
+      timeZone,
+      transactions,
+    ],
+  );
+  const data = useMemo(
+    () =>
+      filteredTransactions === baseData.transactions
+        ? baseData
+        : { ...baseData, transactions: filteredTransactions },
+    [baseData, filteredTransactions],
   );
   const accountOptions = eligibleAccounts
     .map((account) => ({
@@ -183,6 +234,9 @@ export default function HomeScreen() {
             search={search}
             dateLabel={formatHomeDateLabel(range.startAt, range.endAt)}
             currency={currency}
+            currencies={availableCurrencies}
+            onCurrencyChange={setActiveCurrency}
+            otherCurrencyAccounts={otherCurrencyAccounts}
             onSearchChange={setSearch}
             onAccountChange={setSelectedAccountId}
             onChooseDate={() => setPeriodOpen(true)}

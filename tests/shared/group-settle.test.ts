@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import React from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import * as splitsDomain from '../../convex/splits/domain';
+import * as groupSettle from '../../packages/ui/src/finance/groupSettle';
 import {
   applyTransfers,
   balanceBarRatios,
@@ -15,7 +18,9 @@ import {
   settleFirstCounterpart,
   settleUpPlan,
   transferWith,
+  type PastExpenseCandidate,
 } from '../../packages/ui/src/finance/groupSettle';
+import { useLateJoiners } from '../../packages/ui/src/finance/useLateJoiners';
 
 const day = 86_400_000;
 
@@ -234,5 +239,169 @@ describe('late joiners', () => {
       afterMinor: 100n,
       participantCount: 2,
     });
+  });
+
+  it('matches eager array and indexed map outputs and skips previewInclusion while the sheet is closed', () => {
+    const candidates: PastExpenseCandidate[] = [
+      {
+        id: 'e1',
+        cloudId: 'cloud-e1',
+        title: 'Dinner',
+        amountMinor: 900n,
+        occurredAt: 1_000,
+        ownerId: 'u1',
+        participants: [
+          { userId: 'u1', amountMinor: 450n, method: 'equal' },
+          { userId: 'u2', amountMinor: 450n, method: 'equal' },
+        ],
+      },
+      {
+        id: 'e2',
+        cloudId: 'cloud-e2',
+        title: 'Taxi',
+        amountMinor: 600n,
+        occurredAt: 2_000,
+        ownerId: 'u2',
+        participants: [
+          { userId: 'u1', amountMinor: 400n, method: 'shares', basisValue: '2' },
+          { userId: 'u2', amountMinor: 200n, method: 'shares', basisValue: '1' },
+        ],
+      },
+      {
+        id: 'e3',
+        title: 'Unsynced',
+        amountMinor: 300n,
+        occurredAt: 3_000,
+        ownerId: 'u1',
+        participants: [{ userId: 'u1', amountMinor: 300n, method: 'exact' }],
+      },
+    ];
+    const joiner = { userId: 'u3', missedExpenseIds: ['e3', 'e2', 'e1', 'missing'] };
+    const opts = { meId: 'u1', isAdmin: false, currency: 'USD' };
+    const fromArray = includablePastExpenses(joiner, candidates, opts);
+    const fromMap = includablePastExpenses(
+      joiner,
+      new Map(candidates.map((candidate) => [candidate.id, candidate])),
+      opts,
+    );
+    expect(fromMap).toEqual(fromArray);
+
+    const hookState: unknown[] = [];
+    let hookCursor = 0;
+    const useStateSpy = vi.spyOn(React, 'useState').mockImplementation(((initial?: unknown) => {
+      const index = hookCursor++;
+      if (!(index in hookState)) {
+        hookState[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+      }
+      const setState = (next: unknown) => {
+        hookState[index] =
+          typeof next === 'function'
+            ? (next as (current: unknown) => unknown)(hookState[index])
+            : next;
+      };
+      return [hookState[index], setState];
+    }) as typeof React.useState);
+    const useMemoSpy = vi.spyOn(React, 'useMemo').mockImplementation((factory, deps) => {
+      const index = hookCursor++;
+      const previous = hookState[index] as
+        { value: unknown; deps?: readonly unknown[] } | undefined;
+      const sameDeps =
+        previous !== undefined &&
+        deps !== undefined &&
+        previous.deps !== undefined &&
+        deps.length === previous.deps.length &&
+        deps.every((dep, idx) => Object.is(dep, previous.deps![idx]));
+      if (sameDeps) return previous.value as ReturnType<typeof factory>;
+      const value = factory();
+      hookState[index] = { value, deps };
+      return value;
+    });
+    const includableSpy = vi.spyOn(groupSettle, 'includablePastExpenses');
+    const allocateSpy = vi.spyOn(splitsDomain, 'allocateParticipants');
+
+    try {
+      const hookOptions = {
+        cloudGroupId: 'cloud-group-1',
+        currency: 'USD',
+        expenses: [
+          {
+            id: 'e1',
+            cloudId: 'cloud-e1',
+            title: 'Dinner',
+            amountMinor: 900n,
+            occurredAt: 1_000,
+            ownerId: 'u1',
+          },
+          {
+            id: 'e2',
+            cloudId: 'cloud-e2',
+            title: 'Taxi',
+            amountMinor: 600n,
+            occurredAt: 2_000,
+            ownerId: 'u2',
+          },
+          {
+            id: 'e3',
+            title: 'Unsynced',
+            amountMinor: 300n,
+            occurredAt: 3_000,
+            ownerId: 'u1',
+          },
+        ],
+        participants: [
+          { transactionId: 'e1', userId: 'u1', amountMinor: 450n, method: 'equal' },
+          { transactionId: 'cloud-e1', userId: 'u2', amountMinor: 450n, method: 'equal' },
+          {
+            transactionId: 'e2',
+            userId: 'u1',
+            amountMinor: 400n,
+            method: 'shares',
+            basisValue: '2',
+          },
+          {
+            transactionId: 'e2',
+            userId: 'u2',
+            amountMinor: 200n,
+            method: 'shares',
+            basisValue: '1',
+          },
+          { transactionId: 'e3', userId: 'u1', amountMinor: 300n, method: 'exact' },
+        ],
+        members: [
+          { userId: 'u1', name: 'Alice', joinedAt: 100 },
+          { userId: 'u2', name: 'Bob', joinedAt: 100 },
+          { userId: 'u3', name: 'Cara', joinedAt: 5_000 },
+        ],
+        meId: 'u1',
+        isAdmin: false,
+        isConnected: true,
+        recordId: (record: Record<string, unknown>) => String(record.id ?? ''),
+        recordIds: (record: Record<string, unknown>) =>
+          [record.id, record.cloudId].filter((value): value is string => typeof value === 'string'),
+        addMembers: async () => 1,
+        onSuccess: () => undefined,
+      };
+
+      hookCursor = 0;
+      const closed = useLateJoiners(hookOptions);
+      expect(closed.banners).toEqual([{ userId: 'u3', name: 'Cara', missedCount: 3 }]);
+      expect(closed.sheet.visible).toBe(false);
+      expect(closed.sheet.expenses).toEqual([]);
+      expect(includableSpy).not.toHaveBeenCalled();
+      expect(allocateSpy).not.toHaveBeenCalled();
+
+      closed.open('u3');
+      hookCursor = 0;
+      const opened = useLateJoiners(hookOptions);
+      expect(opened.sheet.visible).toBe(true);
+      expect(opened.sheet.expenses).toEqual(fromArray);
+      expect(includableSpy).toHaveBeenCalledTimes(1);
+      expect(allocateSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      useStateSpy.mockRestore();
+      useMemoSpy.mockRestore();
+      includableSpy.mockRestore();
+      allocateSpy.mockRestore();
+    }
   });
 });

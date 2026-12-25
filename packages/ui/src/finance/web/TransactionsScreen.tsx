@@ -1,7 +1,22 @@
 'use client';
 import React from 'react';
-import { ArrowDownRight, ArrowUpRight, BarChart3, ChevronRight, Plus, Wallet } from 'lucide-react';
-import { Button, CustomSelect, SearchField } from '@finapp/ui/web';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  BarChart3,
+  ChevronRight,
+  Info,
+  Plus,
+  Wallet,
+} from 'lucide-react';
+import {
+  Button,
+  Checkbox,
+  CustomSelect,
+  InteractiveTableRow,
+  InteractiveTableRowAction,
+  SearchField,
+} from '@finapp/ui/web';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
 import type { TransactionTableItem } from '../types';
@@ -30,53 +45,69 @@ export function TransactionTable({
     <table className={styles.table}>
       <thead>
         <tr>
-          <th>#</th>
-          <th>Description</th>
+          {onToggleSelect && (
+            <th scope="col">
+              <span className="finapp-sr-only">Select</span>
+            </th>
+          )}
+          <th scope="col">#</th>
+          <th scope="col">Description</th>
           {!compact && (
             <>
-              <th>Category</th>
-              <th>Account</th>
+              <th scope="col">Category</th>
+              <th scope="col">Account</th>
             </>
           )}
-          <th>Date</th>
-          <th style={{ textAlign: 'right' }}>Amount</th>
-          <th />
+          <th scope="col">Date</th>
+          <th scope="col" style={{ textAlign: 'right' }}>
+            Amount
+          </th>
+          <th scope="col">
+            <span className="finapp-sr-only">Details</span>
+          </th>
         </tr>
       </thead>
       <tbody>
         {items.map((item, index) => (
-          <tr
+          <InteractiveTableRow
             key={item.id}
-            tabIndex={onSelect ? 0 : undefined}
-            onClick={() => onSelect?.(item.id)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onSelect?.(item.id);
-              }
-            }}
+            onActivate={onSelect ? () => onSelect(item.id) : undefined}
           >
             {onToggleSelect && (
               <td>
-                <input
-                  type="checkbox"
-                  aria-label={`Select ${item.title}`}
+                <Checkbox
+                  label={`Select ${item.title}`}
+                  hideLabel
                   disabled={!selectableIds?.has(item.id)}
                   checked={selected.has(item.id)}
-                  onClick={(event) => event.stopPropagation()}
                   onChange={() => onToggleSelect(item.id)}
                 />
               </td>
             )}
             <td>{index + 1}</td>
             <td>
-              <div className={styles.identity}>
-                <CategoryIcon label={item.category} icon={item.categoryIcon} />
-                <span>
-                  <strong>{item.title}</strong>
-                  <small>{item.note || item.merchant}</small>
-                </span>
-              </div>
+              {onSelect ? (
+                <InteractiveTableRowAction
+                  aria-label={`Open ${item.title}`}
+                  onClick={() => onSelect(item.id)}
+                >
+                  <span className={styles.identity}>
+                    <CategoryIcon label={item.category} icon={item.categoryIcon} />
+                    <span>
+                      <strong>{item.title}</strong>
+                      <small>{item.note || item.merchant}</small>
+                    </span>
+                  </span>
+                </InteractiveTableRowAction>
+              ) : (
+                <div className={styles.identity}>
+                  <CategoryIcon label={item.category} icon={item.categoryIcon} />
+                  <span>
+                    <strong>{item.title}</strong>
+                    <small>{item.note || item.merchant}</small>
+                  </span>
+                </div>
+              )}
             </td>
             {!compact && (
               <>
@@ -98,8 +129,8 @@ export function TransactionTable({
             >
               <Money amountMinor={item.amountMinor} currency={item.currency} type={item.type} />
             </td>
-            <td>{onSelect && <ChevronRight size={17} />}</td>
-          </tr>
+            <td>{onSelect && <ChevronRight size={17} aria-hidden="true" />}</td>
+          </InteractiveTableRow>
         ))}
       </tbody>
     </table>
@@ -118,6 +149,10 @@ export type TransactionsScreenProps = {
   month: string;
   typeFilter: string;
   currency: string;
+  currencies?: readonly string[];
+  currencyScope?: string;
+  onCurrencyChange?: (value: string) => void;
+  currencyNote?: string;
   totalExpense: bigint;
   totalIncome: bigint;
   transactionCount: number;
@@ -146,6 +181,11 @@ export type TransactionsScreenProps = {
   selectedCount?: number;
 };
 export function TransactionsScreen(p: TransactionsScreenProps) {
+  const isAllCurrencies = p.currencyScope === 'ALL';
+  const showCurrencySwitcher = Boolean(
+    p.currencies && p.currencies.length > 1 && p.onCurrencyChange,
+  );
+  const selectedScope = p.currencyScope ?? p.currency;
   const average = p.expenseCount ? p.totalExpense / BigInt(p.expenseCount) : 0n;
   const previousAverage =
     p.previousExpenseCount && p.previousExpenseCount > 0
@@ -154,16 +194,20 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
   const metrics = [
     {
       label: 'Total spending',
-      value: <Money amountMinor={p.totalExpense} currency={p.currency} />,
-      note: compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
-      fallback: `${p.currency} · selected month`,
+      value: isAllCurrencies ? '—' : <Money amountMinor={p.totalExpense} currency={p.currency} />,
+      note: isAllCurrencies
+        ? null
+        : compareTransactionAmounts(p.totalExpense, p.previousTotalExpense, true),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} · selected month`,
       icon: ArrowDownRight,
     },
     {
       label: 'Total income',
-      value: <Money amountMinor={p.totalIncome} currency={p.currency} />,
-      note: compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
-      fallback: `${p.currency} · selected month`,
+      value: isAllCurrencies ? '—' : <Money amountMinor={p.totalIncome} currency={p.currency} />,
+      note: isAllCurrencies
+        ? null
+        : compareTransactionAmounts(p.totalIncome, p.previousTotalIncome, false),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} · selected month`,
       icon: ArrowUpRight,
     },
     {
@@ -175,9 +219,9 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
     },
     {
       label: 'Average expense',
-      value: <Money amountMinor={average} currency={p.currency} />,
-      note: compareTransactionAmounts(average, previousAverage, true),
-      fallback: `${p.currency} expenses`,
+      value: isAllCurrencies ? '—' : <Money amountMinor={average} currency={p.currency} />,
+      note: isAllCurrencies ? null : compareTransactionAmounts(average, previousAverage, true),
+      fallback: isAllCurrencies ? 'Totals stay separate' : `${p.currency} expenses`,
       icon: BarChart3,
     },
   ];
@@ -189,6 +233,24 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
           <p className={styles.subtitle}>All your transactions in one place.</p>
         </div>
         <div className={styles.controls}>
+          {showCurrencySwitcher ? (
+            <div className={styles.currencySwitch} role="group" aria-label="Currency switcher">
+              {[...p.currencies!, 'ALL'].map((option) => {
+                const active = selectedScope === option;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    className={active ? styles.active : undefined}
+                    aria-pressed={active}
+                    onClick={() => p.onCurrencyChange!(option)}
+                  >
+                    {option === 'ALL' ? 'All' : option}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           <SearchField
             className={styles.search}
             accessibilityLabel="Search transactions"
@@ -220,6 +282,12 @@ export function TransactionsScreen(p: TransactionsScreenProps) {
           />
         </div>
       </header>
+      {p.currencyNote && (
+        <p role="status" className={styles.currencyNotice}>
+          <Info size={16} aria-hidden="true" />
+          <span>{p.currencyNote}</span>
+        </p>
+      )}
       <section className={styles.metrics} aria-label="Transaction totals">
         {metrics.map(({ label, value, note, fallback, icon: Icon }) => (
           <div className={styles.metric} key={label}>

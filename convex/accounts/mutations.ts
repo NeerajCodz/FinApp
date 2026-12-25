@@ -5,7 +5,12 @@ import { requireOwner } from '../shared/permissions';
 import { assertCurrency } from '../shared/validators';
 import { publishMutationResult, replayMutationResult, recordSyncChange } from '../sync/common';
 import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
-import { nextAccountBalance } from './balance';
+import { internal } from '../_generated/api';
+import {
+  ACCOUNT_BALANCE_VERSION,
+  hasTrustedAccountBalance,
+  tryComputeAccountBalanceMinorBounded,
+} from './balance';
 
 export type AccountDraft<OwnerId extends string = string> = {
   ownerId: OwnerId;
@@ -39,6 +44,7 @@ export function createAccountRecord<OwnerId extends string>(
   return {
     ...draft,
     balanceMinor: draft.openingBalanceMinor,
+    balanceVersion: ACCOUNT_BALANCE_VERSION,
     name: draft.name.trim(),
     customType,
     archivedAt: undefined,
@@ -254,15 +260,48 @@ export const updateDetails = mutation({
     }
     const updatedAt = Date.now();
     const openingBalanceDelta = args.openingBalanceMinor - account.openingBalanceMinor;
+    let scheduleReconcileGeneration: number | null = null;
+    let balancePatch: {
+      balanceMinor?: bigint;
+      balanceVersion?: number;
+      balanceReconcileGeneration?: number;
+    } = {};
+    if (openingBalanceDelta !== 0n) {
+      if (hasTrustedAccountBalance(account)) {
+        balancePatch = { balanceMinor: account.balanceMinor + openingBalanceDelta };
+      } else {
+        const bounded = await tryComputeAccountBalanceMinorBounded(ctx, {
+          _id: account._id,
+          ownerId: account.ownerId,
+          openingBalanceMinor: args.openingBalanceMinor,
+        });
+        if (bounded.complete) {
+          balancePatch = {
+            balanceMinor: bounded.balanceMinor,
+            balanceVersion: ACCOUNT_BALANCE_VERSION,
+            ...(account.balanceReconcileGeneration !== undefined
+              ? { balanceReconcileGeneration: undefined }
+              : {}),
+          };
+        } else {
+          const nextGeneration = (account.balanceReconcileGeneration ?? 0) + 1;
+          scheduleReconcileGeneration = nextGeneration;
+          balancePatch = {
+            ...(account.balanceMinor !== undefined
+              ? { balanceMinor: account.balanceMinor + openingBalanceDelta }
+              : {}),
+            balanceReconcileGeneration: nextGeneration,
+          };
+        }
+      }
+    }
     await ctx.db.patch(args.accountId, {
       name,
       type: args.type,
       customType,
       currency: args.currency,
       openingBalanceMinor: args.openingBalanceMinor,
-      ...(openingBalanceDelta !== 0n
-        ? { balanceMinor: nextAccountBalance(account, openingBalanceDelta) }
-        : {}),
+      ...balancePatch,
       ...(args.icon !== undefined ? { icon: args.icon ?? undefined } : {}),
       ...(args.color !== undefined ? { color: args.color ?? undefined } : {}),
       isIncludedInTotal: args.isIncludedInTotal,
@@ -277,6 +316,16 @@ export const updateDetails = mutation({
         : {}),
       updatedAt,
     });
+    if (scheduleReconcileGeneration !== null) {
+      await ctx.scheduler.runAfter(0, internal.migrations.reconcileAccountBalance, {
+        accountId: args.accountId,
+        phase: 'source',
+        cursor: null,
+        runningBalanceMinor: args.openingBalanceMinor,
+        generation: scheduleReconcileGeneration,
+        attempt: 0,
+      });
+    }
     const updated = await ctx.db.get(args.accountId);
     if (!updated) throw new Error('ACCOUNT_UNAVAILABLE');
     await publishMutationResult(

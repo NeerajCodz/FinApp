@@ -19,6 +19,8 @@ import {
   Tag,
 } from 'lucide-react';
 import styles from './AboutScreen.module.css';
+import { useCopyStatus } from '../../web/CopyButton';
+import { LiveRegion } from '../../web/LiveRegion';
 import {
   DEVELOPER_URL,
   ISSUES_URL,
@@ -130,21 +132,16 @@ export function AboutScreen({
   onBack,
   onOpenPrivacy,
 }: AboutScreenProps) {
-  const [copied, setCopied] = React.useState<'idle' | 'copied' | 'failed'>('idle');
   const diagnostics = diagnosticsText(rows);
-  React.useEffect(() => {
-    if (copied === 'idle') return;
-    const timer = setTimeout(() => setCopied('idle'), 2200);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(diagnostics);
-      setCopied('copied');
-    } catch {
-      setCopied('failed');
-    }
-  };
+  const {
+    status: copyStatus,
+    message: copyMessage,
+    copy,
+  } = useCopyStatus({
+    resetMs: 2200,
+    copiedMessage: 'Diagnostics copied to clipboard.',
+    failedMessage: 'Copy failed — select the details above instead.',
+  });
 
   return (
     <div className={styles.page}>
@@ -222,19 +219,27 @@ export function AboutScreen({
             </tbody>
           </table>
           <div className={styles.diagnostics}>
-            <button type="button" className={styles.secondary} onClick={() => void copy()}>
-              {copied === 'copied' ? (
+            <button
+              type="button"
+              className={styles.secondary}
+              aria-label="Copy diagnostics"
+              onClick={() => void copy(diagnostics)}
+            >
+              {copyStatus === 'copied' ? (
                 <Check size={15} aria-hidden />
               ) : (
                 <Copy size={15} aria-hidden />
               )}
-              {copied === 'copied' ? 'Copied' : 'Copy diagnostics'}
+              {copyStatus === 'copied' ? 'Copied' : 'Copy diagnostics'}
             </button>
-            <span className={styles.hint} role="status" aria-live="polite">
-              {copied === 'failed'
+            <span className={styles.hint}>
+              {copyStatus === 'failed'
                 ? 'Copy failed — select the details above instead.'
                 : 'Paste these details when you report a problem.'}
             </span>
+            <LiveRegion as="span" visuallyHidden>
+              {copyMessage}
+            </LiveRegion>
           </div>
         </section>
 

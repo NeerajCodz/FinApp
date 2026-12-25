@@ -4,29 +4,25 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from '@finapp/ui/icons/native';
 import {
-  aggregateAnalytics,
-  UNCATEGORIZED_ID,
-  UNASSIGNED_ACCOUNT_ID,
-  UNSPECIFIED_MERCHANT,
-  type AnalyticsPeriod,
-} from '@convex/analytics/domain';
-import { CategoryIcon, TransactionRow } from '@finapp/ui/finance';
-import { FinanceEmptyState } from '@finapp/ui/finance';
-import { Button, Empty, IconButton, Typography } from '@finapp/ui/native';
-import { useTheme } from '@finapp/ui/native';
+  buildAliasMap,
+  normalizeAnalyticsAccounts,
+  normalizeAnalyticsCategories,
+  normalizeAnalyticsTransactions,
+  parseBreakdownQuery,
+} from '@finapp/ui/analytics/model';
+import { useAnalyticsBreakdown } from '@finapp/ui/analytics/use-analytics';
+import {
+  CategoryIcon,
+  FinanceEmptyState,
+  TransactionRow,
+  formatTransactionDate,
+} from '@finapp/ui/finance';
+import { Button, Empty, IconButton, Typography, useTheme } from '@finapp/ui/native';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
-import {
-  analyticsEntities,
-  ledgerTransaction,
-  recordId,
-  recordIndex,
-  transactionRow,
-} from '@/lib/ledger';
+import { displayAccountName } from '@/lib/ledger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { formatMinor } from '@/lib/money';
-
-const scalar = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 export default function AnalyticsBreakdownScreen() {
   const params = useLocalSearchParams<{
@@ -40,16 +36,6 @@ export default function AnalyticsBreakdownScreen() {
     type?: string | string[];
     currency?: string | string[];
   }>();
-  const dimension = scalar(params.dimension);
-  const key = scalar(params.key);
-  const period = scalar(params.period);
-  const startRaw = scalar(params.startAt);
-  const endRaw = scalar(params.endAt);
-  const accountFilter = scalar(params.account) ?? 'all';
-  const categoryFilter = scalar(params.category) ?? 'all';
-  const typeFilter = scalar(params.type) ?? 'all';
-  const startAt = startRaw && /^\d+$/.test(startRaw) ? Number(startRaw) : NaN;
-  const endAt = endRaw && /^\d+$/.test(endRaw) ? Number(endRaw) : NaN;
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const { userId, fetchTransactionRange } = useLocalSync();
@@ -58,109 +44,45 @@ export default function AnalyticsBreakdownScreen() {
   const accountState = useLocalRecords<LocalRecord>(userId, 'account');
   const profile = profileState.data?.[0];
   const timeZone = typeof profile?.timezone === 'string' ? profile.timezone : 'UTC';
-  const currency =
-    scalar(params.currency) ||
-    (typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR');
-  const valid =
-    !!key &&
-    (dimension === 'category' || dimension === 'account' || dimension === 'merchant') &&
-    (period === 'week' || period === 'month' || period === 'year') &&
-    Number.isSafeInteger(startAt) &&
-    Number.isSafeInteger(endAt) &&
-    endAt > startAt;
+  const defaultCurrency =
+    typeof profile?.defaultCurrency === 'string' ? profile.defaultCurrency : 'INR';
+
+  const parsedQuery = useMemo(
+    () => parseBreakdownQuery(params, defaultCurrency),
+    [params, defaultCurrency],
+  );
   const rangeState = useLocalTransactionRange<LocalRecord>(
-    valid ? userId : null,
-    valid ? startAt : 0,
-    valid ? endAt : 1,
+    parsedQuery.valid ? userId : null,
+    parsedQuery.valid ? parsedQuery.startAt : 0,
+    parsedQuery.valid ? parsedQuery.endAt : 1,
     fetchTransactionRange,
   );
-  const accounts = useMemo(() => recordIndex(accountState.data ?? []), [accountState.data]);
-  const categories = useMemo(() => recordIndex(categoryState.data ?? []), [categoryState.data]);
-  const categoryIcon = categories.get(key ?? '')?.icon;
-  const result = useMemo(() => {
-    if (!valid || !rangeState.data || !accountState.data || !categoryState.data) return null;
-    const filtered = rangeState.data.filter((record) => {
-      const transaction = ledgerTransaction(record);
-      if (!transaction) return false;
-      const account = accounts.get(transaction.accountId ?? '');
-      if (accountFilter === 'all') {
-        if (account?.includeInAnalytics === false) return false;
-      } else if (recordId(account ?? {}) !== accountFilter) {
-        return false;
-      }
-      if (
-        categoryFilter !== 'all' &&
-        recordId(categories.get(transaction.categoryId ?? '') ?? {}) !== categoryFilter
-      )
-        return false;
-      return typeFilter === 'all' || transaction.type === typeFilter;
-    });
-    const source = filtered.flatMap((record) => {
-      const transaction = ledgerTransaction(record);
-      return transaction ? [transaction] : [];
-    });
-    const summary = aggregateAnalytics(
-      source,
-      analyticsEntities(categoryState.data),
-      currency,
-      period as AnalyticsPeriod,
-      startAt,
-      endAt,
-      timeZone,
-      analyticsEntities(accountState.data),
-    );
-    const items =
-      dimension === 'category'
-        ? summary.categoryBreakdown
-        : dimension === 'account'
-          ? summary.accountBreakdown
-          : summary.merchantBreakdown;
-    const item = items.find((entry) => entry.id === key);
-    const rows = filtered
-      .filter((record) => {
-        const transaction = ledgerTransaction(record);
-        if (
-          !transaction ||
-          (transaction.type !== 'expense' && transaction.type !== 'refund') ||
-          transaction.status !== 'posted' ||
-          transaction.deletedAt !== undefined ||
-          transaction.currency !== currency ||
-          transaction.occurredAt < startAt ||
-          transaction.occurredAt >= endAt
-        )
-          return false;
-        const resolved =
-          dimension === 'category'
-            ? categories.get(transaction.categoryId ?? '')
-              ? recordId(categories.get(transaction.categoryId ?? '')!)
-              : UNCATEGORIZED_ID
-            : dimension === 'account'
-              ? accounts.get(transaction.accountId ?? '')
-                ? recordId(accounts.get(transaction.accountId ?? '')!)
-                : UNASSIGNED_ACCOUNT_ID
-              : transaction.merchant?.trim() || UNSPECIFIED_MERCHANT;
-        return resolved === key;
-      })
-      .sort((a, b) => Number(b.occurredAt) - Number(a.occurredAt));
-    return { item, rows, totalMinor: summary.spentMinor };
-  }, [
-    valid,
-    rangeState.data,
-    accountState.data,
-    categoryState.data,
-    currency,
-    period,
-    startAt,
-    endAt,
+
+  const normalizedTransactions = useMemo(
+    () => normalizeAnalyticsTransactions(rangeState.data ?? []),
+    [rangeState.data],
+  );
+  const normalizedCategories = useMemo(
+    () => normalizeAnalyticsCategories(categoryState.data ?? []),
+    [categoryState.data],
+  );
+  const normalizedAccounts = useMemo(
+    () => normalizeAnalyticsAccounts(accountState.data ?? [], { formatName: displayAccountName }),
+    [accountState.data],
+  );
+  const categoryById = useMemo(() => buildAliasMap(normalizedCategories), [normalizedCategories]);
+  const accountById = useMemo(() => buildAliasMap(normalizedAccounts), [normalizedAccounts]);
+
+  const { query, result } = useAnalyticsBreakdown({
+    rawQuery: params,
+    defaultCurrency,
     timeZone,
-    dimension,
-    key,
-    accounts,
-    categories,
-    accountFilter,
-    categoryFilter,
-    typeFilter,
-  ]);
+    transactions: normalizedTransactions,
+    categories: normalizedCategories,
+    accounts: normalizedAccounts,
+    ready: Boolean(rangeState.data && accountState.data && categoryState.data),
+  });
+
   const error = profileState.error || categoryState.error || accountState.error || rangeState.error;
   const recover = (
     <View style={{ gap: 12 }}>
@@ -171,6 +93,7 @@ export default function AnalyticsBreakdownScreen() {
       <Button onPress={() => router.replace('/analytics')}>Back to analytics</Button>
     </View>
   );
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
@@ -191,11 +114,9 @@ export default function AnalyticsBreakdownScreen() {
         >
           <ArrowLeft size={21} color={tokens.foreground} />
         </IconButton>
-        <Typography variant="title">
-          {dimension === 'category' ? 'Category' : dimension === 'account' ? 'Account' : 'Merchant'}
-        </Typography>
+        <Typography variant="title">{query.dimensionTitle}</Typography>
       </View>
-      {!valid ||
+      {!query.valid ||
       (profileState.data && !profile) ||
       (result && !result.item && rangeState.covered) ? (
         recover
@@ -230,24 +151,21 @@ export default function AnalyticsBreakdownScreen() {
             result.item && (
               <>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  {dimension === 'category' && (
-                    <CategoryIcon
-                      label={result.item.label}
-                      icon={typeof categoryIcon === 'string' ? categoryIcon : undefined}
-                    />
+                  {query.dimension === 'category' && (
+                    <CategoryIcon label={result.item.label} icon={result.categoryIcon} />
                   )}
                   <Typography variant="heading" style={{ flex: 1 }}>
                     {result.item.label}
                   </Typography>
                 </View>
                 <Typography variant="heading">
-                  {formatMinor(result.item.amountMinor, currency)}
+                  {formatMinor(result.item.amountMinor, query.currency)}
                 </Typography>
                 <Typography variant="caption">
-                  {result.totalMinor !== 0n
-                    ? `${Number((result.item.amountMinor * 1000n) / result.totalMinor) / 10}% of net spending`
-                    : 'Share unavailable when net spending is zero'}{' '}
-                  · {period}
+                  {result.sharePercent === null
+                    ? 'Net spending'
+                    : `${result.sharePercent}% of spending`}{' '}
+                  · {query.period}
                 </Typography>
                 {result.rows.length === 0 ? (
                   <FinanceEmptyState
@@ -262,17 +180,31 @@ export default function AnalyticsBreakdownScreen() {
                   />
                 ) : (
                   result.rows.map((record) => {
-                    const row = transactionRow(record, accounts, categories, timeZone);
-                    const id = recordId(record);
-                    return row && id ? (
+                    const category = categoryById.get(record.categoryId ?? '');
+                    const account = accountById.get(record.accountId ?? '');
+                    return (
                       <TransactionRow
-                        key={id}
-                        {...row}
+                        key={record.id}
+                        title={record.title || record.merchant || 'Transaction'}
+                        merchant={record.merchant}
+                        category={category?.name}
+                        categoryIcon={category?.icon}
+                        account={account?.name}
+                        date={formatTransactionDate(
+                          record.occurredAt,
+                          record.hasTime === true,
+                          timeZone,
+                        )}
+                        status={record.status}
+                        amountMinor={record.amountMinor}
+                        currency={record.currency}
+                        type={record.type}
+                        semanticType={record.groupId ? 'split' : undefined}
                         onPress={() =>
-                          router.push({ pathname: '/transaction/[id]', params: { id } })
+                          router.push({ pathname: '/transaction/[id]', params: { id: record.id } })
                         }
                       />
-                    ) : null;
+                    );
                   })
                 )}
               </>

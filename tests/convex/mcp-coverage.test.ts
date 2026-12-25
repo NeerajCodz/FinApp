@@ -128,3 +128,471 @@ describe('mcp.notificationState', () => {
     await expect(t.query(api.mcp.notificationState, {})).rejects.toThrow('AUTH_REQUIRED');
   });
 });
+
+describe('mcp guard helpers', () => {
+  const DAY = 86_400_000;
+  const validPage = { numItems: 25, cursor: null };
+
+  async function guardFixture() {
+    const base = await fixture();
+    const now = Date.now();
+    const extra = await base.t.run(async (ctx) => {
+      const deletedId = await ctx.db.insert('users', {
+        email: 'deleted@example.com',
+        emailVerificationTime: now,
+        defaultCurrency: 'USD',
+        username: 'deleted_user',
+        deletedAt: now,
+      });
+      const accountId = await ctx.db.insert('accounts', {
+        ownerId: base.ids.firstId,
+        name: 'Checking',
+        type: 'bank',
+        currency: 'USD',
+        openingBalanceMinor: 0n,
+        isIncludedInTotal: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const groupId = await ctx.db.insert('groups', {
+        ownerId: base.ids.firstId,
+        name: 'Shared',
+        currency: 'USD',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert('groupMembers', {
+        groupId,
+        userId: base.ids.firstId,
+        role: 'owner',
+        joinedAt: now,
+      });
+      const [userLowId, userHighId] =
+        base.ids.firstId < base.ids.secondId
+          ? [base.ids.firstId, base.ids.secondId]
+          : [base.ids.secondId, base.ids.firstId];
+      const conversationId = await ctx.db.insert('directConversations', {
+        userLowId,
+        userHighId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const deletedPersonalTxId = await ctx.db.insert('transactions', {
+        ownerId: base.ids.firstId,
+        accountId,
+        type: 'expense',
+        amountMinor: 1000n,
+        currency: 'USD',
+        title: 'Deleted',
+        status: 'posted',
+        occurredAt: now - DAY,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: now,
+      });
+      const groupTxId = await ctx.db.insert('transactions', {
+        ownerId: base.ids.firstId,
+        accountId,
+        groupId,
+        type: 'expense',
+        amountMinor: 2000n,
+        currency: 'USD',
+        title: 'Group Dinner',
+        status: 'posted',
+        occurredAt: now - DAY,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { deletedId, groupId, conversationId, deletedPersonalTxId, groupTxId };
+    });
+    return {
+      ...base,
+      ...extra,
+      now,
+      deleted: base.t.withIdentity({ subject: `${extra.deletedId}|session` }),
+    };
+  }
+
+  it('rejects unauthenticated and soft-deleted callers with AUTH_REQUIRED', async () => {
+    const { t, deleted, groupId, conversationId, groupTxId, now } = await guardFixture();
+    const startAt = now - 7 * DAY;
+    const endAt = now;
+
+    for (const caller of [t, deleted]) {
+      await expect(
+        caller.query(api.mcp.listTransactions, { startAt, endAt, paginationOpts: validPage }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listOwnedRecords, { resource: 'accounts', paginationOpts: validPage }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(caller.query(api.mcp.listGroups, { paginationOpts: validPage })).rejects.toThrow(
+        'AUTH_REQUIRED',
+      );
+      await expect(
+        caller.query(api.mcp.listGroupExpenses, {
+          groupId,
+          startAt,
+          endAt,
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listGroupMessages, {
+          groupId,
+          startAt,
+          endAt,
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listFriends, { side: 'low', paginationOpts: validPage }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listFriendRequests, {
+          direction: 'incoming',
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listGroupSettlements, {
+          groupId,
+          startAt,
+          endAt,
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.dashboardPreview, { startAt, endAt, paginationOpts: validPage }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(caller.query(api.mcp.groupSummary, { groupId })).rejects.toThrow(
+        'AUTH_REQUIRED',
+      );
+      await expect(caller.query(api.mcp.searchPeople, { query: 'first' })).rejects.toThrow(
+        'AUTH_REQUIRED',
+      );
+      await expect(
+        caller.query(api.mcp.analyticsPreview, {
+          startAt,
+          endAt,
+          previousStartAt: startAt - 7 * DAY,
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listGroupMembers, { groupId, paginationOpts: validPage }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listGroupInvitations, {
+          lookup: 'user',
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listDirectConversations, { side: 'low', paginationOpts: validPage }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.getTransaction, { transactionId: groupTxId }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(
+        caller.query(api.mcp.listDirectMessages, {
+          conversationId,
+          startAt,
+          endAt,
+          paginationOpts: validPage,
+        }),
+      ).rejects.toThrow('AUTH_REQUIRED');
+      await expect(caller.query(api.mcp.notificationState, {})).rejects.toThrow('AUTH_REQUIRED');
+    }
+  });
+
+  it('throws INVALID_PAGE_SIZE for invalid page sizes and preserves INVALID_DATE_RANGE on listOwnedRecords', async () => {
+    const { first, groupId, now } = await guardFixture();
+    const badPages = [
+      { numItems: 0, cursor: null },
+      { numItems: 101, cursor: null },
+      { numItems: 1.5, cursor: null },
+    ];
+
+    for (const paginationOpts of badPages) {
+      await expect(
+        first.query(api.mcp.listOwnedRecords, {
+          resource: 'accounts',
+          startAt: now,
+          endAt: now - DAY,
+          paginationOpts,
+        }),
+      ).rejects.toThrow('INVALID_PAGE_SIZE');
+      await expect(first.query(api.mcp.listGroups, { paginationOpts })).rejects.toThrow(
+        'INVALID_PAGE_SIZE',
+      );
+      await expect(
+        first.query(api.mcp.listFriends, { side: 'low', paginationOpts }),
+      ).rejects.toThrow('INVALID_PAGE_SIZE');
+      await expect(
+        first.query(api.mcp.listFriendRequests, { direction: 'incoming', paginationOpts }),
+      ).rejects.toThrow('INVALID_PAGE_SIZE');
+      await expect(
+        first.query(api.mcp.listGroupMembers, { groupId, paginationOpts }),
+      ).rejects.toThrow('INVALID_PAGE_SIZE');
+      await expect(
+        first.query(api.mcp.listGroupInvitations, { lookup: 'user', paginationOpts }),
+      ).rejects.toThrow('INVALID_PAGE_SIZE');
+      await expect(
+        first.query(api.mcp.listDirectConversations, { side: 'low', paginationOpts }),
+      ).rejects.toThrow('INVALID_PAGE_SIZE');
+    }
+
+    await expect(
+      first.query(api.mcp.listOwnedRecords, {
+        resource: 'notifications',
+        startAt: now - DAY,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_DATE_RANGE');
+    await expect(
+      first.query(api.mcp.listOwnedRecords, {
+        resource: 'notifications',
+        startAt: now,
+        endAt: now,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_DATE_RANGE');
+    await expect(
+      first.query(api.mcp.listOwnedRecords, {
+        resource: 'notifications',
+        startAt: now - 367 * DAY,
+        endAt: now,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_DATE_RANGE');
+  });
+
+  it('throws INVALID_FILTERS for invalid page size, date windows, and analytics bounds', async () => {
+    const { first, groupId, conversationId, now } = await guardFixture();
+    const validStart = now - 7 * DAY;
+    const validEnd = now;
+    const tooWideStart = now - 367 * DAY;
+    const badPage = { numItems: 101, cursor: null };
+
+    await expect(
+      first.query(api.mcp.listTransactions, {
+        startAt: tooWideStart,
+        endAt: validEnd,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listTransactions, {
+        startAt: validStart,
+        endAt: validEnd,
+        paginationOpts: badPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listGroupExpenses, {
+        groupId,
+        startAt: tooWideStart,
+        endAt: validEnd,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listGroupExpenses, {
+        groupId,
+        startAt: validStart,
+        endAt: validEnd,
+        paginationOpts: badPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listGroupMessages, {
+        groupId,
+        startAt: tooWideStart,
+        endAt: validEnd,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listGroupMessages, {
+        groupId,
+        startAt: validStart,
+        endAt: validEnd,
+        paginationOpts: badPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listGroupSettlements, {
+        groupId,
+        startAt: tooWideStart,
+        endAt: validEnd,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.dashboardPreview, {
+        startAt: validEnd,
+        endAt: validStart,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.dashboardPreview, {
+        startAt: validStart,
+        endAt: validEnd,
+        paginationOpts: badPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.analyticsPreview, {
+        startAt: validStart,
+        endAt: validEnd,
+        previousStartAt: validStart,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.analyticsPreview, {
+        startAt: now - 300 * DAY,
+        endAt: validEnd,
+        previousStartAt: now - 733 * DAY,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.analyticsPreview, {
+        startAt: validStart,
+        endAt: validEnd,
+        previousStartAt: validStart - 7 * DAY,
+        paginationOpts: badPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listDirectMessages, {
+        conversationId,
+        startAt: tooWideStart,
+        endAt: validEnd,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+    await expect(
+      first.query(api.mcp.listDirectMessages, {
+        conversationId,
+        startAt: validStart,
+        endAt: validEnd,
+        paginationOpts: badPage,
+      }),
+    ).rejects.toThrow('INVALID_FILTERS');
+  });
+
+  it('throws NOT_MEMBER for non-members on group-scoped queries and preserves TRANSACTION_UNAVAILABLE in getTransaction', async () => {
+    const { first, second, groupId, deletedPersonalTxId, groupTxId, now } = await guardFixture();
+    const startAt = now - 7 * DAY;
+    const endAt = now;
+
+    await expect(
+      second.query(api.mcp.listGroupExpenses, {
+        groupId,
+        startAt,
+        endAt,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('NOT_MEMBER');
+    await expect(
+      second.query(api.mcp.listGroupMessages, {
+        groupId,
+        startAt,
+        endAt,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('NOT_MEMBER');
+    await expect(
+      second.query(api.mcp.listGroupSettlements, {
+        groupId,
+        startAt,
+        endAt,
+        paginationOpts: validPage,
+      }),
+    ).rejects.toThrow('NOT_MEMBER');
+    await expect(second.query(api.mcp.groupSummary, { groupId })).rejects.toThrow('NOT_MEMBER');
+    await expect(
+      second.query(api.mcp.listGroupMembers, { groupId, paginationOpts: validPage }),
+    ).rejects.toThrow('NOT_MEMBER');
+
+    const summary = await first.query(api.mcp.groupSummary, { groupId });
+    expect(summary.memberRole).toBe('owner');
+
+    await expect(
+      second.query(api.mcp.getTransaction, { transactionId: groupTxId }),
+    ).rejects.toThrow('TRANSACTION_UNAVAILABLE');
+    await expect(
+      first.query(api.mcp.getTransaction, { transactionId: deletedPersonalTxId }),
+    ).rejects.toThrow('TRANSACTION_UNAVAILABLE');
+  });
+
+  it('keeps deprecated listFriends and analyticsPreview compatibility aliases in parity with canonical queries', async () => {
+    const {
+      t,
+      first,
+      second,
+      ids: { firstId, secondId },
+      now,
+    } = await guardFixture();
+    const [userLowId, userHighId] =
+      String(firstId) < String(secondId) ? [firstId, secondId] : [secondId, firstId];
+    const firstSide = userLowId === firstId ? 'low' : 'high';
+    const otherSide = firstSide === 'low' ? 'high' : 'low';
+    await t.run(async (ctx) => {
+      await ctx.db.insert('friendships', {
+        userLowId,
+        userHighId,
+        createdAt: now,
+      });
+    });
+
+    const canonicalFriends = await first.query(api.social.queries.friends, {});
+    const deprecatedFriends = await first.query(api.mcp.listFriends, {
+      side: firstSide,
+      paginationOpts: validPage,
+    });
+    const emptyOtherSide = await first.query(api.mcp.listFriends, {
+      side: otherSide,
+      paginationOpts: validPage,
+    });
+    expect(deprecatedFriends.items.map((item) => item.id)).toEqual(
+      canonicalFriends.map((friend) => friend.id),
+    );
+    expect(deprecatedFriends.isDone).toBe(true);
+    expect(emptyOtherSide.items).toEqual([]);
+
+    const secondSide = userLowId === secondId ? 'low' : 'high';
+    const reverseFriends = await second.query(api.mcp.listFriends, {
+      side: secondSide,
+      paginationOpts: validPage,
+    });
+    expect(reverseFriends.items.map((item) => item.id)).toEqual([firstId]);
+
+    const week = 7 * DAY;
+    const startAt = now - 3 * DAY;
+    const endAt = startAt + week;
+    const previousStartAt = startAt - week;
+    const canonicalAnalytics = await first.query(api.analytics.queries.summary, {
+      period: 'week',
+      startAt,
+      endAt,
+      previousStartAt,
+    });
+    const deprecatedAnalytics = await first.query(api.mcp.analyticsPreview, {
+      startAt,
+      endAt,
+      previousStartAt,
+      paginationOpts: validPage,
+    });
+    if (canonicalAnalytics === null) throw new Error('Expected a canonical analytics summary');
+    expect(deprecatedAnalytics).toMatchObject({
+      currency: canonicalAnalytics.currency,
+      currentIncomeMinor: canonicalAnalytics.incomeMinor,
+      currentSpentMinor: canonicalAnalytics.spentMinor,
+      isDone: true,
+    });
+  });
+});

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { Pressable } from '@finapp/ui/native';
-import { router, useSegments } from 'expo-router';
+import { router, usePathname, useSegments } from 'expo-router';
 import { useConvexAuth, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,13 +12,13 @@ import { useFinaiActivity } from '@/hooks/useFinaiActivity';
 import { toast } from '@/lib/toast';
 
 /**
- * FinAI everywhere on the main tabs: a floating orb button above the tab bar that opens the
- * FinAI chat. Hidden outside the tabs so it never covers a form or a chat composer.
+ * Floating entry to FinAI on the main tabs with room for it.
  */
 export function FinaiLauncher() {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const segments = useSegments();
+  const pathname = usePathname();
   const { isAuthenticated } = useConvexAuth();
   const currentUser = useQuery(api.users.queries.current, isAuthenticated ? {} : 'skip');
   const finaiSettings = useQuery(api.ai.settings.get, isAuthenticated ? {} : 'skip');
@@ -37,8 +37,14 @@ export function FinaiLauncher() {
       else toast.info('FinAI replied', options);
     },
   );
-  // Only on the tab screens themselves (not nested routes such as profile settings).
-  if (!isAuthenticated || segments[0] !== '(tabs)' || segments.length > 2) return null;
+  // The Activity ledger and its bulk action bar use the full width up to the tab bar.
+  if (
+    !isAuthenticated ||
+    segments[0] !== '(tabs)' ||
+    segments.length > 2 ||
+    pathname === '/activity'
+  )
+    return null;
   if (finaiSettings && (!finaiSettings.enabled || !finaiSettings.showLauncher)) return null;
   return (
     <View

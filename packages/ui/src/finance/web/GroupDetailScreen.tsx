@@ -1,6 +1,6 @@
 'use client';
 import React from 'react';
-import { Button, ListSkeleton, StatTile } from '@finapp/ui/web';
+import { Button, ListSkeleton, StatTile, useTheme } from '@finapp/ui/web';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -11,11 +11,16 @@ import {
   Wallet,
 } from '@phosphor-icons/react';
 import { formatMinor } from '@convex/shared/money';
-import { simplifyDebts } from '@convex/splits/domain';
 import type { GroupChatScreenProps } from './GroupChatScreen';
 import { GroupPage, Crumb, Tile, PersonAvatar, s } from './GroupUI';
-import { chartPalette } from '../../tokens';
 import type { BalanceMap, TimelineJoin } from '../groupSettle';
+import {
+  useGroupDetailViewModel,
+  type GroupDetailActivity,
+  type GroupDetailFormerMember,
+  type GroupDetailMember,
+  type GroupDetailSettlement,
+} from '../useGroupDetailViewModel';
 import {
   GroupExpenseTimeline,
   IllustratedState,
@@ -27,44 +32,14 @@ import {
   SettlementHistoryRow,
   SuggestedTransfers,
   settleStyles,
-  type SettlePerson,
 } from './GroupSettleParts';
 
-export type GroupDetailMember = {
-  id: string;
-  name: string;
-  username?: string;
-  avatarId?: string;
-  avatarUrl?: string | null;
-  role?: string;
-  joinedAt?: number;
-};
-export type GroupDetailFormerMember = {
-  id: string;
-  name: string;
-  avatarId?: string;
-  leftAt: number;
-};
-export type GroupDetailActivity = {
-  id: string;
-  title: string;
-  amountMinor: bigint;
-  currency: string;
-  date: string;
-  occurredAt?: number;
-  category?: string;
-  account?: string;
-  icon?: string;
-  color?: string;
-};
-export type GroupDetailSettlement = {
-  id: string;
-  description: string;
-  amountMinor: bigint;
-  currency: string;
-  date?: string;
-  note?: string;
-};
+export type {
+  GroupDetailActivity,
+  GroupDetailFormerMember,
+  GroupDetailMember,
+  GroupDetailSettlement,
+} from '../useGroupDetailViewModel';
 export type GroupDetailScreenProps = {
   group: { name: string; currency: string; icon?: string; color?: string };
   canSettle: boolean;
@@ -103,42 +78,37 @@ export type GroupDetailScreenProps = {
   onOpenActivity: (id: string) => void;
   onRetry?: () => void;
 };
-const colors = [
-  chartPalette.volt,
-  chartPalette.yellow,
-  chartPalette.blue,
-  chartPalette.violet,
-  chartPalette.pink,
-];
 export function GroupDetailScreen(p: GroupDetailScreenProps) {
-  const ready = p.balanceStatus === 'ready' && !p.balanceError;
-  const pending = p.balanceStatus === 'loading' ? 'Loading…' : '—';
-  const currency = p.group.currency;
-  const people: SettlePerson[] = [
-    ...p.members.map((member) => ({
-      id: member.id,
-      name: member.name,
-      avatarUrl: member.avatarUrl,
-      avatarId: member.avatarId,
-    })),
-    ...(p.formerMembers ?? []).filter(
-      (former) => !p.members.some((member) => member.id === former.id),
-    ),
+  const { tokens } = useTheme();
+  const colors = [
+    tokens.chart.volt,
+    tokens.chart.yellow,
+    tokens.chart.blue,
+    tokens.chart.violet,
+    tokens.chart.pink,
   ];
-  const transfers = p.balances ? simplifyDebts(p.balances) : [];
-  const allSettled =
-    ready && !!p.balances && Object.values(p.balances).every((value) => value === 0n);
-  const categoryTotals = new Map<string, bigint>();
-  for (const activity of p.activities) {
-    const category = activity.category ?? 'Shared expenses';
-    categoryTotals.set(category, (categoryTotals.get(category) ?? 0n) + activity.amountMinor);
-  }
-  const categories = [...categoryTotals.entries()];
-  const shownTotal = categories.reduce((sum, [, amount]) => sum + amount, 0n);
+  const currency = p.group.currency;
+  const {
+    ready,
+    pendingLabel: pending,
+    people,
+    transfers,
+    allSettled,
+    currencyInsights,
+    shownTotal,
+  } = useGroupDetailViewModel({
+    balanceStatus: p.balanceStatus,
+    balanceError: p.balanceError,
+    balances: p.balances,
+    members: p.members,
+    formerMembers: p.formerMembers,
+    activities: p.activities,
+    groupCurrency: currency,
+  });
   let angle = 0;
-  const stops = categories.map(([, amount], index) => {
+  const stops = currencyInsights.map((insight, index) => {
     const start = angle;
-    angle += shownTotal > 0n ? Number((amount * 10000n) / shownTotal) / 100 : 0;
+    angle += shownTotal > 0n ? Number((insight.amount * 10000n) / shownTotal) / 100 : 0;
     return `${colors[index % colors.length]} ${start}% ${angle}%`;
   });
   const messages = p.chat.items.filter((item) => item.kind === 'message').slice(-4);
@@ -370,14 +340,14 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                   </span>
                 </div>
                 <div className={s.legend}>
-                  {categories.map(([name, amount], index) => (
-                    <div key={name} className={s.legendRow}>
+                  {currencyInsights.map((insight, index) => (
+                    <div key={`${insight.currency}:${insight.category}`} className={s.legendRow}>
                       <span
                         className={s.dot}
                         style={{ background: colors[index % colors.length] }}
                       />
-                      <span>{name}</span>
-                      <strong>{formatMinor(amount, currency)}</strong>
+                      <span>{insight.category}</span>
+                      <strong>{formatMinor(insight.amount, insight.currency)}</strong>
                     </div>
                   ))}
                 </div>

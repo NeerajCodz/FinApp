@@ -145,3 +145,175 @@
   flex: 1;
   gap: 8px;
 }
+
+.skeletonStack {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 20px;
+}
+
+.skeletonHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.skeletonHeaderCopy {
+  display: grid;
+  gap: 8px;
+}
+
+.skeletonControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.skeletonMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.skeletonCard {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  gap: 14px;
+  padding: 18px 19px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 18px;
+  background: var(--finapp-card);
+}
+
+.skeletonCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skeletonCardTitle {
+  margin: 0;
+  color: var(--finapp-foreground);
+  font-family: var(--finapp-font-brand);
+  font-size: var(--finapp-type-heading-size, 20px);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.skeletonMetricLabel {
+  overflow: hidden;
+  color: var(--finapp-foreground-muted);
+  font-size: var(--finapp-type-label-size, 13px);
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skeletonEyebrow {
+  color: var(--finapp-foreground-subtle);
+  font-family: var(--finapp-font-brand);
+  font-size: var(--finapp-type-overline-size, 11px);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.skeletonSubtitle {
+  margin: 0;
+  color: var(--finapp-foreground-muted);
+  font-size: var(--finapp-type-small-size, 13px);
+  line-height: 18px;
+}
+
+.skeletonHeading {
+  margin: 0;
+  color: var(--finapp-foreground);
+  font-family: var(--finapp-font-brand);
+  font-size: var(--finapp-type-title-size, 30px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.skeletonPair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+  gap: 12px;
+}
+
+.skeletonDividerList {
+  display: grid;
+}
+
+.skeletonDividerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--finapp-border-subtle);
+}
+
+.skeletonDividerRow:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.skeletonDividerRow:last-child {
+  padding-bottom: 2px;
+}
+
+.skeletonMeterList {
+  display: grid;
+  gap: 16px;
+}
+
+.skeletonMeter {
+  display: grid;
+  gap: 8px;
+}
+
+.skeletonMeterHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skeletonCardGrid {
+  display: grid;
+  gap: 16px;
+}
+
+.skeletonCardGrid[data-columns='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.skeletonCardGrid[data-columns='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 960px) {
+  .skeletonMetricGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .skeletonPair,
+  .skeletonCardGrid[data-columns='2'],
+  .skeletonCardGrid[data-columns='3'] {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .skeletonMetricGrid {
+    grid-template-columns: 1fr;
+  }
+}

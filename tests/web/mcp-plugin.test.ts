@@ -58,6 +58,7 @@ vi.mock('@finapp/mcp/oauth', () => ({
 
 import { GET, POST } from '../../apps/web/app/mcp/route';
 import { GET as statusGet } from '../../apps/web/app/mcp/status/route';
+import { BACKEND_INFO } from '../../convex/shared/version';
 import { formatMinor, presentMoney } from '@finapp/mcp/money';
 import { toolCatalog } from '@finapp/mcp/server';
 import { listWidgets } from '@finapp/widgets';
@@ -122,6 +123,26 @@ describe('money presentation', () => {
       amountMinor: '1000',
       amountFormatted: '₹10.00',
       payers: [{ amountMinor: '250', amountFormatted: '₹2.50' }],
+    });
+  });
+
+  it('falls back to limitCurrency and preserves values above Number.MAX_SAFE_INTEGER', () => {
+    expect(
+      presentMoney({
+        limitCurrency: 'USD',
+        monthlyLimitMinor: 50_000n,
+        nested: [{ totalMinor: 9_007_199_254_740_993n }],
+      }),
+    ).toEqual({
+      limitCurrency: 'USD',
+      monthlyLimitMinor: '50000',
+      monthlyLimitFormatted: '$500.00',
+      nested: [
+        {
+          totalMinor: '9007199254740993',
+          totalFormatted: '$90,071,992,547,409.93',
+        },
+      ],
     });
   });
 });
@@ -292,9 +313,10 @@ describe('MCP plugin tools', () => {
 
   it('returns balances with formatted money, suggested transfers and a text summary', async () => {
     backend.queries = {
-      'groups/queries:balances': () => ({
+      'mcp:groupBalanceVisuals': () => ({
         currency: 'INR',
         status: 'ready',
+        meId: 'user-one',
         members: [
           { userId: 'user-one', displayName: 'Me', current: true, amountMinor: 2500n },
           { userId: 'user-two', displayName: 'Sam', current: true, amountMinor: -2500n },
@@ -307,6 +329,8 @@ describe('MCP plugin tools', () => {
         name: 'Trip',
         currency: 'INR',
         memberRole: 'member',
+        icon: '🚆',
+        color: '#3868C5',
       }),
     };
     const client = await connect();
@@ -319,6 +343,7 @@ describe('MCP plugin tools', () => {
       expect(data(result)).toMatchObject({
         myBalanceMinor: '2500',
         myBalanceFormatted: '₹25.00',
+        group: { name: 'Trip', icon: '🚆', color: '#3868C5' },
         transfers: [
           { fromName: 'Sam', toName: 'Me', amountFormatted: '₹25.00', direction: 'you_receive' },
         ],
@@ -941,10 +966,7 @@ describe('MCP endpoint browser UX', () => {
 
   it('reports a data-free server status', async () => {
     vi.stubEnv('MCP_ISSUER_URL', 'https://finapp.test');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(Response.json({ version: '1.13.2', schemaVersion: 12 })),
-    );
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(BACKEND_INFO)));
     const response = await statusGet();
     const body = (await response.json()) as Record<string, unknown>;
     expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -957,13 +979,17 @@ describe('MCP endpoint browser UX', () => {
     // No signing key in the test env: never advertised as online.
     expect(response.status).toBe(503);
     expect(body.status).not.toBe('ok');
-    expect(body.checks).toMatchObject({ endpoint: 'ok', issuer: 'ok', signing: 'missing' });
+    expect(body.checks).toMatchObject({
+      endpoint: 'ok',
+      issuer: 'ok',
+      signing: 'missing',
+      backend: 'ok',
+    });
   });
   it('reports a reachable Convex deployment with an old app schema as degraded', async () => {
     backend.signerReady = true;
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(Response.json({ version: '1.13.0', schemaVersion: 11 }));
+    const previousBackend = { version: '1.13.5', schemaVersion: 12 };
+    const fetch = vi.fn().mockResolvedValue(Response.json(previousBackend));
     vi.stubGlobal('fetch', fetch);
     const response = await statusGet();
 
@@ -975,7 +1001,7 @@ describe('MCP endpoint browser UX', () => {
     expect(await response.json()).toMatchObject({
       status: 'degraded',
       checks: { signing: 'ok', backend: 'outdated' },
-      backend: { version: '1.13.0', schemaVersion: 11, expectedSchemaVersion: 12 },
+      backend: { ...previousBackend, expectedSchemaVersion: BACKEND_INFO.schemaVersion },
     });
   });
 });

@@ -14,6 +14,8 @@ export const IDEMPOTENCY_TTL_MS = 24 * 3_600_000;
 const principalValidator = v.object({
   userId: v.id('users'),
   appId: v.optional(v.id('developerApps')),
+  tokenId: v.optional(v.id('personalAccessTokens')),
+  scopes: v.optional(v.array(v.string())),
   /** Stable credential key (`pat:<id>` or `grant:<id>`) for idempotency scoping. */
   key: v.string(),
 });

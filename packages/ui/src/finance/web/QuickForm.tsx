@@ -4,7 +4,7 @@
  * Compact building blocks shared by the web transaction and group expense forms. The native twin
  * in `../native/QuickForm.tsx` has the same names and props.
  */
-import React from 'react';
+import React, { useId } from 'react';
 import {
   ArrowDownRight,
   ArrowLeftRight,
@@ -14,7 +14,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { Button, Sheet } from '@finapp/ui/web';
+import { Button, IconButton, Sheet } from '@finapp/ui/web';
 import s from './QuickForm.module.css';
 import type { AttachSource, QuickAttachment, QuickType } from '../types';
 
@@ -181,6 +181,7 @@ export function AmountRow({
   flagged?: boolean;
   error?: string;
 }) {
+  const errorId = useId();
   return (
     <div className={s.amountWrap}>
       <label
@@ -199,6 +200,8 @@ export function AmountRow({
           <input
             className={s.amountInput}
             aria-label={`Amount in ${currency || 'the group currency'}`}
+            aria-invalid={Boolean(error) || undefined}
+            aria-describedby={error ? errorId : undefined}
             inputMode="decimal"
             autoComplete="off"
             placeholder="0"
@@ -210,14 +213,14 @@ export function AmountRow({
           />
         )}
       </label>
-      {error ? <InlineError text={error} /> : null}
+      {error ? <InlineError id={errorId} text={error} /> : null}
     </div>
   );
 }
 
-export function InlineError({ text }: { text: string }) {
+export function InlineError({ id, text }: { id?: string; text: string }) {
   return (
-    <p role="alert" className={s.error}>
+    <p id={id} role="alert" className={s.error}>
       {text}
     </p>
   );
@@ -232,6 +235,8 @@ export function FieldChip({
   flagged = false,
   invalid = false,
   disabled = false,
+  describedBy,
+  'aria-describedby': ariaDescribedBy,
 }: {
   icon: React.ReactNode;
   value?: string;
@@ -241,12 +246,16 @@ export function FieldChip({
   flagged?: boolean;
   invalid?: boolean;
   disabled?: boolean;
+  describedBy?: string;
+  'aria-describedby'?: string;
 }) {
+  const resolvedDescribedBy = [describedBy, ariaDescribedBy].filter(Boolean).join(' ') || undefined;
   return (
     <button
       type="button"
       className={s.chip}
       aria-label={`${label}: ${value ?? placeholder}`}
+      aria-describedby={resolvedDescribedBy}
       title={label}
       data-empty={value ? undefined : ''}
       data-flagged={flagged || undefined}
@@ -307,6 +316,7 @@ export function PickerSheet({
   onSelect,
   onClose,
   empty,
+  children,
   footer,
 }: {
   visible: boolean;
@@ -316,6 +326,7 @@ export function PickerSheet({
   onSelect: (id: string) => void;
   onClose: () => void;
   empty?: string;
+  children?: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   return (
@@ -344,6 +355,7 @@ export function PickerSheet({
       ) : (
         <p className={s.muted}>{empty ?? 'Nothing to choose yet.'}</p>
       )}
+      {children}
       {footer ? <div className={s.sheetActions}>{footer}</div> : null}
     </Sheet>
   );
@@ -439,14 +451,15 @@ export function AttachmentStrip({
               )}
             </button>
             {onRemove ? (
-              <button
-                type="button"
+              <IconButton
+                size="compact-icon"
+                variant="ghost"
                 className={s.thumbRemove}
-                aria-label={`Remove ${item.name}`}
+                label={`Remove ${item.name}`}
                 onClick={() => onRemove(item.key)}
               >
                 <X size={12} aria-hidden />
-              </button>
+              </IconButton>
             ) : null}
           </div>
         );

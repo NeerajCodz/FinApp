@@ -4,11 +4,12 @@ import React from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive';
 
-export type ButtonSize = 'sm' | 'default' | 'lg' | 'icon';
+export type ButtonSize = 'sm' | 'default' | 'lg' | 'icon' | 'compact-icon';
 
 type ButtonAction = (event: React.MouseEvent<HTMLButtonElement>) => unknown;
 
 export type ButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
+  ref?: React.Ref<HTMLButtonElement>;
   variant?: ButtonVariant;
   size?: ButtonSize;
   onPress?: ButtonAction;
@@ -18,25 +19,23 @@ export type ButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'o
   accessibilityHint?: string;
 };
 
-export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  {
-    children,
-    variant = 'primary',
-    size = 'default',
-    type = 'button',
-    className,
-    onPress,
-    onClick,
-    accessibilityLabel,
-    accessibilityRole,
-    accessibilityHint,
-    'aria-label': ariaLabel,
-    role,
-    'aria-description': ariaDescription,
-    ...props
-  },
+export function Button({
   ref,
-) {
+  children,
+  variant = 'primary',
+  size = 'default',
+  type = 'button',
+  className,
+  onPress,
+  onClick,
+  accessibilityLabel,
+  accessibilityRole,
+  accessibilityHint,
+  'aria-label': ariaLabel,
+  role,
+  'aria-description': ariaDescription,
+  ...props
+}: ButtonProps) {
   const [pending, setPending] = React.useState(false);
   const pendingRef = React.useRef(false);
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -77,22 +76,26 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       )}
     </button>
   );
-});
+}
 
-export const IconButton = React.forwardRef<
-  HTMLButtonElement,
-  Omit<ButtonProps, 'children'> & { children: React.ReactNode; label: string }
->(function IconButton({ children, label, variant = 'outline', ...props }, ref) {
+export function IconButton({
+  ref,
+  children,
+  label,
+  variant = 'outline',
+  size = 'icon',
+  ...props
+}: Omit<ButtonProps, 'children'> & { children: React.ReactNode; label: string }) {
   return (
     <Button
       ref={ref}
       aria-label={label}
       variant={variant}
-      size="icon"
+      size={size}
       {...props}
       className={['finapp-icon-button', props.className].filter(Boolean).join(' ')}
     >
       {children}
     </Button>
   );
-});
+}

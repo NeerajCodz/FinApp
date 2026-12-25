@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { manrope, spaceGrotesk } from '@finapp/ui/web/fonts';
+import { MainLandmark, SkipLink } from '@finapp/ui/web';
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import '@finapp/ui/web/styles.css';
@@ -7,7 +8,7 @@ import './docs.css';
 import { THEME_SCRIPT, themeCss } from '@/lib/theme';
 import { navigation } from '@/lib/content';
 import { DocsHeader } from '@/components/DocsHeader';
-import { Sidebar } from '@/components/Sidebar';
+import { DocsNavProvider, Sidebar } from '@/components/Sidebar';
 
 export const metadata: Metadata = {
   title: { default: 'FinApp Docs', template: '%s · FinApp Docs' },
@@ -38,16 +39,16 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <style dangerouslySetInnerHTML={{ __html: themeCss() }} />
       </head>
       <body>
-        <a className="skip" href="#content">
-          Skip to content
-        </a>
-        <DocsHeader />
-        <div className="shell">
-          <Sidebar nav={nav} />
-          <main id="content" className="main">
-            {children}
-          </main>
-        </div>
+        <SkipLink href="#content" />
+        <DocsNavProvider>
+          <DocsHeader />
+          <div className="shell">
+            <Sidebar nav={nav} />
+            <MainLandmark id="content" className="main">
+              {children}
+            </MainLandmark>
+          </div>
+        </DocsNavProvider>
         <Analytics />
         <SpeedInsights />
       </body>

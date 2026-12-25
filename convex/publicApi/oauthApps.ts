@@ -130,13 +130,13 @@ export const listMyApps = query({
       apps.map(async (app) => {
         const grants = await ctx.db
           .query('developerAppGrants')
-          .withIndex('by_app', (index) => index.eq('appId', app._id))
+          .withIndex('by_app_revokedAt_user', (index) =>
+            index.eq('appId', app._id).eq('revokedAt', undefined),
+          )
           .collect();
         return {
           ...presentApp(app),
-          activeUsers: new Set(
-            grants.filter((grant) => grant.revokedAt === undefined).map((grant) => grant.userId),
-          ).size,
+          activeUsers: new Set(grants.map((grant) => grant.userId)).size,
         };
       }),
     );
@@ -195,50 +195,6 @@ export const createApp = mutation({
   },
 });
 
-export const updateApp = mutation({
-  args: {
-    appId: v.string(),
-    name: v.optional(v.string()),
-    description: v.optional(v.string()),
-    logoUrl: v.optional(v.string()),
-    homepageUrl: v.optional(v.string()),
-    redirectUris: v.optional(v.array(v.string())),
-    scopes: v.optional(v.array(v.string())),
-  },
-  handler: async (ctx, args) => {
-    const user = await signedIn(ctx);
-    const app = await ownedApp(ctx, user._id, args.appId);
-    const patch: Partial<Doc<'developerApps'>> = { updatedAt: Date.now() };
-    if (args.name !== undefined) {
-      const name = cleanText(args.name, 80, 'INVALID_APP_NAME');
-      if (!name) throw new Error('INVALID_APP_NAME');
-      patch.name = name;
-    }
-    if (args.description !== undefined)
-      patch.description = cleanText(args.description, 300, 'INVALID_APP_DESCRIPTION');
-    if (args.logoUrl !== undefined) patch.logoUrl = httpsUrl(args.logoUrl, 'LOGO_URL');
-    if (args.homepageUrl !== undefined)
-      patch.homepageUrl = httpsUrl(args.homepageUrl, 'HOMEPAGE_URL');
-    if (args.redirectUris !== undefined) patch.redirectUris = cleanRedirects(args.redirectUris);
-    if (args.scopes !== undefined) {
-      const scopes = cleanScopes(args.scopes);
-      patch.scopes = scopes;
-      // Narrowing an app's scopes narrows every existing authorization with it.
-      const grants = await ctx.db
-        .query('developerAppGrants')
-        .withIndex('by_app', (index) => index.eq('appId', app._id))
-        .collect();
-      for (const grant of grants) {
-        if (grant.revokedAt !== undefined) continue;
-        const kept = grant.scopes.filter((scope) => scopes.includes(scope as ApiScope));
-        if (kept.length !== grant.scopes.length) await ctx.db.patch(grant._id, { scopes: kept });
-      }
-    }
-    await ctx.db.patch(app._id, patch);
-    return presentApp((await ctx.db.get(app._id))!);
-  },
-});
-
 export const rotateAppSecret = mutation({
   args: { appId: v.string() },
   handler: async (ctx, { appId }) => {
@@ -270,15 +226,16 @@ export const deleteApp = mutation({
     const now = Date.now();
     const grants = await ctx.db
       .query('developerAppGrants')
-      .withIndex('by_app', (index) => index.eq('appId', app._id))
+      .withIndex('by_app_revokedAt_user', (index) =>
+        index.eq('appId', app._id).eq('revokedAt', undefined),
+      )
       .collect();
     for (const grant of grants)
-      if (grant.revokedAt === undefined)
-        await ctx.db.patch(grant._id, {
-          revokedAt: now,
-          accessTokenHash: undefined,
-          refreshTokenHash: undefined,
-        });
+      await ctx.db.patch(grant._id, {
+        revokedAt: now,
+        accessTokenHash: undefined,
+        refreshTokenHash: undefined,
+      });
     await ctx.db.delete(app._id);
     await recordAudit(ctx, user._id, { kind: 'app.deleted', actorType: 'user', label: app.name });
     return { deleted: true };

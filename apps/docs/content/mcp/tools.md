@@ -21,46 +21,48 @@ The same catalog is available as the JSON resource `finapp://catalog`.
 
 ### Finance
 
-| Tool                                     | Purpose                            | Scope           | Notes                   |
-| ---------------------------------------- | ---------------------------------- | --------------- | ----------------------- |
-| `finapp.finance.overview`                | Financial overview                 | `read`          | widget                  |
-| `finapp.finance.transactions.list`       | Search transactions                | `read`          | widget                  |
-| `finapp.finance.transactions.get`        | Get transaction                    | `read`          | widget                  |
-| `finapp.finance.transactions.create`     | Create transaction                 | `write:finance` |                         |
-| `finapp.finance.transactions.update`     | Update transaction                 | `write:finance` |                         |
-| `finapp.finance.transactions.delete`     | Move transaction to Trash          | `write:finance` | needs `confirm`         |
-| `finapp.finance.transactions.bulk_add`   | Add 1–25 transactions atomically   | `write:finance` | widget                  |
-| `finapp.finance.transactions.bulk_edit`  | Edit 1–25 transactions atomically  | `write:finance` | widget                  |
-| `finapp.finance.transactions.bulk_trash` | Move 1–25 to recoverable Trash     | `write:finance` | needs `confirm`; widget |
-| `finapp.finance.accounts.list`           | List accounts                      | `read`          | widget                  |
-| `finapp.finance.accounts.get`            | Get account                        | `read`          |                         |
-| `finapp.finance.accounts.create`         | Create account                     | `write:finance` |                         |
-| `finapp.finance.accounts.rename`         | Rename account                     | `write:finance` |                         |
-| `finapp.finance.accounts.update`         | Update account details             | `write:finance` |                         |
-| `finapp.finance.accounts.set_appearance` | Set account icon or colour         | `write:finance` |                         |
-| `finapp.finance.accounts.archive`        | Archive account                    | `write:finance` | needs `confirm`         |
-| `finapp.finance.categories.list`         | List categories                    | `read`          | widget                  |
-| `finapp.finance.categories.get`          | Get category                       | `read`          |                         |
-| `finapp.finance.categories.create`       | Create category                    | `write:finance` |                         |
-| `finapp.finance.categories.rename`       | Rename category                    | `write:finance` |                         |
-| `finapp.finance.categories.update`       | Update category preferences        | `write:finance` |                         |
-| `finapp.finance.categories.set_limit`    | Set category monthly limit         | `write:finance` |                         |
-| `finapp.finance.categories.archive`      | Delete category (to Trash)         | `write:finance` | needs `confirm`         |
-| `finapp.finance.category_limits.list`    | List category limits with usage    | `read`          | widget                  |
-| `finapp.finance.goals.list`              | List savings goals                 | `read`          | widget                  |
-| `finapp.finance.goals.create`            | Create savings goal                | `write:finance` |                         |
-| `finapp.finance.goals.update`            | Update savings goal                | `write:finance` |                         |
-| `finapp.finance.goals.contribute`        | Contribute to goal                 | `write:finance` |                         |
-| `finapp.finance.goals.archive`           | Archive savings goal               | `write:finance` | needs `confirm`         |
-| `finapp.finance.goal_contributions.list` | List goal contributions            | `read`          | widget                  |
-| `finapp.finance.recurring.list`          | List recurring rules               | `read`          | widget                  |
-| `finapp.finance.recurring.create`        | Create recurring rule              | `write:finance` |                         |
-| `finapp.finance.recurring.set_enabled`   | Pause or resume recurring rule     | `write:finance` |                         |
-| `finapp.finance.recurring.delete`        | Delete recurring rule (to Trash)   | `write:finance` | needs `confirm`         |
-| `finapp.finance.trash.list`              | List Trash                         | `read`          | widget                  |
-| `finapp.finance.trash.restore`           | Restore from Trash                 | `write:finance` |                         |
-| `finapp.finance.analytics.summary`       | Spending analytics                 | `read`          |                         |
-| `finapp.finance.dashboard.summary`       | Summarize one page of transactions | `read`          | widget                  |
+| Tool                                         | Purpose                            | Scope           | Notes                   |
+| -------------------------------------------- | ---------------------------------- | --------------- | ----------------------- |
+| `finapp.finance.overview`                    | Financial overview                 | `read`          | widget                  |
+| `finapp.finance.transactions.list`           | Search transactions                | `read`          | widget                  |
+| `finapp.finance.transactions.get`            | Get transaction                    | `read`          | widget                  |
+| `finapp.finance.transactions.create`         | Create transaction                 | `write:finance` |                         |
+| `finapp.finance.transactions.update`         | Update transaction                 | `write:finance` |                         |
+| `finapp.finance.transactions.delete`         | Move transaction to Trash          | `write:finance` | needs `confirm`         |
+| `finapp.finance.transactions.bulk_add`       | Add 1–25 transactions atomically   | `write:finance` | widget                  |
+| `finapp.finance.transactions.bulk_edit`      | Edit 1–25 transactions atomically  | `write:finance` | widget                  |
+| `finapp.finance.transactions.bulk_trash`     | Move 1–25 to recoverable Trash     | `write:finance` | needs `confirm`; widget |
+| `finapp.finance.accounts.list`               | List accounts                      | `read`          | widget                  |
+| `finapp.finance.accounts.get`                | Get account                        | `read`          |                         |
+| `finapp.finance.accounts.create`             | Create account                     | `write:finance` |                         |
+| `finapp.finance.accounts.rename`             | Rename account                     | `write:finance` |                         |
+| `finapp.finance.accounts.update`             | Update account details             | `write:finance` |                         |
+| `finapp.finance.accounts.set_appearance`     | Set account icon or colour         | `write:finance` |                         |
+| `finapp.finance.accounts.archive`            | Archive account                    | `write:finance` | needs `confirm`         |
+| `finapp.finance.categories.list`             | List categories                    | `read`          | widget                  |
+| `finapp.finance.categories.get`              | Get category                       | `read`          |                         |
+| `finapp.finance.categories.create`           | Create category                    | `write:finance` |                         |
+| `finapp.finance.categories.rename`           | Rename category                    | `write:finance` |                         |
+| `finapp.finance.categories.update`           | Update category preferences        | `write:finance` |                         |
+| `finapp.finance.categories.set_limit`        | Set category monthly limit         | `write:finance` |                         |
+| `finapp.finance.categories.archive`          | Delete category (to Trash)         | `write:finance` | needs `confirm`         |
+| `finapp.finance.category_limits.list`        | List category limits with usage    | `read`          | widget                  |
+| `finapp.finance.goals.list`                  | List savings goals                 | `read`          | widget                  |
+| `finapp.finance.goals.create`                | Create savings goal                | `write:finance` |                         |
+| `finapp.finance.goals.update`                | Update savings goal                | `write:finance` |                         |
+| `finapp.finance.goals.contribute`            | Contribute to goal                 | `write:finance` |                         |
+| `finapp.finance.goals.archive`               | Archive savings goal               | `write:finance` | needs `confirm`         |
+| `finapp.finance.goal_contributions.list`     | List goal contributions            | `read`          | widget                  |
+| `finapp.finance.recurring.list`              | List recurring rules               | `read`          | widget                  |
+| `finapp.finance.recurring.create`            | Create recurring rule              | `write:finance` |                         |
+| `finapp.finance.recurring.update`            | Update recurring rule              | `write:finance` |                         |
+| `finapp.finance.recurring.record_occurrence` | Record recurring occurrence        | `write:finance` |                         |
+| `finapp.finance.recurring.set_enabled`       | Pause or resume recurring rule     | `write:finance` |                         |
+| `finapp.finance.recurring.delete`            | Delete recurring rule (to Trash)   | `write:finance` | needs `confirm`         |
+| `finapp.finance.trash.list`                  | List Trash                         | `read`          | widget                  |
+| `finapp.finance.trash.restore`               | Restore from Trash                 | `write:finance` |                         |
+| `finapp.finance.analytics.summary`           | Spending analytics                 | `read`          |                         |
+| `finapp.finance.dashboard.summary`           | Summarize one page of transactions | `read`          | widget                  |
 
 ### Groups
 

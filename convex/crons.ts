@@ -25,11 +25,27 @@ crons.daily(
 // Public API housekeeping: idempotency keys, OAuth codes, rate buckets, audit and webhook logs.
 crons.hourly('public API cleanup', { minuteUTC: 23 }, internal.publicApi.maintenance.cleanup, {});
 
+// MCP OAuth housekeeping: prunes stale unused DCR and CIMD clients in bounded batches.
+crons.hourly(
+  'prune stale MCP DCR clients',
+  { minuteUTC: 37 },
+  internal.mcpOAuth.pruneStaleDcrClients,
+  {},
+);
+
 // Admin console: prunes usage counters past retention and snapshots storage and user totals.
 crons.daily(
   'admin usage rollup',
   { hourUTC: 2, minuteUTC: 40 },
   internal.admin.usage.dailyRollup,
+  {},
+);
+
+// Sends weekly or monthly savings reminders for active goals.
+crons.daily(
+  'send goal reminders',
+  { hourUTC: 9, minuteUTC: 0 },
+  internal.goals.mutations.sendReminders,
   {},
 );
 

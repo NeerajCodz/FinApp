@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ThemeProvider } from '@finapp/ui/web';
+import { SkipLink, ThemeProvider } from '@finapp/ui/web';
 import { CATALOG } from '@/lib/catalog';
 import type { SearchSources } from '@/lib/search';
 import { NAV_LINKS } from '@/lib/site';
@@ -46,17 +46,17 @@ function Shell({
 
   return (
     <>
-      <a className="sc-skip" href="#main">
-        Skip to content
-      </a>
+      <SkipLink href="#main" />
       <SiteHeader
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSidebar={() => setSidebarOpen(true)}
       />
       <div className="sc-layout">
         <DocsSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        <main id="main" className="sc-main" tabIndex={-1}>
-          {children}
+        <div className="sc-content">
+          <main id="main" className="sc-main" tabIndex={-1}>
+            {children}
+          </main>
           <footer className="sc-footer">
             <span>
               FinApp UI · {CATALOG.length} documented exports · build{' '}
@@ -70,7 +70,7 @@ function Shell({
               ))}
             </nav>
           </footer>
-        </main>
+        </div>
         <OnPageToc onOpenSearch={() => setSearchOpen(true)} />
       </div>
       <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} sources={searchSources} />

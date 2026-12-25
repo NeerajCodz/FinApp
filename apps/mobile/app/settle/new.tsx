@@ -7,9 +7,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { toast } from '@/lib/toast';
 import { formatMinor } from '@convex/shared/money';
 import {
+  buildQuickAccountCreateWrite,
   groupErrorMessage,
   isValidTransferSequence,
   SettleUpHub,
+  type QuickAccountInput,
   type SettlePerson,
   type SettleTransfer,
 } from '@finapp/ui/finance';
@@ -34,9 +36,8 @@ export default function NewSettlementScreen() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<{ title: string; description: string } | null>(null);
   const savingRef = useRef(false);
-  const { isConnected } = useLocalSync();
+  const { userId, isConnected } = useLocalSync();
   const undo = useUndoSettlement();
-  const { userId } = useGroupLedger(undefined);
   const groups = useLocalRecords<LocalRecord>(userId, 'group');
   const accounts = useLocalRecords<LocalRecord>(userId, 'account');
   const availableGroups = groups.data?.filter((item) => item.archivedAt === undefined) ?? [];
@@ -132,6 +133,26 @@ export default function NewSettlementScreen() {
           ? 'Choose the account this payment belongs to.'
           : `Add an active ${currency} account to record settlements.`
         : undefined;
+
+  async function createAccount(input: QuickAccountInput): Promise<string> {
+    if (!userId || !currency) throw new Error('Choose a group with a currency first.');
+    const write = buildQuickAccountCreateWrite({
+      ownerId: userId,
+      name: input.name,
+      type: input.type,
+      currency,
+    });
+    const id = await commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      write.record,
+      write.payload,
+    );
+    setChosenAccountId(id);
+    setError('');
+    return id;
+  }
 
   async function record(transfers: SettleTransfer[], note?: string) {
     if (savingRef.current) return;
@@ -229,6 +250,7 @@ export default function NewSettlementScreen() {
         setChosenAccountId(id);
         setError('');
       }}
+      onCreateAccount={userId && accounts.data && currency ? createAccount : undefined}
       status={status}
       statusMessage={
         status === 'unavailable'

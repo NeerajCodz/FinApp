@@ -16,24 +16,24 @@ export function ActivityStatus({
 }) {
   const { tokens } = useTheme();
   return (
-    <View
-      accessibilityRole={alert ? 'alert' : 'text'}
-      accessibilityLiveRegion="polite"
-      style={{ minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 9 }}
-    >
+    <View style={{ minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 9 }}>
       <View
         style={{
           width: 7,
           height: 7,
           borderRadius: 4,
-          backgroundColor: tokens.warning,
+          backgroundColor: alert ? tokens.warning : tokens.primary,
         }}
       />
-      <Text style={{ flex: 1, color: tokens.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
+      <Text
+        accessibilityRole={alert ? 'alert' : undefined}
+        accessibilityLiveRegion="polite"
+        style={{ flex: 1, color: tokens.foregroundMuted, fontSize: 13, lineHeight: 18 }}
+      >
         {message}
       </Text>
       {onRetry && (
-        <Button size="sm" variant="outline" onPress={onRetry}>
+        <Button size="sm" variant="outline" onPress={onRetry} style={{ minHeight: 44 }}>
           Retry
         </Button>
       )}

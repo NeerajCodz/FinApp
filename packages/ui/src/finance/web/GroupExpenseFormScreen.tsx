@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useId } from 'react';
 import {
   CalendarDays,
   ChartColumn,
@@ -31,6 +31,7 @@ import { DateTimePicker } from './DateTimePicker';
 import { EntityIcon } from './EntityIconPicker';
 import { PersonAvatar, Tile } from './GroupUI';
 import { LineItemsEditor } from './LineItems';
+import { QuickAccountSheet } from './QuickAccountSheet';
 import { ReceiptReviewNotice } from './ReceiptScan';
 import {
   AmountRow,
@@ -78,12 +79,17 @@ export function allocationTone(tone: AllocationTone) {
 }
 
 export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
+  const titleErrorId = useId();
+  const accountErrorId = useId();
+  const splitErrorId = useId();
   const c = p.composer;
   const vm = useGroupExpenseFormViewModel(p);
   const {
     heading,
     blocked,
     blockedMessage,
+    blockedAction,
+    blockedIsAlert,
     groupReady,
     selectedGroup,
     category,
@@ -101,9 +107,13 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
     attachments,
     submitDisabled,
     submitLabel,
+    showValidationError,
+    showTypeSwitch,
+    showNoGroupsNotice,
+    autoFocusAmount,
+    amountTotalLabel,
     sheet,
     setSheet,
-    tried,
     toggleExtra,
     submit,
   } = vm;
@@ -112,17 +122,9 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
     return (
       <QuickFormLayout
         header={<QuickFormHeader title={heading} onClose={p.onBack} />}
-        footer={
-          !p.signedIn && p.onSignIn ? (
-            <PrimaryAction label="Sign in" onPress={p.onSignIn} />
-          ) : p.dataError && p.onRetry ? (
-            <PrimaryAction label="Retry" onPress={p.onRetry} />
-          ) : (
-            <PrimaryAction label="Close" onPress={p.onBack} />
-          )
-        }
+        footer={<PrimaryAction label={blockedAction.label} onPress={blockedAction.onPress} />}
       >
-        <p role={p.loading ? 'status' : 'alert'} className={s.muted}>
+        <p role={blockedIsAlert ? 'alert' : 'status'} className={s.muted}>
           {blockedMessage}
         </p>
       </QuickFormLayout>
@@ -130,6 +132,11 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
   }
 
   const MethodIcon = splitMethodIcons[methodMeta.value];
+  const titleError = err('details');
+  const paidError = err('paid');
+  const splitError = err('split');
+  const allocationError = splitError || paidError;
+  const noAccountError = groupReady && !p.accountLocked && accountNeeded && !p.accounts.length;
 
   return (
     <>
@@ -143,14 +150,12 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           <>
             {p.offline ? <p className={s.warning}>Offline · syncs later</p> : null}
             {p.error ? <InlineError text={p.error} /> : null}
-            {tried && groupReady && c.validation && !p.error ? (
-              <InlineError text={c.validation} />
-            ) : null}
+            {showValidationError ? <InlineError text={c.validation} /> : null}
             <PrimaryAction submit label={submitLabel} disabled={submitDisabled} />
           </>
         }
       >
-        {p.onSwitchType && p.mode !== 'edit' ? (
+        {showTypeSwitch ? (
           <TypeSegment
             value="split"
             types={['expense', 'income', 'transfer', 'split']}
@@ -162,7 +167,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         ) : null}
         {p.receiptScan ? <div className={s.actions}>{p.receiptScan}</div> : null}
         {p.review ? <ReceiptReviewNotice review={p.review} onDismiss={p.onDismissReview} /> : null}
-        {!p.fixedGroupId && !p.groups.length ? (
+        {showNoGroupsNotice ? (
           <p className={s.muted}>
             No groups yet.{' '}
             {p.onCreateGroup ? (
@@ -176,13 +181,11 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           currency={p.currency}
           value={c.amount}
           onChangeText={(value) => c.set('amount', value)}
-          autoFocus={p.mode !== 'edit' && !c.amount}
+          autoFocus={autoFocusAmount}
           disabled={p.saving}
           flagged={flagged('amount') || flagged('currency')}
           error={err('amount')}
-          total={
-            c.itemize ? formatMinorSafe(c.draft.totalMinor ?? 0n, p.currency || 'INR') : undefined
-          }
+          total={amountTotalLabel}
         />
         <input
           className={s.input}
@@ -192,10 +195,12 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
           maxLength={120}
           disabled={p.saving}
           data-flagged={flagged('merchant') || undefined}
-          data-invalid={err('details') ? '' : undefined}
+          data-invalid={titleError ? '' : undefined}
+          aria-invalid={Boolean(titleError) || undefined}
+          aria-describedby={titleError ? titleErrorId : undefined}
           onChange={(event) => c.set('title', event.currentTarget.value)}
         />
-        {err('details') ? <InlineError text={err('details')} /> : null}
+        {titleError ? <InlineError id={titleErrorId} text={titleError} /> : null}
         <ChipRow>
           <FieldChip
             label="Group"
@@ -224,7 +229,8 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             }
             value={payerLabel}
             placeholder="Paid by"
-            invalid={Boolean(err('paid'))}
+            invalid={Boolean(paidError)}
+            aria-describedby={groupReady && paidError ? splitErrorId : undefined}
             disabled={!groupReady}
             onPress={() => setSheet('paid')}
           />
@@ -233,7 +239,8 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             icon={<MethodIcon size={18} />}
             value={`${methodMeta.label} · ${c.participantIds.length}`}
             placeholder="Split"
-            invalid={Boolean(err('split'))}
+            invalid={Boolean(splitError)}
+            aria-describedby={groupReady && splitError ? splitErrorId : undefined}
             disabled={!groupReady}
             onPress={() => setSheet('split')}
           />
@@ -270,7 +277,8 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
               icon={<Wallet size={18} />}
               value={account?.name}
               placeholder="Account"
-              invalid={groupReady && (!p.accounts.length || (tried && !account))}
+              invalid={groupReady && (!p.accounts.length || (vm.tried && !account))}
+              aria-describedby={noAccountError ? accountErrorId : undefined}
               disabled={!groupReady}
               onPress={() => setSheet('account')}
             />
@@ -314,8 +322,18 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
             onPress={() => c.setItemize(!c.itemize)}
           />
         </ExtraTiles>
-        {groupReady && !p.accountLocked && accountNeeded && !p.accounts.length ? (
-          <InlineError text={`No ${p.currency} account.`} />
+        {noAccountError ? (
+          <p id={accountErrorId} role="alert" className={s.error}>
+            No {p.currency} account.
+            {p.onCreateAccount ? (
+              <>
+                {' '}
+                <button type="button" className={s.link} onClick={() => setSheet('new-account')}>
+                  Add {p.currency} account
+                </button>
+              </>
+            ) : null}
+          </p>
         ) : null}
         {groupReady ? (
           <div className={s.stack} style={{ gap: 6 }}>
@@ -329,12 +347,11 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
                     type="button"
                     role="checkbox"
                     aria-checked={included}
-                    aria-label={`${member.name}${included ? `, ${formatMinorSafe(share, p.currency)}` : ''}`}
                     className={s.member}
                     disabled={p.saving}
                     onClick={() => c.toggleParticipant(member.userId, !included)}
                   >
-                    <span className={s.memberRing}>
+                    <span className={s.memberRing} aria-hidden="true">
                       <PersonAvatar
                         name={member.name}
                         url={member.avatarUrl}
@@ -358,9 +375,7 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
                 />
               </span>
             ) : null}
-            {err('split') || err('paid') ? (
-              <InlineError text={err('split') || err('paid')} />
-            ) : null}
+            {allocationError ? <InlineError id={splitErrorId} text={allocationError} /> : null}
           </div>
         ) : null}
         <AttachmentStrip
@@ -457,7 +472,28 @@ export function GroupExpenseFormScreen(p: GroupExpenseFormScreenProps) {
         onSelect={(id) => c.set('accountId', id)}
         onClose={() => setSheet(null)}
         empty={`No account uses ${p.currency}.`}
+        footer={
+          p.onCreateAccount ? (
+            <Button
+              variant="outline"
+              onPress={() => {
+                setSheet('new-account');
+              }}
+            >
+              New {p.currency} account
+            </Button>
+          ) : null
+        }
       />
+      {p.onCreateAccount ? (
+        <QuickAccountSheet
+          visible={sheet === 'new-account'}
+          currency={p.currency}
+          onClose={() => setSheet(null)}
+          onCreateAccount={p.onCreateAccount}
+          onCreated={(accountId) => c.set('accountId', accountId)}
+        />
+      ) : null}
       <Sheet visible={sheet === 'date'} title="Date" onClose={() => setSheet(null)}>
         <DateTimePicker value={c.occurredAt} onChange={(value) => c.set('occurredAt', value)} />
         <div className={s.sheetActions}>
@@ -597,19 +633,20 @@ function SplitEditor({ p }: { p: GroupExpenseFormScreenProps }) {
               <label className={s.row} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
-                  aria-label={`Include ${name}`}
                   checked={included}
                   disabled={p.saving}
                   onChange={(event) =>
                     c.toggleParticipant(member.userId, event.currentTarget.checked)
                   }
                 />
-                <PersonAvatar
-                  name={name}
-                  url={member.avatarUrl}
-                  avatarId={member.avatarId}
-                  size={28}
-                />
+                <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0 }}>
+                  <PersonAvatar
+                    name={name}
+                    url={member.avatarUrl}
+                    avatarId={member.avatarId}
+                    size={28}
+                  />
+                </span>
                 <span className={s.rowName}>{name}</span>
               </label>
               {included && c.method !== 'equal' && c.method !== 'itemized' ? (

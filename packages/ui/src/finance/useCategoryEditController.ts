@@ -51,16 +51,23 @@ export function useCategoryEditController({
   const [formError, setFormError] = React.useState<string | null>(null);
   const saveLock = React.useRef(false);
 
+  const latestCategorySnapshotRef = React.useRef({ category, currency });
+  latestCategorySnapshotRef.current = { category, currency };
+
   React.useEffect(() => {
-    setName(category?.name ?? '');
-    setIcon(category?.icon);
-    setKind(category?.kind === 'income' ? 'income' : 'expense');
-    setColor(category?.color);
-    setNotes(category?.notes ?? '');
+    const { category: currentCategory, currency: currentCurrency } =
+      latestCategorySnapshotRef.current;
+    setName(currentCategory?.name ?? '');
+    setIcon(currentCategory?.icon);
+    setKind(currentCategory?.kind === 'income' ? 'income' : 'expense');
+    setColor(currentCategory?.color);
+    setNotes(currentCategory?.notes ?? '');
     setAlertValue(
-      typeof category?.limitAlertPercent === 'number' ? String(category.limitAlertPercent) : '',
+      typeof currentCategory?.limitAlertPercent === 'number'
+        ? String(currentCategory.limitAlertPercent)
+        : '',
     );
-    setLimitValue(formatCategoryLimitInput(category?.monthlyLimitMinor, currency));
+    setLimitValue(formatCategoryLimitInput(currentCategory?.monthlyLimitMinor, currentCurrency));
     setDefaultDraft(undefined);
   }, [category?.id, category?._id]);
 

@@ -1,6 +1,7 @@
-import { api } from '../../../convex/_generated/api';
-import type { ConvexHttpClient } from 'convex/browser';
+import { resolveWidgetAppearance, type WidgetAppearance } from '@finapp/widgets';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ConvexHttpClient } from 'convex/browser';
+import { api } from '../../../convex/_generated/api';
 import { errorText, toToolError, type McpToolError } from './errors';
 import { formatMinor } from './money';
 import {
@@ -18,6 +19,7 @@ import { listTools } from './tools/lists';
 import { groupTools } from './tools/groups';
 import { personalTools } from './tools/personal';
 import { socialTools } from './tools/social';
+import { prepareWidgetAvatars } from './widgetAvatars';
 import { listWidgets, registerWidgets, resolveToolWidget, widgetToolMeta } from './widgets';
 
 export const MCP_SERVER_VERSION = '2.0.0';
@@ -175,7 +177,10 @@ export function createMcpServer(
   scopes: readonly string[],
   grantId: string,
   access: McpAccessSettings = OPEN_ACCESS,
+  viewerAccent?: string,
 ) {
+  // The route gets the accent from the same verified viewer as the tool client.
+  let appearance: WidgetAppearance | undefined;
   const server = new McpServer(
     { name: 'finapp', version: MCP_SERVER_VERSION, title: 'FinApp' },
     {
@@ -340,10 +345,29 @@ export function createMcpServer(
         try {
           const raw = await tool.run(args as never);
           const data = presentResult(raw ?? null);
-          await recordActivity(tool.name, true);
+          const [finappAvatars] = await Promise.all([
+            prepareWidgetAvatars(
+              data,
+              client.url,
+              widget?.id,
+              tool.name === 'finapp.personal.avatars.list',
+            ),
+            recordActivity(tool.name, true),
+          ]);
+          const widgetAppearance = widget
+            ? (appearance ??= resolveWidgetAppearance(viewerAccent ?? ''))
+            : undefined;
           return {
             structuredContent: { data },
             content: [{ type: 'text', text: textFor(data, tool.summarize?.(raw)) }],
+            ...(widgetAppearance
+              ? {
+                  _meta: {
+                    finappAppearance: widgetAppearance,
+                    ...(finappAvatars ? { finappAvatars } : {}),
+                  },
+                }
+              : {}),
           };
         } catch (error) {
           await recordActivity(tool.name, false);

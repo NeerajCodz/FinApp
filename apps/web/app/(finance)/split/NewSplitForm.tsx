@@ -2,14 +2,10 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { GroupExpenseFormScreen, useExpenseComposer } from '@finapp/ui/finance';
-import { ownerPaidMinor, requiresPayerAccount } from '@finapp/ui/finance/expense-draft';
-import { planExpenseCreate } from '@finapp/ui/finance/expense-outbox';
+import { GroupExpenseFormScreen, useSplitExpenseCreateController } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { commitLocalWrite } from '@/lib/offline/repository';
 import { aliases, idOf, useGroupLedger } from '@/lib/groupLedger';
-import type { ReceiptReview } from '@finapp/ui/finance';
-import { rescaleReceiptFields } from '@finapp/ui/ai/receipt-scan';
 import { useReceiptScanner } from '@/components/finance/useReceiptScanner';
 import { useTransactionAttachments } from '@/components/finance/useTransactionAttachments';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
@@ -25,145 +21,41 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
   const [groupId, setGroupId] = React.useState(lockedGroupId);
   React.useEffect(() => setGroupId(lockedGroupId), [lockedGroupId]);
   const data = useGroupLedger(groupId || undefined);
-  const activeGroups = data.groups.filter((item) => item.archivedAt === undefined);
-  React.useEffect(() => {
-    if (!groupId && activeGroups.length === 1) setGroupId(idOf(activeGroups[0]!));
-  }, [activeGroups, groupId]);
-  const group = data.group;
-  const currency = typeof group?.currency === 'string' ? group.currency : '';
-  const accountOptions = data.accounts.filter(
-    (item) =>
-      item.archivedAt === undefined && item.ownerId === userId && item.currency === currency,
-  );
-  const findAccount = (id: string) => accountOptions.find((item) => aliases(item).includes(id));
-  const composer = useExpenseComposer({
-    currency,
-    currentUserId: userId,
-    memberIds: data.members.map((member) => member.userId),
-    detailsError: (values) =>
-      !group
-        ? 'Choose a group first.'
-        : !currency
-          ? 'This group has no currency.'
-          : !requiresPayerAccount({
-                payerIds: values.payerIds,
-                payerAmounts: values.payerAmounts,
-                currency,
-                currentUserId: userId,
-              }) || findAccount(values.accountId)
-            ? ''
-            : 'Choose an account in the group currency.',
-  });
-  // A split starts with everyone in the group; tap members to leave them out.
-  const memberKey = data.members.map((member) => member.userId).join(',');
-  const filledForGroup = React.useRef('');
-  const { setAllParticipants } = composer;
-  React.useEffect(() => {
-    const id = group ? String(group._id ?? group.id ?? '') : '';
-    if (!id || !memberKey || filledForGroup.current === id) return;
-    filledForGroup.current = id;
-    setAllParticipants(memberKey.split(','));
-  }, [group, memberKey, setAllParticipants]);
-  const onlyAccountId = accountOptions.length === 1 ? idOf(accountOptions[0]!) : '';
-  const { accountId: chosenAccountId, set: setComposerValue } = composer;
-  React.useEffect(() => {
-    if (!chosenAccountId && onlyAccountId) setComposerValue('accountId', onlyAccountId);
-  }, [chosenAccountId, onlyAccountId, setComposerValue]);
-  const account = findAccount(composer.accountId);
-  const category = data.categories.find((item) => aliases(item).includes(composer.categoryId));
-  const [error, setError] = React.useState('');
-  const [saving, setSaving] = React.useState(false);
-  const [review, setReview] = React.useState<ReceiptReview | null>(null);
   const files = useTransactionAttachments(userId);
-  const receiptScanner = useReceiptScanner({
-    currency,
-    disabled: saving || !isConnected,
-    onReview: setReview,
-    onFields: (fields, scanReview) => {
-      // Scanned bills open as an itemized expense split "By item".
-      composer.reset({
-        title: fields.title,
-        merchant: fields.merchant,
-        ...(fields.occurredAt !== null ? { occurredAt: fields.occurredAt } : {}),
-        itemize: true,
-        items: fields.rows,
-        method: 'itemized',
-        basis: {},
-        ...(fields.categoryId ? { categoryId: fields.categoryId } : {}),
-      });
-      setReview(scanReview);
-    },
-    onCurrencyChange: (fromCurrency, toCurrency) => {
-      const next = rescaleReceiptFields(composer.amount, composer.items, fromCurrency, toCurrency);
-      composer.set('amount', next.amount);
-      composer.setItems(next.rows);
-    },
-  });
-  const saveLock = React.useRef(false);
 
-  function chooseGroup(nextGroupId: string) {
-    setGroupId(nextGroupId);
-    composer.reset({
-      accountId: '',
-      participantIds: userId ? [userId] : [],
-      payerIds: userId ? [userId] : [],
-      basis: {},
-      payerAmounts: {},
-      items: composer.items.map((item) => ({ ...item, participantIds: null })),
-    });
-    setError('');
-  }
-
-  async function saveExpense() {
-    const totalMinor = composer.draft.totalMinor;
-    const payers = composer.payerDraft.payers;
-    const ownerPaid = ownerPaidMinor(payers, userId);
-    if (
-      !userId ||
-      !group ||
-      (ownerPaid > 0n && !account) ||
-      totalMinor === null ||
-      composer.validation
-    )
-      return;
-    if (saveLock.current) return;
-    saveLock.current = true;
-    setSaving(true);
-    setError('');
-    try {
-      const groupRecordId = idOf(group);
-      const transactionId = crypto.randomUUID();
-      const plan = planExpenseCreate({
-        transactionId,
-        ownerId: userId,
-        group,
-        account: ownerPaid > 0n ? account : undefined,
-        category,
-        title: composer.title,
-        amountMinor: totalMinor,
-        currency,
-        occurredAt: composer.occurredAt,
-        merchant: composer.merchant,
-        note: composer.note,
-        participants: composer.draft.participants,
-        payers,
-        items: composer.draft.items,
-      });
-      await commitLocalWrite(userId, plan.entityType, plan.operation, plan.record, plan.payload, {
+  const controller = useSplitExpenseCreateController({
+    userId,
+    isConnected,
+    groupId,
+    onGroupIdChange: setGroupId,
+    group: data.group,
+    groups: data.groups,
+    members: data.members,
+    accounts: data.accounts,
+    categories: data.categories,
+    recordId: idOf,
+    recordIds: aliases,
+    createId: () => crypto.randomUUID(),
+    commitAccount: (ownerId, write) =>
+      commitLocalWrite(ownerId, 'account', 'account.create', write.record, write.payload),
+    commitWrite: (plan, clientMutationId) =>
+      commitLocalWrite(userId!, plan.entityType, plan.operation, plan.record, plan.payload, {
         recordId: plan.recordId,
-        clientMutationId: crypto.randomUUID(),
+        clientMutationId,
         dependencies: plan.dependencies,
         relatedRecords: plan.relatedRecords,
-      });
-      await files.commit({ localId: transactionId });
+      }),
+    commitAttachments: (transactionId) => files.commit({ localId: transactionId }),
+    trimTitle: false,
+    filterCategoriesByOwner: true,
+    formatError: (cause) => describeSyncError(cause, 'Could not save this split.'),
+    onSaved: ({ groupId: groupRecordId }) => {
       router.replace(`/group/${encodeURIComponent(groupRecordId)}`);
-    } catch (cause) {
-      setError(describeSyncError(cause, 'Could not save this split.'));
-    } finally {
-      saveLock.current = false;
-      setSaving(false);
-    }
-  }
+    },
+  });
+
+  const receiptScanner = useReceiptScanner(controller.receiptScannerOptions);
+  const { composer } = controller;
 
   return (
     <GroupExpenseFormScreen
@@ -171,48 +63,41 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
       loading={Boolean(userId) && data.loading}
       dataError={data.error}
       fixedGroupId={lockedGroupId || undefined}
-      groups={activeGroups.map((item) => ({
+      groups={controller.activeGroups.map((item) => ({
         id: idOf(item),
         name: String(item.name ?? 'Group'),
         currency: typeof item.currency === 'string' ? item.currency : undefined,
       }))}
-      selectedGroupId={group ? idOf(group) : ''}
-      groupName={typeof group?.name === 'string' ? group.name : undefined}
-      groupIcon={typeof group?.icon === 'string' ? group.icon : undefined}
-      groupColor={typeof group?.color === 'string' ? group.color : undefined}
-      currency={currency}
-      accounts={accountOptions.map((item) => ({
+      selectedGroupId={controller.selectedGroupId}
+      groupName={typeof data.group?.name === 'string' ? data.group.name : undefined}
+      groupIcon={typeof data.group?.icon === 'string' ? data.group.icon : undefined}
+      groupColor={typeof data.group?.color === 'string' ? data.group.color : undefined}
+      currency={controller.currency}
+      accounts={controller.compatibleAccounts.map((item) => ({
         id: idOf(item),
         name: String(item.name ?? 'Account'),
       }))}
-      categories={data.categories
-        .filter(
-          (item) =>
-            item.ownerId === userId &&
-            item.archivedAt === undefined &&
-            item.deletedAt === undefined,
-        )
-        .map((item) => ({
-          id: idOf(item),
-          name: String(item.name ?? 'Category'),
-          icon: typeof item.icon === 'string' ? item.icon : undefined,
-          color: typeof item.color === 'string' ? item.color : undefined,
-        }))}
+      categories={controller.visibleCategories.map((item) => ({
+        id: idOf(item),
+        name: String(item.name ?? 'Category'),
+        icon: typeof item.icon === 'string' ? item.icon : undefined,
+        color: typeof item.color === 'string' ? item.color : undefined,
+      }))}
       members={data.members}
       currentUserId={userId}
       composer={composer}
       payerEditable={true}
       offline={!isConnected}
-      error={error}
-      saving={saving}
-      onGroupChange={chooseGroup}
-      onSubmit={() => void saveExpense()}
+      error={controller.error}
+      saving={controller.saving}
+      onGroupChange={controller.chooseGroup}
+      onSubmit={() => void controller.save()}
       onBack={() =>
         router.push(
           lockedGroupId
             ? `/group/${encodeURIComponent(lockedGroupId)}`
-            : group
-              ? `/group/${encodeURIComponent(idOf(group))}`
+            : data.group
+              ? `/group/${encodeURIComponent(idOf(data.group))}`
               : '/groups',
         )
       }
@@ -223,14 +108,15 @@ export function NewSplitForm({ fixedGroupId }: { fixedGroupId?: string }) {
         router.replace(`/transaction/new?${query.toString()}`);
       }}
       onCreateGroup={() => router.push('/groups/new')}
+      onCreateAccount={userId && controller.currency ? controller.createAccount : undefined}
       onSignIn={() => router.push('/sign-in')}
       receiptScan={receiptScanner.card}
       attachments={files.attachments}
       onAttach={files.onAttach}
       onRemoveAttachment={files.onRemove}
       onOpenAttachment={files.onOpen}
-      review={review}
-      onDismissReview={() => setReview(null)}
+      review={controller.review}
+      onDismissReview={controller.dismissReview}
     />
   );
 }

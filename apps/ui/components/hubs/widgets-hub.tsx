@@ -5,8 +5,11 @@ import {
   WIDGET_DOMAINS,
   listWidgets,
   renderWidget,
+  resolveWidgetAppearance,
   widgetForTool,
   widgetHtml,
+  widgetTooltipScript,
+  type WidgetAppearance,
   type WidgetDefinition,
   type WidgetDomain,
 } from '@finapp/widgets';
@@ -14,18 +17,6 @@ import { useTheme } from '@finapp/ui/web';
 import { widgetAnchor } from '@/lib/search';
 import { CopyButton } from '@/components/docs/code-block';
 import { Section } from '@/components/docs/section';
-
-/** Static snapshots don't load the widget runtime; this restores hover tooltips (as the preview script does). */
-const TOOLTIP_SCRIPT = `(function () {
-  var tip = document.createElement('div'); tip.id = 'fa-tip'; tip.style.display = 'none'; document.body.appendChild(tip);
-  document.addEventListener('pointermove', function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
-    if (!t) { tip.style.display = 'none'; return; }
-    tip.textContent = t.getAttribute('data-tip'); tip.style.display = 'block';
-    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 6, e.clientX + 12) + 'px';
-    tip.style.top = (e.clientY - tip.offsetHeight - 10 < 4 ? e.clientY + 16 : e.clientY - tip.offsetHeight - 10) + 'px';
-  });
-})();`;
 
 const WIDGETS = listWidgets();
 const TOOLS_BY_WIDGET = Object.entries(widgetForTool).reduce<Record<string, string[]>>(
@@ -44,10 +35,14 @@ function WidgetFrame({
   widget,
   theme,
   state,
+  appearance,
+  compact,
 }: {
   widget: WidgetDefinition;
   theme: 'light' | 'dark';
   state: StateChoice;
+  appearance: WidgetAppearance;
+  compact: boolean;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [visible, setVisible] = React.useState(false);
@@ -69,13 +64,17 @@ function WidgetFrame({
     const data = state === 'empty' ? widget.empty : widget.examples[0];
     return widgetHtml(widget.id, {
       theme,
+      appearance,
       body: renderWidget(widget.id, data),
-      staticScript: TOOLTIP_SCRIPT,
+      staticScript: widgetTooltipScript,
     });
-  }, [visible, widget, theme, state]);
+  }, [visible, widget, theme, state, appearance]);
 
   return (
-    <div ref={ref}>
+    <div
+      ref={ref}
+      style={compact ? { width: '100%', maxWidth: 320, marginInline: 'auto' } : undefined}
+    >
       {srcDoc ? (
         <iframe
           className="sc-widget-frame"
@@ -92,11 +91,17 @@ function WidgetFrame({
 }
 
 export function WidgetsHub() {
-  const { isDark } = useTheme();
+  const { accent, isDark } = useTheme();
   const [query, setQuery] = React.useState('');
   const [domain, setDomain] = React.useState<'all' | WidgetDomain>('all');
   const [themeChoice, setThemeChoice] = React.useState<ThemeChoice>('site');
   const [state, setState] = React.useState<StateChoice>('sample');
+  const [neutral, setNeutral] = React.useState(false);
+  const [compact, setCompact] = React.useState(false);
+  const appearance = React.useMemo(
+    () => resolveWidgetAppearance(neutral ? '' : accent),
+    [neutral, accent],
+  );
   const theme = themeChoice === 'site' ? (isDark ? 'dark' : 'light') : themeChoice;
 
   const q = query.trim().toLowerCase();
@@ -165,6 +170,14 @@ export function WidgetsHub() {
             ))}
           </div>
         </div>
+        <div className="sc-filter" role="group" aria-label="Widget preview options">
+          <button type="button" aria-pressed={neutral} onClick={() => setNeutral(!neutral)}>
+            Neutral accent
+          </button>
+          <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>
+            Narrow preview
+          </button>
+        </div>
         <p className="sc-subtle" aria-live="polite" style={{ margin: 0 }}>
           {visible.length} of {WIDGETS.length} widgets
         </p>
@@ -209,7 +222,13 @@ export function WidgetsHub() {
                           ))}
                         </p>
                       ) : null}
-                      <WidgetFrame widget={widget} theme={theme} state={state} />
+                      <WidgetFrame
+                        widget={widget}
+                        theme={theme}
+                        state={state}
+                        appearance={appearance}
+                        compact={compact}
+                      />
                     </article>
                   );
                 })}

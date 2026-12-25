@@ -26,7 +26,11 @@ type Goal = LocalRecord & {
   reminderFrequency?: 'none' | 'weekly' | 'monthly';
   cloudId?: string;
 };
-type Contribution = LocalRecord & { goalId?: string; amountMinor?: bigint | number | string };
+type Contribution = LocalRecord & {
+  goalId?: string;
+  amountMinor?: bigint | number | string;
+  deletedAt?: number;
+};
 const toMinor = (value: unknown): bigint => {
   if (typeof value === 'bigint') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return BigInt(Math.trunc(value));
@@ -56,7 +60,12 @@ export default function GoalsScreen() {
       (value): value is string => typeof value === 'string',
     );
     const saved = (contributions.data ?? [])
-      .filter((entry) => typeof entry.goalId === 'string' && aliases.includes(entry.goalId))
+      .filter(
+        (entry) =>
+          entry.deletedAt === undefined &&
+          typeof entry.goalId === 'string' &&
+          aliases.includes(entry.goalId),
+      )
       .reduce((sum, entry) => sum + toMinor(entry.amountMinor), 0n);
     const target = toMinor(goal.targetAmountMinor);
     return {
@@ -78,7 +87,7 @@ export default function GoalsScreen() {
       currency: goal.currency ?? currency ?? 'INR',
       percent: target > 0n ? Number((saved * 100n) / target) : 0,
       targetDate: goal.targetDate,
-      completed: goal.completedAt !== undefined,
+      completed: target > 0n && saved >= target,
     };
   });
   const currencies = new Set(rows.map((row) => row.currency));

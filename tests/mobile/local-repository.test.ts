@@ -22,6 +22,7 @@ vi.mock('expo-file-system', () => ({
 import * as Crypto from 'expo-crypto';
 import { performance } from 'node:perf_hooks';
 import * as repo from '../../apps/mobile/local/repository';
+import * as sqliteDb from '../../apps/mobile/local/sqlite/database';
 import { getLocalDatabase, initializeLocalDatabase } from '../../apps/mobile/local/sqlite/database';
 import { commitLocalWrite } from '../../apps/mobile/local/commands';
 import { createOutboxEntry } from '../../apps/mobile/local/outbox/queue';
@@ -31,7 +32,10 @@ import {
   syncOutbox,
 } from '../../apps/mobile/local/sync/engine';
 import { pullStart, revisionCursor } from '../../apps/mobile/local/sync/pull';
-import { repairAccountSnapshots } from '../../apps/mobile/local/sync/accounts';
+import {
+  refreshAccountSnapshots,
+  repairAccountSnapshots,
+} from '../../apps/mobile/local/sync/accounts';
 import { transactionRelatedRecords } from '../../apps/mobile/local/sync/transaction-page';
 import { deserializeLocalValue } from '../../apps/mobile/local/serialization';
 import { projectGroupBalances } from '../../convex/splits/domain';
@@ -752,7 +756,7 @@ describe('local financial repository', () => {
         resolvedAt: null,
       },
     ]);
-    expect((await repo.listOutbox(userId))[0]?.status).toBe('conflict');
+    expect((await repo.listOutbox(userId))[0]?.status).toBe('synced');
     await repo.resolveConflict(userId, conflicts[0]!.id, 'cloud');
     expect(await repo.readTransactionRange(userId, 0, 200)).toMatchObject([
       { id: 'local-conflict-tx', title: 'Cloud edit', amountMinor: 200n },
@@ -1503,13 +1507,17 @@ describe('local financial repository', () => {
   it('uses indexed SEARCH query plans for sync lookups in upsertCloudPage and applyCloudChanges', async () => {
     await initializeLocalDatabase();
     const db = await getLocalDatabase();
-    const explain = (sql: string, ...params: unknown[]) =>
+    const explain = (sql: string, ...params: (string | number | null | Uint8Array | boolean)[]) =>
       db
         .getAllSync<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...params)
         .map((row) => row.detail)
         .join(' | ');
 
-    const checks: { sql: string; params: unknown[]; expectedIndex: string }[] = [
+    const checks: {
+      sql: string;
+      params: (string | number | null | Uint8Array | boolean)[];
+      expectedIndex: string;
+    }[] = [
       {
         sql: 'SELECT id FROM transactions WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1',
         params: ['u', 'c', 'c'],
@@ -2048,5 +2056,1209 @@ describe('local financial repository', () => {
     expect(unscoped.readCount).toBe(170);
     expect(scoped.readCount).toBe(20);
     expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
+  });
+
+  it('uses outbox_user_status_created in listActiveOutbox and skips synced rows', async () => {
+    const userId = 'user-active-outbox-index';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      const insert = (localId: string, status: string, createdAt: number, owner = userId) => {
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', ?)`,
+          localId,
+          owner,
+          'transaction.create',
+          '{}',
+          `mut-${localId}`,
+          createdAt,
+          createdAt,
+          status,
+        );
+      };
+      insert('synced-old', 'synced', 10);
+      insert('pending-b', 'pending', 200);
+      insert('failed-a', 'failed', 100);
+      insert('pending-a', 'pending', 200);
+      insert('syncing-a', 'syncing', 150);
+      insert('conflict-a', 'conflict', 50);
+      insert('other-user-pending', 'pending', 1, 'other-user');
+    });
+
+    const plan = db.getAllSync<{ detail: string }>(
+      `EXPLAIN QUERY PLAN
+       SELECT * FROM outbox
+       WHERE userId = ? AND status IN ('pending', 'syncing', 'failed', 'conflict')
+       ORDER BY createdAt, localId`,
+      userId,
+    );
+    expect(plan.some((row) => row.detail.includes('outbox_user_status_created'))).toBe(true);
+
+    const active = await repo.listActiveOutbox(userId);
+    expect(active.map((entry) => [entry.localId, entry.status])).toEqual([
+      ['conflict-a', 'conflict'],
+      ['failed-a', 'failed'],
+      ['syncing-a', 'syncing'],
+      ['pending-a', 'pending'],
+      ['pending-b', 'pending'],
+    ]);
+  });
+
+  it('syncs a 25-item reverse dependency chain with 5,000 synced rows in one pass with O(batch) scans', async () => {
+    const userId = 'user-reverse-chain-5k';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      for (let i = 0; i < 5000; i += 1) {
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+          `m-hist-${String(i).padStart(5, '0')}`,
+          userId,
+          'transaction.create',
+          '{}',
+          `m-hist-mut-${i}`,
+          i + 1,
+          i + 1,
+        );
+      }
+      for (let idx = 24; idx >= 0; idx -= 1) {
+        const recordId = `m-chain-rec-${idx}`;
+        const localId = `m-chain-outbox-${String(24 - idx).padStart(2, '0')}`;
+        const createdAt = 10000 + (24 - idx);
+        db.runSync(
+          `INSERT INTO accounts (userId, id, cloudId, payload) VALUES (?, ?, NULL, ?)`,
+          userId,
+          recordId,
+          JSON.stringify({ id: recordId, name: `Account ${idx}` }),
+        );
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending')`,
+          localId,
+          userId,
+          'account.create',
+          JSON.stringify({
+            name: `Account ${idx}`,
+            parentId: idx > 0 ? `m-chain-rec-${idx - 1}` : undefined,
+          }),
+          `m-chain-mut-${idx}`,
+          'account',
+          recordId,
+          createdAt,
+          createdAt,
+          JSON.stringify(idx > 0 ? [`account:m-chain-rec-${idx - 1}`] : []),
+        );
+      }
+    });
+
+    let syncOutboxScannedRows = 0;
+    const origGetAllSync = db.getAllSync.bind(db);
+    const origGetFirstSync = db.getFirstSync.bind(db);
+    const getAllSpy = vi.spyOn(db, 'getAllSync').mockImplementation((source, ...params) => {
+      const rows = origGetAllSync(source, ...params);
+      if (
+        /FROM\s+outbox/i.test(source) &&
+        !/SELECT\s+localId,\s+payload,\s+dependencies/i.test(source)
+      ) {
+        syncOutboxScannedRows += rows.length;
+      }
+      return rows;
+    });
+    const getFirstSpy = vi.spyOn(db, 'getFirstSync').mockImplementation((source, ...params) => {
+      const row = origGetFirstSync(source, ...params);
+      if (/FROM\s+outbox/i.test(source)) {
+        syncOutboxScannedRows += row ? 1 : 0;
+      }
+      return row;
+    });
+
+    const sentOrder: string[] = [];
+    const rewrittenParents: (string | undefined)[] = [];
+    try {
+      const active = await repo.listActiveOutbox(userId);
+      const results = await syncOutbox(userId, active, async (entry) => {
+        sentOrder.push(entry.recordId!);
+        const parsed = deserializeLocalValue<{ parentId?: string }>(entry.payload);
+        rewrittenParents.push(parsed.parentId);
+        return {
+          serverId: `cloud-${entry.recordId}`,
+          revision: String(sentOrder.length),
+          updatedAt: 20000 + sentOrder.length,
+        };
+      });
+
+      expect(results).toHaveLength(25);
+      expect(results.every((item) => item.status === 'synced')).toBe(true);
+      expect(sentOrder).toEqual(Array.from({ length: 25 }, (_, i) => `m-chain-rec-${i}`));
+      expect(rewrittenParents[0]).toBeUndefined();
+      expect(rewrittenParents[1]).toBe('cloud-m-chain-rec-0');
+      expect(rewrittenParents[24]).toBe('cloud-m-chain-rec-23');
+      expect(syncOutboxScannedRows).toBeLessThan(100);
+    } finally {
+      getAllSpy.mockRestore();
+      getFirstSpy.mockRestore();
+    }
+  });
+
+  it('prunes old synced outbox rows while preserving notification.markAllRead echo and clientMutationId dedup', async () => {
+    const userId = 'user-prune-echo';
+    const now = Date.now();
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      for (let i = 0; i < 20; i += 1) {
+        db.runSync(
+          `INSERT INTO outbox
+             (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+          `old-synced-${i}`,
+          userId,
+          'transaction.create',
+          '{}',
+          `old-mut-${i}`,
+          now - 10 * 60 * 1000 + i,
+          now - 10 * 60 * 1000 + i,
+        );
+      }
+      // Recent bulk-read synced entry within retention window
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'recent-bulk-read',
+        userId,
+        'notification.markAllRead',
+        '{}',
+        'bulk-read-mut-1',
+        now - 1000,
+        now - 1000,
+      );
+      // Separate pending notification write on notif-1 so bulkReadEcho keeps local state
+      db.runSync(
+        `INSERT INTO notifications (userId, id, createdAt, payload)
+         VALUES (?, ?, ?, ?)`,
+        userId,
+        'notif-1',
+        now,
+        JSON.stringify({ id: 'notif-1', _id: 'notif-1', readAt: null, title: 'Local' }),
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'pending')`,
+        'pending-notif-1',
+        userId,
+        'notification.markRead',
+        '{}',
+        'notif-mut-1',
+        'notification',
+        'notif-1',
+        now - 500,
+        now - 500,
+      );
+    });
+
+    // Post-flush prune deletes old synced rows while keeping recent bulk-read row
+    const deleted = await repo.pruneSyncedOutbox(userId, {
+      olderThanMs: 5 * 60 * 1000,
+      maxRetained: 10,
+      now,
+    });
+    expect(deleted).toBe(20);
+
+    // Recent bulk-read echo is still detected by applyCloudChanges
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'notification',
+          documentId: 'notif-1',
+          revision: '10',
+          updatedAt: now + 100,
+          clientMutationId: 'bulk-read-mut-1',
+          document: { _id: 'notif-1', readAt: now + 100, title: 'Echo' },
+        },
+      ],
+      'rev:10',
+    );
+    const notif = await repo.getLocalRecord(userId, 'notification', 'notif-1');
+    expect(notif?.title).toBe('Local');
+
+    // Recent clientMutationId deduplication still prevents duplicate enqueue
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-dup', name: 'Duplicate' },
+      createOutboxEntry('account.create', { name: 'Duplicate' }, 'bulk-read-mut-1'),
+    );
+    expect(await repo.getLocalRecord(userId, 'account', 'acc-dup')).toBeNull();
+  });
+
+  it('preserves durable receipts so replaying an acknowledged clientMutationId after pruning does not reapply the mutation', async () => {
+    const userId = 'user-prune-receipts';
+    const otherUserId = 'user-prune-receipts-other';
+    const createdNow = Date.now();
+    const pruneNow = createdNow + 10 * 60 * 1000;
+    const expiredMutationId = 'stable-expired-mut-1';
+    const excessMutationId = 'stable-excess-mut-1';
+    const prunedBulkReadId = 'stable-pruned-bulk-read-1';
+
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-original', name: 'Original Checking' },
+      createOutboxEntry('account.create', { name: 'Original Checking' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-original',
+      }),
+    );
+    const [firstEntry] = await repo.listOutbox(userId);
+    await repo.markSynced(userId, firstEntry!.localId, 'account', 'acc-original', {
+      serverId: 'cloud-acc-1',
+      revision: '1',
+      updatedAt: createdNow,
+    });
+
+    // Also seed a recent synced mutation that will be pruned by maxRetained,
+    // plus an old synced notification.markAllRead mutation and a newer retained synced row.
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    db.withTransactionSync(() => {
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'pruned-bulk-read-row',
+        userId,
+        'notification.markAllRead',
+        '{}',
+        prunedBulkReadId,
+        'notification',
+        'notif-all',
+        createdNow,
+        createdNow,
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'excess-synced-row',
+        userId,
+        'account.create',
+        '{}',
+        excessMutationId,
+        'account',
+        'acc-excess',
+        pruneNow - 2000,
+        pruneNow - 2000,
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'synced')`,
+        'retained-newest-row',
+        userId,
+        'transaction.create',
+        '{}',
+        'retained-newest-mut',
+        'transaction',
+        'tx-newest',
+        pruneNow - 1000,
+        pruneNow - 1000,
+      );
+      db.runSync(
+        `INSERT INTO notifications (userId, id, createdAt, payload)
+         VALUES (?, ?, ?, ?)`,
+        userId,
+        'notif-pruned-echo',
+        pruneNow,
+        JSON.stringify({
+          id: 'notif-pruned-echo',
+          _id: 'notif-pruned-echo',
+          readAt: null,
+          title: 'Local Unread',
+        }),
+      );
+      db.runSync(
+        `INSERT INTO outbox
+           (localId, userId, operation, payload, clientMutationId, entityType, recordId, createdAt, clientUpdatedAt, retryCount, dependencies, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', 'pending')`,
+        'pending-notif-pruned-echo',
+        userId,
+        'notification.markRead',
+        '{}',
+        'notif-pruned-echo-mut',
+        'notification',
+        'notif-pruned-echo',
+        pruneNow - 500,
+        pruneNow - 500,
+      );
+    });
+
+    const deleted = await repo.pruneSyncedOutbox(userId, {
+      olderThanMs: 5 * 60 * 1000,
+      maxRetained: 1,
+      now: pruneNow,
+    });
+    expect(deleted).toBe(3);
+    expect(
+      (await repo.listOutbox(userId)).filter((e) => e.status === 'synced').map((e) => e.localId),
+    ).toEqual(['retained-newest-row']);
+
+    // Replaying an expired-and-pruned stable clientMutationId must NOT overwrite or enqueue
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-original', name: 'Replayed Overwrite' },
+      createOutboxEntry('account.create', { name: 'Replayed Overwrite' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-original',
+      }),
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-replay-new', name: 'Should Not Exist' },
+      createOutboxEntry('account.create', { name: 'Should Not Exist' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-replay-new',
+      }),
+    );
+    // Replaying an excess-pruned stable clientMutationId must also be ignored
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-excess-replay', name: 'Should Not Exist Either' },
+      createOutboxEntry('account.create', { name: 'Should Not Exist Either' }, excessMutationId, {
+        entityType: 'account',
+        recordId: 'acc-excess-replay',
+      }),
+    );
+
+    expect((await repo.getLocalRecord(userId, 'account', 'acc-original'))?.name).toBe(
+      'Original Checking',
+    );
+    expect(await repo.getLocalRecord(userId, 'account', 'acc-replay-new')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'account', 'acc-excess-replay')).toBeNull();
+    expect(
+      (await repo.listActiveOutbox(userId)).filter(
+        (e) => e.clientMutationId === expiredMutationId || e.clientMutationId === excessMutationId,
+      ),
+    ).toHaveLength(0);
+
+    // Delayed cloud echo for a pruned notification.markAllRead still preserves separately dirty local state
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'notification',
+          documentId: 'notif-pruned-echo',
+          revision: '11',
+          updatedAt: pruneNow + 100,
+          clientMutationId: prunedBulkReadId,
+          document: { _id: 'notif-pruned-echo', readAt: pruneNow + 100, title: 'Cloud Echo' },
+        },
+      ],
+      'rev:11',
+    );
+    expect((await repo.getLocalRecord(userId, 'notification', 'notif-pruned-echo'))?.title).toBe(
+      'Local Unread',
+    );
+
+    // Durable receipts remain strictly scoped per userId
+    await repo.applyLocalMutationAndEnqueue(
+      otherUserId,
+      'account',
+      { id: 'acc-other-user', name: 'Other User Account' },
+      createOutboxEntry('account.create', { name: 'Other User Account' }, expiredMutationId, {
+        entityType: 'account',
+        recordId: 'acc-other-user',
+      }),
+    );
+    expect((await repo.getLocalRecord(otherUserId, 'account', 'acc-other-user'))?.name).toBe(
+      'Other User Account',
+    );
+  });
+
+  it('emits syncStatus from recoverInterruptedSync only when syncing rows transition to pending', async () => {
+    const userId = 'user-mobile-recover-guard';
+    let notifications = 0;
+    const unsubscribe = repo.subscribeLocalData(userId, () => {
+      notifications += 1;
+    }, ['syncStatus']);
+    try {
+      await repo.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'account',
+        { id: 'acc-recover-1', name: 'Checking' },
+        createOutboxEntry('account.create', { name: 'Checking' }, 'mobile-recover-1', {
+          entityType: 'account',
+          recordId: 'acc-recover-1',
+        }),
+      );
+      notifications = 0;
+      await repo.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      const [entry] = await repo.listOutbox(userId);
+      const db = await getLocalDatabase();
+      db.runSync(
+        "UPDATE outbox SET status = 'syncing' WHERE userId = ? AND localId = ?",
+        userId,
+        entry!.localId,
+      );
+      notifications = 0;
+
+      await repo.recoverInterruptedSync(userId);
+      expect(notifications).toBe(1);
+      expect((await repo.listOutbox(userId))[0]?.status).toBe('pending');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('filters open conflicts in SQLite and skips decoding resolved payloads during a 25-mutation flush', async () => {
+    const userId = 'user-mobile-open-conflicts-bench';
+    const { createSyncStatusRefreshCoalescer } =
+      await import('../../packages/ui/src/finance/syncRefreshCoalescer');
+
+    // Seed 20 resolved conflicts in SQLite.
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    for (let index = 0; index < 20; index += 1) {
+      db.runSync(
+        `INSERT INTO conflicts (
+          id, userId, entityType, recordId, localPayload, cloudPayload,
+          localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `resolved-conflict-${index}`,
+        userId,
+        'transaction',
+        `tx-resolved-${index}`,
+        JSON.stringify({ id: `tx-resolved-${index}`, title: `Local ${index}` }),
+        JSON.stringify({ id: `tx-resolved-${index}`, title: `Cloud ${index}` }),
+        100 + index,
+        200 + index,
+        300 + index,
+        400 + index,
+      );
+    }
+    // Seed 1 open conflict.
+    db.runSync(
+      `INSERT INTO conflicts (
+        id, userId, entityType, recordId, localPayload, cloudPayload,
+        localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      'open-conflict-1',
+      userId,
+      'transaction',
+      'tx-open-1',
+      JSON.stringify({ id: 'tx-open-1', title: 'Open local' }),
+      JSON.stringify({ id: 'tx-open-1', title: 'Open cloud' }),
+      500,
+      600,
+      700,
+      null,
+    );
+
+    // Default readConflicts still returns all 21 conflicts (backward compatible).
+    expect((await repo.readConflicts(userId)).length).toBe(21);
+
+    // Seed 25 pending mutations.
+    for (let index = 0; index < 25; index += 1) {
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'category',
+        { id: `cat-flush-${index}`, name: `Category ${index}` },
+        createOutboxEntry(
+          'category.create',
+          { name: `Category ${index}` },
+          `mobile-flush-${index}`,
+          {
+            entityType: 'category',
+            recordId: `cat-flush-${index}`,
+          },
+        ),
+      );
+    }
+
+    const parseSpy = vi.spyOn(JSON, 'parse');
+    let refreshCount = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let latestStatus: repo.LocalSyncStatus | null = null;
+    let latestOpenConflicts: repo.LocalConflict[] = [];
+
+    const refresh = async () => {
+      refreshCount += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        const [nextStatus, _nextWindow, _entries, openConflicts] = await Promise.all([
+          repo.getLocalSyncStatus(userId),
+          repo.getSyncWindow(userId),
+          repo.listOutbox(userId),
+          repo.readConflicts(userId, { includeResolved: false }),
+        ]);
+        latestStatus = nextStatus;
+        latestOpenConflicts = openConflicts;
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    const coalescer = createSyncStatusRefreshCoalescer(refresh);
+    coalescer.runNow();
+    const unsubscribe = repo.subscribeLocalData(userId, coalescer.schedule, ['syncStatus']);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      parseSpy.mockClear();
+      refreshCount = 0;
+
+      await syncOutbox(userId, await repo.listOutbox(userId), async (entry) => ({
+        serverId: `cloud-${entry.recordId ?? entry.localId}`,
+        revision: '1',
+        updatedAt: Date.now(),
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 120));
+
+      // Verify coalescing (>80% reduction from 28 unthrottled refreshes) and single-flight execution.
+      expect(refreshCount).toBeGreaterThanOrEqual(1);
+      expect(refreshCount).toBeLessThanOrEqual(5);
+      expect(maxInFlight).toBe(1);
+
+      // Verify 0 resolved conflict payloads were decoded by JSON.parse.
+      const resolvedDecodes = parseSpy.mock.calls.filter(
+        ([text]) => typeof text === 'string' && text.includes('tx-resolved-'),
+      );
+      expect(resolvedDecodes).toHaveLength(0);
+
+      // Verify exact final status and open conflict list.
+      expect(latestStatus).toMatchObject({
+        pending: 0,
+        syncing: 0,
+        failed: 0,
+        conflicts: 0,
+      });
+      expect(latestOpenConflicts).toHaveLength(1);
+      expect(latestOpenConflicts[0]?.recordId).toBe('tx-open-1');
+    } finally {
+      coalescer.dispose();
+      unsubscribe();
+    }
+  });
+
+  it('leaves synced outbox rows untouched on conflict and replays only unsynced rows when keeping local', async () => {
+    const userId = 'user-mobile-synced-exclusion';
+    const createEntry = createOutboxEntry(
+      'transaction.create',
+      { title: 'Initial', amountMinor: 1000n },
+      'mobile-synced-create',
+      { entityType: 'transaction', recordId: 'local-synced-tx' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'local-synced-tx',
+        title: 'Initial',
+        accountId: 'acc-1',
+        occurredAt: 100,
+        amountMinor: 1000n,
+        status: 'posted',
+      },
+      createEntry,
+    );
+    await repo.markSynced(userId, createEntry.localId, 'transaction', 'local-synced-tx', {
+      serverId: 'cloud-synced-tx',
+      revision: '1',
+      updatedAt: 100,
+    });
+
+    const editEntry = createOutboxEntry(
+      'transaction.update',
+      { id: 'cloud-synced-tx', title: 'Local update', amountMinor: 1500n },
+      'mobile-pending-edit',
+      { entityType: 'transaction', recordId: 'local-synced-tx' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'local-synced-tx',
+        _id: 'cloud-synced-tx',
+        cloudId: 'cloud-synced-tx',
+        title: 'Local update',
+        accountId: 'acc-1',
+        occurredAt: 100,
+        amountMinor: 1500n,
+        status: 'posted',
+      },
+      editEntry,
+    );
+
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-synced-tx',
+          revision: 2n,
+          updatedAt: Date.now() + 60_000,
+          document: {
+            _id: 'cloud-synced-tx',
+            title: 'Cloud update',
+            accountId: 'acc-1',
+            occurredAt: 100,
+            amountMinor: 2000n,
+            status: 'posted',
+          },
+        },
+      ],
+      'cursor-synced-exclusion',
+    );
+
+    const outboxAfterConflict = await repo.listOutbox(userId);
+    expect(outboxAfterConflict.find((entry) => entry.localId === createEntry.localId)?.status).toBe(
+      'synced',
+    );
+    expect(outboxAfterConflict.find((entry) => entry.localId === editEntry.localId)?.status).toBe(
+      'conflict',
+    );
+
+    const [conflict] = (await repo.readConflicts(userId)).filter((c) => c.resolvedAt === null);
+    expect(conflict).toBeDefined();
+    await repo.resolveConflict(userId, conflict!.id, 'local');
+
+    const replayed: string[] = [];
+    await syncOutbox(userId, await repo.listOutbox(userId), async (entry) => {
+      replayed.push(entry.clientMutationId);
+      return { serverId: 'cloud-synced-tx', revision: '3', updatedAt: Date.now() + 120_000 };
+    });
+    expect(replayed).toEqual(['mobile-pending-edit']);
+  });
+
+  it('cascades discardFailedEntry across multi-level dependent child outbox rows and cleans up unmapped child records', async () => {
+    const userId = 'user-mobile-cascade-discard';
+    const parentEntry = createOutboxEntry(
+      'account.create',
+      { name: 'Offline Wallet' },
+      'mobile-cascade-parent',
+      { entityType: 'account', recordId: 'local-parent-acc' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'local-parent-acc', name: 'Offline Wallet', balanceMinor: 0n },
+      parentEntry,
+    );
+
+    const childEntry = createOutboxEntry(
+      'transaction.create',
+      { title: 'Child Expense', accountId: 'local-parent-acc', amountMinor: 450n },
+      'mobile-cascade-child',
+      {
+        entityType: 'transaction',
+        recordId: 'local-child-tx',
+        dependencies: ['account:local-parent-acc'],
+      },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      {
+        id: 'local-child-tx',
+        title: 'Child Expense',
+        accountId: 'local-parent-acc',
+        amountMinor: 450n,
+        occurredAt: 100,
+      },
+      childEntry,
+    );
+
+    const grandchildEntry = createOutboxEntry(
+      'goalContribution.create',
+      { transactionId: 'local-child-tx', amountMinor: 450n },
+      'mobile-cascade-grandchild',
+      {
+        entityType: 'goalContribution',
+        recordId: 'local-grandchild-gc',
+        dependencies: ['local-child-tx'],
+      },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'goalContribution',
+      {
+        id: 'local-grandchild-gc',
+        goalId: 'goal-1',
+        transactionId: 'local-child-tx',
+        amountMinor: 450n,
+        occurredAt: 100,
+      },
+      grandchildEntry,
+    );
+
+    const unrelatedEntry = createOutboxEntry(
+      'category.create',
+      { name: 'Unrelated' },
+      'mobile-cascade-unrelated',
+      { entityType: 'category', recordId: 'local-unrelated-cat' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'category',
+      { id: 'local-unrelated-cat', name: 'Unrelated' },
+      unrelatedEntry,
+    );
+
+    await syncOutbox(userId, [parentEntry], async () => {
+      throw Object.assign(new Error('INVALID_ACCOUNT'), { data: { code: 'INVALID_ACCOUNT' } });
+    });
+    expect((await repo.getLocalSyncStatus(userId)).failed).toBe(1);
+
+    await repo.discardFailedEntry(userId, parentEntry.localId);
+
+    const remainingOutbox = await repo.listOutbox(userId);
+    expect(remainingOutbox.map((entry) => entry.clientMutationId)).toEqual([
+      'mobile-cascade-unrelated',
+    ]);
+    expect(await repo.getLocalRecord(userId, 'account', 'local-parent-acc')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'transaction', 'local-child-tx')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'goalContribution', 'local-grandchild-gc')).toBeNull();
+    expect(await repo.getLocalRecord(userId, 'category', 'local-unrelated-cat')).toMatchObject({
+      name: 'Unrelated',
+    });
+  });
+
+  it('syncOutbox syncs ready entries after 30 backed-off or dependency-blocked entries in one pass while preserving per-record FIFO', async () => {
+    const userId = 'user-mobile-ready-first';
+    const now = 5_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const db = await getLocalDatabase();
+
+      // 15 backed-off entries, with a ready second edit on record 0 that must stay behind it
+      for (let index = 0; index < 15; index += 1) {
+        const entry = createOutboxEntry(
+          'transaction.create',
+          { title: `Backed off ${index}`, amountMinor: 100n },
+          `mobile-backed-off-${index}`,
+          { entityType: 'transaction', recordId: `mobile-bo-tx-${index}` },
+        );
+        await repo.applyLocalMutationAndEnqueue(
+          userId,
+          'transaction',
+          {
+            id: `mobile-bo-tx-${index}`,
+            title: `Backed off ${index}`,
+            amountMinor: 100n,
+            occurredAt: 10 + index,
+          },
+          entry,
+        );
+        db.runSync(
+          'UPDATE outbox SET nextRetryAt = ?, retryCount = 1 WHERE userId = ? AND localId = ?',
+          now + 60_000,
+          userId,
+          entry.localId,
+        );
+      }
+
+      const fifoFollower = createOutboxEntry(
+        'transaction.update',
+        { id: 'mobile-bo-tx-0', title: 'FIFO follower' },
+        'mobile-fifo-follower',
+        { entityType: 'transaction', recordId: 'mobile-bo-tx-0' },
+      );
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'transaction',
+        { id: 'mobile-bo-tx-0', title: 'FIFO follower', amountMinor: 150n, occurredAt: 10 },
+        fifoFollower,
+      );
+
+      // 15 dependency-blocked entries
+      for (let index = 0; index < 15; index += 1) {
+        const entry = createOutboxEntry(
+          'transaction.create',
+          { title: `Dep blocked ${index}`, amountMinor: 200n },
+          `mobile-dep-blocked-${index}`,
+          {
+            entityType: 'transaction',
+            recordId: `mobile-dep-tx-${index}`,
+            dependencies: ['account:missing-mobile-parent'],
+          },
+        );
+        await repo.applyLocalMutationAndEnqueue(
+          userId,
+          'transaction',
+          {
+            id: `mobile-dep-tx-${index}`,
+            title: `Dep blocked ${index}`,
+            amountMinor: 200n,
+            occurredAt: 100 + index,
+          },
+          entry,
+        );
+      }
+
+      // Ready parent + dependent child positioned after the 30 blocked entries
+      const readyParent = createOutboxEntry(
+        'account.create',
+        { name: 'Ready Mobile Account' },
+        'mobile-ready-parent',
+        { entityType: 'account', recordId: 'mobile-ready-acc' },
+      );
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'account',
+        { id: 'mobile-ready-acc', name: 'Ready Mobile Account', balanceMinor: 0n },
+        readyParent,
+      );
+
+      const readyChild = createOutboxEntry(
+        'transaction.create',
+        { title: 'Ready Mobile Child', accountId: 'mobile-ready-acc', amountMinor: 750n },
+        'mobile-ready-child',
+        {
+          entityType: 'transaction',
+          recordId: 'mobile-ready-tx',
+          dependencies: ['account:mobile-ready-acc'],
+        },
+      );
+      await repo.applyLocalMutationAndEnqueue(
+        userId,
+        'transaction',
+        {
+          id: 'mobile-ready-tx',
+          title: 'Ready Mobile Child',
+          accountId: 'mobile-ready-acc',
+          amountMinor: 750n,
+          occurredAt: 200,
+        },
+        readyChild,
+      );
+
+      const sentMutations: string[] = [];
+      let rev = 1;
+      const results = await syncOutbox(userId, await repo.listOutbox(userId), async (entry) => {
+        sentMutations.push(entry.clientMutationId);
+        rev += 1;
+        return { serverId: `srv-${entry.clientMutationId}`, revision: String(rev), updatedAt: now };
+      });
+
+      expect(sentMutations).toEqual(['mobile-ready-parent', 'mobile-ready-child']);
+      expect(results).toHaveLength(2);
+      expect(results.every((result) => result.status === 'synced')).toBe(true);
+      expect(
+        (await repo.listOutbox(userId)).find((entry) => entry.localId === fifoFollower.localId)
+          ?.status,
+      ).toBe('pending');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('commits 7-slice transaction pages and 9-slice group pages in one SQLite transaction and one persistLocalDatabase call', async () => {
+    const userId = 'user-batched-pages-count';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const txSpy = vi.spyOn(db, 'withTransactionSync');
+    const persistSpy = vi.spyOn(sqliteDb, 'persistLocalDatabase');
+    try {
+      const txPageApplied = await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'transaction',
+          records: [
+            {
+              _id: 'batch-tx-1',
+              title: 'Coffee',
+              amountMinor: 450n,
+              occurredAt: 1000,
+              updatedAt: 1000,
+            },
+          ],
+        },
+        {
+          entityType: 'category',
+          records: [{ _id: 'batch-cat-1', ownerId: userId, name: 'Drinks', updatedAt: 1000 }],
+        },
+        {
+          entityType: 'group',
+          records: [{ _id: 'batch-grp-1', name: 'Office', updatedAt: 1000 }],
+        },
+        {
+          entityType: 'expensePayer',
+          records: [{ transactionId: 'batch-tx-1', memberId: userId, amountMinor: 450n }],
+        },
+        {
+          entityType: 'expenseParticipant',
+          records: [{ transactionId: 'batch-tx-1', memberId: userId, shareMinor: 450n }],
+        },
+        {
+          entityType: 'transactionTag',
+          records: [{ transactionId: 'batch-tx-1', tag: 'coffee' }],
+        },
+        {
+          entityType: 'receiptMetadata',
+          records: [{ _id: 'batch-rec-1', transactionId: 'batch-tx-1', updatedAt: 1000 }],
+        },
+      ]);
+
+      expect(txPageApplied).toBe(true);
+      expect(txSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+
+      expect((await repo.readLocal(userId, 'transaction')).map((r) => r._id)).toContain(
+        'batch-tx-1',
+      );
+      expect((await repo.readLocal(userId, 'category')).map((r) => r._id)).toContain('batch-cat-1');
+      expect((await repo.readLocal(userId, 'group')).map((r) => r._id)).toContain('batch-grp-1');
+      expect(await repo.readLocal(userId, 'expensePayer')).toHaveLength(1);
+      expect(await repo.readLocal(userId, 'expenseParticipant')).toHaveLength(1);
+      expect(await repo.readLocal(userId, 'transactionTag')).toHaveLength(1);
+      expect((await repo.readLocal(userId, 'receiptMetadata')).map((r) => r._id)).toContain(
+        'batch-rec-1',
+      );
+
+      txSpy.mockClear();
+      persistSpy.mockClear();
+
+      const groupPageApplied = await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'group',
+          records: [{ _id: 'batch-grp-2', name: 'Trip', updatedAt: 2000 }],
+        },
+        {
+          entityType: 'groupMember',
+          records: [{ groupId: 'batch-grp-2', memberId: userId, role: 'owner' }],
+        },
+        {
+          entityType: 'transaction',
+          records: [
+            {
+              _id: 'batch-tx-2',
+              groupId: 'batch-grp-2',
+              title: 'Hotel',
+              amountMinor: 12000n,
+              occurredAt: 2000,
+              updatedAt: 2000,
+            },
+          ],
+        },
+        {
+          entityType: 'category',
+          records: [{ _id: 'batch-cat-2', ownerId: userId, name: 'Travel', updatedAt: 2000 }],
+        },
+        {
+          entityType: 'group',
+          records: [{ _id: 'batch-grp-2', name: 'Trip Updated', updatedAt: 2001 }],
+        },
+        {
+          entityType: 'expensePayer',
+          records: [{ transactionId: 'batch-tx-2', memberId: userId, amountMinor: 12000n }],
+        },
+        {
+          entityType: 'expenseParticipant',
+          records: [{ transactionId: 'batch-tx-2', memberId: userId, shareMinor: 12000n }],
+        },
+        {
+          entityType: 'transactionTag',
+          records: [{ transactionId: 'batch-tx-2', tag: 'trip' }],
+        },
+        {
+          entityType: 'receiptMetadata',
+          records: [{ _id: 'batch-rec-2', transactionId: 'batch-tx-2', updatedAt: 2000 }],
+        },
+      ]);
+
+      expect(groupPageApplied).toBe(true);
+      expect(txSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+      expect(
+        (await repo.readLocal(userId, 'group')).find((r) => r._id === 'batch-grp-2')?.name,
+      ).toBe('Trip Updated');
+      expect(await repo.readLocal(userId, 'groupMember')).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('treats empty batches and all-empty slices in upsertCloudPages as a no-op', async () => {
+    const userId = 'user-batched-empty-noop';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const txSpy = vi.spyOn(db, 'withTransactionSync');
+    const persistSpy = vi.spyOn(sqliteDb, 'persistLocalDatabase');
+    const onAccount = vi.fn();
+    const unsubscribe = repo.subscribeLocalData(userId, onAccount, ['account']);
+    try {
+      expect(await repo.upsertCloudPages(userId, [])).toBe(true);
+      expect(
+        await repo.upsertCloudPages(userId, [
+          { entityType: 'account', records: [] },
+          { entityType: 'transaction', records: [] },
+        ]),
+      ).toBe(true);
+      expect(txSpy).not.toHaveBeenCalled();
+      expect(persistSpy).not.toHaveBeenCalled();
+      expect(onAccount).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('preserves outbox and conflict skip guards across slices in upsertCloudPages', async () => {
+    const userId = 'user-batched-skip-guards';
+    const outboxEntry = createOutboxEntry(
+      'account.rename',
+      { id: 'acc-pending', name: 'Local Pending Name' },
+      'mut-acc-pending',
+      { entityType: 'account', recordId: 'acc-pending' },
+    );
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'account',
+      { id: 'acc-pending', name: 'Local Pending Name', balanceMinor: 500n, updatedAt: 100 },
+      outboxEntry,
+    );
+
+    await repo.upsertCloudPage(userId, 'transaction', [
+      {
+        _id: 'tx-conflict',
+        title: 'Local Conflicted Title',
+        amountMinor: 300n,
+        occurredAt: 100,
+        updatedAt: 100,
+      },
+    ]);
+    const db = await getLocalDatabase();
+    db.runSync(
+      `INSERT INTO conflicts (id, userId, entityType, recordId, localPayload, cloudPayload, localUpdatedAt, cloudUpdatedAt, createdAt, resolvedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      'conflict-tx-1',
+      userId,
+      'transaction',
+      'tx-conflict',
+      '{}',
+      '{}',
+      100,
+      200,
+      200,
+    );
+
+    const applied = await repo.upsertCloudPages(userId, [
+      {
+        entityType: 'account',
+        records: [
+          { _id: 'acc-pending', name: 'Cloud Overwrite', balanceMinor: 999n, updatedAt: 200 },
+          { _id: 'acc-clean', name: 'Clean Account', balanceMinor: 1000n, updatedAt: 200 },
+        ],
+      },
+      {
+        entityType: 'transaction',
+        records: [
+          {
+            _id: 'tx-conflict',
+            title: 'Cloud Conflicted Overwrite',
+            amountMinor: 999n,
+            occurredAt: 100,
+            updatedAt: 200,
+          },
+          {
+            _id: 'tx-clean',
+            title: 'Clean Transaction',
+            amountMinor: 250n,
+            occurredAt: 200,
+            updatedAt: 200,
+          },
+        ],
+      },
+      {
+        entityType: 'category',
+        records: [{ _id: 'cat-clean', ownerId: userId, name: 'Groceries', updatedAt: 200 }],
+      },
+    ]);
+
+    expect(applied).toBe(false);
+    const accounts = await repo.readLocal(userId, 'account');
+    expect(accounts.find((a) => a.id === 'acc-pending')?.name).toBe('Local Pending Name');
+    expect(accounts.find((a) => a.id === 'acc-clean')?.name).toBe('Clean Account');
+
+    const transactions = await repo.readLocal(userId, 'transaction');
+    expect(transactions.find((t) => t.id === 'tx-conflict')?.title).toBe('Local Conflicted Title');
+    expect(transactions.find((t) => t.id === 'tx-clean')?.title).toBe('Clean Transaction');
+
+    const categories = await repo.readLocal(userId, 'category');
+    expect(categories.find((c) => c.id === 'cat-clean')?.name).toBe('Groceries');
+  });
+
+  it('notifies account subscribers once per batch containing non-empty accounts and batches refreshAccountSnapshots', async () => {
+    const userId = 'user-batched-account-notify';
+    await initializeLocalDatabase();
+    const db = await getLocalDatabase();
+    const onAccount = vi.fn();
+    const onTransaction = vi.fn();
+    const unsubAccount = repo.subscribeLocalData(userId, onAccount, ['account']);
+    const unsubTransaction = repo.subscribeLocalData(userId, onTransaction, ['transaction']);
+    const txSpy = vi.spyOn(db, 'withTransactionSync');
+    const persistSpy = vi.spyOn(sqliteDb, 'persistLocalDatabase');
+    try {
+      await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'transaction',
+          records: [
+            { _id: 'tx-no-acc', title: 'Only Tx', amountMinor: 100n, occurredAt: 1, updatedAt: 1 },
+          ],
+        },
+        { entityType: 'account', records: [] },
+      ]);
+      expect(onAccount).not.toHaveBeenCalled();
+      expect(onTransaction).not.toHaveBeenCalled();
+
+      await repo.upsertCloudPages(userId, [
+        {
+          entityType: 'account',
+          records: [{ _id: 'acc-n1', name: 'A1', balanceMinor: 10n, updatedAt: 1 }],
+        },
+        {
+          entityType: 'account',
+          records: [{ _id: 'acc-n2', name: 'A2', balanceMinor: 20n, updatedAt: 1 }],
+        },
+      ]);
+      expect(onAccount).toHaveBeenCalledTimes(1);
+      expect(onTransaction).not.toHaveBeenCalled();
+
+      txSpy.mockClear();
+      persistSpy.mockClear();
+      onAccount.mockClear();
+
+      const completed = await refreshAccountSnapshots(userId, async () => ({
+        page: [{ _id: 'acc-snap-1', name: 'Snap', balanceMinor: 50n, updatedAt: 2 }],
+        related: [{ accountId: 'acc-snap-1', memberId: userId, role: 'owner' }],
+        isDone: true,
+        continueCursor: '',
+      }));
+
+      expect(completed).toBe(true);
+      expect(txSpy).toHaveBeenCalledTimes(1);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+      expect(onAccount).toHaveBeenCalledTimes(1);
+      expect((await repo.readLocal(userId, 'accountMember')).length).toBeGreaterThanOrEqual(1);
+    } finally {
+      unsubAccount();
+      unsubTransaction();
+      vi.restoreAllMocks();
+    }
   });
 });

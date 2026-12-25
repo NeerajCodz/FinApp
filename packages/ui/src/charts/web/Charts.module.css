@@ -92,7 +92,7 @@
   box-shadow: 0 12px 32px #00000040; /* theme-exempt: elevation */
   color: var(--finapp-foreground);
   font-size: 12px;
-  pointer-events: none;
+  pointer-events: auto;
   transform: translate(-50%, -8px);
 }
 
@@ -355,7 +355,6 @@ button.donutLegendRow {
   min-width: 2px;
   padding-left: 6px;
   overflow: hidden;
-  color: #0b0b0b; /* theme-exempt: label inside a coloured fill */
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
@@ -392,7 +391,7 @@ button.donutLegendRow {
   color: var(--finapp-foreground);
   font-size: 12px;
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto;
   transform: translate(-50%, -100%);
 }
 

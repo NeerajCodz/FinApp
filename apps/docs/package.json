@@ -1,13 +1,13 @@
 {
   "name": "@finapp/docs",
-  "version": "1.13.5",
+  "version": "1.14.0",
   "private": true,
   "description": "FinApp documentation site: product guide, MCP guide, developer docs and the public API reference.",
   "scripts": {
     "dev": "next dev --port 3001",
     "build": "next build",
     "start": "next start --port 3001",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "lint": "bunx eslint . --max-warnings=0"
   },
   "dependencies": {

@@ -61,53 +61,52 @@ export function McpDashboardClient({
 
   const signedIn = isAuthenticated && Boolean(profile) && grants !== undefined;
   return (
-    <>
-      <McpDashboard
-        signedIn={isAuthenticated && Boolean(profile) && grants !== undefined}
-        accountLoading={
-          isLoading || (isAuthenticated && (profile === undefined || grants === undefined))
-        }
-        displayName={profile?.displayName}
-        endpoint={endpoint}
-        connectHref="/mcp/login?next=%2Fmcp%2Fdashboard"
-        statusUrl="/mcp/status"
-        catalog={catalog}
-        widgetPreviews={widgetPreviews}
-        theme={isDark ? 'dark' : 'light'}
-        connections={
-          grants?.map((grant) => ({
-            id: String(grant.id),
-            clientName: grant.clientName,
-            scopes: grant.scopes,
-            createdAt: grant.createdAt,
-            revokedAt: grant.revokedAt,
-          })) ?? []
-        }
-        onRevoke={handleRevoke}
-        activity={
-          activity?.events.map((event) => ({
-            id: String(event.id),
-            clientName: event.clientName,
-            toolName: event.toolName,
-            succeeded: event.succeeded,
-            createdAt: event.createdAt,
-          })) ?? []
-        }
-        activityLoading={Boolean(isAuthenticated && profile && activity === undefined)}
-        activityRetained={activity?.retained ?? 0}
-        activityMatching={activity?.matching ?? 0}
-        activityHasMore={activity?.hasMore ?? false}
-        activityDomain={activityDomain}
-        onActivityDomainChange={setActivityDomain}
-        activityOutcome={activityOutcome}
-        onActivityOutcomeChange={setActivityOutcome}
-        activityWindow={activityWindow}
-        onActivityWindowChange={updateActivityWindow}
-        revokingGrantId={revokingGrantId}
-      />
+    <McpDashboard
+      signedIn={signedIn}
+      accountLoading={
+        isLoading || (isAuthenticated && (profile === undefined || grants === undefined))
+      }
+      displayName={profile?.displayName}
+      endpoint={endpoint}
+      connectHref="/mcp/login?next=%2Fmcp%2Fdashboard"
+      statusUrl="/mcp/status"
+      catalog={catalog}
+      widgetPreviews={widgetPreviews}
+      theme={isDark ? 'dark' : 'light'}
+      connections={
+        grants?.map((grant) => ({
+          id: String(grant.id),
+          clientName: grant.clientName,
+          scopes: grant.scopes,
+          createdAt: grant.createdAt,
+          revokedAt: grant.revokedAt,
+        })) ?? []
+      }
+      onRevoke={handleRevoke}
+      activity={
+        activity?.events.map((event) => ({
+          id: String(event.id),
+          clientName: event.clientName,
+          toolName: event.toolName,
+          succeeded: event.succeeded,
+          createdAt: event.createdAt,
+        })) ?? []
+      }
+      activityLoading={Boolean(isAuthenticated && profile && activity === undefined)}
+      activityRetained={activity?.retained ?? 0}
+      activityMatching={activity?.matching ?? 0}
+      activityHasMore={activity?.hasMore ?? false}
+      activityDomain={activityDomain}
+      onActivityDomainChange={setActivityDomain}
+      activityOutcome={activityOutcome}
+      onActivityOutcomeChange={setActivityOutcome}
+      activityWindow={activityWindow}
+      onActivityWindowChange={updateActivityWindow}
+      revokingGrantId={revokingGrantId}
+    >
       {signedIn ? (
         <ClientCredentials origin={new URL(endpoint).origin} endpoint={endpoint} />
       ) : null}
-    </>
+    </McpDashboard>
   );
 }

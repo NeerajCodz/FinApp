@@ -33,23 +33,6 @@ body {
   --sc-gap: 22px;
 }
 
-.sc-skip {
-  position: absolute;
-  left: 12px;
-  top: -48px;
-  z-index: 100;
-  padding: 8px 14px;
-  border-radius: 10px;
-  background: var(--finapp-primary);
-  color: var(--finapp-primary-foreground);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.sc-skip:focus {
-  top: 10px;
-}
-
 /* ---------- Header ---------- */
 
 .sc-header {
@@ -229,10 +212,17 @@ body {
   align-items: flex-start;
 }
 
+.sc-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 16px 48px;
+}
+
 .sc-main {
   flex: 1;
   min-width: 0;
-  padding: 28px 16px 48px;
 }
 
 .sc-sidebar {
@@ -327,7 +317,7 @@ body {
 }
 
 @media (min-width: 720px) {
-  .sc-main {
+  .sc-content {
     padding: 32px 28px 56px;
   }
 

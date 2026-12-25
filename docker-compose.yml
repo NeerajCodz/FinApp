@@ -2,7 +2,7 @@ name: finapp
 
 services:
   convex:
-    image: ghcr.io/get-convex/convex-backend:latest
+    image: ghcr.io/convex/convex-backend@sha256:2b4141b902e6557e4f238f0dd40d2cd5ab77f5094995d4d0339570a186549bf4
     stop_grace_period: 10s
     stop_signal: SIGINT
     ports:
@@ -28,7 +28,7 @@ services:
       start_period: 10s
 
   convex-dashboard:
-    image: ghcr.io/get-convex/convex-dashboard:latest
+    image: ghcr.io/convex/convex-dashboard@sha256:50be3198ade5c010e4981e3c247645a79d01cfc8b2b386a312ce692b389f80af
     stop_grace_period: 10s
     stop_signal: SIGINT
     ports:
@@ -42,13 +42,14 @@ services:
   web:
     build:
       context: .
-      dockerfile: infra/docker/web.Dockerfile
+      dockerfile: infra/docker/Dockerfile
+      target: web
     working_dir: /workspace
     command:
       [
         'sh',
         '-lc',
-        'cd /workspace && bun install --frozen-lockfile && cd /workspace/apps/web && exec bun run dev',
+        'cd /workspace && bun install --frozen-lockfile --ignore-scripts && cd /workspace/apps/web && exec bun run dev',
       ]
     ports:
       - '${FINAPP_WEB_PORT:-3000}:3000'
@@ -79,13 +80,14 @@ services:
   mobileexpo:
     build:
       context: .
-      dockerfile: infra/docker/mobileexpo.Dockerfile
+      dockerfile: infra/docker/Dockerfile
+      target: mobileexpo
     working_dir: /workspace/apps/mobile
     command:
       [
         'sh',
         '-lc',
-        'cd /workspace && bun install --frozen-lockfile && cd /workspace/apps/mobile && exec bun x expo start --dev-client --host lan --port 2609',
+        'cd /workspace && bun install --frozen-lockfile --ignore-scripts && cd /workspace/apps/mobile && exec bun x expo start --dev-client --host lan --port 2609',
       ]
     ports:
       - '${FINAPP_EXPO_PORT:-2609}:2609'

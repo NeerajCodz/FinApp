@@ -7,8 +7,10 @@ type Account = {
   type: string;
   customType?: string;
   currency: string;
-  balanceMinor: Minor;
+  balanceMinor?: Minor;
   balanceFormatted?: string;
+  balanceStatus?: 'ready' | 'pending_migration';
+  icon?: string;
   color?: string;
   isIncludedInTotal?: boolean;
 };
@@ -42,6 +44,8 @@ const ACCOUNTS: Account[] = [
     id: 'a4',
     name: 'Paytm wallet',
     type: 'wallet',
+    icon: 'wallet',
+    color: '#0EA5E9',
     currency: CUR,
     balanceMinor: 182_000,
     isIncludedInTotal: true,
@@ -85,35 +89,63 @@ export const accountList = defineWidget<{ items?: Account[] }>({
           'wallet',
         ),
       );
-    const totals: Record<string, number> = {};
+    const totals: Record<string, { sum: number; ready: number; pending: number }> =
+      Object.create(null);
     items.forEach((a) => {
-      if (a.isIncludedInTotal !== false)
-        totals[a.currency] = (totals[a.currency] || 0) + k.num(a.balanceMinor);
+      if (a.isIncludedInTotal === false) return;
+      const entry = totals[a.currency] || (totals[a.currency] = { sum: 0, ready: 0, pending: 0 });
+      const pending =
+        a.balanceStatus === 'pending_migration' ||
+        (a.balanceMinor === undefined && !a.balanceFormatted);
+      if (pending) {
+        entry.pending += 1;
+      } else {
+        entry.sum += k.num(a.balanceMinor);
+        entry.ready += 1;
+      }
     });
     return k.page(
-      k.header('Accounts', k.plural(items.length, 'account')),
-      k.stats(
-        Object.keys(totals).map((c) => ({
-          label: 'Total ' + c,
-          value: k.money(totals[c], c),
-          tone: totals[c]! < 0 ? 'expense' : null,
-        })),
+      k.header('Accounts', 'Your accounts', k.pill(k.plural(items.length, 'account'))),
+      k.section(
+        'Included balances',
+        k.list(
+          Object.entries(totals).map(([currency, entry]) =>
+            k.row({
+              lead: k.tile(k.icon(entry.pending ? 'clock' : 'wallet')),
+              title: (entry.pending && entry.ready ? 'Known subtotal ' : 'Total ') + currency,
+              sub: entry.pending ? k.plural(entry.pending, 'account') + ' updating' : '',
+              value: entry.pending && !entry.ready ? 'Updating…' : k.money(entry.sum, currency),
+              valueTone: entry.pending ? 'muted' : entry.sum < 0 ? 'expense' : null,
+            }),
+          ),
+          'No accounts count toward your total',
+        ),
       ),
-      k.list(
-        items.map((a) =>
-          k.row({
-            lead: k.accountIcon(a.type, k.num(a.balanceMinor) < 0 ? 'expense' : 'accent'),
-            title: a.name,
-            sub: [
-              a.customType || a.type,
-              a.currency,
-              a.isIncludedInTotal === false ? 'not in total' : '',
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            value: k.amount(a, 'balance'),
-            valueTone: k.num(a.balanceMinor) < 0 ? 'expense' : null,
-            muted: a.isIncludedInTotal === false,
+      k.section(
+        'Accounts',
+        k.list(
+          items.map((a) => {
+            const pending =
+              a.balanceStatus === 'pending_migration' ||
+              (a.balanceMinor === undefined && !a.balanceFormatted);
+            const kind = (a.customType || a.type).replace(/^./, (letter) => letter.toUpperCase());
+            return k.row({
+              lead:
+                a.icon || a.color
+                  ? k.glyph(
+                      a.name,
+                      a.icon || (a.type === 'loan' ? 'swap' : a.type),
+                      undefined,
+                      34,
+                      a.color,
+                    )
+                  : k.accountIcon(a.type),
+              title: a.name,
+              sub: kind + ' · ' + a.currency,
+              value: pending ? 'Updating…' : k.amount(a, 'balance'),
+              valueSub: a.isIncludedInTotal === false ? 'Excluded from total' : '',
+              valueTone: pending ? 'muted' : k.num(a.balanceMinor) < 0 ? 'expense' : null,
+            });
           }),
         ),
       ),
@@ -158,49 +190,72 @@ export const accountCard = defineWidget<AccountCard | null>({
       return k.page(
         k.empty('Account not found', 'It may have been archived or deleted.', 'wallet'),
       );
-    const neg = k.num(d.balanceMinor) < 0;
+    const pending =
+      d.balanceStatus === 'pending_migration' ||
+      (d.balanceMinor === undefined && !d.balanceFormatted);
+    const trend = k.arr(d.trend);
     return k.page(
-      k.card(
-        '<div class="hd"><div class="hd-t" style="display:flex;gap:10px;align-items:center">' +
-          k.accountIcon(d.type, neg ? 'expense' : 'accent') +
-          '<div><h2>' +
-          k.esc(d.name) +
-          '</h2><div class="sub">' +
-          k.esc(
-            [d.customType || d.type, d.mask ? '•••• ' + d.mask : '', d.currency]
-              .filter(Boolean)
-              .join(' · '),
-          ) +
-          '</div></div></div>' +
-          (d.isIncludedInTotal === false ? k.pill('Not in total') : '') +
-          '</div>' +
-          '<div class="big ' +
-          (neg ? 'neg' : '') +
-          '" style="margin:12px 0 4px">' +
-          k.esc(k.amount(d, 'balance')) +
-          '</div>' +
-          (k.arr(d.trend).length > 1
-            ? k.sparkline(k.arr(d.trend), { tone: neg ? 'expense' : 'accent', height: 48 })
-            : '') +
-          k.kv([
-            d.inflowMinor !== undefined
-              ? [
-                  'Money in (30d)',
-                  k.text(k.money(d.inflowMinor, d.currency, { sign: true }), 'income'),
-                ]
-              : null,
-            d.outflowMinor !== undefined
-              ? ['Money out (30d)', k.text('−' + k.money(d.outflowMinor, d.currency), 'expense')]
-              : null,
-            d.lastActivityAt ? ['Last activity', k.esc(k.ago(d.lastActivityAt))] : null,
-          ]),
-      ),
+      k.header('Account', d.name, k.pill(d.currency)),
+      k.hero({
+        label: 'Current balance',
+        value: pending ? 'Updating…' : k.amount(d, 'balance'),
+        tone: pending ? 'muted' : k.num(d.balanceMinor) < 0 ? 'expense' : undefined,
+        sub: [
+          d.customType || d.type,
+          d.mask ? '•••• ' + d.mask : '',
+          d.isIncludedInTotal === false ? 'Excluded from total' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        aside:
+          d.icon || d.color
+            ? k.glyph(
+                d.name,
+                d.icon || (d.type === 'loan' ? 'swap' : d.type),
+                undefined,
+                40,
+                d.color,
+              )
+            : k.accountIcon(d.type),
+        chart: trend.length > 1 ? k.sparkline(trend, { tone: 'accent', height: 36 }) : '',
+      }),
+      k.list([
+        ...(d.inflowMinor !== undefined
+          ? [
+              k.row({
+                lead: k.tile(k.icon('down')),
+                title: 'Money in (30d)',
+                value: k.money(d.inflowMinor, d.currency, { sign: true }),
+                valueTone: 'income',
+              }),
+            ]
+          : []),
+        ...(d.outflowMinor !== undefined
+          ? [
+              k.row({
+                lead: k.tile(k.icon('up')),
+                title: 'Money out (30d)',
+                value: '−' + k.money(Math.abs(k.num(d.outflowMinor)), d.currency),
+                valueTone: 'expense',
+              }),
+            ]
+          : []),
+        ...(d.lastActivityAt
+          ? [
+              k.row({
+                lead: k.tile(k.icon('clock')),
+                title: 'Last activity',
+                value: k.ago(d.lastActivityAt),
+              }),
+            ]
+          : []),
+      ]),
     );
   },
 });
 
 type Flow = {
-  account: { name: string; currency: string };
+  account: Pick<Account, 'name' | 'currency'> & Partial<Pick<Account, 'type' | 'icon' | 'color'>>;
   months: Array<{ label: string; inMinor: Minor; outMinor: Minor }>;
 };
 
@@ -234,22 +289,42 @@ export const accountCashFlow = defineWidget<Flow>({
     const totalIn = k.sum(months.map((m) => m.inMinor));
     const totalOut = k.sum(months.map((m) => m.outMinor));
     return k.page(
-      k.header('Cash flow', d.account.name, k.pill(months.length + ' months')),
-      k.stats([
-        { label: 'In', value: k.money(totalIn, cur), tone: 'income' },
-        { label: 'Out', value: k.money(totalOut, cur), tone: 'expense' },
-        {
-          label: 'Net',
-          value: k.money(totalIn - totalOut, cur, { sign: true }),
-          tone: k.toneOf(totalIn - totalOut),
-        },
+      k.header('Cash flow', d.account.name, k.pill(k.plural(months.length, 'month'))),
+      k.hero({
+        label: 'Net cash flow',
+        value: k.money(totalIn - totalOut, cur, { sign: true }),
+        tone: k.toneOf(totalIn - totalOut),
+        aside:
+          d.account.icon || d.account.color
+            ? k.glyph(
+                d.account.name,
+                d.account.icon || d.account.type || 'wallet',
+                undefined,
+                40,
+                d.account.color,
+              )
+            : k.accountIcon(d.account.type),
+      }),
+      k.list([
+        k.row({
+          lead: k.tile(k.icon('down')),
+          title: 'Money in',
+          value: k.money(totalIn, cur),
+          valueTone: 'income',
+        }),
+        k.row({
+          lead: k.tile(k.icon('up')),
+          title: 'Money out',
+          value: k.money(totalOut, cur),
+          valueTone: 'expense',
+        }),
       ]),
       k.card(
         k.columns({
           labels: months.map((m) => m.label),
           series: [
-            { name: 'In', values: months.map((m) => k.num(m.inMinor)) },
-            { name: 'Out', values: months.map((m) => k.num(m.outMinor)) },
+            { name: 'In', values: months.map((m) => k.num(m.inMinor)), tone: 'income' },
+            { name: 'Out', values: months.map((m) => k.num(m.outMinor)), tone: 'expense' },
           ],
           mode: 'diverging',
           currency: cur,
@@ -263,7 +338,9 @@ export const accountCashFlow = defineWidget<Flow>({
 type History = {
   currency: string;
   labels: string[];
-  accounts: Array<{ name: string; values: number[] }>;
+  accounts: Array<
+    Pick<Account, 'name'> & Partial<Pick<Account, 'type' | 'icon' | 'color'>> & { values: number[] }
+  >;
 };
 
 export const balanceHistory = defineWidget<History>({
@@ -285,7 +362,8 @@ export const balanceHistory = defineWidget<History>({
   empty: { currency: CUR, labels: [], accounts: [] },
   render: (d, k) => {
     const accounts = k.arr(d.accounts).slice(0, 8);
-    if (!accounts.length || k.arr(d.labels).length < 2)
+    const labels = k.arr(d.labels);
+    if (!accounts.length || !labels.length)
       return k.page(
         k.header('Accounts', 'Balance history'),
         k.empty(
@@ -295,16 +373,36 @@ export const balanceHistory = defineWidget<History>({
         ),
       );
     return k.page(
-      k.header('Accounts', 'Balance history'),
-      k.card(
-        k.lineChart({
-          labels: d.labels,
-          series: accounts.map((a) => ({ name: a.name, values: a.values })),
-          currency: d.currency,
-          area: false,
-          title: 'Month-end balance by account',
-        }),
+      k.header('Accounts', 'Balance history', k.pill(k.plural(labels.length, 'month'))),
+      k.section(
+        'Latest month-end',
+        k.list(
+          accounts.map((a) => {
+            const value = a.values[labels.length - 1];
+            return k.row({
+              lead:
+                a.icon || a.color
+                  ? k.glyph(a.name, a.icon || a.type || 'wallet', undefined, 34, a.color)
+                  : k.accountIcon(a.type),
+              title: a.name,
+              sub: labels[labels.length - 1],
+              value: value === undefined ? 'No balance' : k.money(value, d.currency),
+              valueTone: value === undefined ? 'muted' : value < 0 ? 'expense' : null,
+            });
+          }),
+        ),
       ),
+      labels.length > 1
+        ? k.card(
+            k.lineChart({
+              labels,
+              series: accounts.map((a) => ({ name: a.name, values: a.values })),
+              currency: d.currency,
+              area: false,
+              title: 'Month-end balance by account',
+            }),
+          )
+        : '',
     );
   },
 });
@@ -314,31 +412,50 @@ export const accountCompare = defineWidget<{ items?: Account[] }>({
   name: 'compare',
   title: 'Accounts ranked',
   description:
-    'Accounts ranked by balance as horizontal bars, with each one’s share of your total.',
+    'Accounts ranked by balance in each currency, with each one’s share of positive balances.',
   examples: [{ items: ACCOUNTS.filter((a) => a.currency === CUR) }],
   empty: { items: [] },
   render: (d, k) => {
-    const items = k.arr(d.items).filter((a) => k.num(a.balanceMinor) > 0);
+    const items = k
+      .arr(d.items)
+      .filter((a) => a.balanceStatus !== 'pending_migration' && k.num(a.balanceMinor) > 0)
+      .sort((a, b) => k.num(b.balanceMinor) - k.num(a.balanceMinor));
     if (!items.length)
       return k.page(
         k.header('Accounts', 'Ranked by balance'),
         k.empty('No positive balances', 'Accounts with money in them are ranked here.', 'wallet'),
       );
-    const cur = items[0]!.currency;
+    const groups = new Map<string, Account[]>();
+    for (const a of items) {
+      const group = groups.get(a.currency);
+      if (group) group.push(a);
+      else groups.set(a.currency, [a]);
+    }
     return k.page(
       k.header('Accounts', 'Ranked by balance'),
-      k.card(
-        k.barList({
-          items: items.map((a) => ({
-            label: a.name,
-            value: k.num(a.balanceMinor),
-            lead: k.accountIcon(a.type),
-          })),
-          currency: cur,
-          showShare: true,
-          title: 'Balance by account',
-        }),
-      ),
+      Array.from(groups, ([currency, accounts]) => {
+        const total = k.sum(accounts.map((a) => a.balanceMinor));
+        return k.section(
+          currency,
+          k.list(
+            accounts.map((a) => {
+              const share = k.num(a.balanceMinor) / total;
+              return k.row({
+                lead:
+                  a.icon || a.color
+                    ? k.glyph(a.name, a.icon || a.type, undefined, 34, a.color)
+                    : k.accountIcon(a.type),
+                title: a.name,
+                sub: a.customType || a.type,
+                value: k.amount(a, 'balance'),
+                valueSub: k.percent(share) + ' of positive balances',
+                html: '<div style="margin-top:5px">' + k.progress(share, 'neutral') + '</div>',
+              });
+            }),
+          ),
+          k.text(k.money(total, currency)),
+        );
+      }).join(''),
     );
   },
 });
@@ -347,6 +464,8 @@ type Utilization = {
   currency: string;
   cards: Array<{
     name: string;
+    icon?: string;
+    color?: string;
     balanceMinor: Minor;
     limitMinor: Minor;
     statementDay?: number;
@@ -395,39 +514,47 @@ export const creditUtilization = defineWidget<Utilization>({
       );
     const used = k.sum(cards.map((c) => Math.abs(k.num(c.balanceMinor))));
     const limit = k.sum(cards.map((c) => c.limitMinor));
-    const ratio = limit ? used / limit : 0;
+    const ratio = limit > 0 ? used / limit : null;
     return k.page(
-      k.header('Credit', 'Utilization'),
-      k.card(
-        '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">' +
-          k.ring({
-            value: ratio,
-            tone: ratio > 0.3 ? 'warn' : 'income',
-            label: 'Overall',
-            size: 104,
-          }) +
-          '<div class="grow">' +
-          k.kv([
-            ['Used', k.esc(k.money(used, d.currency))],
-            ['Total limit', k.esc(k.money(limit, d.currency))],
-            ['Guideline', k.esc('Under 30%')],
-          ]) +
-          '</div></div>',
-      ),
-      k.card(
-        cards
-          .map((c) =>
-            k.meter({
-              label: c.name,
-              value: Math.abs(k.num(c.balanceMinor)),
-              max: k.num(c.limitMinor),
-              valueText: k.money(Math.abs(k.num(c.balanceMinor)), d.currency),
-              maxText: k.money(c.limitMinor, d.currency),
-              warnAt: 0.3,
-              sub: c.dueAt ? 'Payment due ' + k.date(c.dueAt, 'day') : undefined,
-            }),
-          )
-          .join(''),
+      k.header('Credit', 'Utilization', ratio === null ? '' : k.pill('Guideline: under 30%')),
+      k.hero({
+        label: 'Credit used',
+        value: ratio === null ? 'No limit available' : k.percent(ratio),
+        tone: ratio !== null && ratio > 0.3 ? 'warn' : undefined,
+        sub: k.money(used, d.currency) + ' used of ' + k.money(limit, d.currency),
+        aside: k.tile(k.icon('card', 19)),
+      }),
+      k.section(
+        'Cards',
+        k.list(
+          cards.map((c) => {
+            const balance = Math.abs(k.num(c.balanceMinor));
+            const max = k.num(c.limitMinor);
+            const share = max > 0 ? balance / max : null;
+            return k.row({
+              lead: k.glyph(c.name, c.icon || 'card', undefined, 34, c.color),
+              title: c.name,
+              sub: [
+                c.statementDay ? 'Statement day ' + c.statementDay : '',
+                c.dueAt ? 'Payment due ' + k.date(c.dueAt, 'day') : '',
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              value: k.money(balance, d.currency),
+              valueSub:
+                share === null
+                  ? 'No limit available'
+                  : k.percent(share) + ' of ' + k.money(max, d.currency),
+              valueTone: share !== null && share > 0.3 ? 'warn' : null,
+              html:
+                share === null
+                  ? ''
+                  : '<div style="margin-top:5px">' +
+                    k.progress(share, share > 0.3 ? 'warn' : 'neutral') +
+                    '</div>',
+            });
+          }),
+        ),
       ),
     );
   },
@@ -444,44 +571,72 @@ export const accountTypes = defineWidget<{ items?: Account[] }>({
     const items = k.arr(d.items);
     if (!items.length)
       return k.page(k.header('Accounts', 'Types'), k.empty('No accounts yet', undefined, 'wallet'));
-    const by: Record<string, { count: number; value: number; names: string[] }> = {};
-    items.forEach((a) => {
-      const t = a.customType || a.type;
-      by[t] = by[t] || { count: 0, value: 0, names: [] };
-      by[t]!.count += 1;
-      by[t]!.names.push(a.name);
-      by[t]!.value += Math.max(0, k.num(a.balanceMinor));
-    });
-    const types = Object.keys(by).sort((a, b) => by[b]!.value - by[a]!.value);
-    const cur = items[0]!.currency;
+    const currencies = new Map<
+      string,
+      Map<string, { type: string; value: number; pending: number; names: string[] }>
+    >();
+    for (const a of items) {
+      let types = currencies.get(a.currency);
+      if (!types) {
+        types = new Map();
+        currencies.set(a.currency, types);
+      }
+      const title = a.customType || a.type;
+      let entry = types.get(title);
+      if (!entry) {
+        entry = { type: a.type, value: 0, pending: 0, names: [] };
+        types.set(title, entry);
+      }
+      entry.names.push(a.name);
+      if (
+        a.balanceStatus === 'pending_migration' ||
+        (a.balanceMinor === undefined && !a.balanceFormatted)
+      )
+        entry.pending += 1;
+      else entry.value += Math.max(0, k.num(a.balanceMinor));
+    }
     return k.page(
-      k.header('Accounts', 'Types'),
-      k.card(
-        k.segments({
-          items: types.map((t) => ({ label: t, value: by[t]!.value })),
-          currency: cur,
-          title: 'Balance by account type',
-        }),
-      ),
-      k.table(
-        [
-          { label: 'Type' },
-          { label: 'Accounts', align: 'right' },
-          { label: 'Balance', align: 'right' },
-        ],
-        types.map((t) => [
-          k.esc(t) + '<div class="sub">' + k.esc(by[t]!.names.join(', ')) + '</div>',
-          String(by[t]!.count),
-          k.esc(k.money(by[t]!.value, cur)),
-        ]),
-        'Accounts by type',
-      ),
+      k.header('Accounts', 'Account types', k.pill(k.plural(items.length, 'account'))),
+      Array.from(currencies, ([currency, types]) => {
+        const groups = Array.from(types).sort((a, b) => b[1].value - a[1].value);
+        return k.section(
+          currency,
+          (groups.some(([, group]) => group.value > 0)
+            ? k.card(
+                k.segments({
+                  items: groups.map(([label, group]) => ({ label, value: group.value })),
+                  currency,
+                  title: 'Known positive balances by account type',
+                }),
+              )
+            : '') +
+            k.list(
+              groups.map(([label, group]) =>
+                k.row({
+                  lead: k.accountIcon(group.type),
+                  title: label.replace(/^./, (letter) => letter.toUpperCase()),
+                  sub: group.names.join(', '),
+                  value:
+                    group.pending === group.names.length
+                      ? 'Updating…'
+                      : k.money(group.value, currency),
+                  valueSub: group.pending
+                    ? k.plural(group.pending, 'account') + ' updating'
+                    : k.plural(group.names.length, 'account'),
+                  valueTone: group.pending ? 'muted' : null,
+                }),
+              ),
+            ),
+        );
+      }).join(''),
     );
   },
 });
 
 type Activity = {
   account: Account;
+  balanceMinor?: Minor;
+  balanceStatus?: Account['balanceStatus'];
   transactions: Array<{
     id: string;
     title: string;
@@ -489,7 +644,11 @@ type Activity = {
     amountMinor: Minor;
     currency: string;
     occurredAt: number;
+    amountFormatted?: string;
     categoryName?: string;
+    categoryIcon?: string;
+    categoryColor?: string;
+    status?: string;
   }>;
 };
 
@@ -520,18 +679,50 @@ export const accountActivity = defineWidget<Activity>({
       txs.filter((t) => t.type === 'income' || t.type === 'refund').map((t) => t.amountMinor),
     );
     const outflow = k.sum(txs.filter((t) => t.type === 'expense').map((t) => t.amountMinor));
+    const a = d.account;
+    const balance = d.balanceMinor ?? a.balanceMinor;
+    const pending =
+      (d.balanceStatus ?? a.balanceStatus) === 'pending_migration' ||
+      (balance === undefined && !a.balanceFormatted);
     return k.page(
-      k.header('Activity', d.account.name, k.pill(k.amount(d.account, 'balance'))),
+      k.header('Activity', a.name, k.pill(a.currency)),
+      k.hero({
+        label: 'Current balance',
+        value: pending
+          ? 'Updating…'
+          : d.balanceMinor !== undefined
+            ? k.money(d.balanceMinor, a.currency)
+            : k.amount(a, 'balance'),
+        tone: pending ? 'muted' : k.num(balance) < 0 ? 'expense' : undefined,
+        sub: a.customType || a.type,
+        aside:
+          a.icon || a.color
+            ? k.glyph(
+                a.name,
+                a.icon || (a.type === 'loan' ? 'swap' : a.type),
+                undefined,
+                40,
+                a.color,
+              )
+            : k.accountIcon(a.type),
+      }),
       txs.length
-        ? k.stats([
-            { label: 'In', value: k.money(inflow, d.account.currency), tone: 'income' },
-            { label: 'Out', value: k.money(outflow, d.account.currency), tone: 'expense' },
+        ? k.list([
+            k.row({ title: 'Money in', value: k.money(inflow, a.currency), valueTone: 'income' }),
+            k.row({
+              title: 'Money out',
+              value: k.money(outflow, a.currency),
+              valueTone: 'expense',
+            }),
           ])
         : '',
-      k.txList(
-        txs,
-        'No activity in this account',
-        'Transactions you add to ' + d.account.name + ' appear here.',
+      k.section(
+        'Recent transactions',
+        k.txList(
+          txs,
+          'No activity in this account',
+          'Transactions you add to ' + a.name + ' appear here.',
+        ),
       ),
     );
   },
@@ -541,6 +732,9 @@ type Low = {
   currency: string;
   accounts: Array<{
     name: string;
+    type?: string;
+    icon?: string;
+    color?: string;
     balanceMinor: Minor;
     thresholdMinor: Minor;
     upcomingMinor?: Minor;
@@ -576,22 +770,25 @@ export const lowBalance = defineWidget<Low>({
       );
     return k.page(
       k.header('Alerts', 'Low balances', k.pill(k.plural(accounts.length, 'account'), 'warn')),
-      k.card(
-        accounts
-          .map((a) =>
-            k.meter({
-              label: a.name,
-              value: k.num(a.balanceMinor),
-              max: k.num(a.thresholdMinor),
-              tone: 'warn',
-              valueText: k.money(a.balanceMinor, d.currency),
-              maxText: k.money(a.thresholdMinor, d.currency) + ' alert',
-              sub: a.upcomingMinor
-                ? k.money(a.upcomingMinor, d.currency) + ' in bills due before payday'
-                : 'Below your alert threshold',
-            }),
-          )
-          .join(''),
+      k.list(
+        accounts.map((a) =>
+          k.row({
+            lead: k.glyph(a.name, a.icon || a.type || 'wallet', undefined, 34, a.color),
+            title: a.name,
+            sub: a.upcomingMinor
+              ? k.money(a.upcomingMinor, d.currency) + ' in bills due before payday'
+              : 'Below your alert threshold',
+            value: k.money(a.balanceMinor, d.currency),
+            valueSub: k.money(a.thresholdMinor, d.currency) + ' threshold',
+            valueTone: 'warn',
+            html:
+              k.num(a.thresholdMinor) > 0
+                ? '<div style="margin-top:5px">' +
+                  k.progress(k.num(a.balanceMinor) / k.num(a.thresholdMinor), 'warn') +
+                  '</div>'
+                : '',
+          }),
+        ),
       ),
     );
   },
@@ -650,23 +847,36 @@ export const accountTransfers = defineWidget<Transfers>({
         k.header('Transfers', 'Between your accounts'),
         k.empty('No transfers', 'Moves between your own accounts appear here.', 'swap'),
       );
-    const routes: Record<string, number> = {};
-    list.forEach(
-      (t) =>
-        (routes[t.from + ' → ' + t.to] =
-          (routes[t.from + ' → ' + t.to] || 0) + k.num(t.amountMinor)),
-    );
+    const routes: Record<string, { count: number; amount: number }> = Object.create(null);
+    let total = 0;
+    for (const t of list) {
+      const route = t.from + ' → ' + t.to;
+      const entry = routes[route] ?? (routes[route] = { count: 0, amount: 0 });
+      const amount = k.num(t.amountMinor);
+      entry.count += 1;
+      entry.amount += amount;
+      total += amount;
+    }
     return k.page(
       k.header('Transfers', 'Between your accounts', k.pill(k.plural(list.length, 'transfer'))),
+      k.hero({
+        label: 'Total moved',
+        value: k.money(total, d.currency),
+        aside: k.tile(k.icon('swap', 19)),
+      }),
       k.section(
         'By route',
-        k.card(
-          k.barList({
-            items: Object.keys(routes).map((r) => ({ label: r, value: routes[r]! })),
-            currency: d.currency,
-            tone: 'neutral',
-            title: 'Transfers by route',
-          }),
+        k.list(
+          Object.entries(routes)
+            .sort(([, a], [, b]) => b.amount - a.amount)
+            .map(([title, route]) =>
+              k.row({
+                lead: k.tile(k.icon('swap')),
+                title,
+                value: k.money(route.amount, d.currency),
+                valueSub: k.plural(route.count, 'transfer'),
+              }),
+            ),
         ),
       ),
       k.section(
@@ -674,9 +884,9 @@ export const accountTransfers = defineWidget<Transfers>({
         k.list(
           list.map((t) =>
             k.row({
-              lead: k.tile(k.icon('swap', 16), 'neutral'),
+              lead: k.tile(k.icon('swap')),
               title: t.from + ' → ' + t.to,
-              sub: [t.note, k.date(t.occurredAt, 'day')].filter(Boolean).join(' · '),
+              sub: [k.date(t.occurredAt, 'day'), t.note].filter(Boolean).join(' · '),
               value: k.money(t.amountMinor, d.currency),
             }),
           ),
@@ -748,21 +958,18 @@ export const reconcile = defineWidget<Reconcile>({
       k.header(
         'Reconcile',
         d.account,
-        gap === 0
-          ? k.pill('Balanced', 'income')
-          : k.pill('Off by ' + k.money(Math.abs(gap), d.currency), 'warn'),
+        gap === 0 ? k.pill('Balanced', 'income') : k.pill('Needs review', 'warn'),
       ),
-      k.stats([
-        {
-          label: 'Statement (' + k.date(d.statementDate, 'day') + ')',
-          value: k.money(d.statementMinor, d.currency),
-        },
-        { label: 'In FinApp', value: k.money(d.appMinor, d.currency) },
-        {
-          label: 'Difference',
-          value: k.money(gap, d.currency, { sign: true }),
-          tone: gap === 0 ? 'income' : 'warn',
-        },
+      k.hero({
+        label: 'Difference',
+        value: k.money(gap, d.currency, { sign: true }),
+        tone: gap === 0 ? 'income' : 'warn',
+        sub: 'Statement dated ' + k.date(d.statementDate, 'day'),
+        aside: k.tile(k.icon(gap === 0 ? 'check' : 'receipt', 19)),
+      }),
+      k.list([
+        k.row({ title: 'Statement balance', value: k.money(d.statementMinor, d.currency) }),
+        k.row({ title: 'FinApp balance', value: k.money(d.appMinor, d.currency) }),
       ]),
       unmatched.length
         ? k.section(
@@ -770,7 +977,7 @@ export const reconcile = defineWidget<Reconcile>({
             k.list(
               unmatched.map((u) =>
                 k.row({
-                  lead: k.tile(k.icon(u.side === 'statement' ? 'bank' : 'device', 16), 'warn'),
+                  lead: k.tile(k.icon(u.side === 'statement' ? 'bank' : 'device')),
                   title: u.title,
                   sub:
                     (u.side === 'statement' ? 'Only on statement' : 'Only in FinApp') +
@@ -821,13 +1028,26 @@ export const accountDetail = defineWidget<Detail | null>({
         k.empty('Account not found', 'It may have been archived or deleted.', 'wallet'),
       );
     const monthly = k.arr(d.monthly);
+    const pending =
+      d.balanceStatus === 'pending_migration' ||
+      (d.balanceMinor === undefined && !d.balanceFormatted);
     return k.page(
       k.header('Account', d.name, k.pill(d.currency)),
       k.hero({
-        label: 'Balance',
-        value: k.amount(d, 'balance'),
-        tone: k.num(d.balanceMinor) < 0 ? 'expense' : null,
-        aside: k.accountIcon(d.type),
+        label: 'Current balance',
+        value: pending ? 'Updating…' : k.amount(d, 'balance'),
+        tone: pending ? 'muted' : k.num(d.balanceMinor) < 0 ? 'expense' : undefined,
+        sub: d.customType || d.type,
+        aside:
+          d.icon || d.color
+            ? k.glyph(
+                d.name,
+                d.icon || (d.type === 'loan' ? 'swap' : d.type),
+                undefined,
+                40,
+                d.color,
+              )
+            : k.accountIcon(d.type),
       }),
       monthly.length > 1
         ? k.card(
@@ -837,7 +1057,7 @@ export const accountDetail = defineWidget<Detail | null>({
                 {
                   name: 'Month-end balance',
                   values: monthly.map((m) => k.num(m.balanceMinor)),
-                  tone: 0,
+                  tone: 'accent',
                 },
               ],
               currency: d.currency,
@@ -846,21 +1066,23 @@ export const accountDetail = defineWidget<Detail | null>({
             }),
           )
         : '',
-      k.card(
-        k.kv([
-          ['Type', k.esc(d.customType || d.type)],
-          d.openingBalanceMinor !== undefined
-            ? ['Opening balance', k.esc(k.money(d.openingBalanceMinor, d.currency))]
-            : null,
-          d.transactionCount !== undefined
-            ? ['Transactions', k.esc(k.number(d.transactionCount))]
-            : null,
-          ['Counts toward total', k.esc(d.isIncludedInTotal === false ? 'No' : 'Yes')],
-          d.includeInAnalytics !== undefined
-            ? ['Included in analytics', k.esc(d.includeInAnalytics ? 'Yes' : 'No')]
-            : null,
-          d.createdAt ? ['Added', k.esc(k.date(d.createdAt))] : null,
-        ]),
+      k.section(
+        'Account details',
+        k.card(
+          k.kv([
+            d.openingBalanceMinor !== undefined
+              ? ['Opening balance', k.esc(k.money(d.openingBalanceMinor, d.currency))]
+              : null,
+            d.transactionCount !== undefined
+              ? ['Transactions', k.esc(k.number(d.transactionCount))]
+              : null,
+            ['Counts toward total', k.esc(d.isIncludedInTotal === false ? 'No' : 'Yes')],
+            d.includeInAnalytics !== undefined
+              ? ['Included in analytics', k.esc(d.includeInAnalytics ? 'Yes' : 'No')]
+              : null,
+            d.createdAt ? ['Added', k.esc(k.date(d.createdAt))] : null,
+          ]),
+        ),
       ),
     );
   },

@@ -70,6 +70,20 @@ type LoadedLedgerSnapshot = {
   participants: LedgerRecord[];
   settlements: LedgerRecord[];
 };
+type RawActivityCandidate = {
+  id: string;
+  kind: GroupOverviewActivity['kind'];
+  groupName: string;
+  groupIds: Set<string>;
+  currency: string;
+  occurredAt: number;
+  hasTime: boolean;
+  amountMinor: unknown;
+  title?: string;
+  fromUserId?: string;
+  toUserId?: string;
+};
+
 const aliases = (record: LocalRecord) =>
   [record.id, record._id, record.cloudId].filter(
     (value): value is string => typeof value === 'string',
@@ -138,14 +152,37 @@ export function useGroupsOverview() {
     setRangeStates((current) =>
       Object.fromEntries(targets.map(({ id }) => [id, current[id] ?? { status: 'loading' }])),
     );
-    for (const { id } of targets) {
-      void (async () => {
-        try {
+    if (targets.length === 0) return;
+    void (async () => {
+      const settled = await Promise.allSettled(
+        targets.map(async ({ id }) => {
           const covered = await isGroupRangeCovered(userId, id, 0, rangeEndAt);
           if (!covered) {
             if (!isConnected) throw new Error('OFFLINE_GROUP_RANGE_INCOMPLETE');
             await fetchGroupRange(id, 0, rangeEndAt);
           }
+          return id;
+        }),
+      );
+      if (!active) return;
+      const nextRangeStates: Record<string, RangeState> = {};
+      let hasLoadedGroup = false;
+      for (let index = 0; index < targets.length; index += 1) {
+        const { id } = targets[index]!;
+        const outcome = settled[index]!;
+        if (outcome.status === 'fulfilled') {
+          hasLoadedGroup = true;
+          nextRangeStates[id] = { status: 'loaded', userId };
+        } else {
+          const cause = outcome.reason;
+          nextRangeStates[id] = {
+            status: 'unavailable',
+            error: cause instanceof Error ? cause.message : 'GROUP_RANGE_UNAVAILABLE',
+          };
+        }
+      }
+      if (hasLoadedGroup) {
+        try {
           const version = ++ledgerReadVersionRef.current;
           const [transactions, payers, participants, settlements] = await Promise.all([
             readLocal<LedgerRecord>(userId, 'transaction'),
@@ -153,32 +190,24 @@ export function useGroupsOverview() {
             readLocal<LedgerRecord>(userId, 'expenseParticipant'),
             readLocal<LedgerRecord>(userId, 'settlement'),
           ]);
-          if (active) {
-            setLoadedLedger((current) =>
-              current && current.userId === userId && current.version > version
-                ? current
-                : { userId, version, transactions, payers, participants, settlements },
-            );
-            setRangeStates((current) => ({
-              ...current,
-              [id]: {
-                status: 'loaded',
-                userId,
-              },
-            }));
-          }
+          if (!active) return;
+          setLoadedLedger((current) =>
+            current && current.userId === userId && current.version > version
+              ? current
+              : { userId, version, transactions, payers, participants, settlements },
+          );
         } catch (cause) {
-          if (active)
-            setRangeStates((current) => ({
-              ...current,
-              [id]: {
-                status: 'unavailable',
-                error: cause instanceof Error ? cause.message : 'GROUP_RANGE_UNAVAILABLE',
-              },
-            }));
+          if (!active) return;
+          const error = cause instanceof Error ? cause.message : 'GROUP_RANGE_UNAVAILABLE';
+          for (const [id, state] of Object.entries(nextRangeStates)) {
+            if (state.status === 'loaded') {
+              nextRangeStates[id] = { status: 'unavailable', error };
+            }
+          }
         }
-      })();
-    }
+      }
+      setRangeStates(nextRangeStates);
+    })();
     return () => {
       active = false;
     };
@@ -205,10 +234,9 @@ export function useGroupsOverview() {
       (group) => rangeStates[idOf(group)]?.status === 'loading' || !rangeStates[idOf(group)],
     );
 
-  const { groups, summaries, activities } = React.useMemo(() => {
-    const summaryByCurrency = new Map<string, { owed: bigint; owing: bigint }>();
-    const completeRecords = loadedLedger?.userId === userId ? loadedLedger : undefined;
-    const ledgerIndex =
+  const completeRecords = loadedLedger?.userId === userId ? loadedLedger : undefined;
+  const ledgerIndex = React.useMemo(
+    () =>
       completeRecords &&
       !transactionsState.error &&
       !payersState.error &&
@@ -221,17 +249,58 @@ export function useGroupsOverview() {
             completeRecords.participants,
             completeRecords.settlements,
           )
-        : null;
+        : null,
+    [
+      completeRecords,
+      transactionsState.error,
+      payersState.error,
+      participantsState.error,
+      settlementsState.error,
+      recordsLoading,
+    ],
+  );
+
+  const { activeMembersByGroupId, memberLabelByGroupAndUser } = React.useMemo(() => {
+    const activeByGroup = new Map<string, Member[]>();
+    const labelsByGroup = new Map<string, Map<string, string>>();
+    for (const member of membersState.records) {
+      if (typeof member.groupId !== 'string') continue;
+      if (member.deletedAt === undefined) {
+        let bucket = activeByGroup.get(member.groupId);
+        if (!bucket) {
+          bucket = [];
+          activeByGroup.set(member.groupId, bucket);
+        }
+        bucket.push(member);
+      }
+      if (typeof member.userId === 'string') {
+        let groupLabels = labelsByGroup.get(member.groupId);
+        if (!groupLabels) {
+          groupLabels = new Map<string, string>();
+          labelsByGroup.set(member.groupId, groupLabels);
+        }
+        if (!groupLabels.has(member.userId)) {
+          groupLabels.set(
+            member.userId,
+            member.displayName ?? (member.username ? `@${member.username}` : 'Group member'),
+          );
+        }
+      }
+    }
+    return { activeMembersByGroupId: activeByGroup, memberLabelByGroupAndUser: labelsByGroup };
+  }, [membersState.records]);
+
+  const { groups, summaries, activities } = React.useMemo(() => {
+    const summaryByCurrency = new Map<string, { owed: bigint; owing: bigint }>();
     const overviewGroups: GroupOverviewItem[] = activeGroups.map((group) => {
       const id = idOf(group);
       const currency = typeof group.currency === 'string' ? group.currency : '';
-      const groupIds = aliases(group);
-      const groupMembers = membersState.records.filter(
-        (member) =>
-          member.deletedAt === undefined &&
-          typeof member.groupId === 'string' &&
-          groupIds.includes(member.groupId),
-      );
+      const groupIds = new Set(aliases(group));
+      const groupMembers: Member[] = [];
+      for (const groupId of groupIds) {
+        const bucket = activeMembersByGroupId.get(groupId);
+        if (bucket) groupMembers.push(...bucket);
+      }
       const currentMember = groupMembers.find(
         (member) => (member.userId ?? member.memberId) === userId,
       );
@@ -283,62 +352,88 @@ export function useGroupsOverview() {
       overviewGroups.every((item) =>
         ['Owed to you', 'You owe', 'Settled up'].includes(item.balanceMeaning),
       );
-    const completeGroups = overviewComplete ? activeGroups : [];
-    const activityRows: GroupOverviewActivity[] = completeGroups
-      .flatMap((group) => {
-        const groupIds = aliases(group);
+    const candidates: RawActivityCandidate[] = [];
+    if (overviewComplete) {
+      const completeGroupByAlias = new Map<
+        string,
+        { groupName: string; currency: string; groupIds: Set<string> }
+      >();
+      for (const group of activeGroups) {
         const currency = typeof group.currency === 'string' ? group.currency : '';
-        if (!currency) return [];
-        const expenses = transactionsState.records.filter(
-          (record) =>
-            typeof record.groupId === 'string' &&
-            groupIds.includes(record.groupId) &&
-            record.type === 'expense' &&
-            record.status === 'posted' &&
-            record.deletedAt === undefined &&
-            record.currency === currency,
-        );
-        const groupSettlements = settlementsState.records.filter(
-          (record) =>
-            typeof record.groupId === 'string' &&
-            groupIds.includes(record.groupId) &&
-            record.currency === currency &&
-            record.deletedAt === undefined,
-        );
-        const memberName = (memberId?: string) => {
-          if (memberId === userId) return 'You';
-          const member = membersState.records.find(
-            (candidate) =>
-              candidate.userId === memberId &&
-              typeof candidate.groupId === 'string' &&
-              groupIds.includes(candidate.groupId),
-          );
-          return member?.displayName ?? (member?.username ? `@${member.username}` : 'Group member');
-        };
-        return [
-          ...expenses.map((record) => ({
-            id: `expense:${idOf(record)}`,
-            title: String(record.title ?? 'Group expense'),
-            groupName: String(group.name ?? 'Group'),
-            kind: 'expense' as const,
-            amount: formatMinor(asMinor(record.amountMinor), currency),
-            occurredAt: Number(record.occurredAt ?? 0),
-            date: formatTransactionDate(Number(record.occurredAt ?? 0), Boolean(record.hasTime)),
-          })),
-          ...groupSettlements.map((record) => ({
-            id: `settlement:${idOf(record)}`,
-            title: `${memberName(record.fromUserId)} paid ${memberName(record.toUserId)}`,
-            groupName: String(group.name ?? 'Group'),
-            kind: 'settlement' as const,
-            amount: formatMinor(asMinor(record.amountMinor), currency),
-            occurredAt: Number(record.occurredAt ?? 0),
-            date: formatTransactionDate(Number(record.occurredAt ?? 0), Boolean(record.hasTime)),
-          })),
-        ];
-      })
+        if (!currency) continue;
+        const groupIds = new Set(aliases(group));
+        const meta = { groupName: String(group.name ?? 'Group'), currency, groupIds };
+        for (const groupId of groupIds) {
+          completeGroupByAlias.set(groupId, meta);
+        }
+      }
+      for (const record of transactionsState.records) {
+        if (
+          record.type !== 'expense' ||
+          record.status !== 'posted' ||
+          record.deletedAt !== undefined ||
+          typeof record.groupId !== 'string'
+        ) {
+          continue;
+        }
+        const meta = completeGroupByAlias.get(record.groupId);
+        if (!meta || record.currency !== meta.currency) continue;
+        candidates.push({
+          id: `expense:${idOf(record)}`,
+          kind: 'expense',
+          groupName: meta.groupName,
+          groupIds: meta.groupIds,
+          currency: meta.currency,
+          occurredAt: Number(record.occurredAt ?? 0),
+          hasTime: Boolean(record.hasTime),
+          amountMinor: record.amountMinor,
+          title: String(record.title ?? 'Group expense'),
+        });
+      }
+      for (const record of settlementsState.records) {
+        if (record.deletedAt !== undefined || typeof record.groupId !== 'string') {
+          continue;
+        }
+        const meta = completeGroupByAlias.get(record.groupId);
+        if (!meta || record.currency !== meta.currency) continue;
+        candidates.push({
+          id: `settlement:${idOf(record)}`,
+          kind: 'settlement',
+          groupName: meta.groupName,
+          groupIds: meta.groupIds,
+          currency: meta.currency,
+          occurredAt: Number(record.occurredAt ?? 0),
+          hasTime: Boolean(record.hasTime),
+          amountMinor: record.amountMinor,
+          fromUserId: record.fromUserId,
+          toUserId: record.toUserId,
+        });
+      }
+    }
+    const resolveMemberName = (groupIds: Set<string>, memberId?: string) => {
+      if (memberId === userId) return 'You';
+      if (typeof memberId === 'string') {
+        for (const groupId of groupIds) {
+          const label = memberLabelByGroupAndUser.get(groupId)?.get(memberId);
+          if (label !== undefined) return label;
+        }
+      }
+      return 'Group member';
+    };
+    const activityRows: GroupOverviewActivity[] = candidates
       .sort((left, right) => right.occurredAt - left.occurredAt)
       .slice(0, 8)
-      .map(({ occurredAt: _occurredAt, ...activity }) => activity);
+      .map((candidate) => ({
+        id: candidate.id,
+        title:
+          candidate.kind === 'expense'
+            ? candidate.title!
+            : `${resolveMemberName(candidate.groupIds, candidate.fromUserId)} paid ${resolveMemberName(candidate.groupIds, candidate.toUserId)}`,
+        groupName: candidate.groupName,
+        kind: candidate.kind,
+        amount: formatMinor(asMinor(candidate.amountMinor), candidate.currency),
+        date: formatTransactionDate(candidate.occurredAt, candidate.hasTime),
+      }));
     return {
       groups: overviewGroups,
       summaries: overviewComplete
@@ -352,17 +447,11 @@ export function useGroupsOverview() {
     };
   }, [
     activeGroups,
-    recordsLoading,
-    membersState.records,
+    activeMembersByGroupId,
+    memberLabelByGroupAndUser,
+    ledgerIndex,
     transactionsState.records,
-    transactionsState.error,
-    payersState.records,
-    payersState.error,
-    participantsState.records,
-    participantsState.error,
     settlementsState.records,
-    settlementsState.error,
-    loadedLedger,
     rangeStates,
     userId,
   ]);

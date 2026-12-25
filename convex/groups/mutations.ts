@@ -12,13 +12,14 @@ import { createNotification } from '../notifications/mutations';
 import { applyTransactionBalanceDelta } from '../accounts/balance';
 import {
   allocateParticipants,
-  balanceDeltas,
   keptLineItems,
   calculateNetBalances,
   matchesAllocation,
   matchesItemizedAllocation,
   normalizeLineItems,
   settledImpact,
+  type BalanceMap,
+  type ParticipantAmount,
   type ParticipantSplitMethod,
 } from '../splits/domain';
 import { lineItemValidator } from '../schema';
@@ -30,6 +31,14 @@ import {
   recordLedgerEvent,
   settledUsers,
 } from './ledger';
+import {
+  applyBalanceDeltasToMap,
+  applyGroupBalanceDeltas,
+  expenseDeleteDeltas,
+  expenseEditDeltas,
+  participantsEditDeltas,
+  readMaterializedGroupState,
+} from './balances';
 import { formatMinor } from '../shared/money';
 import { assertCurrency } from '../shared/validators';
 import { assertClientId, assertClientIdAvailable } from '../shared/clientId';
@@ -223,6 +232,7 @@ export const create = mutation({
       location: args.location,
       startAt: args.startAt,
       endAt: args.endAt,
+      balancesStatus: 'ready',
       createdAt: now,
       updatedAt: now,
     });
@@ -1045,6 +1055,7 @@ async function afterChatSend(
   createdAt: number,
 ) {
   const scope = { type: 'group' as const, id: groupId };
+  await ctx.db.patch(groupId, { lastChatMessageAt: createdAt });
   await clearTyping(ctx, scope, userId);
   await advanceReadPointer(ctx, scope, userId, createdAt);
   await trackUsage(ctx, userId, 'chat.group_message');
@@ -1508,6 +1519,10 @@ export const addExpense = mutation({
       });
     }
     await ctx.db.patch(args.groupId, { updatedAt: now });
+    const deltas = calculateNetBalances(nextPayers, args.participants, []);
+    if (group.balancesStatus === 'ready') {
+      await applyGroupBalanceDeltas(ctx, args.groupId, deltas);
+    }
     await recordLedgerEvent(ctx, {
       groupId: args.groupId,
       actorId: user._id,
@@ -1515,7 +1530,7 @@ export const addExpense = mutation({
       entityType: 'transaction',
       entityId: String(transactionId),
       summary: args.title.trim(),
-      balanceDeltas: calculateNetBalances(nextPayers, args.participants, []),
+      balanceDeltas: deltas,
       version: 1,
       createdAt: now,
     });
@@ -1825,8 +1840,27 @@ export const updateExpense = mutation({
       throw new Error('CURRENCY_MISMATCH');
     }
 
-    const ledgerBefore = await loadGroupLedger(ctx, groupId, group.currency);
-    const balancesBefore = ledgerBalances(ledgerBefore);
+    if (group.balancesStatus === 'incomplete') throw new Error('INCOMPLETE_GROUP_SPLITS');
+    const deltas = expenseEditDeltas(
+      transaction.currency === group.currency ? payers : [],
+      transaction.currency === group.currency ? previousParticipants : [],
+      nextPayers,
+      args.participants,
+    );
+    const hasDeltas = Object.keys(deltas).length > 0;
+    let balancesBefore: BalanceMap = {};
+    let settledUserIds = new Set<string>();
+    if (group.balancesStatus === 'ready') {
+      if (hasDeltas) {
+        const state = await readMaterializedGroupState(ctx, groupId);
+        balancesBefore = state.balances;
+        settledUserIds = state.settledUserIds;
+      }
+    } else {
+      const ledgerBefore = await loadGroupLedger(ctx, groupId, group.currency);
+      balancesBefore = ledgerBalances(ledgerBefore);
+      settledUserIds = settledUsers(ledgerBefore);
+    }
     const now = Date.now();
     const nextVersion = currentVersion + 1;
     await ctx.db.patch(args.transactionId, {
@@ -1870,11 +1904,12 @@ export const updateExpense = mutation({
       (row) => ctx.db.delete(row._id),
     );
     await ctx.db.patch(groupId, { updatedAt: now });
+    if (group.balancesStatus === 'ready' && hasDeltas) {
+      await applyGroupBalanceDeltas(ctx, groupId, deltas);
+    }
 
-    const ledgerAfter = await loadGroupLedger(ctx, groupId, group.currency);
-    const balancesAfter = ledgerBalances(ledgerAfter);
-    const deltas = balanceDeltas(balancesBefore, balancesAfter);
-    const impact = settledImpact(balancesBefore, balancesAfter, settledUsers(ledgerBefore));
+    const balancesAfter = applyBalanceDeltasToMap(balancesBefore, deltas);
+    const impact = settledImpact(balancesBefore, balancesAfter, settledUserIds);
     await recordLedgerEvent(ctx, {
       groupId,
       actorId: user._id,
@@ -2030,8 +2065,23 @@ export const deleteExpense = mutation({
     if (args.expectedVersion !== undefined && args.expectedVersion !== currentVersion)
       throw new Error('TRANSACTION_CHANGED');
 
-    const ledgerBefore = await loadGroupLedger(ctx, groupId, group.currency);
-    const balancesBefore = ledgerBalances(ledgerBefore);
+    if (group.balancesStatus === 'incomplete') throw new Error('INCOMPLETE_GROUP_SPLITS');
+    const affectsLedger =
+      transaction.status === 'posted' && transaction.currency === group.currency;
+    let deltas: BalanceMap = {};
+    if (affectsLedger) {
+      const [payers, participants] = await Promise.all([
+        ctx.db
+          .query('expensePayers')
+          .withIndex('by_transaction', (q) => q.eq('transactionId', args.transactionId))
+          .collect(),
+        ctx.db
+          .query('expenseParticipants')
+          .withIndex('by_transaction', (q) => q.eq('transactionId', args.transactionId))
+          .collect(),
+      ]);
+      deltas = expenseDeleteDeltas(payers, participants);
+    }
     const now = Date.now();
     const nextVersion = currentVersion + 1;
     await ctx.db.patch(args.transactionId, {
@@ -2041,8 +2091,9 @@ export const deleteExpense = mutation({
       updatedAt: now,
     });
     await ctx.db.patch(groupId, { updatedAt: now });
-    const balancesAfter = await groupBalances(ctx, groupId, group.currency);
-    const deltas = balanceDeltas(balancesBefore, balancesAfter);
+    if (group.balancesStatus === 'ready' && Object.keys(deltas).length > 0) {
+      await applyGroupBalanceDeltas(ctx, groupId, deltas);
+    }
     await recordLedgerEvent(ctx, {
       groupId,
       actorId: user._id,
@@ -2171,10 +2222,12 @@ export const addMembersToExpenses = mutation({
     const memberIds = new Set<string>(members.map((member) => member.userId));
     if (args.userIds.some((userId) => !memberIds.has(userId))) throw new Error('NOT_MEMBER');
 
-    const balancesBefore = await groupBalances(ctx, args.groupId, group.currency);
+    if (group.balancesStatus === 'incomplete') throw new Error('INCOMPLETE_GROUP_SPLITS');
     const now = Date.now();
     const changedRows: Doc<'expenseParticipants'>[] = [];
     const changedExpenses: Doc<'transactions'>[] = [];
+    const beforeParticipants: ParticipantAmount[] = [];
+    const afterParticipants: ParticipantAmount[] = [];
     const addedTo = new Map<Id<'users'>, string[]>();
     for (const expenseId of [...new Set(args.expenseIds)]) {
       const expense = await ctx.db.get(expenseId);
@@ -2207,6 +2260,10 @@ export const addMembersToExpenses = mutation({
             ]
           : undefined;
       const allocation = allocateParticipants(expense.amountMinor, userIds, method, values);
+      if (expense.currency === group.currency) {
+        beforeParticipants.push(...participants);
+        afterParticipants.push(...allocation);
+      }
       for (const [index, row] of allocation.entries()) {
         const existing = participants[index];
         if (existing) {
@@ -2237,8 +2294,10 @@ export const addMembersToExpenses = mutation({
     if (!changedExpenses.length) return 0;
 
     await ctx.db.patch(args.groupId, { updatedAt: now });
-    const balancesAfter = await groupBalances(ctx, args.groupId, group.currency);
-    const deltas = balanceDeltas(balancesBefore, balancesAfter);
+    const deltas = participantsEditDeltas(beforeParticipants, afterParticipants);
+    if (group.balancesStatus === 'ready' && Object.keys(deltas).length > 0) {
+      await applyGroupBalanceDeltas(ctx, args.groupId, deltas);
+    }
     for (const expense of changedExpenses)
       await recordLedgerEvent(ctx, {
         groupId: args.groupId,

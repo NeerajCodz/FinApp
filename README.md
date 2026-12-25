@@ -104,17 +104,27 @@ Expo Go uses a compatibility storage path; installed EAS builds use SQLCipher. S
 
 ## Quality checks
 
-Run the checks needed for the part you changed:
+Run the full CI-parity validation suite on any clean checkout (no manual `.env` required):
 
 ```sh
+bun run validate
+```
+
+Or run individual checks for the part you changed:
+
+```sh
+bun run version:check
+bun run workflows:check-timeouts
+bun run docker:check
+bun run convex:validate
+bun run expo:doctor
 bun run typecheck
 bun run lint
 bun run test
 bun run format:check
-bun run expo:doctor
 ```
 
-The aggregate **bun run validate** runs all of these checks plus the version consistency check. Tests are also available per app with **bun run test:web**, **bun run test:ui**, and **bun run --cwd apps/mobile test**.
+`bun run validate` runs all of these checks plus `docker compose config --quiet` (pass `bun run validate -- --skip-docker-compose` on local machines without Docker). Both `bun run validate` and `bun run expo:doctor` supply non-sensitive fallback `EXPO_PUBLIC_*` defaults when those variables are unset while preserving caller-provided values. Tests are also available per app with **bun run test:web**, **bun run test:ui**, and **bun run --cwd apps/mobile test**. Local commits are guarded by five Lefthook pre-commit checks (`prettier`, `eslint`, `version-check`, `workflow-timeouts`, and `docker-check`; see [Development](docs/DEVELOPMENT.md#pre-commit-hooks)).
 
 ## Brand and product artwork
 

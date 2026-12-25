@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { ArrowLeft, Sparkles } from 'lucide-react';
-import { Button, Input, Switch } from '@finapp/ui/web';
+import { Button, Input, Switch, useDocumentTitle } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { TICKET_CATEGORIES } from '@convex/support/domain';
@@ -324,6 +324,7 @@ function Properties({
 
 function TicketView({ ticketId }: { ticketId: Id<'supportTickets'> }) {
   const ticket = useQuery(api.support.tickets.staffDetail, { ticketId });
+  useDocumentTitle(ticket ? `Ticket #${ticket.number}` : undefined, 'Finapp Admin');
   if (ticket === undefined) return <Loading />;
   if (ticket === null) return <Empty>Ticket not found.</Empty>;
   return (

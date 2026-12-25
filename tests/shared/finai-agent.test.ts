@@ -67,7 +67,7 @@ describe('SSE parsing', () => {
 
 describe('streamChat', () => {
   it('streams text deltas, collects function calls and usage', async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
       sseResponse([
         textChunk('Let me '),
         textChunk('check.'),
@@ -403,7 +403,7 @@ describe('A2UI output', () => {
       actionId: 'act1',
       confirm: { event: { name: 'finai.confirm', context: { actionId: 'act1' } } },
     });
-    expect((components[3] as { items: unknown[] }).items).toHaveLength(8);
+    expect((components[3] as unknown as { items: unknown[] }).items).toHaveLength(8);
     expect(components.find((c) => c.component === 'ProgressList')).toMatchObject({
       items: [{ progress: 1 }],
     });

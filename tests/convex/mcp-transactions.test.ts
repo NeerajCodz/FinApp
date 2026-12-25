@@ -161,8 +161,19 @@ describe('MCP transaction detail', () => {
 
   it('shows the split of a group expense to members without leaking the payer account', async () => {
     const { as, dinner, friendId } = await fixture();
-    const detail = await as('friend').query(api.mcp.getTransaction, { transactionId: dinner });
-    expect(detail.accountId).toBeUndefined();
+    const detail = await as('friend').query(api.mcp.getTransaction, {
+      transactionId: dinner,
+      includeVisuals: true,
+    });
+    for (const field of [
+      'accountId',
+      'accountName',
+      'accountIcon',
+      'accountColor',
+      'accountProvider',
+    ]) {
+      expect(detail).not.toHaveProperty(field);
+    }
     expect(detail.group).toMatchObject({ name: 'Trip', version: 3 });
     expect(detail.group?.payers).toEqual([
       expect.objectContaining({ displayName: 'owner', amountMinor: 120_000n }),

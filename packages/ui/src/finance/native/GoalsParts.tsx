@@ -1,20 +1,25 @@
 import React from 'react';
 import { View, ScrollView, useWindowDimensions } from 'react-native';
-import { Text, Typography, useTheme } from '@finapp/ui/native';
+import {
+  Button,
+  Input,
+  NativeSelect,
+  Pressable,
+  Text,
+  Typography,
+  useTheme,
+} from '@finapp/ui/native';
 import { CalendarDays, Flag, PieChart, Target, TrendingUp, Wallet } from 'lucide-react-native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatMinor } from '../money';
-import { chartPalette } from '../../tokens';
+import { goalTargetInput } from '../goalEditor';
+import type { ThemeTokens } from '../../tokens';
 import { ColumnChart, DonutChart, LineChart, compactMoney, fullMoney } from '../../charts/native';
 import { toMajor } from '../../analytics/chart-utils';
-export const colors = [
-  chartPalette.blue,
-  chartPalette.violet,
-  chartPalette.yellow,
-  chartPalette.pink,
-  chartPalette.cyan,
-];
+export function goalChartColors(chart: ThemeTokens['chart']) {
+  return [chart.blue, chart.violet, chart.yellow, chart.pink, chart.cyan] as const;
+}
 export function Page({ children }: { children: React.ReactNode }) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
@@ -196,6 +201,7 @@ export function Ring({
   label: string;
 }) {
   const { tokens } = useTheme();
+  const colors = goalChartColors(tokens.chart);
   const total = segments.reduce(
     (sum, segment) => sum + (segment.amount > 0n ? segment.amount : 0n),
     0n,
@@ -241,6 +247,7 @@ export function Legend({
   currency: string;
 }) {
   const { tokens } = useTheme();
+  const colors = goalChartColors(tokens.chart);
   return (
     <View style={{ gap: 10 }}>
       {rows.map((r, i) => (
@@ -276,6 +283,7 @@ export function Bars({
   target?: bigint;
 }) {
   const { tokens } = useTheme();
+  const colors = goalChartColors(tokens.chart);
   if (!rows.some((row) => row.amount > 0n)) {
     return (
       <FinanceEmptyState
@@ -416,40 +424,189 @@ export function ContributionTable({
   history,
   currency,
   accounts = [],
+  accountOptions,
+  saving = false,
+  onUpdateContribution,
+  onRemoveContribution,
 }: {
   history: readonly { id: string; occurredAt: number; amount: bigint; accountId?: string }[];
   currency: string;
   accounts?: readonly { id: string; name: string }[];
+  accountOptions?: readonly { id: string; name: string }[];
+  saving?: boolean;
+  onUpdateContribution?: (
+    contributionId: string,
+    patch: { amount: string; accountId?: string },
+  ) => boolean | void | Promise<boolean | void>;
+  onRemoveContribution?: (contributionId: string) => boolean | void | Promise<boolean | void>;
 }) {
   const { tokens } = useTheme();
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editAmount, setEditAmount] = React.useState('');
+  const [editAccountId, setEditAccountId] = React.useState('');
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const pickerOptions = React.useMemo(() => {
+    if (accountOptions) return accountOptions;
+    const seen = new Set<string>();
+    return accounts.filter((account) => {
+      if (seen.has(account.id)) return false;
+      seen.add(account.id);
+      return true;
+    });
+  }, [accountOptions, accounts]);
+
+  const sorted = React.useMemo(
+    () => [...history].sort((a, b) => b.occurredAt - a.occurredAt),
+    [history],
+  );
+
+  function resolveOptionId(accountId?: string): string {
+    if (!accountId) return '';
+    if (pickerOptions.some((a) => a.id === accountId)) return accountId;
+    const matched = accounts.find((a) => a.id === accountId);
+    if (!matched) return '';
+    return pickerOptions.find((a) => a.name === matched.name)?.id ?? '';
+  }
+
+  function startEdit(row: { id: string; amount: bigint; accountId?: string }) {
+    setEditingId(row.id);
+    setEditAmount(goalTargetInput(row.amount, currency));
+    setEditAccountId(resolveOptionId(row.accountId));
+  }
+
+  async function saveEdit(contributionId: string) {
+    if (!onUpdateContribution || !editAmount.trim() || saving || busyId !== null) return;
+    setBusyId(contributionId);
+    try {
+      const ok = await onUpdateContribution(contributionId, {
+        amount: editAmount,
+        accountId: editAccountId || undefined,
+      });
+      if (ok !== false) setEditingId(null);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function removeRow(contributionId: string) {
+    if (!onRemoveContribution || saving || busyId !== null) return;
+    setBusyId(contributionId);
+    try {
+      const ok = await onRemoveContribution(contributionId);
+      if (ok !== false && editingId === contributionId) setEditingId(null);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const selectOptions = [
+    { value: '', label: 'Manual contribution' },
+    ...pickerOptions.map((account) => ({ value: account.id, label: account.name })),
+  ];
+
   return (
     <View style={{ gap: 1 }}>
-      {history.length ? (
-        [...history]
-          .sort((a, b) => b.occurredAt - a.occurredAt)
-          .slice(0, 8)
-          .map((r) => (
+      {sorted.length ? (
+        sorted.map((r) => {
+          const isEditing = editingId === r.id;
+          const rowBusy = saving || busyId !== null;
+          return (
             <View
               key={r.id}
               style={{
-                flexDirection: 'row',
-                gap: 10,
+                gap: 8,
                 paddingVertical: 10,
+                paddingHorizontal: isEditing ? 8 : 0,
+                borderRadius: isEditing ? 8 : 0,
+                backgroundColor: isEditing ? tokens.surfaceSubtle : 'transparent',
                 borderBottomWidth: 1,
                 borderColor: tokens.borderSubtle,
               }}
             >
-              <View style={{ flex: 1, gap: 3 }}>
-                <Text style={{ fontSize: 12 }}>{new Date(r.occurredAt).toLocaleDateString()}</Text>
-                <Text style={{ fontSize: 11, color: tokens.foregroundMuted }}>
-                  {accounts.find((a) => a.id === r.accountId)?.name ?? 'Manual contribution'}
-                </Text>
-              </View>
-              <Text style={{ color: tokens.primary, fontSize: 13 }}>
-                +{formatMinor(r.amount, currency)}
-              </Text>
+              {isEditing ? (
+                <>
+                  <Text style={{ fontSize: 12, color: tokens.foregroundMuted }}>
+                    {new Date(r.occurredAt).toLocaleDateString()}
+                  </Text>
+                  <Input
+                    accessibilityLabel={`Edit amount in ${currency}`}
+                    keyboardType="decimal-pad"
+                    value={editAmount}
+                    onChangeText={setEditAmount}
+                    placeholder={`Amount · ${currency}`}
+                  />
+                  <NativeSelect
+                    label="Source account"
+                    value={editAccountId}
+                    onChange={setEditAccountId}
+                    options={selectOptions}
+                  />
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Button
+                      size="sm"
+                      disabled={rowBusy || !editAmount.trim()}
+                      onPress={() => void saveEdit(r.id)}
+                    >
+                      {busyId === r.id ? 'Saving…' : 'Save'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={rowBusy}
+                      onPress={() => setEditingId(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </View>
+                </>
+              ) : (
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={{ fontSize: 12 }}>
+                      {new Date(r.occurredAt).toLocaleDateString()}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: tokens.foregroundMuted }}>
+                      {accounts.find((a) => a.id === r.accountId)?.name ??
+                        (r.accountId ? 'Unavailable account' : 'Manual contribution')}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={{ color: tokens.primary, fontSize: 13 }}>
+                      +{formatMinor(r.amount, currency)}
+                    </Text>
+                    {(onUpdateContribution || onRemoveContribution) && (
+                      <View style={{ flexDirection: 'row', gap: 12 }}>
+                        {onUpdateContribution && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Edit contribution"
+                            disabled={rowBusy}
+                            onPress={() => startEdit(r)}
+                          >
+                            <Text style={{ fontSize: 12, color: tokens.foregroundMuted }}>
+                              Edit
+                            </Text>
+                          </Pressable>
+                        )}
+                        {onRemoveContribution && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Remove contribution"
+                            disabled={rowBusy}
+                            onPress={() => void removeRow(r.id)}
+                          >
+                            <Text style={{ fontSize: 12, color: tokens.destructive }}>Remove</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                </View>
+              )}
             </View>
-          ))
+          );
+        })
       ) : (
         <FinanceEmptyState
           kind="contribution"

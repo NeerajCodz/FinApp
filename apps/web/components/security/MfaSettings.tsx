@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useAction, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import { Copy, Download, KeyRound, Smartphone } from 'lucide-react';
-import { Button } from '@finapp/ui/web';
+import { Button, CopyButton } from '@finapp/ui/web';
 import { SettingsField, SettingsItem } from '@finapp/ui/finance';
 
 type Setup = { secret: string; uri: string; qr: { size: number; path: string } };
@@ -16,6 +16,8 @@ type Panel =
 
 const errorText = (cause: unknown) => {
   const message = cause instanceof Error ? cause.message : '';
+  if (message.includes('TWO_FACTOR_RATE_LIMITED'))
+    return 'Too many attempts. Wait a little, then try again.';
   if (message.includes('INVALID_CODE'))
     return 'That code didn’t work. Use a fresh code from your app.';
   if (message.includes('MFA_UNAVAILABLE')) return 'Authenticator apps aren’t available right now.';
@@ -41,7 +43,6 @@ function Qr({ qr }: { qr: Setup['qr'] }) {
 }
 
 function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
-  const [copied, setCopied] = React.useState(false);
   const text = `Finapp recovery codes (each works once)\n\n${codes.join('\n')}\n`;
   return (
     <div style={{ display: 'grid', gap: 10 }}>
@@ -68,18 +69,15 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
         ))}
       </ol>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <Button
+        <CopyButton
+          value={text}
+          label="Copy"
+          aria-label="Copy recovery codes"
+          copiedMessage="Recovery codes copied to clipboard."
+          icon={<Copy size={15} aria-hidden />}
           size="sm"
           variant="outline"
-          onPress={() =>
-            void navigator.clipboard.writeText(text).then(
-              () => setCopied(true),
-              () => undefined,
-            )
-          }
-        >
-          <Copy size={15} aria-hidden /> {copied ? 'Copied' : 'Copy'}
-        </Button>
+        />
         <Button
           size="sm"
           variant="outline"

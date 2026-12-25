@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { ScrollView, View, StyleSheet } from 'react-native';
 import { Tag } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,6 @@ import {
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
-import { chartPalette } from '../../tokens';
 import {
   ColumnChart,
   DonutChart,
@@ -33,58 +32,23 @@ import {
   fullMoney,
 } from '../../charts/native';
 import { toMajor } from '../../analytics/chart-utils';
+import {
+  categoryAnalyticsColor,
+  categoryAnalyticsPercent,
+  categoryAnalyticsPeriodOptions,
+  categoryAnalyticsScopeOptions,
+  useCategoryAnalyticsViewModel,
+  type CategoryAnalyticsPeriod,
+  type CategoryAnalyticsScreenProps,
+} from '../useCategoryAnalyticsViewModel';
 
-export type AnalyticsCategory = {
-  id: string;
-  name: string;
-  icon?: string;
-  kind: 'expense' | 'income';
-  currency: string;
-  monthlyLimitMinor?: bigint;
-  /** Alert level for the limit, in percent (default 80). */
-  limitAlertPercent?: number;
-};
-export type AnalyticsAccount = { id: string; name: string; currency?: string };
-export type AnalyticsTransaction = {
-  id: string;
-  categoryId?: string;
-  accountId?: string;
-  amountMinor: bigint;
-  currency: string;
-  type: string;
-  title: string;
-  merchant?: string;
-  occurredAt: number;
-  status: string;
-  deletedAt?: number;
-};
-export type CategoryAnalyticsScreenProps = {
-  categories: readonly AnalyticsCategory[];
-  accounts: readonly AnalyticsAccount[];
-  transactions: readonly AnalyticsTransaction[];
-  defaultCurrency: string;
-  loading?: boolean;
-  error?: string;
-  onOpenCategory: (id: string) => void;
-  /** Native only: pushed screens show a back arrow. */
-  onBack?: () => void;
-};
-type Period = 'week' | 'month' | 'year';
-type Scope = 'all' | 'expense' | 'income' | 'with-limit';
-const palette = [
-  chartPalette.pink,
-  chartPalette.orange,
-  chartPalette.blue,
-  chartPalette.violet,
-  chartPalette.yellow,
-  chartPalette.volt,
-  chartPalette.cyan,
-];
-function categoryColor(index: number, primary: string) {
-  const colorIndex = index % (palette.length + 1);
-  return colorIndex === palette.length ? primary : palette[colorIndex]!;
-}
-const day = 86_400_000;
+export type {
+  AnalyticsAccount,
+  AnalyticsCategory,
+  AnalyticsTransaction,
+  CategoryAnalyticsScreenProps,
+} from '../useCategoryAnalyticsViewModel';
+
 export function CategoryAnalyticsScreen({
   categories,
   accounts,
@@ -97,219 +61,43 @@ export function CategoryAnalyticsScreen({
 }: CategoryAnalyticsScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const [period, setPeriod] = useState<Period>('month');
-  const [scope, setScope] = useState<Scope>('all');
-  const [accountId, setAccountId] = useState('all');
-  const [categoryId, setCategoryId] = useState('all');
-  const [currency, setCurrency] = useState(defaultCurrency);
-  const [search, setSearch] = useState('');
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  let startAt: number;
-  let endAt: number;
-  let previousStartAt: number;
-  let previousEndAt: number;
-  if (period === 'week') {
-    endAt = Date.UTC(y, m, now.getUTCDate() + 1);
-    startAt = endAt - day * 7;
-    previousEndAt = startAt;
-    previousStartAt = previousEndAt - day * 7;
-  } else if (period === 'month') {
-    startAt = Date.UTC(y, m, 1);
-    endAt = Date.UTC(y, m + 1, 1);
-    previousStartAt = Date.UTC(y, m - 1, 1);
-    previousEndAt = startAt;
-  } else {
-    startAt = Date.UTC(y, 0, 1);
-    endAt = Date.UTC(y, m, now.getUTCDate() + 1);
-    previousStartAt = Date.UTC(y - 1, 0, 1);
-    previousEndAt = startAt;
-  }
-  const currencyOptions = useMemo(
-    () =>
-      [
-        ...new Set([
-          defaultCurrency,
-          ...categories.map((item) => item.currency),
-          ...transactions.map((item) => item.currency),
-        ]),
-      ].filter(Boolean),
-    [categories, defaultCurrency, transactions],
-  );
-  // A category's monthly limit is its budget.
-  const limitFor = (category: AnalyticsCategory) => category.monthlyLimitMinor;
-  const scopedCategories = categories.filter(
-    (item) =>
-      (categoryId === 'all' || item.id === categoryId) &&
-      (scope !== 'expense' || item.kind === 'expense') &&
-      (scope !== 'income' || item.kind === 'income') &&
-      (scope !== 'with-limit' || limitFor(item) !== undefined) &&
-      item.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-  );
-  const categoryById = new Map(scopedCategories.map((item) => [item.id, item]));
-  const matchesAccount = (item: AnalyticsTransaction) =>
-    accountId === 'all' || item.accountId === accountId;
-  const isValid = (item: AnalyticsTransaction, from: number, until: number) =>
-    item.status === 'posted' &&
-    item.deletedAt === undefined &&
-    (item.type === 'expense' || item.type === 'refund' || item.type === 'income') &&
-    item.occurredAt >= from &&
-    item.occurredAt < until &&
-    item.currency === currency &&
-    categoryById.has(item.categoryId ?? '') &&
-    matchesAccount(item);
-  const currentTx = transactions.filter((item) => isValid(item, startAt, endAt));
-  const previousTx = transactions.filter((item) => isValid(item, previousStartAt, previousEndAt));
-  const monthStart = Date.UTC(y, m, 1);
-  const monthEnd = Date.UTC(y, m + 1, 1);
-  const monthSpentByCategory = new Map<string, bigint>();
-  for (const transaction of transactions) {
-    const category = categoryById.get(transaction.categoryId ?? '');
-    if (
-      !category ||
-      transaction.status !== 'posted' ||
-      transaction.deletedAt !== undefined ||
-      (transaction.type !== 'expense' && transaction.type !== 'refund') ||
-      transaction.occurredAt < monthStart ||
-      transaction.occurredAt >= monthEnd ||
-      transaction.currency !== category.currency ||
-      !matchesAccount(transaction)
-    )
-      continue;
-    monthSpentByCategory.set(
-      category.id,
-      (monthSpentByCategory.get(category.id) ?? 0n) +
-        (transaction.type === 'refund' ? -transaction.amountMinor : transaction.amountMinor),
-    );
-  }
-  const summarize = (rows: readonly AnalyticsTransaction[]) => {
-    const perCategory = new Map<string, { spent: bigint; received: bigint; count: number }>();
-    let spent = 0n;
-    let received = 0n;
-    for (const row of rows) {
-      const key = row.categoryId ?? '';
-      const value = perCategory.get(key) ?? { spent: 0n, received: 0n, count: 0 };
-      value.count += 1;
-      if (row.type === 'expense') {
-        value.spent += row.amountMinor;
-        spent += row.amountMinor;
-      } else if (row.type === 'refund') {
-        value.spent -= row.amountMinor;
-        spent -= row.amountMinor;
-      } else {
-        value.received += row.amountMinor;
-        received += row.amountMinor;
-      }
-      perCategory.set(key, value);
-    }
-    return { spent, received, perCategory };
-  };
-  const current = summarize(currentTx);
-  const previous = summarize(previousTx);
-  const rows = scopedCategories.map((category) => {
-    const total = current.perCategory.get(category.id) ?? { spent: 0n, received: 0n, count: 0 };
-    const prior = previous.perCategory.get(category.id)?.spent ?? 0n;
-    const change = prior > 0n ? Number(((total.spent - prior) * 100n) / prior) : null;
-    return {
-      ...category,
-      ...total,
-      change,
-      monthSpent: monthSpentByCategory.get(category.id) ?? 0n,
-      limitMinor: limitFor(category),
-    };
-  });
-  const expenseRows = rows
-    .filter((item) => item.spent !== 0n)
-    .sort((a, b) =>
-      a.spent === b.spent ? a.name.localeCompare(b.name) : a.spent > b.spent ? -1 : 1,
-    );
-  const incomeRows = rows
-    .filter((item) => item.received > 0n)
-    .sort((a, b) => (a.received > b.received ? -1 : 1));
-  const limitsAtRisk = rows.filter(
-    (item) =>
-      item.limitMinor !== undefined &&
-      item.limitMinor > 0n &&
-      Number((item.monthSpent * 100n) / item.limitMinor) >= (item.limitAlertPercent ?? 80),
-  ).length;
-  const expenseCount = rows.filter((item) => item.kind === 'expense').length;
-  const average = expenseCount > 0 ? current.spent / BigInt(expenseCount) : 0n;
-  const donutRows = expenseRows.filter((item) => item.spent > 0n);
-  const donutTotal = donutRows.reduce((sum, item) => sum + item.spent, 0n);
-  const donutOther = donutRows.slice(8).reduce((sum, item) => sum + item.spent, 0n);
-  const monthly = Array.from({ length: 6 }, (_, index) => {
-    const from = Date.UTC(y, m - 5 + index, 1);
-    const until = Date.UTC(y, m - 4 + index, 1);
-    const values = scopedCategories
-      .map((category) => ({
-        category,
-        amount: transactions
-          .filter(
-            (item) =>
-              item.status === 'posted' &&
-              item.deletedAt === undefined &&
-              (item.type === 'expense' || item.type === 'refund') &&
-              item.categoryId === category.id &&
-              item.currency === currency &&
-              matchesAccount(item) &&
-              item.occurredAt >= from &&
-              item.occurredAt < until,
-          )
-          .reduce(
-            (sum, item) => sum + (item.type === 'refund' ? -item.amountMinor : item.amountMinor),
-            0n,
-          ),
-      }))
-      .filter((item) => item.amount !== 0n);
-    return {
-      start: from,
-      label: new Intl.DateTimeFormat(undefined, { month: 'short' }).format(from),
-      values,
-      total: values.reduce((sum, item) => sum + item.amount, 0n),
-    };
-  });
-  const monthlyCategories = scopedCategories
-    .map((category) => ({
-      category,
-      total: monthly.reduce(
-        (sum, bucket) =>
-          sum + (bucket.values.find((item) => item.category.id === category.id)?.amount ?? 0n),
-        0n,
-      ),
-    }))
-    .filter((item) => item.total !== 0n)
-    .sort((a, b) =>
-      a.total === b.total
-        ? a.category.name.localeCompare(b.category.name)
-        : a.total > b.total
-          ? -1
-          : 1,
-    )
-    .slice(0, 6)
-    .map((item) => item.category);
-  const monthlyOtherValues = monthly.map((bucket) =>
-    bucket.values.reduce(
-      (sum, item) =>
-        sum +
-        (monthlyCategories.some((category) => category.id === item.category.id) ? 0n : item.amount),
-      0n,
-    ),
-  );
-  const growing = [...rows]
-    .filter((item) => item.change !== null && item.change > 0)
-    .sort((a, b) => (b.change ?? 0) - (a.change ?? 0))[0];
-  const mostActive = [...rows]
-    .filter((item) => item.count > 0)
-    .sort((a, b) => b.count - a.count)[0];
-  const inactive = rows.find((item) => item.count === 0);
-  const highestIncome = incomeRows[0];
-  const periodLabel =
-    period === 'week' ? 'this week' : period === 'year' ? 'this year' : 'this month';
-  const usageRows = rows
-    .filter((item) => item.limitMinor !== undefined)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const performanceRows = [...rows].sort((a, b) => a.name.localeCompare(b.name));
+  const {
+    period,
+    setPeriod,
+    scope,
+    setScope,
+    accountId,
+    setAccountId,
+    categoryId,
+    setCategoryId,
+    currency,
+    setCurrency,
+    search,
+    setSearch,
+    currencyOptions,
+    scopedCategories,
+    current,
+    expenseRows,
+    incomeRows,
+    limitsAtRisk,
+    expenseCount,
+    average,
+    donutRows,
+    donutTotal,
+    donutLegendRows,
+    donutOther,
+    monthlyBuckets: monthly,
+    monthlyCategories,
+    monthlyOtherValues,
+    growing,
+    mostActive,
+    inactive,
+    highestIncome,
+    periodLabel,
+    periodRange,
+    usageRows,
+    performanceRows,
+  } = useCategoryAnalyticsViewModel({ categories, transactions, defaultCurrency });
   const tone = {
     expense: tokens.expense,
     income: tokens.income,
@@ -318,7 +106,6 @@ export function CategoryAnalyticsScreen({
     warning: tokens.warning,
     blue: tokens.chart.blue,
   };
-  const periodRange = `${compactDate(startAt)} – ${compactDate(Math.max(startAt, endAt - 1))}`;
 
   return (
     <ScrollView
@@ -362,12 +149,8 @@ export function CategoryAnalyticsScreen({
           label="Period"
           style={styles.selectCell}
           value={period}
-          onChange={(value) => setPeriod(value as Period)}
-          options={[
-            { value: 'week', label: 'This week' },
-            { value: 'month', label: 'This month' },
-            { value: 'year', label: 'This year' },
-          ]}
+          onChange={(value) => setPeriod(value as CategoryAnalyticsPeriod)}
+          options={[...categoryAnalyticsPeriodOptions]}
         />
         <NativeSelect
           label="Account"
@@ -405,14 +188,7 @@ export function CategoryAnalyticsScreen({
           { borderColor: tokens.borderSubtle, backgroundColor: tokens.surfaceSubtle },
         ]}
       >
-        {(
-          [
-            { value: 'all', label: 'All' },
-            { value: 'expense', label: 'Expense' },
-            { value: 'income', label: 'Income' },
-            { value: 'with-limit', label: 'With limit' },
-          ] as const
-        ).map((item) => {
+        {categoryAnalyticsScopeOptions.map((item) => {
           const active = scope === item.value;
           return (
             <Pressable
@@ -506,12 +282,12 @@ export function CategoryAnalyticsScreen({
                 centerLabel="Positive spend"
                 size={180}
                 items={[
-                  ...donutRows.slice(0, 8).map((item, index) => ({
+                  ...donutLegendRows.map((item, index) => ({
                     id: item.id,
                     label: item.name,
                     value: toMajor(item.spent, currency),
                     display: formatMinor(item.spent, currency),
-                    color: categoryColor(index, tokens.primary),
+                    color: categoryAnalyticsColor(index, tokens.primary, tokens.chart),
                   })),
                   ...(donutOther > 0n
                     ? [
@@ -549,7 +325,7 @@ export function CategoryAnalyticsScreen({
                 label: item.name,
                 value: toMajor(item.spent, currency),
                 display: formatMinor(item.spent, currency),
-                color: categoryColor(index, tokens.primary),
+                color: categoryAnalyticsColor(index, tokens.primary, tokens.chart),
                 icon: <CategoryIcon label={item.name} icon={item.icon} />,
               }))}
               onSelect={(item) => onOpenCategory(item.id)}
@@ -580,9 +356,10 @@ export function CategoryAnalyticsScreen({
                 ...monthlyCategories.map((category) => ({
                   id: category.id,
                   label: category.name,
-                  color: categoryColor(
+                  color: categoryAnalyticsColor(
                     scopedCategories.findIndex((item) => item.id === category.id),
                     tokens.primary,
+                    tokens.chart,
                   ),
                   values: monthly.map((bucket) =>
                     toMajor(
@@ -620,10 +397,7 @@ export function CategoryAnalyticsScreen({
             />
             {usageRows.length ? (
               usageRows.map((item) => {
-                const used =
-                  item.limitMinor && item.limitMinor > 0n
-                    ? Number((item.monthSpent * 100n) / item.limitMinor)
-                    : 0;
+                const used = categoryAnalyticsPercent(item.monthSpent, item.limitMinor ?? 0n);
                 return (
                   <Pressable
                     key={item.id}
@@ -723,7 +497,7 @@ export function CategoryAnalyticsScreen({
               performanceRows.map((item) => {
                 const limitUse =
                   item.limitMinor && item.limitMinor > 0n
-                    ? Number((item.monthSpent * 100n) / item.limitMinor)
+                    ? categoryAnalyticsPercent(item.monthSpent, item.limitMinor)
                     : null;
                 return (
                   <Pressable
@@ -808,9 +582,6 @@ export function CategoryAnalyticsScreen({
   );
 }
 
-function compactDate(value: number) {
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(value);
-}
 function PerfCell({ label, children }: { label: string; children: React.ReactNode }) {
   const { tokens } = useTheme();
   return (

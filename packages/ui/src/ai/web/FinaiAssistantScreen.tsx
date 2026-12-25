@@ -24,6 +24,8 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import { IconButton } from '../../web/button';
+import { LiveRegion } from '../../web/LiveRegion';
 import { ThinkingOrb } from '../../web/ThinkingOrb';
 import { FinaiLogo } from './FinaiLogo';
 import { FinaiMarkdown } from './FinaiMarkdown';
@@ -138,6 +140,9 @@ function relativeTime(timestamp: number, now = Date.now()) {
 export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
   const scroller = React.useRef<HTMLDivElement>(null);
   const input = React.useRef<HTMLTextAreaElement>(null);
+  const historyButtonRef = React.useRef<HTMLButtonElement>(null);
+  const backButtonRef = React.useRef<HTMLButtonElement>(null);
+  const pendingFocusRef = React.useRef<'history-back' | 'history-toggle' | null>(null);
   const nearBottom = React.useRef(true);
   const [showJump, setShowJump] = React.useState(false);
   const [view, setView] = React.useState<'chat' | 'history'>('chat');
@@ -145,7 +150,12 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
   const savedScroll = React.useRef<number | null>(null);
   const openHistory = () => {
     savedScroll.current = scroller.current?.scrollTop ?? null;
+    pendingFocusRef.current = 'history-back';
     setView('history');
+  };
+  const closeHistory = () => {
+    pendingFocusRef.current = 'history-toggle';
+    setView('chat');
   };
   const busy = p.sending || p.messages.some((message) => isFinaiBusy(message));
   const last = p.messages[p.messages.length - 1];
@@ -178,6 +188,16 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
       node.scrollTop = node.scrollHeight;
     }
     savedScroll.current = null;
+  }, [view]);
+  React.useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    if (view === 'history' && target === 'history-back') {
+      backButtonRef.current?.focus();
+    } else if (view === 'chat' && target === 'history-toggle') {
+      historyButtonRef.current?.focus();
+    }
   }, [view]);
   // Grow the composer with its text, up to a few lines.
   React.useLayoutEffect(() => {
@@ -214,10 +234,11 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
       <header className={styles.header}>
         {view === 'history' ? (
           <button
+            ref={backButtonRef}
             type="button"
             className={styles.iconButton}
             aria-label="Back to chat"
-            onClick={() => setView('chat')}
+            onClick={closeHistory}
           >
             <ArrowLeft size={18} />
           </button>
@@ -239,6 +260,7 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
         </div>
         {view === 'chat' && (
           <button
+            ref={historyButtonRef}
             type="button"
             className={styles.iconButton}
             aria-label={otherUnread ? `Chat history, ${otherUnread} unread` : 'Chat history'}
@@ -345,9 +367,14 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
                 <p>
                   Ask about spending, category limits, groups or friends, or tell me what to add.
                 </p>
-                {!p.available && (
-                  <p className={styles.notice}>{finaiErrorMessage('AI_NOT_CONFIGURED')}</p>
-                )}
+                <LiveRegion
+                  as="p"
+                  politeness="polite"
+                  className={!p.available ? styles.notice : undefined}
+                  visuallyHidden={p.available}
+                >
+                  {!p.available ? finaiErrorMessage('AI_NOT_CONFIGURED') : null}
+                </LiveRegion>
                 <div className={styles.suggestions}>
                   {FINAI_SUGGESTIONS.map((suggestion) => (
                     <button
@@ -391,9 +418,15 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
                       {p.showSteps !== false && message.steps?.length ? (
                         <FinaiSteps steps={message.steps} busy={isFinaiBusy(message)} />
                       ) : null}
-                      {message.status === 'error' ? (
-                        <p className={styles.errorText}>{finaiErrorMessage(message.errorCode)}</p>
-                      ) : !message.text && isFinaiBusy(message) ? (
+                      <LiveRegion
+                        as="p"
+                        politeness="assertive"
+                        className={message.status === 'error' ? styles.errorText : undefined}
+                        visuallyHidden={message.status !== 'error'}
+                      >
+                        {message.status === 'error' ? finaiErrorMessage(message.errorCode) : null}
+                      </LiveRegion>
+                      {message.status === 'error' ? null : !message.text && isFinaiBusy(message) ? (
                         message.steps?.some((step) => step.status === 'running') ? null : (
                           <ThinkingOrb
                             state={orbStateFor(message)}
@@ -483,14 +516,15 @@ export function FinaiAssistantScreen(p: FinaiAssistantScreenProps) {
                       {file.status === 'error' ? file.error : formatFileSize(file.size)}
                     </small>
                     {p.onRemoveAttachment ? (
-                      <button
-                        type="button"
+                      <IconButton
+                        size="compact-icon"
+                        variant="ghost"
                         className={styles.chipRemove}
-                        aria-label={`Remove ${file.name}`}
+                        label={`Remove ${file.name}`}
                         onClick={() => p.onRemoveAttachment?.(file.key)}
                       >
-                        <X size={12} weight="bold" />
-                      </button>
+                        <X size={12} weight="bold" aria-hidden="true" />
+                      </IconButton>
                     ) : null}
                   </li>
                 ))}

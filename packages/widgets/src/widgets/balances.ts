@@ -32,7 +32,12 @@ export const netWorth = defineWidget<NetWorth>({
   empty: { currency: CUR, netWorthMinor: 0, assetsMinor: 0, liabilitiesMinor: 0, history: [] },
   render: (d, k) => {
     const history = k.arr(d.history);
-    if (!history.length && !k.num(d.assetsMinor) && !k.num(d.liabilitiesMinor))
+    if (
+      !history.length &&
+      !k.num(d.netWorthMinor) &&
+      !k.num(d.assetsMinor) &&
+      !k.num(d.liabilitiesMinor)
+    )
       return k.page(
         k.header('Balances', 'Net worth'),
         k.empty('No balances yet', 'Add your accounts to track net worth over time.', 'trend'),
@@ -42,11 +47,26 @@ export const netWorth = defineWidget<NetWorth>({
     return k.page(
       k.header('Balances', 'Net worth', k.delta(prev ? change / Math.abs(prev) : null)),
       k.hero({
-        label: 'Net worth',
+        label: 'Assets less liabilities',
         value: k.money(d.netWorthMinor, d.currency),
         tone: k.num(d.netWorthMinor) < 0 ? 'expense' : null,
         sub: change ? k.money(change, d.currency, { sign: true }) + ' this month' : undefined,
+        aside: k.tile(k.icon('trend', 19), 'accent'),
       }),
+      k.list([
+        k.row({
+          lead: k.tile(k.icon('wallet')),
+          title: 'Assets',
+          value: k.money(d.assetsMinor, d.currency),
+          valueTone: 'income',
+        }),
+        k.row({
+          lead: k.tile(k.icon('card')),
+          title: 'Liabilities',
+          value: k.money(d.liabilitiesMinor, d.currency),
+          valueTone: 'expense',
+        }),
+      ]),
       history.length > 1
         ? k.card(
             k.lineChart({
@@ -64,18 +84,23 @@ export const netWorth = defineWidget<NetWorth>({
             }),
           )
         : '',
-      k.stats([
-        { label: 'Assets', value: k.money(d.assetsMinor, d.currency), tone: 'income' },
-        { label: 'Liabilities', value: k.money(d.liabilitiesMinor, d.currency), tone: 'expense' },
-      ]),
     );
   },
 });
 
+type BalanceAccount = {
+  name: string;
+  type: string;
+  customType?: string;
+  icon?: string;
+  color?: string;
+  balanceMinor: Minor;
+};
+
 type Breakdown = {
   currency: string;
-  assets: Array<{ name: string; type: string; balanceMinor: Minor }>;
-  liabilities: Array<{ name: string; type: string; balanceMinor: Minor }>;
+  assets: BalanceAccount[];
+  liabilities: BalanceAccount[];
 };
 
 export const assetsLiabilities = defineWidget<Breakdown>({
@@ -109,13 +134,31 @@ export const assetsLiabilities = defineWidget<Breakdown>({
       );
     const a = k.sum(assets.map((x) => Math.abs(k.num(x.balanceMinor))));
     const l = k.sum(debts.map((x) => Math.abs(k.num(x.balanceMinor))));
+    const row = (x: BalanceAccount, owed: boolean) =>
+      k.row({
+        lead:
+          x.icon || x.color
+            ? k.glyph(
+                x.name,
+                x.icon || (x.type === 'loan' ? 'swap' : x.type),
+                undefined,
+                34,
+                x.color,
+              )
+            : k.accountIcon(x.type),
+        title: x.name,
+        sub: x.customType || x.type,
+        value: k.money(Math.abs(k.num(x.balanceMinor)), d.currency),
+        valueTone: owed ? 'expense' : null,
+      });
     return k.page(
       k.header('Balances', 'Assets and liabilities'),
       k.hero({
-        label: 'Net',
+        label: 'Net balance',
         value: k.money(a - l, d.currency),
-        tone: k.toneOf(a - l),
-        sub: k.percent(a ? l / a : 0) + ' of assets is owed',
+        tone: a < l ? 'expense' : undefined,
+        sub: a ? k.percent(l / a) + ' of assets is owed' : 'No assets to offset liabilities',
+        aside: k.tile(k.icon('wallet', 19)),
       }),
       k.card(
         k.segments({
@@ -127,38 +170,20 @@ export const assetsLiabilities = defineWidget<Breakdown>({
           title: 'Assets vs liabilities',
         }),
       ),
-      k.cols(
-        k.section(
-          'Assets',
-          k.list(
-            assets.map((x) =>
-              k.row({
-                lead: k.accountIcon(x.type, 'income'),
-                title: x.name,
-                sub: x.type,
-                value: k.money(Math.abs(k.num(x.balanceMinor)), d.currency),
-              }),
-            ),
-          ),
-          k.money(a, d.currency),
+      k.section(
+        'Assets',
+        k.list(
+          assets.map((x) => row(x, false)),
+          'No assets',
         ),
-        k.section(
-          'Liabilities',
-          debts.length
-            ? k.list(
-                debts.map((x) =>
-                  k.row({
-                    lead: k.accountIcon(x.type, 'expense'),
-                    title: x.name,
-                    sub: x.type,
-                    value: k.money(Math.abs(k.num(x.balanceMinor)), d.currency),
-                    valueTone: 'expense',
-                  }),
-                ),
-              )
-            : k.empty('Debt free', 'No cards or loans with a balance.', 'check'),
-          k.money(l, d.currency),
-        ),
+        k.text(k.money(a, d.currency), 'income'),
+      ),
+      k.section(
+        'Liabilities',
+        debts.length
+          ? k.list(debts.map((x) => row(x, true)))
+          : k.empty('Debt free', 'No cards or loans with a balance.', 'check'),
+        k.text(k.money(l, d.currency), 'expense'),
       ),
     );
   },
@@ -168,6 +193,7 @@ type Totals = {
   totals: Array<{
     currency: string;
     balanceMinor: Minor;
+    balanceFormatted?: string;
     accountCount?: number;
     convertedMinor?: Minor;
   }>;
@@ -211,6 +237,11 @@ export const totalsByCurrency = defineWidget<Totals>({
         ? k.hero({
             label: 'Approximate total in ' + base,
             value: k.money(k.sum(converted.map((t) => t.convertedMinor)), base),
+            sub:
+              converted.length < totals.length
+                ? k.plural(converted.length, 'currency', 'currencies') + ' converted'
+                : undefined,
+            aside: k.tile(k.icon('globe', 19)),
           })
         : '',
       converted.length > 1
@@ -226,10 +257,11 @@ export const totalsByCurrency = defineWidget<Totals>({
       k.list(
         totals.map((t) =>
           k.row({
-            lead: k.tile(k.esc(t.currency.slice(0, 3)), 'neutral', 40),
+            lead: k.tile(k.icon('globe')),
             title: t.currency,
-            sub: t.accountCount ? k.plural(t.accountCount, 'account') : '',
-            value: k.money(t.balanceMinor, t.currency),
+            sub: t.accountCount === undefined ? '' : k.plural(t.accountCount, 'account'),
+            value: k.amount(t, 'balance'),
+            valueTone: k.num(t.balanceMinor) < 0 ? 'expense' : null,
             valueSub:
               t.convertedMinor !== undefined && t.currency !== base
                 ? '≈ ' + k.money(t.convertedMinor, base)
@@ -272,8 +304,15 @@ export const allocation = defineWidget<Allocation>({
         k.header('Balances', 'Allocation'),
         k.empty('Nothing to allocate', 'Add accounts with a positive balance.', 'wallet'),
       );
+    const total = k.sum(groups.map((g) => g.balanceMinor));
     return k.page(
       k.header('Balances', 'Where your money sits'),
+      k.hero({
+        label: 'Positive balances',
+        value: k.money(total, d.currency),
+        sub: k.plural(groups.length, 'account type'),
+        aside: k.tile(k.icon('wallet', 19)),
+      }),
       k.card(
         k.donut({
           items: groups.map((g) => ({ label: g.label || g.type, value: k.num(g.balanceMinor) })),
@@ -281,6 +320,16 @@ export const allocation = defineWidget<Allocation>({
           centerLabel: 'Total',
           title: 'Balance by account type',
         }),
+      ),
+      k.list(
+        groups.map((g) =>
+          k.row({
+            lead: k.accountIcon(g.type),
+            title: g.label || g.type,
+            value: k.money(g.balanceMinor, d.currency),
+            valueSub: k.percent(k.num(g.balanceMinor) / total) + ' of total',
+          }),
+        ),
       ),
     );
   },
@@ -327,22 +376,29 @@ export const liquidity = defineWidget<Liquidity>({
         value: spend
           ? (k.sum(buckets.map((b) => b.balanceMinor)) / spend).toFixed(1) + ' months'
           : '—',
-        sub: spend ? 'At ' + k.money(spend, d.currency) + ' a month' : undefined,
+        sub: spend
+          ? 'At ' + k.money(spend, d.currency) + ' a month'
+          : 'No monthly spending baseline',
+        aside: k.tile(k.icon('cash', 19)),
       }),
-      k.card(
-        buckets
-          .map((b) => {
+      k.section(
+        'Availability',
+        k.list(
+          buckets.map((b) => {
             running += k.num(b.balanceMinor);
-            return k.meter({
-              label: b.label + ' · ' + b.availableIn,
-              value: running,
-              max: spend * 12 || running,
-              valueText: k.money(b.balanceMinor, d.currency),
-              sub: spend ? 'Cumulative ' + (running / spend).toFixed(1) + ' months' : undefined,
-              tone: 'accent',
+            return k.row({
+              lead: k.tile(k.icon('clock')),
+              title: b.label,
+              sub: 'Available: ' + b.availableIn,
+              value: k.money(b.balanceMinor, d.currency),
+              valueSub: spend ? (running / spend).toFixed(1) + ' months combined' : '',
+              html:
+                spend > 0
+                  ? '<div style="margin-top:5px">' + k.progress(running / (spend * 12)) + '</div>'
+                  : '',
             });
-          })
-          .join(''),
+          }),
+        ),
       ),
     );
   },
@@ -352,6 +408,9 @@ type Debts = {
   currency: string;
   debts: Array<{
     name: string;
+    type?: string;
+    icon?: string;
+    color?: string;
     balanceMinor: Minor;
     limitMinor?: Minor;
     rate?: number;
@@ -401,36 +460,42 @@ export const debts = defineWidget<Debts>({
       );
     return k.page(
       k.header('Balances', 'Debts', k.pill('Highest rate first')),
-      k.stats([
-        {
-          label: 'Total owed',
-          value: k.money(k.sum(list.map((x) => x.balanceMinor)), d.currency),
-          tone: 'expense',
-        },
-        {
-          label: 'Minimums due',
-          value: k.money(k.sum(list.map((x) => x.minimumMinor || 0)), d.currency),
-        },
-      ]),
+      k.hero({
+        label: 'Total owed',
+        value: k.money(k.sum(list.map((x) => x.balanceMinor)), d.currency),
+        tone: 'expense',
+        sub: k.money(k.sum(list.map((x) => x.minimumMinor)), d.currency) + ' in minimum payments',
+        aside: k.tile(k.icon('card', 19)),
+      }),
       k.list(
         list.map((x) =>
           k.row({
-            lead: k.tile(k.icon(x.limitMinor ? 'card' : 'swap', 16), 'expense'),
+            lead: k.glyph(
+              x.name,
+              x.icon || x.type || (x.limitMinor ? 'card' : 'swap'),
+              undefined,
+              34,
+              x.color,
+            ),
             title: x.name,
             sub: [
-              x.rate ? k.percent(x.rate, 1) + ' APR' : '',
-              x.minimumMinor ? 'Min ' + k.money(x.minimumMinor, d.currency) : '',
+              x.type,
+              x.rate !== undefined ? k.percent(x.rate, 1) + ' APR' : '',
+              x.minimumMinor !== undefined ? 'Min ' + k.money(x.minimumMinor, d.currency) : '',
               x.dueAt ? 'Due ' + k.date(x.dueAt, 'day') : '',
             ]
               .filter(Boolean)
               .join(' · '),
             value: k.money(x.balanceMinor, d.currency),
             valueTone: 'expense',
-            html: x.limitMinor
-              ? '<div style="margin-top:6px">' +
-                k.progress(k.num(x.balanceMinor) / k.num(x.limitMinor), 'expense') +
-                '</div>'
-              : '',
+            valueSub:
+              k.num(x.limitMinor) > 0 ? 'of ' + k.money(x.limitMinor, d.currency) + ' limit' : '',
+            html:
+              k.num(x.limitMinor) > 0
+                ? '<div style="margin-top:6px">' +
+                  k.progress(k.num(x.balanceMinor) / k.num(x.limitMinor), 'expense') +
+                  '</div>'
+                : '',
           }),
         ),
       ),
@@ -464,7 +529,7 @@ export const dailyBalance = defineWidget<Daily>({
   empty: { currency: CUR, days: [] },
   render: (d, k) => {
     const days = k.arr(d.days);
-    if (days.length < 2)
+    if (!days.length)
       return k.page(
         k.header('Balances', 'Daily balance'),
         k.empty(
@@ -477,22 +542,39 @@ export const dailyBalance = defineWidget<Daily>({
     const last = values[values.length - 1]!;
     const low = d.lowMinor !== undefined ? k.num(d.lowMinor) : Math.min(...values);
     return k.page(
-      k.header('Balances', 'Daily balance', k.pill(days.length + ' days')),
-      k.stats([
-        { label: 'Today', value: k.money(last, d.currency) },
-        { label: 'Low', value: k.money(low, d.currency), tone: 'warn' },
-        { label: 'High', value: k.money(Math.max(...values), d.currency) },
-      ]),
-      k.card(
-        k.lineChart({
-          labels: days.map((x) => x.label),
-          series: [{ name: 'Balance', values, tone: 0 }],
-          currency: d.currency,
-          zero: false,
-          ref: { value: low, label: 'Low' },
-          title: 'Balance by day',
+      k.header('Balances', 'Daily balance', k.pill(k.plural(days.length, 'day'))),
+      k.hero({
+        label: 'Latest balance',
+        value: k.money(last, d.currency),
+        tone: last < 0 ? 'expense' : undefined,
+        sub: days[days.length - 1]!.label,
+        aside: k.tile(k.icon('calendar', 19)),
+      }),
+      days.length > 1
+        ? k.card(
+            k.lineChart({
+              labels: days.map((x) => x.label),
+              series: [{ name: 'Balance', values, tone: 'accent' }],
+              currency: d.currency,
+              zero: false,
+              ref: { value: low, label: 'Low' },
+              title: 'Balance by day',
+            }),
+          )
+        : k.note('More days are needed to show a trend.'),
+      k.list([
+        k.row({
+          lead: k.tile(k.icon('down')),
+          title: 'Low',
+          value: k.money(low, d.currency),
+          valueTone: 'warn',
         }),
-      ),
+        k.row({
+          lead: k.tile(k.icon('up')),
+          title: 'High',
+          value: k.money(Math.max(...values), d.currency),
+        }),
+      ]),
     );
   },
 });
@@ -560,15 +642,17 @@ export const snapshot = defineWidget<Snapshot>({
       );
     return k.page(
       k.header('Snapshot', 'Your money'),
-      k.stats(
-        tiles.map((t) => ({
-          label: t.label,
-          value: k.money(t.valueMinor, d.currency),
-          delta: t.changePct,
-          goodWhen: t.goodWhen,
-          spark: k.arr(t.trend),
-        })),
-        150,
+      k.list(
+        tiles.map((t) => {
+          const trend = k.arr(t.trend);
+          return k.row({
+            lead: k.tile(k.icon(trend.length > 1 ? 'trend' : 'wallet')),
+            title: t.label,
+            value: k.money(t.valueMinor, d.currency),
+            badge: k.delta(t.changePct, t.goodWhen),
+            html: trend.length > 1 ? k.sparkline(trend, { tone: 'neutral', height: 24 }) : '',
+          });
+        }),
       ),
     );
   },

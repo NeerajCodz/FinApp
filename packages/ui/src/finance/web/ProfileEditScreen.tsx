@@ -19,7 +19,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { Avatar } from '@finapp/ui/web';
+import { Avatar, useConfirm } from '@finapp/ui/web';
 import styles from './ProfileEditScreen.module.css';
 import {
   BIO_MAX_LENGTH,
@@ -34,6 +34,7 @@ import {
   type UsernameStatus,
 } from '../profileForm';
 import { useProfileEditor } from '../useProfileEditor';
+import { describeSyncError } from '../syncErrors';
 
 export type ProfileSaveResult = {
   message: string;
@@ -258,13 +259,14 @@ export function ProfileEditScreen({
   const [saving, setSaving] = React.useState(false);
   const [toast, setToast] = React.useState<ProfileSaveResult | null>(null);
   const [saveError, setSaveError] = React.useState('');
+  const confirm = useConfirm();
   const [photoError, setPhotoError] = React.useState('');
   const [gender, setGender] = React.useState<AvatarGender>('neutral');
   const fileInput = React.useRef<HTMLInputElement | null>(null);
   const previewUrl = draft?.avatar.kind === 'newPhoto' ? draft.avatar.previewUrl : null;
 
   React.useEffect(() => {
-    if (draft?.avatar.kind === 'preset') setGender(draft.avatar.gender);
+    if (editor.baseline?.avatar.kind === 'preset') setGender(editor.baseline.avatar.gender);
     // Only follow the saved avatar when the editor first loads.
   }, [editor.baseline]);
   React.useEffect(() => () => void (previewUrl && URL.revokeObjectURL(previewUrl)), [previewUrl]);
@@ -280,8 +282,18 @@ export function ProfileEditScreen({
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const leave = () => {
-    if (dirty && !window.confirm('Discard your unsaved profile changes?')) return;
+  const leave = async () => {
+    if (
+      dirty &&
+      !(await confirm({
+        title: 'Discard unsaved changes?',
+        description: 'Your unsaved profile changes will be lost.',
+        confirmLabel: 'Discard changes',
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
     onBack();
   };
 
@@ -298,7 +310,7 @@ export function ProfileEditScreen({
       else editor.commit(draft);
       setToast(result);
     } catch (cause) {
-      setSaveError(cause instanceof Error ? cause.message : 'Could not save your profile.');
+      setSaveError(describeSyncError(cause, 'Could not save your profile.'));
     } finally {
       setSaving(false);
     }

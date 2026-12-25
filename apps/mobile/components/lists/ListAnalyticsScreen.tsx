@@ -11,7 +11,9 @@ import { ColumnChart, compactMoney, fullMoney } from '@finapp/ui/charts';
 import { listCashFlowAmounts, type ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
 import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
 import { formatMinor } from '@finapp/ui/finance/money';
+import { OfflineStateNotice, resolveOnlineQueryState } from '@finapp/ui/finance';
 import { Empty, FilterSheet, IconButton, Typography, useTheme } from '@finapp/ui/native';
+import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { ListTransactionSection } from './ListCollaborationScreens';
 
 type ListAnalyticsRoute =
@@ -21,14 +23,19 @@ type ListAnalyticsRoute =
 export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsRoute) {
   const insets = useSafeAreaInsets();
   const { tokens } = useTheme();
+  const { isConnected, retryNow } = useLocalSync();
   const signedInList = useQuery(
     api.lists.queries.get,
-    listId
+    listId && isConnected
       ? { listId: listId as Id<'transactionLists'>, ...(linkToken ? { linkToken } : {}) }
       : 'skip',
   );
-  const publicList = useQuery(api.lists.queries.getPublic, token ? { token } : 'skip');
+  const publicList = useQuery(
+    api.lists.queries.getPublic,
+    token && isConnected ? { token } : 'skip',
+  );
   const list = token ? publicList : signedInList;
+  const listState = resolveOnlineQueryState({ isConnected, data: list });
 
   function goBack() {
     if (router.canGoBack()) {
@@ -62,11 +69,16 @@ export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsR
           {list ? <Typography variant="caption">{list.name}</Typography> : null}
         </View>
       </View>
-      {list === undefined ? (
+      {listState === 'offline' ? (
+        <OfflineStateNotice
+          description="Connect to the internet to load list analytics."
+          onRetry={retryNow}
+        />
+      ) : listState === 'loading' ? (
         <Typography variant="body" accessibilityLiveRegion="polite">
           Loading analytics…
         </Typography>
-      ) : list === null ? (
+      ) : listState === 'empty' || !list ? (
         <Empty
           title="List unavailable"
           description="You need access to the list to see its analytics."

@@ -180,12 +180,12 @@ export async function renderMarkdown(source: string): Promise<Rendered> {
         return `<div class="tabs" data-tabs><div class="tab-list" role="tablist">${labels
           .map(
             (label, index) =>
-              `<button type="button" role="tab" data-tab="${escapeHtml(label)}" aria-selected="${index === 0}" id="tabs-${tabGroup}-${index}">${escapeHtml(label)}</button>`,
+              `<button type="button" role="tab" data-tab="${escapeHtml(label)}" aria-selected="${index === 0}" aria-controls="tabs-${tabGroup}-panel-${index}" tabindex="${index === 0 ? 0 : -1}" id="tabs-${tabGroup}-${index}">${escapeHtml(label)}</button>`,
           )
           .join('')}</div>${rendered
           .map(
             (block, index) =>
-              `<div class="tab-panel" role="tabpanel" data-panel="${escapeHtml(labels[index]!)}" aria-labelledby="tabs-${tabGroup}-${index}"${index === 0 ? '' : ' hidden'}>${block.html}</div>`,
+              `<div class="tab-panel" role="tabpanel" id="tabs-${tabGroup}-panel-${index}" data-panel="${escapeHtml(labels[index]!)}" aria-labelledby="tabs-${tabGroup}-${index}"${index === 0 ? '' : ' hidden'}>${block.html}</div>`,
           )
           .join('')}</div>`;
       }
@@ -218,13 +218,13 @@ export function codeTabs(blocks: { label: string; lang: string; code: string }[]
   const buttons = blocks
     .map(
       (block, index) =>
-        `<button type="button" role="tab" data-tab="${escapeHtml(block.label)}" aria-selected="${index === 0}" id="tabs-${group}-${index}">${escapeHtml(block.label)}</button>`,
+        `<button type="button" role="tab" data-tab="${escapeHtml(block.label)}" aria-selected="${index === 0}" aria-controls="tabs-${group}-panel-${index}" tabindex="${index === 0 ? 0 : -1}" id="tabs-${group}-${index}">${escapeHtml(block.label)}</button>`,
     )
     .join('');
   const panels = blocks
     .map(
       (block, index) =>
-        `<div class="tab-panel" role="tabpanel" data-panel="${escapeHtml(block.label)}" aria-labelledby="tabs-${group}-${index}"${index === 0 ? '' : ' hidden'}>${plainBlock(block.code, block.lang, block.label)}</div>`,
+        `<div class="tab-panel" role="tabpanel" id="tabs-${group}-panel-${index}" data-panel="${escapeHtml(block.label)}" aria-labelledby="tabs-${group}-${index}"${index === 0 ? '' : ' hidden'}>${plainBlock(block.code, block.lang, block.label)}</div>`,
     )
     .join('');
   return `<div class="tabs" data-tabs><div class="tab-list" role="tablist">${buttons}</div>${panels}</div>`;

@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  AccessibleTable,
   AspectRatio,
   Avatar,
   AvatarStack,
@@ -22,19 +23,33 @@ import {
   Card,
   Carousel,
   Chart,
+  CopyButton,
   DataTable,
+  Heading,
   HeroCard,
   IconTile,
+  InteractiveTableRow,
+  InteractiveTableRowAction,
   Item,
   Kbd,
+  LiveRegion,
   Marker,
+  ReorderableList,
   Separator,
   Sparkline,
   StatTile,
   StatusPill,
   Table,
+  TableHead,
+  TableHeaderCell,
   Text,
   Typography,
+  type ButtonSize,
+  type ButtonVariant,
+  type HeadingLevel,
+  type HeadingVariant,
+  type LiveRegionElement,
+  type LiveRegionPoliteness,
   type MarkerVariant,
   type TypographyVariant,
   type VisualTone,
@@ -138,6 +153,7 @@ export const displayDemos: Record<string, Demo> = {
     code: `import { DataTable } from '@finapp/ui/web';
 
 <DataTable
+  caption="Recent transactions"
   rows={transactions}
   rowKey="id"
   columns={[
@@ -149,6 +165,7 @@ export const displayDemos: Record<string, Demo> = {
     stretch: true,
     Preview: () => (
       <DataTable<Row>
+        caption="Recent transactions"
         rows={rows}
         rowKey="id"
         columns={[
@@ -161,6 +178,8 @@ export const displayDemos: Record<string, Demo> = {
     Playground: ({ state }) => (
       <div className="sc-demo-wide">
         <DataTable<Row>
+          caption="Recent transactions"
+          captionHidden={bool(state, 'captionHidden', false)}
           rows={rows.slice(0, 3)}
           rowKey="id"
           emptyMessage={str(state, 'emptyMessage') || undefined}
@@ -176,6 +195,7 @@ export const displayDemos: Record<string, Demo> = {
     code: `import { Table } from '@finapp/ui/web';
 
 <Table
+  caption="Account balances"
   rows={accounts}
   rowKey="id"
   columns={[
@@ -188,6 +208,7 @@ export const displayDemos: Record<string, Demo> = {
     stretch: true,
     Preview: () => (
       <Table
+        caption="Account balances"
         rows={accounts.map((account) => ({ ...account }))}
         rowKey="id"
         columns={[
@@ -198,6 +219,194 @@ export const displayDemos: Record<string, Demo> = {
         emptyState="No accounts"
       />
     ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-wide">
+        <Table
+          caption="Account balances"
+          captionHidden={bool(state, 'captionHidden', false)}
+          rows={accounts.map((account) => ({ ...account }))}
+          rowKey="id"
+          columns={[
+            { key: 'name', header: 'Account' },
+            { key: 'kind', header: 'Type' },
+            { key: 'balance', header: 'Balance', render: (row) => formatInr(row.balance) },
+          ]}
+          emptyState="No accounts"
+        />
+      </div>
+    ),
+  },
+  'accessible-table': {
+    code: `import { AccessibleTable, TableHead, TableHeaderCell } from '@finapp/ui/web';
+
+<AccessibleTable caption="Account balances">
+  <TableHead>
+    <tr>
+      <TableHeaderCell>Account</TableHeaderCell>
+      <TableHeaderCell>Balance</TableHeaderCell>
+      <TableHeaderCell visuallyHidden>Actions</TableHeaderCell>
+    </tr>
+  </TableHead>
+  <tbody>…</tbody>
+</AccessibleTable>`,
+    stretch: true,
+    Preview: () => (
+      <AccessibleTable
+        caption="Account balances"
+        style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}
+      >
+        <TableHead>
+          <tr>
+            <TableHeaderCell style={{ padding: '8px 10px' }}>Account</TableHeaderCell>
+            <TableHeaderCell style={{ padding: '8px 10px' }}>Type</TableHeaderCell>
+            <TableHeaderCell style={{ padding: '8px 10px' }}>Balance</TableHeaderCell>
+          </tr>
+        </TableHead>
+        <tbody>
+          {accounts.map((account) => (
+            <tr key={account.id}>
+              <td style={{ padding: '8px 10px' }}>{account.name}</td>
+              <td style={{ padding: '8px 10px' }}>{account.kind}</td>
+              <td style={{ padding: '8px 10px' }}>{formatInr(account.balance)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </AccessibleTable>
+    ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-wide">
+        <AccessibleTable
+          caption="Account balances"
+          captionHidden={bool(state, 'captionHidden', false)}
+          style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell style={{ padding: '8px 10px' }}>Account</TableHeaderCell>
+              <TableHeaderCell style={{ padding: '8px 10px' }}>Balance</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {accounts.slice(0, 2).map((account) => (
+              <tr key={account.id}>
+                <td style={{ padding: '8px 10px' }}>{account.name}</td>
+                <td style={{ padding: '8px 10px' }}>{formatInr(account.balance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </AccessibleTable>
+      </div>
+    ),
+  },
+  'interactive-table-row': {
+    code: `import { InteractiveTableRow, InteractiveTableRowAction } from '@finapp/ui/web';
+
+<table>
+  <tbody>
+    <InteractiveTableRow onActivate={() => open(row.id)}>
+      <td>
+        <InteractiveTableRowAction onClick={() => open(row.id)} aria-label={\`Open \${row.title}\`}>
+          {row.title}
+        </InteractiveTableRowAction>
+      </td>
+    </InteractiveTableRow>
+  </tbody>
+</table>`,
+    stretch: true,
+    Preview: () => {
+      const [active, setActive] = React.useState<string>('1');
+      return (
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <thead>
+            <tr>
+              <th scope="col" style={{ padding: '8px 10px' }}>
+                Transaction
+              </th>
+              <th scope="col" style={{ padding: '8px 10px' }}>
+                Category
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(0, 3).map((row) => (
+              <InteractiveTableRow
+                key={row.id}
+                selected={active === row.id}
+                onActivate={() => setActive(row.id)}
+              >
+                <td style={{ padding: '8px 10px' }}>
+                  <InteractiveTableRowAction
+                    aria-pressed={active === row.id}
+                    aria-label={`Select ${row.title}`}
+                    onClick={() => setActive(row.id)}
+                  >
+                    {row.title}
+                  </InteractiveTableRowAction>
+                </td>
+                <td style={{ padding: '8px 10px' }}>{row.category}</td>
+              </InteractiveTableRow>
+            ))}
+          </tbody>
+        </table>
+      );
+    },
+  },
+  'reorderable-list': {
+    code: `import { ReorderableList } from '@finapp/ui/web';
+
+<ReorderableList
+  items={roles}
+  getId={(role) => role.id}
+  getLabel={(role) => role.name}
+  canReorder={(role) => role.manageable}
+  ariaLabel="Roles, highest first"
+  onReorder={setRoles}
+  renderItem={(role) => <button type="button">{role.name}</button>}
+/>`,
+    Preview: () => {
+      const [items, setItems] = React.useState([
+        { id: 'owner', name: 'Owner', manageable: false },
+        { id: 'mod', name: 'Moderator', manageable: true },
+        { id: 'support', name: 'Support', manageable: true },
+      ]);
+      return (
+        <ReorderableList
+          items={items}
+          getId={(item) => item.id}
+          getLabel={(item) => item.name}
+          canReorder={(item) => item.manageable}
+          ariaLabel="Roles, highest first"
+          onReorder={setItems}
+          renderItem={(item) => (
+            <button type="button" className="finapp-row-action" style={{ flex: 1 }}>
+              {item.name}
+            </button>
+          )}
+        />
+      );
+    },
+    Playground: ({ state }) => {
+      const [items, setItems] = React.useState([
+        { id: 'mod', name: 'Moderator', manageable: true },
+        { id: 'support', name: 'Support', manageable: true },
+        { id: 'triage', name: 'Triage', manageable: true },
+      ]);
+      return (
+        <ReorderableList
+          items={items}
+          getId={(item) => item.id}
+          getLabel={(item) => item.name}
+          canReorder={(item) => item.manageable}
+          ariaLabel={str(state, 'ariaLabel', 'Roles, highest first')}
+          onReorder={setItems}
+          renderItem={(item) => (
+            <button type="button" className="finapp-row-action" style={{ flex: 1 }}>
+              {item.name}
+            </button>
+          )}
+        />
+      );
+    },
   },
   chart: {
     code: `import { Chart } from '@finapp/ui/web';
@@ -322,6 +531,7 @@ export const displayDemos: Record<string, Demo> = {
             'display',
             'title',
             'heading',
+            'metric',
             'bodyLarge',
             'body',
             'small',
@@ -342,6 +552,31 @@ export const displayDemos: Record<string, Demo> = {
       <Typography variant={pick<TypographyVariant>(state, 'variant', 'body')}>
         {str(state, 'children', 'Money, in sync')}
       </Typography>
+    ),
+  },
+  heading: {
+    code: `import { Heading } from '@finapp/ui/web';
+
+<Heading level={1} variant="title">Categories</Heading>
+<Heading level={2} variant="heading">Your categories</Heading>`,
+    stretch: true,
+    Preview: () => (
+      <div className="sc-stack">
+        <Heading level={2} variant="title">
+          Categories
+        </Heading>
+        <Heading level={3} variant="heading">
+          Your categories
+        </Heading>
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <Heading
+        level={Number(state.level ?? 2) as HeadingLevel}
+        variant={pick<HeadingVariant>(state, 'variant', 'heading')}
+      >
+        {str(state, 'children', 'Your categories')}
+      </Heading>
     ),
   },
   separator: {
@@ -588,6 +823,50 @@ export const displayDemos: Record<string, Demo> = {
     Preview: () => <AvatarStack people={people} max={4} size={36} />,
     Playground: ({ state }) => (
       <AvatarStack people={people} max={num(state, 'max', 4)} size={num(state, 'size', 30)} />
+    ),
+  },
+  'copy-button': {
+    code: `import { CopyButton } from '@finapp/ui/web';
+
+<CopyButton value="https://fin.neeraj.fyi/share/demo" label="Copy link" />`,
+    Preview: () => (
+      <div className="sc-row">
+        <CopyButton value="https://fin.neeraj.fyi/share/demo" label="Copy link" />
+        <CopyButton value="finapp_pk_demo_1234" label="Copy key" variant="secondary" />
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <CopyButton
+        value={str(state, 'value', 'https://fin.neeraj.fyi/share/demo')}
+        label={str(state, 'label', 'Copy')}
+        copiedLabel={str(state, 'copiedLabel', 'Copied')}
+        variant={pick<ButtonVariant>(state, 'variant', 'outline')}
+        size={pick<ButtonSize>(state, 'size', 'sm')}
+        disabled={bool(state, 'disabled', false)}
+      />
+    ),
+  },
+  'live-region': {
+    code: `import { LiveRegion } from '@finapp/ui/web';
+
+<LiveRegion politeness="polite">3 results found.</LiveRegion>
+<LiveRegion politeness="assertive">Could not save changes.</LiveRegion>`,
+    Preview: () => (
+      <div className="sc-stack">
+        <LiveRegion politeness="polite">3 matching transactions found.</LiveRegion>
+        <LiveRegion politeness="assertive">Sync failed. Try again.</LiveRegion>
+      </div>
+    ),
+    Playground: ({ state }) => (
+      <LiveRegion
+        politeness={pick<LiveRegionPoliteness>(state, 'politeness', 'polite')}
+        atomic={bool(state, 'atomic', true)}
+        visuallyHidden={bool(state, 'visuallyHidden', false)}
+        debounceMs={num(state, 'debounceMs', 0)}
+        as={pick<LiveRegionElement>(state, 'as', 'div')}
+      >
+        {str(state, 'message', '3 matching transactions found.')}
+      </LiveRegion>
     ),
   },
 };

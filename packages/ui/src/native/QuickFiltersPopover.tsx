@@ -10,7 +10,9 @@ function FilterGroup({ group }: { group: QuickFilterGroup }) {
   const { tokens } = useTheme();
   return (
     <View style={{ gap: 8 }}>
-      <Typography variant="caption">{group.label.toUpperCase()}</Typography>
+      <Typography variant="small" accessibilityRole="header">
+        {group.label}
+      </Typography>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
         {group.options.map((option) => {
           const selected = option.value === group.value;
@@ -21,6 +23,8 @@ function FilterGroup({ group }: { group: QuickFilterGroup }) {
               accessibilityState={{ selected }}
               onPress={() => group.onChange(option.value)}
               style={({ pressed }) => ({
+                minHeight: 44,
+                justifyContent: 'center',
                 borderRadius: 18,
                 borderWidth: 1,
                 borderColor: selected ? tokens.primary : tokens.borderSubtle,
@@ -44,7 +48,13 @@ function FilterGroup({ group }: { group: QuickFilterGroup }) {
   );
 }
 
-export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGroup[] }) {
+export function QuickFiltersPopover({
+  groups,
+  activeCount = 0,
+}: {
+  groups: readonly QuickFilterGroup[];
+  activeCount?: number;
+}) {
   const { tokens } = useTheme();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -52,26 +62,30 @@ export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGr
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Filter"
+        accessibilityLabel={activeCount ? `Filters, ${activeCount} active` : 'Filters'}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(true)}
         style={({ pressed }) => ({
-          minHeight: 36,
+          minHeight: 48,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          borderBottomWidth: 1,
-          borderBottomColor: tokens.foregroundMuted,
-          paddingHorizontal: 2,
+          borderWidth: 1,
+          borderColor: pressed || activeCount ? tokens.primary : tokens.borderSubtle,
+          borderRadius: 8,
+          backgroundColor: tokens.surfaceSubtle,
+          paddingHorizontal: 12,
           opacity: pressed ? 0.2 : 1,
         })}
       >
         <Filter size={15} color={tokens.foreground} />
-        <Typography variant="small">Filter</Typography>
+        <Typography variant="small">Filters{activeCount ? ` (${activeCount})` : ''}</Typography>
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }}>
           <Pressable
+            accessible={false}
+            importantForAccessibility="no"
             onPress={close}
             style={{
               position: 'absolute',
@@ -110,7 +124,13 @@ export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGr
                 accessibilityRole="button"
                 accessibilityLabel="Close filters"
                 onPress={close}
-                style={({ pressed }) => ({ opacity: pressed ? 0.2 : 1 })}
+                style={({ pressed }) => ({
+                  minHeight: 44,
+                  minWidth: 44,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: pressed ? 0.65 : 1,
+                })}
               >
                 <Typography variant="bodyLarge">×</Typography>
               </Pressable>
@@ -128,8 +148,9 @@ export function QuickFiltersPopover({ groups }: { groups: readonly QuickFilterGr
                 borderRadius: 10,
                 backgroundColor: tokens.primary,
                 paddingHorizontal: 15,
-                paddingVertical: 10,
-                opacity: pressed ? 0.2 : 1,
+                minHeight: 44,
+                justifyContent: 'center',
+                opacity: pressed ? 0.65 : 1,
               })}
             >
               <Typography variant="small" style={{ color: tokens.primaryForeground }}>

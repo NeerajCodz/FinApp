@@ -21,21 +21,21 @@ export function ActivityHeader({
 }) {
   const { tokens } = useTheme();
   return (
-    <View style={{ gap: 15 }}>
-      <View style={{ gap: 8 }}>
+    <View style={{ gap: 12 }}>
+      <View style={{ gap: 5 }}>
         <Text
           accessibilityRole="header"
           style={{
             fontFamily: 'SpaceGrotesk_600SemiBold',
-            fontSize: 36,
-            lineHeight: 40,
-            letterSpacing: -1.6,
+            fontSize: 32,
+            lineHeight: 38,
+            letterSpacing: -1,
           }}
         >
           Activity
         </Text>
-        <Text style={{ color: tokens.foregroundMuted, fontSize: 13, lineHeight: 18 }}>
-          Track and manage all your transactions in one place.
+        <Text style={{ color: tokens.foregroundMuted, fontSize: 16, lineHeight: 22 }}>
+          See what came in, what went out, and where it went.
         </Text>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
@@ -43,13 +43,13 @@ export function ActivityHeader({
           style={{
             flex: 1,
             minWidth: 0,
-            minHeight: 52,
+            minHeight: 50,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 9,
             borderWidth: 1,
             borderColor: tokens.borderSubtle,
-            borderRadius: 11,
+            borderRadius: 8,
             paddingHorizontal: 12,
             backgroundColor: tokens.surfaceSubtle,
           }}
@@ -57,32 +57,33 @@ export function ActivityHeader({
           <MagnifyingGlass size={17} color={tokens.foregroundMuted} />
           <TextInput
             accessibilityLabel="Search transactions"
-            placeholder="Search transactions"
+            placeholder="Search transactions…"
             placeholderTextColor={tokens.foregroundSubtle}
             selectionColor={tokens.primary}
             cursorColor={tokens.primary}
             value={query}
             onChangeText={onQueryChange}
             returnKeyType="search"
+            autoCorrect={false}
             style={{
               flex: 1,
               minWidth: 0,
-              paddingVertical: 12,
+              minHeight: 48,
+              paddingVertical: 10,
               color: tokens.foreground,
               fontFamily: 'Manrope_400Regular',
-              fontSize: 14,
+              fontSize: 15,
             }}
           />
           {query.length > 0 && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Clear search"
-              hitSlop={8}
               onPress={onClearQuery}
               style={{
-                width: 26,
-                height: 26,
-                borderRadius: 13,
+                width: 48,
+                minHeight: 48,
+                marginRight: -10,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
@@ -96,19 +97,21 @@ export function ActivityHeader({
           accessibilityLabel={onAddTransaction ? 'Add transaction' : 'Open analytics'}
           onPress={onAddTransaction ?? onOpenAnalytics}
           style={({ pressed }) => ({
-            width: 52,
-            height: 52,
-            borderRadius: 26,
+            width: 48,
+            height: 48,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: pressed ? tokens.primary : tokens.borderSubtle,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: tokens.primary,
+            backgroundColor: onAddTransaction ? tokens.primary : tokens.surfaceSubtle,
             opacity: pressed ? 0.85 : 1,
           })}
         >
           {onAddTransaction ? (
             <Plus size={25} color={tokens.primaryForeground} />
           ) : (
-            <ChartLineUp size={20} color={tokens.primaryForeground} />
+            <ChartLineUp size={20} color={tokens.primary} />
           )}
         </Pressable>
       </View>

@@ -422,6 +422,68 @@
 .error {
   color: var(--finapp-destructive);
 }
+.status {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--finapp-primary) 35%, var(--finapp-border-subtle));
+  background: color-mix(in srgb, var(--finapp-primary) 8%, var(--finapp-surface));
+  color: var(--finapp-foreground);
+  font-size: 13px;
+}
+.contributionForm {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(180px, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.table th:last-child {
+  text-align: right;
+}
+.tableEditRow {
+  background: color-mix(in srgb, var(--finapp-surface-raised) 65%, transparent);
+}
+.tableEditInput {
+  min-width: 110px;
+  max-width: 150px;
+}
+.tableEditSelect {
+  min-width: 150px;
+}
+.tableActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.tableActionButton {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  color: var(--finapp-foreground-muted);
+}
+.tableActionButton:hover:not(:disabled) {
+  color: var(--finapp-foreground);
+}
+.tableActionDanger {
+  color: var(--finapp-destructive);
+}
+.tableActionDanger:hover:not(:disabled) {
+  opacity: 0.85;
+}
+.tableActionButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  .contributionForm {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 1200px) {
   .metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));

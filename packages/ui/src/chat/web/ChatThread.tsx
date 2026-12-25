@@ -13,6 +13,8 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { Avatar } from '../../web/fields';
+import { useModalFocusTrap } from '../../web/focus-hooks';
+import { Popover } from '../../web/overlay';
 import { AvatarStack, ListSkeleton } from '../../web/visual';
 import { Illustration } from '../../illustrations/web';
 import {
@@ -108,6 +110,17 @@ export function ChatThread(p: ChatThreadProps) {
   const [highlightId, setHighlightId] = React.useState<string | null>(null);
   const [jumpTarget, setJumpTarget] = React.useState<string | null>(null);
   const [preview, setPreview] = React.useState<string | null>(null);
+  const lightboxOverlayRef = React.useRef<HTMLDivElement>(null);
+  const lightboxPanelRef = React.useRef<HTMLDivElement>(null);
+  const lightboxCloseRef = React.useRef<HTMLButtonElement>(null);
+  const closePreview = React.useCallback(() => setPreview(null), []);
+  useModalFocusTrap({
+    visible: Boolean(preview),
+    overlayRef: lightboxOverlayRef,
+    panelRef: lightboxPanelRef,
+    onClose: closePreview,
+    initialFocusRef: lightboxCloseRef,
+  });
   const [notice, setNotice] = React.useState('');
   const [pinIndex, setPinIndex] = React.useState(0);
   const first = p.messages[0];
@@ -285,7 +298,6 @@ export function ChatThread(p: ChatThreadProps) {
           <button
             type="button"
             className={styles.pinButton}
-            aria-label={`Pinned message from ${activePin.senderName}: ${activePin.text}. Jump to message`}
             onClick={() => {
               setJumpTarget(activePin.id);
               if (pins.length > 1) setPinIndex((index) => (index + 1) % pins.length);
@@ -296,6 +308,7 @@ export function ChatThread(p: ChatThreadProps) {
               {activePin.senderName}
             </small>
             <span>{pinPreview(activePin.text)}</span>
+            <span className="finapp-sr-only"> Jump to message</span>
           </button>
           {activePin.canUnpin && p.onTogglePin && (
             <button
@@ -304,7 +317,7 @@ export function ChatThread(p: ChatThreadProps) {
               aria-label="Unpin message"
               onClick={() => p.onTogglePin?.(activePin.id, false)}
             >
-              <X size={16} />
+              <X size={16} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -379,14 +392,33 @@ export function ChatThread(p: ChatThreadProps) {
       )}
       {p.composer ? <Composer {...p.composer} /> : p.footer}
       {preview && (
-        <button
-          type="button"
+        <div
+          ref={lightboxOverlayRef}
           className={styles.lightbox}
-          aria-label="Close image preview"
-          onClick={() => setPreview(null)}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closePreview();
+          }}
         >
-          <img src={preview} alt="Image attachment" />
-        </button>
+          <div
+            ref={lightboxPanelRef}
+            className={styles.lightboxPanel}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Image attachment preview"
+            tabIndex={-1}
+          >
+            <button
+              ref={lightboxCloseRef}
+              type="button"
+              className={styles.lightboxClose}
+              aria-label="Close image preview"
+              onClick={closePreview}
+            >
+              <X size={20} aria-hidden />
+            </button>
+            <img src={preview} alt="Image attachment" />
+          </div>
+        </div>
       )}
     </div>
   );
@@ -550,7 +582,11 @@ function Row({
                   aria-label={message.pinned ? 'Unpin message' : 'Pin message'}
                   onClick={() => onTogglePin(message.id, !message.pinned)}
                 >
-                  {message.pinned ? <PushPinSlash size={13} /> : <PushPin size={13} />}
+                  {message.pinned ? (
+                    <PushPinSlash size={13} aria-hidden="true" />
+                  ) : (
+                    <PushPin size={13} aria-hidden="true" />
+                  )}
                 </button>
               )}
             </div>
@@ -563,12 +599,12 @@ function Row({
               <button
                 key={emoji}
                 type="button"
-                aria-label={`${emoji} reaction, ${count} ${count === 1 ? 'person' : 'people'}`}
                 aria-pressed={message.myReaction === emoji}
                 disabled={!onReact}
                 onClick={() => onReact?.(message.id, emoji as ChatReactionEmoji)}
               >
                 {emoji} {count}
+                <span className="finapp-sr-only"> {count === 1 ? 'reaction' : 'reactions'}</span>
               </button>
             ))}
           </div>
@@ -646,6 +682,7 @@ function Composer(c: ChatComposerProps) {
   const mentionBaseId = React.useId();
   const fileRef = React.useRef<HTMLInputElement>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  const emojiButtonRef = React.useRef<HTMLButtonElement>(null);
   const canSend = !c.disabled && !!c.draft.trim();
   const [caret, setCaret] = React.useState<number | null>(null);
   const [highlight, setHighlight] = React.useState(0);
@@ -737,20 +774,26 @@ function Composer(c: ChatComposerProps) {
           ))}
         </ul>
       )}
-      {emojiOpen && !recording && (
-        <div className={styles.emojiPanel} role="dialog" aria-label="Emoji">
-          {COMPOSER_EMOJI.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => insertEmoji(emoji)}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
+      <Popover
+        visible={emojiOpen && !recording}
+        onClose={() => setEmojiOpen(false)}
+        triggerRef={emojiButtonRef}
+        role="dialog"
+        ariaLabel="Emoji"
+        autoFocus
+        className={styles.emojiPanel}
+      >
+        {COMPOSER_EMOJI.map((emoji) => (
+          <button
+            key={emoji}
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => insertEmoji(emoji)}
+          >
+            {emoji}
+          </button>
+        ))}
+      </Popover>
       {recording ? (
         <>
           <button
@@ -779,6 +822,7 @@ function Composer(c: ChatComposerProps) {
         <>
           <div className={styles.inputPill}>
             <button
+              ref={emojiButtonRef}
               type="button"
               className={styles.pillButton}
               aria-label={emojiOpen ? 'Close emoji' : 'Add emoji'}

@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LiveRegion, useModalFocusTrap } from '@finapp/ui/web';
 
 type Entry = { title: string; section: string; href: string; text: string };
 
@@ -32,6 +33,8 @@ export function Search() {
   const [index, setIndex] = useState<Entry[] | null>(null);
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const show = useCallback(() => {
     setOpen(true);
@@ -42,20 +45,26 @@ export function Search() {
         .catch(() => setIndex([]));
   }, [index]);
 
+  const close = useCallback(() => setOpen(false), []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         show();
-      } else if (event.key === 'Escape') setOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [show]);
 
-  useEffect(() => {
-    if (open) window.setTimeout(() => input.current?.focus(), 0);
-  }, [open]);
+  useModalFocusTrap({
+    visible: open,
+    overlayRef,
+    panelRef: dialogRef,
+    onClose: close,
+    initialFocusRef: input,
+  });
 
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const results =
@@ -74,6 +83,15 @@ export function Search() {
     router.push(href);
   };
 
+  const statusMessage =
+    index === null && query
+      ? 'Loading…'
+      : index && terms.length
+        ? results.length === 0
+          ? `No results for “${query}”.`
+          : `${results.length} ${results.length === 1 ? 'result' : 'results'} for “${query}”.`
+        : '';
+
   return (
     <>
       <button type="button" className="search-button" onClick={show} aria-haspopup="dialog">
@@ -81,12 +99,14 @@ export function Search() {
         <kbd>⌘K</kbd>
       </button>
       {open ? (
-        <div className="search-overlay" role="presentation" onClick={() => setOpen(false)}>
+        <div ref={overlayRef} className="search-overlay" role="presentation" onClick={close}>
           <div
+            ref={dialogRef}
             className="search-dialog"
             role="dialog"
             aria-modal="true"
             aria-label="Search the docs"
+            tabIndex={-1}
             onClick={(event) => event.stopPropagation()}
           >
             <input
@@ -108,6 +128,9 @@ export function Search() {
                 } else if (event.key === 'Enter' && results[cursor]) go(results[cursor].href);
               }}
             />
+            <LiveRegion visuallyHidden debounceMs={300}>
+              {statusMessage}
+            </LiveRegion>
             <ul className="search-results" role="listbox">
               {index === null && query ? <li className="search-empty">Loading…</li> : null}
               {index && terms.length && !results.length ? (

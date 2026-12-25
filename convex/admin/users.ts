@@ -221,6 +221,10 @@ export const detail = query({
       permissions: {
         moderate: admin.permissions.has('BAN_USERS'),
         manage: admin.permissions.has('MANAGE_USERS'),
+        canActOn:
+          userId !== admin.user._id &&
+          !isOwner(roles) &&
+          (!roles.length || highestPosition(roles) < admin.highest),
       },
     };
   },
@@ -352,6 +356,7 @@ export const liftRestriction = mutation({
   args: { userId: v.id('users') },
   handler: async (ctx, { userId }) => {
     const admin = await requireAdminPermission(ctx, 'BAN_USERS');
+    await assertCanActOn(ctx, admin, userId);
     const now = Date.now();
     const rows = await ctx.db
       .query('accountRestrictions')

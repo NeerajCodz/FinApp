@@ -56,6 +56,7 @@ export const MANAGE_KINDS = [
   'account.create',
   'account.update',
   'recurring.create',
+  'recurring.update',
   'list.create',
   'list.update',
   'list.addItems',
@@ -244,16 +245,56 @@ export async function executeManageAction(
       return id;
     }
     case 'recurring.create': {
+      const type = text(payload, 'type');
+      const categoryId = text(payload, 'categoryId');
+      const note = text(payload, 'note');
+      const interval = num(payload, 'interval');
       const id = await ctx.runMutation(api.recurring.mutations.create, {
         name: text(payload, 'name')!,
+        ...(type === 'expense' || type === 'income' ? { type } : {}),
         amountMinor: big(payload, 'amountMinor')!,
         currency: text(payload, 'currency')!,
         accountId: text(payload, 'accountId') as Id<'accounts'>,
+        ...(categoryId ? { categoryId: categoryId as Id<'categories'> } : {}),
+        ...(note ? { note } : {}),
         frequency: text(payload, 'frequency') as 'daily' | 'weekly' | 'monthly' | 'yearly',
+        ...(interval !== undefined ? { interval } : {}),
         nextOccurrence: num(payload, 'nextOccurrence')!,
         clientMutationId,
       });
       return String(id);
+    }
+    case 'recurring.update': {
+      const id = text(payload, 'ruleId')!;
+      const name = text(payload, 'name');
+      const type = text(payload, 'type');
+      const amountMinor = big(payload, 'amountMinor');
+      const currency = text(payload, 'currency');
+      const accountId = text(payload, 'accountId');
+      const categoryId =
+        payload.categoryId === null
+          ? null
+          : (text(payload, 'categoryId') as Id<'categories'> | undefined);
+      const note = payload.note === null ? null : text(payload, 'note');
+      const frequency = text(payload, 'frequency') as
+        'daily' | 'weekly' | 'monthly' | 'yearly' | undefined;
+      const interval = num(payload, 'interval');
+      const nextOccurrence = num(payload, 'nextOccurrence');
+      await ctx.runMutation(api.recurring.mutations.update, {
+        ruleId: id as Id<'recurringRules'>,
+        ...(name !== undefined ? { name } : {}),
+        ...(type === 'expense' || type === 'income' ? { type } : {}),
+        ...(amountMinor !== undefined ? { amountMinor } : {}),
+        ...(currency !== undefined ? { currency } : {}),
+        ...(accountId ? { accountId: accountId as Id<'accounts'> } : {}),
+        ...(categoryId !== undefined ? { categoryId } : {}),
+        ...(note !== undefined ? { note } : {}),
+        ...(frequency ? { frequency } : {}),
+        ...(interval !== undefined ? { interval } : {}),
+        ...(nextOccurrence !== undefined ? { nextOccurrence } : {}),
+        clientMutationId,
+      });
+      return id;
     }
     case 'list.create': {
       const id = await ctx.runMutation(api.lists.mutations.create, {

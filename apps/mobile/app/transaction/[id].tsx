@@ -1,16 +1,23 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   TransactionDetailScreen,
   transactionViews,
   formatTransactionDate,
+  resolveTrashRetentionDays,
+  trashMoveDescription,
   type SemanticType,
   type TransactionType,
 } from '@finapp/ui/finance';
 import { minorToDecimal } from '@finapp/ui/finance';
-import { useLocalRecords } from '@/hooks/useLocalRecords';
+import { useLocalRecord, useLocalRecords, useLocalScopedRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
-import type { LocalRecord } from '@/local/repository';
+import {
+  readCategoryTransactions,
+  readTransactionTags,
+  type LocalChangeScope,
+  type LocalRecord,
+} from '@/local/repository';
 import { Alert } from 'react-native';
 import {
   openAttachment,
@@ -22,18 +29,47 @@ import { GroupExpenseDetail } from '@/components/finance/GroupExpenseDetail';
 import { readLineItems } from '@finapp/ui/finance/line-items';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 
+const TRANSACTION_TAG_SCOPES: readonly LocalChangeScope[] = ['transactionTag'];
+const RELATED_TRANSACTION_SCOPES: readonly LocalChangeScope[] = ['transaction'];
+
 export default function TransactionDetailRoute() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const { userId } = useLocalSync();
-  const transactionState = useLocalRecords<LocalRecord>(userId, 'transaction');
+  const transactionState = useLocalRecord<LocalRecord>(userId, 'transaction', id ?? null);
   const accountState = useLocalRecords<LocalRecord>(userId, 'account');
   const categoryState = useLocalRecords<LocalRecord>(userId, 'category');
   const profileState = useLocalRecords<LocalRecord>(userId, 'profile');
-  const tagState = useLocalRecords<LocalRecord>(userId, 'transactionTag');
+  const settingsState = useLocalRecords<LocalRecord>(userId, 'settings');
+  const loadTags = useCallback(
+    (uid: string) => (id ? readTransactionTags<LocalRecord>(uid, id) : Promise.resolve([])),
+    [id],
+  );
+  const tagState = useLocalScopedRecords<LocalRecord>(
+    userId,
+    id ? `transactionTags:${id}` : null,
+    TRANSACTION_TAG_SCOPES,
+    loadTags,
+  );
+  const trashRetentionDays = resolveTrashRetentionDays(settingsState);
   const [deletePending, setDeletePending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
-  const record = transactionState.data?.find((item) => id && recordIds(item).includes(id));
+  const record = transactionState.data ?? undefined;
+  const relatedCategoryId =
+    typeof record?.categoryId === 'string' && record.categoryId ? record.categoryId : null;
+  const loadRelatedTransactions = useCallback(
+    (uid: string) =>
+      relatedCategoryId
+        ? readCategoryTransactions<LocalRecord>(uid, relatedCategoryId, { limit: 6 })
+        : Promise.resolve([]),
+    [relatedCategoryId],
+  );
+  const relatedTransactionsState = useLocalScopedRecords<LocalRecord>(
+    userId,
+    relatedCategoryId ? `relatedCategoryTransactions:${relatedCategoryId}` : null,
+    RELATED_TRANSACTION_SCOPES,
+    loadRelatedTransactions,
+  );
   const transaction = record ? ledgerTransaction(record) : null;
   const accounts = useMemo(() => recordIndex(accountState.data ?? []), [accountState.data]);
   const categories = useMemo(() => recordIndex(categoryState.data ?? []), [categoryState.data]);
@@ -53,11 +89,11 @@ export default function TransactionDetailRoute() {
     profileState.error ||
     tagState.error;
   const loading =
-    !transactionState.data ||
+    transactionState.loading ||
     !accountState.data ||
     !categoryState.data ||
     !profileState.data ||
-    !tagState.data;
+    tagState.loading;
   const type = (transaction?.type ?? 'expense') as TransactionType;
   const semanticType: SemanticType =
     record?.groupId && transaction?.type === 'expense' ? 'split' : type;
@@ -105,31 +141,35 @@ export default function TransactionDetailRoute() {
   );
   function deleteTransaction() {
     if (!canDelete || !record || !userId || !id || deletePending) return;
-    Alert.alert('Delete transaction?', 'This transaction will be removed from your ledger.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          const recordId = String(record.id ?? record._id ?? record.cloudId ?? id);
-          setDeletePending(true);
-          setActionError(null);
-          void commitLocalWrite(
-            userId,
-            'transaction',
-            'transaction.delete',
-            { ...record, deletedAt: Date.now() },
-            { transactionId: recordId },
-            { recordId },
-          )
-            .then(() => router.replace('/transactions' as never))
-            .catch((cause: unknown) =>
-              setActionError(describeSyncError(cause, 'Could not delete transaction.')),
+    Alert.alert(
+      'Move transaction to Trash?',
+      trashMoveDescription('transaction', trashRetentionDays),
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Move to Trash',
+          style: 'destructive',
+          onPress: () => {
+            const recordId = String(record.id ?? record._id ?? record.cloudId ?? id);
+            setDeletePending(true);
+            setActionError(null);
+            void commitLocalWrite(
+              userId,
+              'transaction',
+              'transaction.delete',
+              { ...record, deletedAt: Date.now() },
+              { transactionId: recordId },
+              { recordId },
             )
-            .finally(() => setDeletePending(false));
+              .then(() => router.replace('/(tabs)/activity'))
+              .catch((cause: unknown) =>
+                setActionError(describeSyncError(cause, 'Could not delete transaction.')),
+              )
+              .finally(() => setDeletePending(false));
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
   const files = useTransactionFiles(
     userId,
@@ -145,10 +185,11 @@ export default function TransactionDetailRoute() {
       onOpenAttachment={openAttachment}
       referenceId={id}
       relatedTransactions={transactionViews(
-        (transactionState.data ?? [])
+        (relatedTransactionsState.data ?? [])
           .filter(
             (item) =>
               !recordIds(item).includes(String(id)) &&
+              item.deletedAt === undefined &&
               ((record?.categoryId && item.categoryId === record.categoryId) ||
                 (record?.merchant && item.merchant === record.merchant)),
           )
@@ -226,6 +267,7 @@ export default function TransactionDetailRoute() {
         categoryState.retry();
         profileState.retry();
         tagState.retry();
+        relatedTransactionsState.retry();
       }}
     />
   );

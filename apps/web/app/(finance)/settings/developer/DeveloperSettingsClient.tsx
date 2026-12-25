@@ -4,32 +4,22 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from 'convex/react';
 import { Terminal } from 'lucide-react';
 import { api } from '@convex/_generated/api';
-import { SettingsGroup, SettingsHero, SettingsLink, SettingsShell } from '@finapp/ui/finance';
+import {
+  AUDIT_KIND_LABELS,
+  formatAuditActor,
+  formatDeveloperTimestamp,
+  SettingsGroup,
+  SettingsHero,
+  SettingsLink,
+  SettingsShell,
+} from '@finapp/ui/finance';
+import { AccessibleTable, TableHead, TableHeaderCell } from '@finapp/ui/web';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { AppsSection, ConnectedAppsSection } from './AppsSection';
 import { TokensSection } from './TokensSection';
 import { WebhooksSection } from './WebhooksSection';
-import { when } from './shared';
 import styles from './developer.module.css';
-
-const KIND_LABEL: Record<string, string> = {
-  'api.request': 'API request',
-  'api.rate_limited': 'Rate limited',
-  'token.created': 'Token created',
-  'token.regenerated': 'Token regenerated',
-  'token.revoked': 'Token revoked',
-  'app.created': 'App registered',
-  'app.deleted': 'App deleted',
-  'app.secret_rotated': 'App secret rotated',
-  'app.authorized': 'App connected',
-  'app.revoked': 'App disconnected',
-  'app.refresh_reuse_revoked': 'App disconnected (token reuse)',
-  'webhook.created': 'Webhook added',
-  'webhook.deleted': 'Webhook deleted',
-  'webhook.secret_rotated': 'Webhook secret rotated',
-  'webhook.disabled': 'Webhook paused',
-};
 
 function ActivitySection({ live }: { live: boolean }) {
   const events = useQuery(api.publicApi.audit.list, live ? { limit: 50 } : 'skip');
@@ -42,41 +32,39 @@ function ActivitySection({ live }: { live: boolean }) {
       {events === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to see activity'} />
       ) : events.length ? (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Event</th>
-                <th>By</th>
-                <th>Request</th>
+        <AccessibleTable
+          caption="Developer API activity"
+          captionHidden
+          wrapperClassName={styles.tableWrap}
+          className={styles.table}
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell>When</TableHeaderCell>
+              <TableHeaderCell>Event</TableHeaderCell>
+              <TableHeaderCell>By</TableHeaderCell>
+              <TableHeaderCell>Request</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {events.map((event) => (
+              <tr key={event.id}>
+                <td>{formatDeveloperTimestamp(event.createdAt)}</td>
+                <td>{AUDIT_KIND_LABELS[event.kind] ?? event.kind}</td>
+                <td>{formatAuditActor(event)}</td>
+                <td>
+                  {event.method ? (
+                    <code>
+                      {event.method} {event.route}
+                    </code>
+                  ) : null}
+                  {event.status ? ` · ${event.status}` : ''}
+                  {event.ipFingerprint ? ` · ${event.ipFingerprint}` : ''}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {events.map((event) => (
-                <tr key={event.id}>
-                  <td>{when(event.createdAt)}</td>
-                  <td>{KIND_LABEL[event.kind] ?? event.kind}</td>
-                  <td>
-                    {event.label ?? '—'}
-                    {event.actorType !== 'user'
-                      ? ` (${event.actorType === 'pat' ? 'token' : 'app'})`
-                      : ''}
-                  </td>
-                  <td>
-                    {event.method ? (
-                      <code>
-                        {event.method} {event.route}
-                      </code>
-                    ) : null}
-                    {event.status ? ` · ${event.status}` : ''}
-                    {event.ipFingerprint ? ` · ${event.ipFingerprint}` : ''}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </AccessibleTable>
       ) : (
         <SettingsLink title="No activity yet" />
       )}

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { CaretRight, ChartBar, MagnifyingGlass } from '@phosphor-icons/react';
-import { SearchField } from '@finapp/ui/web';
+import { LiveRegion, SearchField } from '@finapp/ui/web';
 import { PersonAvatar, Tile } from './GroupUI';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import {
@@ -32,6 +32,23 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
   const [query, setQuery] = React.useState('');
   const people = (p.people ?? []).filter((person) => matchesHubSearch(person, query));
   const groups = (p.groups ?? []).filter((group) => matchesHubSearch(group, query));
+  const trimmedQuery = query.trim();
+  const searchStatus = trimmedQuery
+    ? [
+        p.people === undefined
+          ? ''
+          : people.length === 0
+            ? 'No people match your search.'
+            : `${people.length} ${people.length === 1 ? 'person' : 'people'} found.`,
+        p.groups === undefined
+          ? ''
+          : groups.length === 0
+            ? 'No groups match your search.'
+            : `${groups.length} ${groups.length === 1 ? 'group' : 'groups'} found.`,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -58,6 +75,9 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
         placeholder="Search people and groups"
         accessibilityLabel="Search people and groups"
       />
+      <LiveRegion visuallyHidden debounceMs={300}>
+        {searchStatus}
+      </LiveRegion>
 
       <section aria-labelledby="hub-people">
         <button type="button" className={styles.sectionTitle} onClick={p.onOpenPeople}>
@@ -83,23 +103,29 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
                     aria-label={`${person.displayName} analytics`}
                     onClick={() => p.onOpenPersonAnalytics(person)}
                   >
-                    <ChartBar size={15} />
+                    <ChartBar size={15} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     className={styles.personMain}
-                    aria-label={`${person.displayName}${badge ? `, ${badge} new messages` : ''}`}
                     onClick={() => p.onOpenPerson(person)}
                   >
                     <span className={styles.avatarWrap}>
-                      <PersonAvatar
-                        name={person.displayName}
-                        url={person.avatarUrl}
-                        avatarId={person.avatarId}
-                        size={56}
-                      />
+                      <span aria-hidden="true" style={{ display: 'inline-flex' }}>
+                        <PersonAvatar
+                          name={person.displayName}
+                          url={person.avatarUrl}
+                          avatarId={person.avatarId}
+                          size={56}
+                        />
+                      </span>
                       {person.active ? <span className={styles.activeDot} aria-hidden /> : null}
-                      {badge ? <span className={styles.badge}>{badge}</span> : null}
+                      {badge ? (
+                        <>
+                          <span className={styles.badge}>{badge}</span>
+                          <span className="finapp-sr-only"> new messages</span>
+                        </>
+                      ) : null}
                     </span>
                     <strong>{person.displayName}</strong>
                     <small>{status || (person.username ? `@${person.username}` : ' ')}</small>
@@ -141,11 +167,17 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
                     type="button"
                     className={styles.groupMain}
                     onClick={() => p.onOpenGroup(group)}
-                    aria-label={`${group.name}${badge ? `, ${badge} new messages` : ''}`}
                   >
                     <span className={styles.avatarWrap}>
-                      <Tile icon={group.icon} color={group.color} />
-                      {badge ? <span className={styles.badge}>{badge}</span> : null}
+                      <span aria-hidden="true" style={{ display: 'inline-flex' }}>
+                        <Tile icon={group.icon} color={group.color} />
+                      </span>
+                      {badge ? (
+                        <>
+                          <span className={styles.badge}>{badge}</span>
+                          <span className="finapp-sr-only"> new messages</span>
+                        </>
+                      ) : null}
                     </span>
                     <span className={styles.groupCopy}>
                       <strong>{group.name}</strong>
@@ -166,7 +198,7 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
                     aria-label={`${group.name} analytics`}
                     onClick={() => p.onOpenGroupAnalytics(group)}
                   >
-                    <ChartBar size={15} />
+                    <ChartBar size={15} aria-hidden="true" />
                   </button>
                 </div>
               );

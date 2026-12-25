@@ -1,5 +1,13 @@
 # Web app (@finapp/web)
 
+## 1.14.0
+
+- Show Activity as a transaction ledger with date filters and period comparisons.
+- Rebuild the connector widgets with saved accents, category icons, and avatars.
+- Create accounts and categories directly inside the transaction form.
+- Improve keyboard focus, control sizes, and table and chart accessibility across finance and admin.
+- Open direct messages without loading the entire inbox first.
+
 ## 1.13.5
 
 - Load public shared lists on the server before establishing the live subscription.

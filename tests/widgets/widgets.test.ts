@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arcPath, barPath, linePath, niceTicks } from '@finapp/ui/charts/core';
+import { darkTokens, lightTokens } from '@finapp/ui/tokens';
 import {
   WIDGET_MIME_TYPE,
   createKit,
@@ -7,6 +8,7 @@ import {
   listWidgets,
   renderWidget,
   widgetByUri,
+  widgetCss,
   widgetForTool,
   widgetHtml,
   widgetIdForTool,
@@ -324,5 +326,206 @@ describe('kit', () => {
       /M([\d.]+) [\d.]+V[\d.]+Q[\d.]+ [\d.]+ [\d.]+ [\d.]+H([\d.]+)/g,
     ))
       expect(Number(match[2]) - Number(match[1])).toBeLessThanOrEqual(24);
+  });
+});
+
+describe('pending account balance widget rendering', () => {
+  it('labels incomplete subtotals and pending totals in overview and accounts.list with client parity', () => {
+    const overviewData = {
+      currency: 'INR',
+      incomeMinor: 50_000,
+      spentMinor: 12_000,
+      netMinor: 38_000,
+      totals: [
+        { currency: 'INR', balanceMinor: '75000', balanceFormatted: '₹750.00' },
+        { currency: 'GBP', balanceMinor: '4000', balanceFormatted: '£40.00' },
+      ],
+      incompleteTotals: [
+        {
+          currency: 'USD',
+          status: 'pending_migration' as const,
+          readyAccountCount: 1,
+          pendingAccountCount: 1,
+          knownSubtotalMinor: '10000',
+          knownSubtotalFormatted: '$100.00',
+        },
+        {
+          currency: 'EUR',
+          status: 'pending_migration' as const,
+          readyAccountCount: 0,
+          pendingAccountCount: 2,
+        },
+      ],
+      accounts: [
+        {
+          id: '1',
+          name: 'USD Checking',
+          type: 'bank',
+          currency: 'USD',
+          balanceMinor: '10000',
+          balanceFormatted: '$100.00',
+          balanceStatus: 'ready' as const,
+          isIncludedInTotal: true,
+        },
+        {
+          id: '2',
+          name: 'USD Legacy',
+          type: 'bank',
+          currency: 'USD',
+          balanceStatus: 'pending_migration' as const,
+          isIncludedInTotal: true,
+        },
+        {
+          id: '3',
+          name: 'EUR Main',
+          type: 'bank',
+          currency: 'EUR',
+          balanceStatus: 'pending_migration' as const,
+          isIncludedInTotal: true,
+        },
+        {
+          id: '4',
+          name: 'EUR Card',
+          type: 'card',
+          currency: 'EUR',
+          balanceStatus: 'pending_migration' as const,
+          isIncludedInTotal: true,
+        },
+        {
+          id: '5',
+          name: 'INR Bank',
+          type: 'bank',
+          currency: 'INR',
+          balanceMinor: '75000',
+          balanceFormatted: '₹750.00',
+          balanceStatus: 'ready' as const,
+          isIncludedInTotal: true,
+        },
+        {
+          id: '6',
+          name: 'GBP Current',
+          type: 'bank',
+          currency: 'GBP',
+          balanceMinor: '4000',
+          balanceFormatted: '£40.00',
+          balanceStatus: 'ready' as const,
+          isIncludedInTotal: true,
+        },
+        {
+          id: '7',
+          name: 'GBP Excluded',
+          type: 'bank',
+          currency: 'GBP',
+          balanceStatus: 'pending_migration' as const,
+          isIncludedInTotal: false,
+        },
+        {
+          id: '8',
+          name: 'JPY Excluded',
+          type: 'bank',
+          currency: 'JPY',
+          balanceStatus: 'pending_migration' as const,
+          isIncludedInTotal: false,
+        },
+      ],
+    };
+
+    const overviewHtml = renderWidget('overview', overviewData);
+    expect(overviewHtml).toContain('Balance INR');
+    expect(overviewHtml).toContain('Balance GBP');
+    expect(overviewHtml).toContain('Known subtotal USD');
+    expect(overviewHtml).toContain('$100.00');
+    expect(overviewHtml).toContain('1 account updating');
+    expect(overviewHtml).not.toContain('Balance USD');
+    expect(overviewHtml).toContain('Balance EUR');
+    expect(overviewHtml).toContain('2 accounts updating');
+    expect(overviewHtml).toContain('Updating…');
+    expect(overviewHtml).not.toContain('Balance JPY');
+    const overviewClient = clientViews('overview');
+    expect(overviewClient.VIEWS.overview!(overviewData, overviewClient.KIT)).toBe(overviewHtml);
+
+    const accountListData = { items: overviewData.accounts };
+    const accountListHtml = renderWidget('accounts.list', accountListData);
+    expect(accountListHtml).toContain('Total INR');
+    expect(accountListHtml).toContain('Total GBP');
+    expect(accountListHtml).toContain('Known subtotal USD');
+    expect(accountListHtml).toContain('$100.00');
+    expect(accountListHtml).not.toContain('Total USD');
+    expect(accountListHtml).toContain('Total EUR');
+    expect(accountListHtml).toContain('Updating…');
+    expect(accountListHtml).not.toContain('Total JPY');
+    const accountListClient = clientViews('accounts.list');
+    expect(accountListClient.VIEWS['accounts.list']!(accountListData, accountListClient.KIT)).toBe(
+      accountListHtml,
+    );
+  });
+});
+
+function parseHexRgb(hex: string): { r: number; g: number; b: number } {
+  const match = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex.trim());
+  if (!match) throw new Error(`Expected 6-digit hex color, received "${hex}"`);
+  return {
+    r: Number.parseInt(match[1]!, 16),
+    g: Number.parseInt(match[2]!, 16),
+    b: Number.parseInt(match[3]!, 16),
+  };
+}
+
+function relativeLuminance(hex: string): number {
+  const { r, g, b } = parseHexRgb(hex);
+  const linearize = (channel: number) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+}
+
+function contrastRatio(fgHex: string, bgHex: string): number {
+  const l1 = relativeLuminance(fgHex);
+  const l2 = relativeLuminance(bgHex);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function parseCssVars(block: string): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const match of block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+    vars[match[1]!] = match[2]!.trim();
+  }
+  return vars;
+}
+
+describe('widget control border contrast', () => {
+  it('defines --line-control from @finapp/ui/tokens and meets WCAG 2.2 SC 1.4.11 (3:1) on widget surfaces', () => {
+    const lightBlock = /:root\s*\{([^}]*)\}/.exec(widgetCss)?.[1];
+    const darkBlock = /:root\[data-theme='dark'\]\s*\{([^}]*)\}/.exec(widgetCss)?.[1];
+    expect(lightBlock).toBeDefined();
+    expect(darkBlock).toBeDefined();
+
+    const lightVars = parseCssVars(lightBlock!);
+    const darkVars = parseCssVars(darkBlock!);
+
+    expect(lightVars['--line-control']).toBe(lightTokens.borderControl);
+    expect(darkVars['--line-control']).toBe(darkTokens.borderControl);
+
+    for (const [mode, vars] of [
+      ['light', lightVars],
+      ['dark', darkVars],
+    ] as const) {
+      const borderColor = vars['--line-control']!;
+      for (const surface of ['--bg', '--panel', '--panel2'] as const) {
+        const bgColor = vars[surface];
+        expect(bgColor, `${mode} ${surface}`).toBeDefined();
+        expect(
+          contrastRatio(borderColor, bgColor!),
+          `${mode} --line-control (${borderColor}) on ${surface} (${bgColor})`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+
+    expect(widgetCss).toMatch(/\.sw\s*\{[^}]*border:\s*1px solid var\(--line-control\)/);
+    expect(widgetCss).toMatch(/\.btn\s*\{[^}]*border:\s*1px solid var\(--line-control\)/);
+    expect(widgetCss).toMatch(
+      /\.field input,\s*\.field select\s*\{[^}]*border:\s*1px solid var\(--line-control\)/,
+    );
   });
 });

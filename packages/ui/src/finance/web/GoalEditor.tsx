@@ -2,93 +2,40 @@
 import React from 'react';
 import { ArrowLeft, Lightbulb, Target, Calendar, TrendingUp, Bell } from 'lucide-react';
 import { Button, CustomSelect } from '@finapp/ui/web';
-import { parseMinor } from '@convex/shared/money';
 import { formatMinor } from '../money';
-import { buildGoalAnalyticsModel } from '../goalAnalytics';
+import {
+  GOAL_EDITOR_TEMPLATES,
+  GOAL_EDITOR_TYPES,
+  useGoalEditorViewModel,
+  type GoalEditorProps,
+  type GoalEditorValues,
+} from '../useGoalEditorViewModel';
 import { EntityColorPicker } from './EntityColorPicker';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { Panel, Ring, Trend, ContributionTable } from './GoalsParts';
 import s from './Goals.module.css';
-export type GoalEditorValues = {
-  name: string;
-  target: string;
-  targetDate: string;
-  icon?: string;
-  color?: string;
-  goalType?: string;
-  monthlyContribution?: string;
-  initialSaved?: string;
-  accountId?: string;
-  priority?: 'low' | 'medium' | 'high';
-  notes?: string;
-  reminderFrequency?: 'none' | 'weekly' | 'monthly';
-};
-export type GoalEditorProps = {
-  title: string;
-  screenTitle: string;
-  description: string;
-  currency: string;
-  initial?: Partial<GoalEditorValues>;
-  saving: boolean;
-  error?: string;
-  status?: 'loading' | 'error' | 'unavailable';
-  statusMessage?: string;
-  onSave?: (values: GoalEditorValues) => void;
-  onCancel: () => void;
-  onRetry?: () => void;
-  onArchive?: () => void;
-  accounts?: readonly { id: string; name: string }[];
-  history?: readonly { id: string; occurredAt: number; amount: bigint; accountId?: string }[];
-  saved?: bigint;
-  onAnalytics?: () => void;
-};
+
+export type { GoalEditorProps, GoalEditorValues } from '../useGoalEditorViewModel';
+
 export function GoalEditor(p: GoalEditorProps) {
-  const editing = !!p.onArchive || p.screenTitle.toLowerCase().includes('edit');
-  const [v, setV] = React.useState<GoalEditorValues>({
-    name: '',
-    target: '',
-    targetDate: '',
-    priority: 'low',
-    reminderFrequency: 'monthly',
-    ...p.initial,
-  });
-  const initialKey = JSON.stringify(p.initial);
-  React.useEffect(() => {
-    setV({
-      name: '',
-      target: '',
-      targetDate: '',
-      priority: 'low',
-      reminderFrequency: 'monthly',
-      ...p.initial,
-    });
-  }, [initialKey]);
-  const set = <K extends keyof GoalEditorValues>(key: K, value: GoalEditorValues[K]) =>
-    setV((old) => ({ ...old, [key]: value }));
-  const history = p.history ?? [];
-  let target = 0n,
-    monthly = 0n;
-  try {
-    if (p.currency) {
-      target = parseMinor(v.target || '0', p.currency);
-      monthly = parseMinor(v.monthlyContribution || '0', p.currency);
-    }
-  } catch {
-    // Incomplete amounts preview as zero until the input parses.
-  }
-  const saved = p.saved ?? 0n;
-  const model = buildGoalAnalyticsModel({
-    contributions: history,
-    accounts: p.accounts ?? [],
+  const {
+    values: v,
+    setField: set,
+    applyTemplate,
+    editing,
+    currency,
+    history,
     target,
-    targetDate: v.targetDate ? new Date(`${v.targetDate}T23:59:59`).getTime() : undefined,
-    now: Date.now(),
-  });
-  const remaining = target > saved ? target - saved : 0n;
-  const forecast =
-    monthly > 0n
-      ? new Date(Date.now() + Number((remaining + monthly - 1n) / monthly) * 30 * 86400000)
-      : null;
+    saved,
+    model,
+    remaining,
+    progressPercent,
+    daysLeft,
+    forecast,
+    canSave,
+    submitLabel,
+    resolvedStatusMessage,
+  } = useGoalEditorViewModel(p);
   const field = (
     label: string,
     key: 'name' | 'target' | 'targetDate' | 'monthlyContribution' | 'initialSaved',
@@ -159,7 +106,7 @@ export function GoalEditor(p: GoalEditorProps) {
             onChange={(e) => set('goalType', e.target.value || undefined)}
           >
             <option value="">Select goal type</option>
-            {['Emergency Fund', 'Travel', 'Gadget', 'Education', 'House', 'Other'].map((t) => (
+            {GOAL_EDITOR_TYPES.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </CustomSelect>
@@ -201,14 +148,7 @@ export function GoalEditor(p: GoalEditorProps) {
       </header>
       {p.status ? (
         <Panel title={p.title}>
-          <p role={p.status === 'error' ? 'alert' : 'status'}>
-            {p.statusMessage ??
-              (p.status === 'loading'
-                ? 'Loading goal…'
-                : p.status === 'error'
-                  ? 'Goal details could not be loaded.'
-                  : 'Goal unavailable.')}
-          </p>
+          <p role={p.status === 'error' ? 'alert' : 'status'}>{resolvedStatusMessage}</p>
           {p.status === 'error' && p.onRetry && <Button onPress={p.onRetry}>Retry</Button>}
         </Panel>
       ) : (
@@ -247,11 +187,9 @@ export function GoalEditor(p: GoalEditorProps) {
                         onChange={(e) => set('goalType', e.target.value || undefined)}
                       >
                         <option value="">Select goal type</option>
-                        {['Emergency Fund', 'Travel', 'Gadget', 'Education', 'House', 'Other'].map(
-                          (t) => (
-                            <option key={t}>{t}</option>
-                          ),
-                        )}
+                        {GOAL_EDITOR_TYPES.map((t) => (
+                          <option key={t}>{t}</option>
+                        ))}
                       </CustomSelect>
                     </label>
                   )}
@@ -268,7 +206,7 @@ export function GoalEditor(p: GoalEditorProps) {
                   {editing ? (
                     <label className={s.field}>
                       Current saved amount
-                      <input readOnly value={formatMinor(saved, p.currency || 'INR')} />
+                      <input readOnly value={formatMinor(saved, currency)} />
                       <small>Change saved progress by recording contributions.</small>
                     </label>
                   ) : (
@@ -321,13 +259,13 @@ export function GoalEditor(p: GoalEditorProps) {
                           { amount: saved },
                           { amount: remaining, color: 'var(--finapp-surface-raised)' },
                         ]}
-                        value={`${target > 0n ? Number((saved * 100n) / target) : 0}%`}
-                        label={formatMinor(saved, p.currency || 'INR')}
+                        value={`${progressPercent}%`}
+                        label={formatMinor(saved, currency)}
                       />
                       <div className={s.legend}>
                         <div className={s.between}>
                           <span>Target amount</span>
-                          <strong>{formatMinor(target, p.currency || 'INR')}</strong>
+                          <strong>{formatMinor(target, currency)}</strong>
                         </div>
                         <div className={s.between}>
                           <span>Target date</span>
@@ -335,21 +273,11 @@ export function GoalEditor(p: GoalEditorProps) {
                         </div>
                         <div className={s.between}>
                           <span>Amount remaining</span>
-                          <strong>{formatMinor(remaining, p.currency || 'INR')}</strong>
+                          <strong>{formatMinor(remaining, currency)}</strong>
                         </div>
                         <div className={s.between}>
                           <span>Days left</span>
-                          <strong>
-                            {v.targetDate
-                              ? Math.max(
-                                  0,
-                                  Math.ceil(
-                                    (new Date(`${v.targetDate}T23:59:59`).getTime() - Date.now()) /
-                                      86400000,
-                                  ),
-                                )
-                              : '—'}
-                          </strong>
+                          <strong>{daysLeft ?? '—'}</strong>
                         </div>
                       </div>
                     </div>
@@ -375,7 +303,7 @@ export function GoalEditor(p: GoalEditorProps) {
                     </div>
                   </Panel>
                   <Panel title="Savings trend" description="Actual recorded monthly contributions.">
-                    <Trend rows={model.months} currency={p.currency || 'INR'} />
+                    <Trend rows={model.months} currency={currency} />
                   </Panel>
                 </>
               ) : (
@@ -417,41 +345,17 @@ export function GoalEditor(p: GoalEditorProps) {
                     title="Popular goal templates"
                     description="Get started quickly with these common goals."
                   >
-                    {['Emergency Fund', 'Travel', 'Gadget', 'Education', 'House'].map((type, i) => (
+                    {GOAL_EDITOR_TEMPLATES.map(({ type, icon }) => (
                       <button
                         key={type}
                         type="button"
                         className={s.linkButton}
                         style={{ width: '100%' }}
-                        onClick={() =>
-                          setV((old) => ({
-                            ...old,
-                            name: type,
-                            goalType: type,
-                            icon: [
-                              'lucide:Shield',
-                              'lucide:Plane',
-                              'lucide:Laptop',
-                              'lucide:GraduationCap',
-                              'lucide:House',
-                            ][i],
-                          }))
-                        }
+                        onClick={() => applyTemplate(type, icon)}
                       >
                         <div className={s.row} style={{ width: '100%' }}>
                           <span className={s.tile}>
-                            <EntityIcon
-                              value={
-                                [
-                                  'lucide:Shield',
-                                  'lucide:Plane',
-                                  'lucide:Laptop',
-                                  'lucide:GraduationCap',
-                                  'lucide:House',
-                                ][i]
-                              }
-                              size={23}
-                            />
+                            <EntityIcon value={icon} size={23} />
                           </span>
                           <span className={s.grow}>
                             <strong>{type}</strong>
@@ -474,11 +378,7 @@ export function GoalEditor(p: GoalEditorProps) {
               title="Recent contributions"
               description="Your latest contributions to this goal."
             >
-              <ContributionTable
-                history={history}
-                currency={p.currency || 'INR'}
-                accounts={p.accounts}
-              />
+              <ContributionTable history={history} currency={currency} accounts={p.accounts} />
             </Panel>
           )}
           {p.error && (
@@ -488,11 +388,8 @@ export function GoalEditor(p: GoalEditorProps) {
           )}
           <div className={s.between}>
             <div className={s.actions}>
-              <Button
-                type="submit"
-                disabled={p.saving || !p.currency || !v.name.trim() || !v.target.trim()}
-              >
-                {p.saving ? 'Saving…' : editing ? 'Save changes' : 'Create goal'}
+              <Button type="submit" disabled={!canSave}>
+                {submitLabel}
               </Button>
               <Button type="button" variant="outline" onPress={p.onCancel}>
                 Cancel

@@ -26,10 +26,9 @@ function StatusButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={4}
       style={({ pressed }) => ({
-        width: 38,
-        height: 38,
+        width: 48,
+        height: 48,
         borderRadius: 12,
         borderWidth: 1,
         borderColor: pressed ? tokens.primary : tokens.border,
@@ -107,7 +106,7 @@ export function TabAppBar() {
       <View
         style={{
           minHeight: 60,
-          paddingVertical: 12,
+          paddingVertical: 6,
           paddingHorizontal: 18,
           flexDirection: 'row',
           alignItems: 'center',
@@ -117,7 +116,7 @@ export function TabAppBar() {
           accessibilityRole="link"
           accessibilityLabel="Finapp overview"
           onPress={() => router.navigate('/(tabs)' as never)}
-          hitSlop={6}
+          style={{ minHeight: 48, justifyContent: 'center' }}
         >
           <FinanceBrand />
         </Pressable>

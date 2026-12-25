@@ -249,37 +249,46 @@ function TransactionListBlock() {
 function ActivityBlock() {
   const { tokens } = useTheme();
   const total = categories.reduce((sum, c) => sum + c.spent, 0);
+  const selectableIds = React.useMemo(
+    () => new Set(transactions.filter((t) => t.id !== 't3').map((t) => t.id)),
+    [],
+  );
+  const [selectedIds, setSelectedIds] = React.useState<string[]>(['t1', 't2']);
   return (
     <div className="sc-stack" style={{ gap: 20 }}>
       <ActivitySummary
         metrics={[
           {
-            label: 'Spent',
+            label: 'Total Spent',
             value: formatInr(42_180),
             color: tokens.expense,
-            spark: dailySpend,
+            spark: [42, 68, 54, 88, 36],
             icon: 'spent',
+            delta: { label: '↓ 8% from last month', tone: 'positive' },
           },
           {
-            label: 'Income',
+            label: 'Total Income',
             value: formatInr(132_000),
             color: tokens.income,
-            spark: [0, 0, 120, 0, 12],
+            spark: [34, 52, 66, 78, 96],
             icon: 'income',
+            delta: { label: '↑ 5% from last month', tone: 'positive' },
           },
           {
             label: 'Net',
             value: formatInr(89_820),
             color: tokens.primary,
-            spark: spendByMonth,
+            spark: [40, 46, 64, 76, 94],
             icon: 'net',
+            delta: { label: '↑ 11% from last month', tone: 'positive' },
           },
           {
             label: 'Transactions',
             value: '63',
             color: tokens.split,
-            spark: [4, 6, 3, 8, 5, 7],
+            spark: [52, 74, 44, 66, 78],
             icon: 'transactions',
+            subtitle: '51 expenses · 12 income',
           },
         ]}
       />
@@ -298,6 +307,15 @@ function ActivityBlock() {
         loading={false}
         query=""
         onSelect={noop}
+        selectableIds={selectableIds}
+        selectedIds={selectedIds}
+        onToggleSelect={(id) =>
+          setSelectedIds((current) =>
+            current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+          )
+        }
+        onClearSelection={() => setSelectedIds([])}
+        onDeleteSelected={() => setSelectedIds([])}
         items={transactions.map((t) => ({
           id: t.id,
           title: t.title,

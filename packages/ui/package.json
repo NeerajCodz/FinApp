@@ -1,7 +1,10 @@
 {
   "name": "@finapp/ui",
-  "version": "1.13.5",
+  "version": "1.14.0",
   "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.native.json --noEmit"
+  },
   "exports": {
     "./native": "./src/native/index.tsx",
     "./web": "./src/web/index.tsx",
@@ -21,6 +24,8 @@
       "browser": "./src/analytics/web/index.ts",
       "default": "./src/analytics/web/index.ts"
     },
+    "./analytics/model": "./src/analytics/model.ts",
+    "./analytics/use-analytics": "./src/analytics/useAnalyticsController.ts",
     "./home": {
       "react-native": "./src/home/native/index.ts",
       "browser": "./src/home/web/index.ts",
@@ -60,11 +65,20 @@
     "./finance/sync-errors": "./src/finance/syncErrors.ts",
     "./finance/sync-display": "./src/finance/syncDisplay.ts",
     "./finance/sync-cursor": "./src/finance/syncCursor.ts",
+    "./finance/sync-outbox": "./src/finance/syncOutbox.ts",
+    "./finance/sync-dispatcher": "./src/finance/syncDispatcher.ts",
+    "./finance/sync-refresh-coalescer": "./src/finance/syncRefreshCoalescer.ts",
+    "./finance/sync-concurrency": "./src/finance/syncConcurrency.ts",
     "./finance/expense-outbox": "./src/finance/groupExpenseOutbox.ts",
     "./finance/group-expense-actions": "./src/finance/groupExpenseActions.ts",
     "./finance/use-late-joiners": "./src/finance/useLateJoiners.ts",
     "./finance/use-undo-settlement": "./src/finance/useUndoSettlement.ts",
+    "./finance/group-form-data": "./src/finance/groupFormData.ts",
+    "./finance/use-group-expense-edit-controller": "./src/finance/useGroupExpenseEditController.ts",
+    "./finance/use-split-expense-create-controller": "./src/finance/useSplitExpenseCreateController.ts",
+    "./finance/use-group-expense-detail-controller": "./src/finance/useGroupExpenseDetailController.ts",
     "./finance/line-items": "./src/finance/lineItems.ts",
+    "./finance/transaction-attachments": "./src/finance/transactionAttachmentQueue.ts",
     "./ai/receipt-scan": "./src/ai/receiptScan.ts",
     "./version": "./src/version/model.ts",
     "./ai": {

@@ -5,7 +5,7 @@ import { toolCatalog } from '@finapp/mcp/server';
 import { McpDashboardClient } from './client';
 
 export const metadata: Metadata = {
-  title: 'FinApp for ChatGPT & Claude',
+  title: 'MCP for ChatGPT & Claude',
   description:
     'Connect FinApp to ChatGPT, Claude or any MCP client: tools, in-chat widgets, permissions and activity.',
 };

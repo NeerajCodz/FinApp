@@ -25,6 +25,10 @@ export type LocalEntity =
   | 'receiptMetadata';
 export type LocalChangeScope = LocalEntity | 'syncStatus' | 'rangeCoverage' | '*';
 export type LocalRecord = Record<string, unknown> & { id?: string; _id?: string };
+export type CloudPageBatchItem = {
+  entityType: LocalEntity;
+  records: readonly LocalRecord[];
+};
 export type CloudChange = {
   entityType: LocalEntity;
   documentId: string;
@@ -333,6 +337,12 @@ function lastCloudKey(entityType: LocalEntity, recordId: string): string {
   return `lastCloudRecord:${entityType}:${recordId}`;
 }
 
+const ACKNOWLEDGED_MUTATION_PREFIX = 'acknowledgedMutation:';
+
+function acknowledgedMutationKey(clientMutationId: string): string {
+  return `${ACKNOWLEDGED_MUTATION_PREFIX}${clientMutationId}`;
+}
+
 function readRecordPayload(
   db: SQLiteDatabase,
   userId: string,
@@ -380,16 +390,273 @@ function deleteRecordById(db: SQLiteDatabase, userId: string, type: LocalEntity,
   db.runSync(`DELETE FROM ${table} WHERE userId = ? AND id = ?`, userId, id);
 }
 
+const SQLITE_IN_CHUNK_SIZE = 500;
+
+function resolveEntityAliases(
+  db: SQLiteDatabase,
+  userId: string,
+  entityType: LocalEntity,
+  id: string,
+): string[] {
+  const aliases = new Set<string>([id]);
+  const byLocal = db.getFirstSync<{ cloudId: string }>(
+    'SELECT cloudId FROM idMappings WHERE userId = ? AND entityType = ? AND localId = ?',
+    userId,
+    entityType,
+    id,
+  );
+  if (byLocal?.cloudId) aliases.add(byLocal.cloudId);
+  const byCloud = db.getFirstSync<{ localId: string }>(
+    'SELECT localId FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ?',
+    userId,
+    entityType,
+    id,
+  );
+  if (byCloud?.localId) aliases.add(byCloud.localId);
+  return [...aliases];
+}
+
+function readGroupTransactionAliases(
+  db: SQLiteDatabase,
+  userId: string,
+  groupId: string,
+): string[] {
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const placeholders = groupIds.map(() => '?').join(', ');
+  const rows = db.getAllSync<{ id: string; cloudId: string | null }>(
+    `SELECT id, cloudId FROM transactions WHERE userId = ? AND groupId IN (${placeholders})`,
+    userId,
+    ...groupIds,
+  );
+  const transactionIds = new Set<string>();
+  for (const row of rows) {
+    if (row.id) transactionIds.add(row.id);
+    if (row.cloudId) transactionIds.add(row.cloudId);
+  }
+  return [...transactionIds];
+}
+
+function readSplitRowsByGroup<T extends LocalRecord>(
+  db: SQLiteDatabase,
+  table: 'expensePayers' | 'expenseParticipants',
+  userId: string,
+  groupId: string,
+): T[] {
+  const transactionIds = readGroupTransactionAliases(db, userId, groupId);
+  if (transactionIds.length === 0) return [];
+  const results: T[] = [];
+  for (let offset = 0; offset < transactionIds.length; offset += SQLITE_IN_CHUNK_SIZE) {
+    const chunk = transactionIds.slice(offset, offset + SQLITE_IN_CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const rows = db.getAllSync<{ payload: string }>(
+      `SELECT payload FROM ${table} WHERE userId = ? AND transactionId IN (${placeholders})`,
+      userId,
+      ...chunk,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  return results;
+}
+
 export async function getLocalRecord<T extends LocalRecord = LocalRecord>(
   userId: string,
   type: LocalEntity,
   id: string,
 ): Promise<T | null> {
   requireUser(userId);
+  if (!id) return null;
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  const payload = readRecordPayload(db, userId, type, id);
+  let payload = readRecordPayload(db, userId, type, id);
+  if (!payload && idKeyTables[type]) {
+    const mapped = db.getFirstSync<{ localId: string }>(
+      'SELECT localId FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ?',
+      userId,
+      type,
+      id,
+    );
+    if (mapped?.localId && mapped.localId !== id) {
+      payload = readRecordPayload(db, userId, type, mapped.localId);
+    }
+  }
   return payload ? decode<T>(payload) : null;
+}
+
+export async function readTransactionTags<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  transactionId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!transactionId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const transactionIds = resolveEntityAliases(db, userId, 'transaction', transactionId);
+  const placeholders = transactionIds.map(() => '?').join(', ');
+  const tags = db.getAllSync<{ transactionId: string; tag: string }>(
+    `SELECT transactionId, tag FROM transactionTags WHERE userId = ? AND transactionId IN (${placeholders})`,
+    userId,
+    ...transactionIds,
+  );
+  return tags.map((tag) => ({ ...tag, id: `${tag.transactionId}:${tag.tag}` }) as unknown as T);
+}
+
+export async function readCategoryTransactions<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  categoryId: string,
+  options?: { limit?: number },
+): Promise<T[]> {
+  requireUser(userId);
+  if (!categoryId) return [];
+  const limit = options?.limit;
+  if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) {
+    throw new Error('INVALID_QUERY_LIMIT');
+  }
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const categoryIds = resolveEntityAliases(db, userId, 'category', categoryId);
+  const sql =
+    limit !== undefined
+      ? 'SELECT payload FROM transactions WHERE userId = ? AND categoryId = ? ORDER BY occurredAt DESC LIMIT ?'
+      : 'SELECT payload FROM transactions WHERE userId = ? AND categoryId = ? ORDER BY occurredAt DESC';
+  const results: T[] = [];
+  for (const candidateId of categoryIds) {
+    const params = limit !== undefined ? [userId, candidateId, limit] : [userId, candidateId];
+    const rows = db.getAllSync<{ payload: string }>(sql, ...params);
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (categoryIds.length > 1) {
+    results.sort((left, right) => Number(right.occurredAt ?? 0) - Number(left.occurredAt ?? 0));
+    if (limit !== undefined && results.length > limit) return results.slice(0, limit);
+  }
+  return results;
+}
+
+export async function readRecentGroupTransactions<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+  limit: number,
+  options?: { status?: string; excludeDeleted?: boolean },
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  if (!Number.isInteger(limit) || limit <= 0) throw new Error('INVALID_QUERY_LIMIT');
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const conditions = ['userId = ?', 'groupId = ?'];
+  const extraParams: (string | number)[] = [];
+  if (options?.status !== undefined) {
+    conditions.push('status = ?');
+    extraParams.push(options.status);
+  }
+  if (options?.excludeDeleted) {
+    conditions.push('deletedAt IS NULL');
+  }
+  const sql = `SELECT payload FROM transactions WHERE ${conditions.join(' AND ')} ORDER BY occurredAt DESC LIMIT ?`;
+  const results: T[] = [];
+  for (const candidateId of groupIds) {
+    const rows = db.getAllSync<{ payload: string }>(
+      sql,
+      userId,
+      candidateId,
+      ...extraParams,
+      limit,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (groupIds.length > 1) {
+    results.sort((left, right) => Number(right.occurredAt ?? 0) - Number(left.occurredAt ?? 0));
+    if (results.length > limit) return results.slice(0, limit);
+  }
+  return results;
+}
+
+export async function readGroupTransactions<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const results: T[] = [];
+  for (const candidateId of groupIds) {
+    const rows = db.getAllSync<{ payload: string }>(
+      'SELECT payload FROM transactions WHERE userId = ? AND groupId = ? ORDER BY occurredAt',
+      userId,
+      candidateId,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (groupIds.length > 1) {
+    results.sort((left, right) => Number(left.occurredAt ?? 0) - Number(right.occurredAt ?? 0));
+  }
+  return results;
+}
+
+export async function readGroupMembers<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const placeholders = groupIds.map(() => '?').join(', ');
+  const rows = db.getAllSync<{ payload: string }>(
+    `SELECT payload FROM groupMembers WHERE userId = ? AND groupId IN (${placeholders})`,
+    userId,
+    ...groupIds,
+  );
+  return rows.map((row) => decode<T>(row.payload));
+}
+
+export async function readGroupExpensePayers<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  return readSplitRowsByGroup<T>(db, 'expensePayers', userId, groupId);
+}
+
+export async function readGroupExpenseParticipants<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  return readSplitRowsByGroup<T>(db, 'expenseParticipants', userId, groupId);
+}
+
+export async function readGroupSettlements<T extends LocalRecord = LocalRecord>(
+  userId: string,
+  groupId: string,
+): Promise<T[]> {
+  requireUser(userId);
+  if (!groupId) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const groupIds = resolveEntityAliases(db, userId, 'group', groupId);
+  const results: T[] = [];
+  for (const candidateId of groupIds) {
+    const rows = db.getAllSync<{ payload: string }>(
+      'SELECT payload FROM settlements WHERE userId = ? AND groupId = ? ORDER BY occurredAt',
+      userId,
+      candidateId,
+    );
+    for (const row of rows) results.push(decode<T>(row.payload));
+  }
+  if (groupIds.length > 1) {
+    results.sort((left, right) => Number(left.occurredAt ?? 0) - Number(right.occurredAt ?? 0));
+  }
+  return results;
 }
 
 export async function readLocal<T extends LocalRecord>(
@@ -543,11 +810,17 @@ export async function applyLocalMutationAndEnqueue(
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
   db.withTransactionSync(() => {
-    const prior = db.getFirstSync<{ localId: string }>(
-      'SELECT localId FROM outbox WHERE userId = ? AND clientMutationId = ?',
-      userId,
-      entry.clientMutationId,
-    );
+    const prior =
+      db.getFirstSync<{ localId: string }>(
+        'SELECT localId FROM outbox WHERE userId = ? AND clientMutationId = ?',
+        userId,
+        entry.clientMutationId,
+      ) ??
+      db.getFirstSync<{ value: string }>(
+        'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
+        userId,
+        acknowledgedMutationKey(entry.clientMutationId),
+      );
     if (prior) return;
     if (
       db.getFirstSync<{ localId: string }>(
@@ -639,6 +912,7 @@ export async function applyLocalMutationAndEnqueue(
       entry.createdAt,
     );
   });
+  // A retry may need to make a prior in-memory write durable and publish its status.
   await persistLocalDatabase();
   notify(userId, [
     type,
@@ -648,12 +922,13 @@ export async function applyLocalMutationAndEnqueue(
   ]);
 }
 
-async function upsertCloudPageInternal(
+export async function upsertCloudPages(
   userId: string,
-  type: LocalEntity,
-  records: readonly LocalRecord[],
+  pages: readonly CloudPageBatchItem[],
 ): Promise<boolean> {
   requireUser(userId);
+  const nonEmpty = pages.filter((page) => page.records.length > 0);
+  if (nonEmpty.length === 0) return true;
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
   const mappedEntityTables: Partial<Record<LocalEntity, string>> = {
@@ -672,82 +947,86 @@ async function upsertCloudPageInternal(
     transaction: 'transactions',
   };
   let skipped = false;
+  let hasAccounts = false;
   db.withTransactionSync(() => {
-    for (const record of records) {
-      const cloudId = String(record.cloudId ?? record._id ?? '');
-      const table = cloudIdTables[type];
-      const mappedRecord =
-        cloudId && table
-          ? db.getFirstSync<{ id: string }>(
-              `SELECT id FROM ${table} WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1`,
-              userId,
-              cloudId,
-              cloudId,
-            )
-          : null;
-      const mapping = mappedRecord
-        ? { localId: mappedRecord.id }
-        : cloudId
-          ? db.getFirstSync<{ localId: string }>(
-              `SELECT localId FROM idMappings
-               WHERE userId = ? AND entityType = ? AND cloudId = ?
-               ORDER BY CASE WHEN localId = cloudId THEN 1 ELSE 0 END`,
-              userId,
-              type,
-              cloudId,
-            )
-          : null;
-      const localId = mapping?.localId ?? String(record.clientId ?? record._id ?? cloudId);
-      if (
-        (type === 'account' || type === 'transaction') &&
-        (db.getFirstSync(
-          `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
-           AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
-          userId,
-          type,
-          localId,
-        ) ||
-          db.getFirstSync(
-            `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
-             AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+    for (const { entityType: type, records } of nonEmpty) {
+      if (type === 'account') hasAccounts = true;
+      for (const record of records) {
+        const cloudId = String(record.cloudId ?? record._id ?? '');
+        const table = cloudIdTables[type];
+        const mappedRecord =
+          cloudId && table
+            ? db.getFirstSync<{ id: string }>(
+                `SELECT id FROM ${table} WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1`,
+                userId,
+                cloudId,
+                cloudId,
+              )
+            : null;
+        const mapping = mappedRecord
+          ? { localId: mappedRecord.id }
+          : cloudId
+            ? db.getFirstSync<{ localId: string }>(
+                `SELECT localId FROM idMappings
+                 WHERE userId = ? AND entityType = ? AND cloudId = ?
+                 ORDER BY CASE WHEN localId = cloudId THEN 1 ELSE 0 END`,
+                userId,
+                type,
+                cloudId,
+              )
+            : null;
+        const localId = mapping?.localId ?? String(record.clientId ?? record._id ?? cloudId);
+        if (
+          (type === 'account' || type === 'transaction') &&
+          (db.getFirstSync(
+            `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
+             AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
             userId,
             type,
             localId,
-          ))
-      ) {
-        skipped = true;
-        continue;
-      }
-      if (mapping) {
-        const recordId = entityId(record, type);
-        const entityTable = mappedEntityTables[type];
-        if (recordId !== mapping.localId && entityTable) {
-          db.runSync(`DELETE FROM ${entityTable} WHERE userId = ? AND id = ?`, userId, recordId);
+          ) ||
+            db.getFirstSync(
+              `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
+               AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+              userId,
+              type,
+              localId,
+            ))
+        ) {
+          skipped = true;
+          continue;
         }
-        db.runSync(
-          'DELETE FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ? AND localId = ?',
-          userId,
-          type,
-          cloudId,
-          cloudId,
-        );
-        putRecord(db, userId, type, {
-          ...record,
-          id: mapping.localId,
-          _id: cloudId,
-          cloudId,
-        });
-      } else {
-        putRecord(db, userId, type, {
-          ...record,
-          id: String(record.clientId ?? record._id ?? cloudId),
-          ...(cloudId ? { _id: cloudId, cloudId } : {}),
-        });
+        if (mapping) {
+          const recordId = entityId(record, type);
+          const entityTable = mappedEntityTables[type];
+          if (recordId !== mapping.localId && entityTable) {
+            db.runSync(`DELETE FROM ${entityTable} WHERE userId = ? AND id = ?`, userId, recordId);
+          }
+          db.runSync(
+            'DELETE FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ? AND localId = ?',
+            userId,
+            type,
+            cloudId,
+            cloudId,
+          );
+          putRecord(db, userId, type, {
+            ...record,
+            id: mapping.localId,
+            _id: cloudId,
+            cloudId,
+          });
+        } else {
+          putRecord(db, userId, type, {
+            ...record,
+            id: String(record.clientId ?? record._id ?? cloudId),
+            ...(cloudId ? { _id: cloudId, cloudId } : {}),
+          });
+        }
       }
     }
   });
   await persistLocalDatabase();
-  if (type === 'account' && records.length) notify(userId, [type]);
+  if (hasAccounts) notify(userId, ['account']);
   return !skipped;
 }
 
@@ -756,14 +1035,14 @@ export async function upsertCloudPage(
   type: LocalEntity,
   records: readonly LocalRecord[],
 ): Promise<void> {
-  await upsertCloudPageInternal(userId, type, records);
+  await upsertCloudPages(userId, [{ entityType: type, records }]);
 }
 
 export async function upsertAccountSnapshotPage(
   userId: string,
   records: readonly LocalRecord[],
 ): Promise<boolean> {
-  return upsertCloudPageInternal(userId, 'account', records);
+  return upsertCloudPages(userId, [{ entityType: 'account', records }]);
 }
 
 export async function applyCloudChanges(
@@ -859,13 +1138,20 @@ export async function applyCloudChanges(
       );
       const bulkReadEcho =
         change.entityType === 'notification' && change.clientMutationId
-          ? db.getFirstSync<{ localId: string }>(
+          ? (db.getFirstSync<{ localId: string }>(
               `SELECT localId FROM outbox
                WHERE userId = ? AND clientMutationId = ? AND operation = 'notification.markAllRead'
                LIMIT 1`,
               userId,
               change.clientMutationId,
-            )
+            ) ??
+            db.getFirstSync<{ value: string }>(
+              `SELECT value FROM localMetadata
+               WHERE userId = ? AND key = ? AND value = 'notification.markAllRead'
+               LIMIT 1`,
+              userId,
+              acknowledgedMutationKey(change.clientMutationId),
+            ))
           : null;
       const separatelyDirty =
         bulkReadEcho &&
@@ -941,7 +1227,7 @@ export async function applyCloudChanges(
             );
             db.runSync(
               `UPDATE outbox SET status = 'conflict', lastError = ?, nextRetryAt = NULL
-               WHERE userId = ? AND entityType = ? AND recordId = ? AND status IN ('pending', 'failed', 'syncing', 'synced')`,
+               WHERE userId = ? AND entityType = ? AND recordId = ? AND status IN ('pending', 'failed', 'syncing')`,
               'A cloud edit conflicts with this local version.',
               userId,
               change.entityType,
@@ -1036,6 +1322,17 @@ export async function applyCloudChanges(
   });
   await persistLocalDatabase();
   notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
+}
+
+export async function getMappedLocalIds(userId: string): Promise<Set<string>> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const rows = db.getAllSync<{ entityType: string; localId: string }>(
+    'SELECT entityType, localId FROM idMappings WHERE userId = ?',
+    userId,
+  );
+  return new Set(rows.flatMap((row) => [row.localId, `${row.entityType}:${row.localId}`]));
 }
 
 export async function areDependenciesMapped(
@@ -1357,12 +1654,14 @@ export async function recoverInterruptedSync(userId: string): Promise<void> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  db.runSync(
+  const result = db.runSync(
     "UPDATE outbox SET status = 'pending', nextRetryAt = NULL WHERE userId = ? AND status = 'syncing'",
     userId,
   );
-  await persistLocalDatabase();
-  notify(userId, ['syncStatus']);
+  if (Number(result.changes) > 0) {
+    await persistLocalDatabase();
+    notify(userId, ['syncStatus']);
+  }
 }
 
 export async function recordOutboxConflict(
@@ -1464,6 +1763,17 @@ export async function recordOutboxConflict(
   notify(userId, ['syncStatus']);
 }
 
+function parseOutboxDependencies(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function discardFailedEntry(
   userId: string,
   localId: string,
@@ -1472,102 +1782,153 @@ export async function discardFailedEntry(
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  let mutatedEntity: LocalEntity | undefined;
+  const mutatedScopes = new Set<LocalChangeScope>(['syncStatus']);
   db.withTransactionSync(() => {
-    const entry = db.getFirstSync<{
+    const activeEntries = db.getAllSync<{
+      localId: string;
       entityType: string | null;
       recordId: string | null;
       operation: string;
       status: string;
+      dependencies: string;
     }>(
-      'SELECT entityType, recordId, operation, status FROM outbox WHERE userId = ? AND localId = ?',
+      `SELECT localId, entityType, recordId, operation, status, dependencies FROM outbox
+       WHERE userId = ? AND status IN ('pending', 'syncing', 'failed', 'conflict')`,
       userId,
-      localId,
     );
-    if (!entry || entry.status !== 'failed') return;
-    db.runSync('DELETE FROM outbox WHERE userId = ? AND localId = ?', userId, localId);
-    if (!entry.entityType || !entry.recordId) return;
-    const entityType = entry.entityType as LocalEntity;
-    const recordId = entry.recordId;
-    const stillQueued = db.getFirstSync<{ localId: string }>(
-      `SELECT localId FROM outbox
-       WHERE userId = ? AND entityType = ? AND recordId = ?
-         AND status IN ('pending', 'failed', 'syncing', 'conflict')
-       LIMIT 1`,
-      userId,
-      entityType,
-      recordId,
+    const root = activeEntries.find((entry) => entry.localId === localId);
+    if (!root || root.status !== 'failed') return;
+
+    const discardedIds = new Set<string>([root.localId]);
+    const discardedKeys = new Set<string>();
+    if (root.entityType && root.recordId) {
+      discardedKeys.add(root.recordId);
+      discardedKeys.add(`${root.entityType}:${root.recordId}`);
+    }
+
+    const parsedDeps = new Map<string, string[]>(
+      activeEntries.map((entry) => [entry.localId, parseOutboxDependencies(entry.dependencies)]),
     );
-    if (stillQueued) return;
 
-    const savedCloudPayload = db.getFirstSync<{ value: string }>(
-      'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
-      userId,
-      lastCloudKey(entityType, recordId),
-    )?.value;
-    const restored =
-      cloudRecord ?? (savedCloudPayload ? decode<LocalRecord>(savedCloudPayload) : null);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const entry of activeEntries) {
+        if (discardedIds.has(entry.localId)) continue;
+        const deps = parsedDeps.get(entry.localId) ?? [];
+        if (deps.some((dependency) => discardedKeys.has(dependency))) {
+          discardedIds.add(entry.localId);
+          changed = true;
+          if (entry.entityType && entry.recordId) {
+            discardedKeys.add(entry.recordId);
+            discardedKeys.add(`${entry.entityType}:${entry.recordId}`);
+          }
+        }
+      }
+    }
 
-    if (restored) {
-      const cleanRecord: LocalRecord = { ...restored, id: recordId };
-      delete cleanRecord.clientUpdatedAt;
-      mutatedEntity = entityType;
-      putRecord(db, userId, entityType, cleanRecord);
-      db.runSync(
-        'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
+    for (const id of discardedIds) {
+      db.runSync('DELETE FROM outbox WHERE userId = ? AND localId = ?', userId, id);
+    }
+
+    const affectedRecords = new Map<
+      string,
+      { entityType: LocalEntity; recordId: string; isRoot: boolean }
+    >();
+    for (const entry of activeEntries) {
+      if (!discardedIds.has(entry.localId) || !entry.entityType || !entry.recordId) continue;
+      const entityType = entry.entityType as LocalEntity;
+      const targetKey = `${entityType}:${entry.recordId}`;
+      const existing = affectedRecords.get(targetKey);
+      affectedRecords.set(targetKey, {
+        entityType,
+        recordId: entry.recordId,
+        isRoot: (existing?.isRoot ?? false) || entry.localId === root.localId,
+      });
+    }
+
+    for (const { entityType, recordId, isRoot } of affectedRecords.values()) {
+      const stillQueued = db.getFirstSync<{ localId: string }>(
+        `SELECT localId FROM outbox
+         WHERE userId = ? AND entityType = ? AND recordId = ?
+           AND status IN ('pending', 'failed', 'syncing', 'conflict')
+         LIMIT 1`,
+        userId,
+        entityType,
+        recordId,
+      );
+      if (stillQueued) continue;
+
+      const savedCloudPayload = db.getFirstSync<{ value: string }>(
+        'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
         userId,
         lastCloudKey(entityType, recordId),
+      )?.value;
+      const restored =
+        (isRoot ? cloudRecord : null) ??
+        (savedCloudPayload ? decode<LocalRecord>(savedCloudPayload) : null);
+
+      if (restored) {
+        const cleanRecord: LocalRecord = { ...restored, id: recordId };
+        delete cleanRecord.clientUpdatedAt;
+        mutatedScopes.add(entityType);
+        putRecord(db, userId, entityType, cleanRecord);
+        db.runSync(
+          'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
+          userId,
+          lastCloudKey(entityType, recordId),
+        );
+        db.runSync(
+          'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
+          userId,
+          entityType,
+          recordId,
+        );
+        continue;
+      }
+
+      const mapping = db.getFirstSync<{ cloudId: string }>(
+        'SELECT cloudId FROM idMappings WHERE userId = ? AND entityType = ? AND localId = ?',
+        userId,
+        entityType,
+        recordId,
       );
+      const currentPayload = readRecordPayload(db, userId, entityType, recordId);
+      const currentRecord = currentPayload ? decode<LocalRecord>(currentPayload) : null;
+      const versionRow = db.getFirstSync<{ cloudUpdatedAt: number | null }>(
+        'SELECT cloudUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+        userId,
+        entityType,
+        recordId,
+      );
+      const hasCloudRecord =
+        Boolean(mapping?.cloudId) ||
+        typeof currentRecord?.cloudId === 'string' ||
+        (versionRow?.cloudUpdatedAt !== null && versionRow?.cloudUpdatedAt !== undefined);
+
+      if (!hasCloudRecord) {
+        mutatedScopes.add(entityType);
+        deleteRecordById(db, userId, entityType, recordId);
+        db.runSync(
+          'DELETE FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+          userId,
+          entityType,
+          recordId,
+        );
+        continue;
+      }
+
+      mutatedScopes.add(entityType);
       db.runSync(
         'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
         userId,
         entityType,
         recordId,
       );
-      return;
     }
-
-    const mapping = db.getFirstSync<{ cloudId: string }>(
-      'SELECT cloudId FROM idMappings WHERE userId = ? AND entityType = ? AND localId = ?',
-      userId,
-      entityType,
-      recordId,
-    );
-    const currentPayload = readRecordPayload(db, userId, entityType, recordId);
-    const currentRecord = currentPayload ? decode<LocalRecord>(currentPayload) : null;
-    const versionRow = db.getFirstSync<{ cloudUpdatedAt: number | null }>(
-      'SELECT cloudUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
-      userId,
-      entityType,
-      recordId,
-    );
-    const hasCloudRecord =
-      Boolean(mapping?.cloudId) ||
-      typeof currentRecord?.cloudId === 'string' ||
-      (versionRow?.cloudUpdatedAt !== null && versionRow?.cloudUpdatedAt !== undefined);
-
-    if (!hasCloudRecord) {
-      mutatedEntity = entityType;
-      deleteRecordById(db, userId, entityType, recordId);
-      db.runSync(
-        'DELETE FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
-        userId,
-        entityType,
-        recordId,
-      );
-      return;
-    }
-
-    mutatedEntity = entityType;
-    db.runSync(
-      'UPDATE recordVersions SET clientUpdatedAt = 0 WHERE userId = ? AND entityType = ? AND recordId = ?',
-      userId,
-      entityType,
-      recordId,
-    );
   });
   await persistLocalDatabase();
-  notify(userId, mutatedEntity ? [mutatedEntity, 'syncStatus'] : ['syncStatus']);
+  notify(userId, mutatedScopes);
 }
 
 export async function getSyncCursor(userId: string): Promise<string | null> {
@@ -1711,6 +2072,47 @@ export async function setSyncWindow(userId: string, days: LocalSyncWindow): Prom
   notify(userId, ['syncStatus']);
 }
 
+export const ACTIVE_OUTBOX_STATUSES = ['pending', 'syncing', 'failed', 'conflict'] as const;
+export const SYNCED_OUTBOX_RETENTION_MS = 5 * 60 * 1000;
+export const SYNCED_OUTBOX_MAX_RETAINED = 100;
+
+export type PruneSyncedOutboxOptions = {
+  olderThanMs?: number;
+  maxRetained?: number;
+  now?: number;
+};
+
+type OutboxRow = {
+  localId: string;
+  operation: string;
+  payload: string;
+  clientMutationId: string;
+  entityType: string | null;
+  recordId: string | null;
+  createdAt: number;
+  clientUpdatedAt: number;
+  baseUpdatedAt: number | null;
+  deviceId: string | null;
+  dependencies: string;
+  retryCount: number;
+  nextRetryAt: number | null;
+  lastError: string | null;
+  status: OutboxEntry['status'];
+};
+
+function mapOutboxRow(row: OutboxRow): OutboxEntry {
+  return {
+    ...row,
+    nextRetryAt: row.nextRetryAt ?? undefined,
+    entityType: row.entityType ?? undefined,
+    recordId: row.recordId ?? undefined,
+    dependencies: JSON.parse(row.dependencies) as string[],
+    baseUpdatedAt: row.baseUpdatedAt ?? undefined,
+    deviceId: row.deviceId ?? undefined,
+    lastError: row.lastError ?? undefined,
+  };
+}
+
 export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatus> {
   requireUser(userId);
   await initializeLocalDatabase();
@@ -1726,7 +2128,8 @@ export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatu
        SUM(CASE WHEN status = 'syncing' THEN 1 ELSE 0 END) AS syncing,
        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
        SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
-     FROM outbox WHERE userId = ?`,
+     FROM outbox
+     WHERE userId = ? AND status IN ('pending', 'syncing', 'failed', 'conflict')`,
     userId,
   );
   const state = db.getFirstSync<{ lastSyncedAt: number | null }>(
@@ -1746,33 +2149,106 @@ export async function listOutbox(userId: string): Promise<OutboxEntry[]> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  const rows = db.getAllSync<{
-    localId: string;
-    operation: string;
-    payload: string;
-    clientMutationId: string;
-    entityType: string | null;
-    recordId: string | null;
-    createdAt: number;
-    clientUpdatedAt: number;
-    baseUpdatedAt: number | null;
-    deviceId: string | null;
-    dependencies: string;
-    retryCount: number;
-    nextRetryAt: number | null;
-    lastError: string | null;
-    status: OutboxEntry['status'];
-  }>('SELECT * FROM outbox WHERE userId = ? ORDER BY createdAt, localId', userId);
-  return rows.map((row) => ({
-    ...row,
-    nextRetryAt: row.nextRetryAt ?? undefined,
-    entityType: row.entityType ?? undefined,
-    recordId: row.recordId ?? undefined,
-    dependencies: JSON.parse(row.dependencies) as string[],
-    baseUpdatedAt: row.baseUpdatedAt ?? undefined,
-    deviceId: row.deviceId ?? undefined,
-    lastError: row.lastError ?? undefined,
-  }));
+  const rows = db.getAllSync<OutboxRow>(
+    'SELECT * FROM outbox WHERE userId = ? ORDER BY createdAt, localId',
+    userId,
+  );
+  return rows.map(mapOutboxRow);
+}
+
+export async function listActiveOutbox(
+  userId: string,
+  statuses: readonly OutboxEntry['status'][] = ACTIVE_OUTBOX_STATUSES,
+): Promise<OutboxEntry[]> {
+  requireUser(userId);
+  if (statuses.length === 0) return [];
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const placeholders = statuses.map(() => '?').join(', ');
+  const rows = db.getAllSync<OutboxRow>(
+    `SELECT * FROM outbox
+     WHERE userId = ? AND status IN (${placeholders})
+     ORDER BY createdAt, localId`,
+    userId,
+    ...statuses,
+  );
+  return rows.map(mapOutboxRow);
+}
+
+export async function getOutboxEntry(userId: string, localId: string): Promise<OutboxEntry | null> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const row = db.getFirstSync<OutboxRow>(
+    'SELECT * FROM outbox WHERE userId = ? AND localId = ?',
+    userId,
+    localId,
+  );
+  return row ? mapOutboxRow(row) : null;
+}
+
+export async function pruneSyncedOutbox(
+  userId: string,
+  options: PruneSyncedOutboxOptions = {},
+): Promise<number> {
+  requireUser(userId);
+  const olderThanMs = Math.max(0, options.olderThanMs ?? SYNCED_OUTBOX_RETENTION_MS);
+  const maxRetained = Math.max(0, Math.floor(options.maxRetained ?? SYNCED_OUTBOX_MAX_RETAINED));
+  const now = options.now ?? Date.now();
+  const cutoff = now - olderThanMs;
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  let deleted = 0;
+  db.withTransactionSync(() => {
+    db.runSync(
+      `INSERT OR IGNORE INTO localMetadata (userId, key, value)
+       SELECT userId, ? || clientMutationId, operation
+       FROM outbox
+       WHERE userId = ? AND status = 'synced' AND clientMutationId <> '' AND createdAt < ?`,
+      ACKNOWLEDGED_MUTATION_PREFIX,
+      userId,
+      cutoff,
+    );
+    const expired = db.runSync(
+      `DELETE FROM outbox
+       WHERE userId = ? AND status = 'synced' AND createdAt < ?`,
+      userId,
+      cutoff,
+    );
+    deleted += Number(expired.changes ?? 0);
+    db.runSync(
+      `INSERT OR IGNORE INTO localMetadata (userId, key, value)
+       SELECT userId, ? || clientMutationId, operation
+       FROM outbox
+       WHERE userId = ? AND status = 'synced' AND clientMutationId <> ''
+         AND localId NOT IN (
+           SELECT localId FROM outbox
+           WHERE userId = ? AND status = 'synced'
+           ORDER BY createdAt DESC, localId DESC
+           LIMIT ?
+         )`,
+      ACKNOWLEDGED_MUTATION_PREFIX,
+      userId,
+      userId,
+      maxRetained,
+    );
+    const excess = db.runSync(
+      `DELETE FROM outbox
+       WHERE userId = ? AND status = 'synced'
+         AND localId NOT IN (
+           SELECT localId FROM outbox
+           WHERE userId = ? AND status = 'synced'
+           ORDER BY createdAt DESC, localId DESC
+           LIMIT ?
+         )`,
+      userId,
+      userId,
+      maxRetained,
+    );
+    deleted += Number(excess.changes ?? 0);
+  });
+  if (deleted > 0) await persistLocalDatabase();
+  return deleted;
 }
 
 export async function getMappedCloudId(
@@ -1805,10 +2281,17 @@ export type LocalConflict = {
   resolvedAt: number | null;
 };
 
-export async function readConflicts(userId: string): Promise<LocalConflict[]> {
+export async function readConflicts(
+  userId: string,
+  options: { includeResolved?: boolean } = {},
+): Promise<LocalConflict[]> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
+  const includeResolved = options.includeResolved ?? true;
+  const sql = includeResolved
+    ? 'SELECT * FROM conflicts WHERE userId = ? ORDER BY createdAt DESC'
+    : 'SELECT * FROM conflicts WHERE userId = ? AND resolvedAt IS NULL ORDER BY createdAt DESC';
   const rows = db.getAllSync<{
     id: string;
     entityType: LocalEntity;
@@ -1819,7 +2302,7 @@ export async function readConflicts(userId: string): Promise<LocalConflict[]> {
     cloudUpdatedAt: number;
     createdAt: number;
     resolvedAt: number | null;
-  }>('SELECT * FROM conflicts WHERE userId = ? ORDER BY createdAt DESC', userId);
+  }>(sql, userId);
   return rows.map((row) => ({
     id: row.id,
     entityType: row.entityType,

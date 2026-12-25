@@ -6,7 +6,9 @@ import { allWidgets } from './widgets';
 
 export { createKit, WIDGET_MIME_TYPE, widgetForTool };
 export { widgetCss } from './styles';
-export { functionSource, widgetScript } from './shell';
+export { WIDGET_TOOLTIP_CLOSE_DELAY_MS, widgetTooltipScript } from './tooltip';
+export { functionSource, resolveWidgetAppearance, widgetScript } from './shell';
+export type { WidgetAppearance } from './shell';
 export { defineWidget } from './types';
 export type { Kit, DocumentOptions, WidgetDefinition, WidgetDomain };
 export type { Minor, WidgetInput, WidgetRender, WidgetUri } from './types';
@@ -71,8 +73,8 @@ export function renderWidgetDocument(
 }
 
 /**
- * Widgets load nothing from the network: no scripts, styles, fonts or API calls (all data
- * arrives through the host bridge), so the CSP allow-lists are empty.
+ * Tool data arrives through the host bridge. Marks are inline SVG and avatars can use
+ * bounded inline raster data when the host permits it; no network origins are allowed.
  */
 export function widgetResourceMeta(widget: WidgetDefinition) {
   return {

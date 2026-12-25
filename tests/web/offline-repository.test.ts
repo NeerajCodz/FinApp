@@ -668,6 +668,7 @@ describe('browser offline repository', () => {
     await repository.recordGroupRangeCoverage(userA, 'group-a', 0, 1_000);
 
     await expect(repository.isGroupRangeCovered(userA, 'group-a', 100, 900)).resolves.toBe(true);
+    await expect(repository.isRangeCovered(userA, 'group:group-a', 100, 900)).resolves.toBe(true);
     await expect(repository.isGroupRangeCovered(userA, 'group-a', -1, 1_000)).resolves.toBe(false);
     await expect(repository.isGroupRangeCovered(userA, 'group-b', 100, 900)).resolves.toBe(false);
     await expect(repository.isGroupRangeCovered(userB, 'group-a', 100, 900)).resolves.toBe(false);
@@ -675,6 +676,262 @@ describe('browser offline repository', () => {
     await repository.clearLocalData(userA);
 
     await expect(repository.isGroupRangeCovered(userA, 'group-a', 100, 900)).resolves.toBe(false);
+  });
+
+  it('supports generic range coverage, verified per-scope pull watermarks, and per-user clearing', async () => {
+    let now = Date.UTC(2026, 2, 15, 10, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const baseTime = now;
+
+      const thirtyDays = 30 * 86_400_000;
+      const startAt = baseTime - thirtyDays;
+      const endAt = baseTime + 1;
+
+      await repository.recordRangeCoverage(userA, 'transactions', startAt, endAt);
+      await repository.recordRangeCoverage(userB, 'transactions', startAt, endAt);
+
+      // Exact match and sub-range match before bootstrap completes.
+      await expect(repository.isRangeCovered(userA, 'transactions', startAt, endAt)).resolves.toBe(
+        true,
+      );
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, endAt - 1_000),
+      ).resolves.toBe(true);
+      // Uncovered earlier start and future end before bootstrapComplete is true.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt - 1, endAt),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, endAt + 60_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // Complete bootstrap and establish verified per-scope pull watermark via applyCloudChanges.
+      await repository.markBootstrapCompleted(userA);
+      now = baseTime + 5_000;
+      await repository.applyCloudChanges(userA, [], 'revision:1');
+
+      // Strict/offline default bounds coverage to min(row.endAt, verified pull watermark).
+      const futureMonthEndAt = Date.UTC(2026, 3, 1, 0, 0, 0);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 1),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 5_001),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 60_000),
+      ).resolves.toBe(false);
+
+      // Even with live sync active (allowLiveTail: true), a row downloaded only through baseTime+1
+      // MUST NOT treat later ends as covered (a future-dated row already present at bootstrap may
+      // not appear in incremental replay).
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 1, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 60_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // A subsequent pull advancing scopeWatermark does NOT extend coverage beyond row.endAt.
+      now = baseTime + 600_000;
+      await repository.applyCloudChanges(userA, [], 'revision:2');
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 600_001),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 605_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // Once a range with a verified future horizon (futureMonthEndAt) is downloaded, caught-up
+      // live-tail covers requests up to that horizon, but never beyond it.
+      now = baseTime + 5_000;
+      await repository.recordRangeCoverage(userA, 'transactions', startAt, futureMonthEndAt);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 605_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt + 1, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+      // Offline/strict check on the future-horizon row still bounds to the verified pull watermark.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 600_001),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, futureMonthEndAt),
+      ).resolves.toBe(false);
+      // Earlier start still misses coverage even with live-tail active.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt - 1, baseTime + 605_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // Strictly historical range does NOT falsely match live-tail or extended bounds.
+      const janStart = Date.UTC(2026, 0, 1, 0, 0, 0);
+      const janEnd = Date.UTC(2026, 1, 1, 0, 0, 0);
+      await repository.recordRangeCoverage(userA, 'transactions', janStart, janEnd);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', janStart, janEnd - 1_000),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', janStart, janEnd + 86_400_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', janStart, baseTime + 605_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // Per-scope isolation: a historical-only group scope does NOT inherit transactions' pull watermark.
+      await repository.recordGroupRangeCoverage(userA, 'grp-historical', janStart, janEnd);
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-historical', janStart, baseTime + 600_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // Group wrapper parity with generic scope (bounded to its verified horizon futureMonthEndAt).
+      await repository.recordGroupRangeCoverage(userA, 'grp-parity', startAt, futureMonthEndAt);
+      await expect(
+        repository.isRangeCovered(userA, 'group:grp-parity', startAt + 1_000, futureMonthEndAt, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-parity', startAt + 1_000, futureMonthEndAt, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-parity', startAt + 1_000, futureMonthEndAt + 1, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+      // Offline/strict check on group wrapper rejects ranges beyond its verified watermark.
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-parity', startAt + 1_000, futureMonthEndAt),
+      ).resolves.toBe(false);
+
+      // clearRangeCoverage removes only userA's coverage rows and per-scope watermarks.
+      await repository.clearRangeCoverage(userA);
+      await expect(repository.isRangeCovered(userA, 'transactions', startAt, endAt)).resolves.toBe(
+        false,
+      );
+      await expect(
+        repository.isGroupRangeCovered(userA, 'grp-parity', startAt, endAt),
+      ).resolves.toBe(false);
+      await expect(repository.isRangeCovered(userB, 'transactions', startAt, endAt)).resolves.toBe(
+        true,
+      );
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('does not treat mutation receipt progress or incomplete/delayed pulls as live-tail coverage', async () => {
+    let now = Date.UTC(2026, 2, 15, 10, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const baseTime = now;
+      const startAt = baseTime - 30 * 86_400_000;
+      const horizonEndAt = baseTime + 600_000;
+
+      await repository.recordRangeCoverage(userA, 'transactions', startAt, horizonEndAt);
+      await repository.markBootstrapCompleted(userA);
+
+      // 1. Receipt-only progress via markOperationSynced advances lastSyncedAt, NOT pull watermark.
+      now = baseTime + 60_000;
+      await repository.markOperationSynced(userA, 'op-1', {
+        serverId: 'srv-1',
+        revision: '1',
+        updatedAt: now,
+      });
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // 2. Incomplete multi-page pull (pullCompleted: false) does NOT establish verified pull coverage.
+      now = baseTime + 120_000;
+      await repository.applyCloudChanges(userA, [], 'revision:1', { pullCompleted: false });
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+
+      // 3. Completed pull establishes verified watermark -> live-tail coverage succeeds.
+      now = baseTime + 180_000;
+      await repository.applyCloudChanges(userA, [], 'revision:2', { pullCompleted: true });
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(true);
+
+      // 4. Delayed pull (expectedRevision ahead of lastPulledRevision) disables live-tail coverage.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
+          allowLiveTail: true,
+          expectedRevision: '3',
+        }),
+      ).resolves.toBe(false);
+
+      // 5. Subsequent receipt-only progress via markSynced invalidates live-tail until next pull.
+      now = baseTime + 240_000;
+      await repository.markSynced(userA, 'op-2', 'transaction', 'tx-local-1', {
+        serverId: 'tx-srv-1',
+        revision: '3',
+        updatedAt: now,
+      });
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
+          allowLiveTail: true,
+        }),
+      ).resolves.toBe(false);
+      // Ranges strictly within the earlier verified pull watermark (baseTime + 180_000) remain covered.
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, baseTime + 180_001),
+      ).resolves.toBe(true);
+
+      // 6. Once the pull completes at revision 3, live-tail coverage resumes.
+      now = baseTime + 300_000;
+      await repository.applyCloudChanges(userA, [], 'revision:3', { pullCompleted: true });
+      await expect(
+        repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
+          allowLiveTail: true,
+          expectedRevision: '3',
+        }),
+      ).resolves.toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
   it('upgrades a version-one database without losing user data', async () => {
     const request = indexedDB.open(WEB_DATABASE_NAME, 1);
@@ -1456,5 +1713,782 @@ describe('browser offline repository', () => {
     expect(unscoped.readCount).toBe(180);
     expect(scoped.readCount).toBe(20);
     expect(scoped.durationMs).toBeLessThan(unscoped.durationMs);
+  });
+
+  it('queries active outbox statuses in (createdAt, localId) order without loading synced rows', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction('outbox', 'readwrite');
+    const store = tx.objectStore('outbox');
+    const seed = (
+      localId: string,
+      status: OutboxEntry['status'],
+      createdAt: number,
+      userId = userA,
+    ) => {
+      store.put({
+        userId,
+        localId,
+        operation: 'transaction.create',
+        payload: { localId },
+        clientMutationId: `mut-${localId}`,
+        createdAt,
+        dependencies: [],
+        retryCount: 0,
+        status,
+      } satisfies OutboxEntry);
+    };
+
+    seed('synced-old', 'synced', 10);
+    seed('pending-b', 'pending', 200);
+    seed('failed-a', 'failed', 100);
+    seed('pending-a', 'pending', 200);
+    seed('syncing-a', 'syncing', 150);
+    seed('conflict-a', 'conflict', 50);
+    seed('other-user', 'pending', 1, userB);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    const active = await repository.listActiveOutbox(userA);
+    expect(active.map((entry) => [entry.localId, entry.status])).toEqual([
+      ['conflict-a', 'conflict'],
+      ['failed-a', 'failed'],
+      ['syncing-a', 'syncing'],
+      ['pending-a', 'pending'],
+      ['pending-b', 'pending'],
+    ]);
+  });
+
+  it('uses indexed point lookups in areDependenciesMapped and payload-free counts in getLocalSyncStatus', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction(['idMappings', 'outbox'], 'readwrite');
+    const mappings = tx.objectStore('idMappings');
+    for (let i = 0; i < 500; i += 1) {
+      mappings.put({
+        key: `${userA}\u0000account\u0000acc-${i}`,
+        userId: userA,
+        entityType: 'account',
+        localId: `acc-${i}`,
+        cloudId: `cloud-acc-${i}`,
+      });
+    }
+    const outbox = tx.objectStore('outbox');
+    for (let i = 0; i < 200; i += 1) {
+      outbox.put({
+        userId: userA,
+        localId: `synced-${i}`,
+        operation: 'transaction.create',
+        payload: { big: 'x'.repeat(256) },
+        clientMutationId: `synced-mut-${i}`,
+        createdAt: i + 1,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    outbox.put({
+      userId: userA,
+      localId: 'pending-1',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'pending-mut-1',
+      createdAt: 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'pending',
+    } satisfies OutboxEntry);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    const getAllSpy = vi.spyOn(IDBIndex.prototype, 'getAll');
+    const getKeySpy = vi.spyOn(IDBIndex.prototype, 'getKey');
+    const countSpy = vi.spyOn(IDBIndex.prototype, 'count');
+    try {
+      expect(
+        await repository.areDependenciesMapped(userA, ['account:acc-10', 'account:acc-499']),
+      ).toBe(true);
+      expect(await repository.areDependenciesMapped(userA, ['account:acc-missing'])).toBe(false);
+      expect(await repository.areDependenciesMapped(userA, ['acc-42'])).toBe(true);
+      expect(getAllSpy).not.toHaveBeenCalled();
+      expect(getKeySpy).toHaveBeenCalled();
+
+      getAllSpy.mockClear();
+      countSpy.mockClear();
+      const status = await repository.getLocalSyncStatus(userA);
+      expect(status).toEqual({
+        pending: 1,
+        syncing: 0,
+        failed: 0,
+        conflicts: 0,
+        lastSyncedAt: null,
+      });
+      expect(getAllSpy).not.toHaveBeenCalled();
+      expect(countSpy).toHaveBeenCalledTimes(4);
+    } finally {
+      getAllSpy.mockRestore();
+      getKeySpy.mockRestore();
+      countSpy.mockRestore();
+    }
+  });
+
+  it('syncs a 25-item reverse dependency chain with 5,000 synced rows in one pass with O(batch) scans', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction(['outbox', 'records'], 'readwrite');
+    const outbox = tx.objectStore('outbox');
+    const records = tx.objectStore('records');
+    for (let i = 0; i < 5000; i += 1) {
+      outbox.put({
+        userId: userA,
+        localId: `hist-${String(i).padStart(5, '0')}`,
+        operation: 'transaction.create',
+        payload: { i },
+        clientMutationId: `hist-mut-${i}`,
+        createdAt: i + 1,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    // Reverse dependency chain: item-24 (earliest) depends on item-23 ... -> item-0 (latest, no deps)
+    for (let idx = 24; idx >= 0; idx -= 1) {
+      const recordId = `chain-rec-${idx}`;
+      const localId = `chain-outbox-${String(24 - idx).padStart(2, '0')}`;
+      records.put({
+        key: `${userA}\u0000account\u0000${recordId}`,
+        userId: userA,
+        entityType: 'account',
+        id: recordId,
+        updatedAt: 10000 + (24 - idx),
+        record: { id: recordId, name: `Account ${idx}` },
+      });
+      outbox.put({
+        userId: userA,
+        localId,
+        operation: 'account.create',
+        payload: {
+          name: `Account ${idx}`,
+          parentId: idx > 0 ? `chain-rec-${idx - 1}` : undefined,
+        },
+        clientMutationId: `chain-mut-${idx}`,
+        entityType: 'account',
+        recordId,
+        createdAt: 10000 + (24 - idx),
+        dependencies: idx > 0 ? [`account:chain-rec-${idx - 1}`] : [],
+        retryCount: 0,
+        status: 'pending',
+      } satisfies OutboxEntry);
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    let syncOutboxScannedRows = 0;
+    let byUserCreatedGetAllCalls = 0;
+    const origIndexGetAll = IDBIndex.prototype.getAll;
+    const origStoreGet = IDBObjectStore.prototype.get;
+    const getAllSpy = vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(function (
+      this: IDBIndex,
+      ...args: Parameters<IDBIndex['getAll']>
+    ) {
+      const req = origIndexGetAll.apply(this, args);
+      if (this.objectStore.name === 'outbox') {
+        if (this.name === 'by-user-created') byUserCreatedGetAllCalls += 1;
+        req.addEventListener('success', () => {
+          const range = args[0] as IDBKeyRange | undefined;
+          const lower = range?.lower as [string, string] | undefined;
+          // Count initial pending scan (not markSynced rewrites) separately
+          if (this.name === 'by-user-status' && lower?.[1] === 'pending') {
+            if (syncOutboxScannedRows === 0) {
+              syncOutboxScannedRows += (req.result as unknown[]).length;
+            }
+          }
+        });
+      }
+      return req;
+    });
+    const getSpy = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['get']>
+    ) {
+      const req = origStoreGet.apply(this, args);
+      if (this.name === 'outbox' && this.transaction.mode === 'readonly') {
+        syncOutboxScannedRows += 1;
+      }
+      return req;
+    });
+
+    const sentOrder: string[] = [];
+    const rewrittenParents: (string | undefined)[] = [];
+    try {
+      const results = await syncOutbox(userA, async (entry) => {
+        sentOrder.push(entry.recordId!);
+        rewrittenParents.push(entry.payload.parentId as string | undefined);
+        return {
+          serverId: `cloud-${entry.recordId}`,
+          revision: String(sentOrder.length),
+          updatedAt: 20000 + sentOrder.length,
+        };
+      });
+
+      expect(results).toHaveLength(25);
+      expect(results.every((item) => item.status === 'synced')).toBe(true);
+      expect(sentOrder).toEqual(Array.from({ length: 25 }, (_, i) => `chain-rec-${i}`));
+      expect(rewrittenParents[0]).toBeUndefined();
+      expect(rewrittenParents[1]).toBe('cloud-chain-rec-0');
+      expect(rewrittenParents[24]).toBe('cloud-chain-rec-23');
+      expect(byUserCreatedGetAllCalls).toBe(0);
+      expect(syncOutboxScannedRows).toBeLessThan(100);
+    } finally {
+      getAllSpy.mockRestore();
+      getSpy.mockRestore();
+    }
+  });
+
+  it('prunes synced outbox rows older than retention window and enforces maxRetained without touching active rows', async () => {
+    const db = await openWebDatabase();
+    const tx = db.transaction('outbox', 'readwrite');
+    const store = tx.objectStore('outbox');
+    const now = 10_000_000;
+    // 15 old synced rows (older than 5 min)
+    for (let i = 0; i < 15; i += 1) {
+      store.put({
+        userId: userA,
+        localId: `old-synced-${i}`,
+        operation: 'transaction.create',
+        payload: {},
+        clientMutationId: `old-mut-${i}`,
+        createdAt: now - 10 * 60 * 1000 + i,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    // 12 recent synced rows (within 5 min)
+    for (let i = 0; i < 12; i += 1) {
+      store.put({
+        userId: userA,
+        localId: `recent-synced-${String(i).padStart(2, '0')}`,
+        operation: 'transaction.create',
+        payload: {},
+        clientMutationId: `recent-mut-${i}`,
+        createdAt: now - 60 * 1000 + i,
+        dependencies: [],
+        retryCount: 0,
+        status: 'synced',
+      } satisfies OutboxEntry);
+    }
+    // Active rows that must never be pruned
+    store.put({
+      userId: userA,
+      localId: 'old-pending',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'old-pending-mut',
+      createdAt: now - 20 * 60 * 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'pending',
+    } satisfies OutboxEntry);
+    // Other user's old synced row must never be pruned
+    store.put({
+      userId: userB,
+      localId: 'userb-old-synced',
+      operation: 'transaction.create',
+      payload: {},
+      clientMutationId: 'userb-old-mut',
+      createdAt: now - 20 * 60 * 1000,
+      dependencies: [],
+      retryCount: 0,
+      status: 'synced',
+    } satisfies OutboxEntry);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    const deleted = await repository.pruneSyncedOutbox(userA, {
+      olderThanMs: 5 * 60 * 1000,
+      maxRetained: 5,
+      now,
+    });
+    expect(deleted).toBe(22); // 15 old + 7 excess recent
+
+    const remainingA = await repository.listOutbox(userA);
+    expect(remainingA.filter((e) => e.status === 'pending').map((e) => e.localId)).toEqual([
+      'old-pending',
+    ]);
+    expect(remainingA.filter((e) => e.status === 'synced').map((e) => e.localId)).toEqual([
+      'recent-synced-07',
+      'recent-synced-08',
+      'recent-synced-09',
+      'recent-synced-10',
+      'recent-synced-11',
+    ]);
+    expect((await repository.listOutbox(userB)).map((e) => e.localId)).toEqual([
+      'userb-old-synced',
+    ]);
+  });
+
+  it('derives LocalSyncStatus from outbox entries without duplicating outbox scans', async () => {
+    const userId = 'user-status-summary';
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'A' },
+      { id: 'acc-a', name: 'A' },
+      { recordId: 'acc-a', clientMutationId: 'm-1' },
+    );
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'B' },
+      { id: 'acc-b', name: 'B' },
+      { recordId: 'acc-b', clientMutationId: 'm-2' },
+    );
+    await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'C' },
+      { id: 'acc-c', name: 'C' },
+      { recordId: 'acc-c', clientMutationId: 'm-3' },
+    );
+    const entries = await repository.listOutbox(userId);
+    await repository.updateOutboxStatus(userId, entries[0]!.localId, 'syncing', 0);
+    await repository.updateOutboxStatus(userId, entries[1]!.localId, 'failed', 1, null, 'BOOM');
+
+    const latestEntries = await repository.listOutbox(userId);
+    const syncState = await repository.getSyncState(userId);
+    const derived = repository.summarizeLocalSyncStatus(latestEntries, syncState.lastSyncedAt);
+    const fromRepo = await repository.getLocalSyncStatus(userId);
+
+    expect(derived).toEqual(fromRepo);
+    expect(derived).toEqual({
+      pending: 1,
+      syncing: 1,
+      failed: 1,
+      conflicts: 0,
+      lastSyncedAt: null,
+    });
+  });
+
+  it('emits syncStatus from recoverInterruptedSync only when syncing rows transition to pending', async () => {
+    const userId = 'user-recover-guard';
+    let notifications = 0;
+    const unsubscribe = repository.subscribeLocalData(userId, () => {
+      notifications += 1;
+    }, ['syncStatus']);
+    try {
+      await repository.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      await repository.commitLocalWrite(
+        userId,
+        'account',
+        'account.create',
+        { name: 'Pending' },
+        { id: 'acc-recover-pending', name: 'Pending' },
+        { recordId: 'acc-recover-pending', clientMutationId: 'recover-pending-1' },
+      );
+      notifications = 0;
+      await repository.recoverInterruptedSync(userId);
+      expect(notifications).toBe(0);
+
+      const [entry] = await repository.listOutbox(userId);
+      await repository.updateOutboxStatus(userId, entry!.localId, 'syncing', 0);
+      notifications = 0;
+
+      await repository.recoverInterruptedSync(userId);
+      expect(notifications).toBe(1);
+      expect((await repository.listOutbox(userId))[0]?.status).toBe('pending');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('records a conflict and preserves local snapshot on newer cloud edits while ignoring identical echoes', async () => {
+    const userId = 'user-newer-cloud-conflict';
+    const localId = await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.create',
+      { id: 'txn-newer-cloud', title: 'Lunch', amountMinor: 1500n, occurredAt: 100 },
+      { title: 'Lunch', amountMinor: 1500n },
+      { clientMutationId: 'newer-cloud-create' },
+    );
+    await repository.markSynced(
+      userId,
+      await outboxIdFor(userId, 'newer-cloud-create'),
+      'transaction',
+      localId,
+      { serverId: 'cloud-txn-newer', revision: '1', updatedAt: 100 },
+    );
+
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.update',
+      { id: localId, title: 'Lunch with team', amountMinor: 2200n, occurredAt: 100 },
+      { id: 'cloud-txn-newer', title: 'Lunch with team', amountMinor: 2200n },
+      { recordId: localId, clientMutationId: 'newer-cloud-edit' },
+    );
+
+    // Identical cloud echo (even with newer updatedAt) must not create a false conflict.
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-txn-newer',
+          revision: 2n,
+          updatedAt: Date.now() + 60_000,
+          document: {
+            clientId: localId,
+            title: 'Lunch with team',
+            amountMinor: 2200n,
+            occurredAt: 100,
+          },
+        },
+      ],
+      'cursor-echo',
+    );
+    expect(await repository.readConflicts(userId)).toEqual([]);
+
+    // Make a new local edit, then receive a DIFFERENT newer cloud edit via applyCloudChanges.
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.update',
+      { id: localId, title: 'Offline web edit', amountMinor: 2450n, occurredAt: 100 },
+      { id: 'cloud-txn-newer', title: 'Offline web edit', amountMinor: 2450n },
+      { recordId: localId, clientMutationId: 'newer-cloud-edit-2' },
+    );
+    const newerTimestamp = Date.now() + 120_000;
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-txn-newer',
+          revision: 3n,
+          updatedAt: newerTimestamp,
+          document: {
+            clientId: localId,
+            title: 'Newer mobile edit',
+            amountMinor: 3100n,
+            occurredAt: 100,
+          },
+        },
+      ],
+      'cursor-newer',
+    );
+
+    expect(await repository.getLocalRecord(userId, 'transaction', localId)).toMatchObject({
+      title: 'Offline web edit',
+      amountMinor: 2450n,
+    });
+    const conflicts = await repository.readConflicts(userId);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({
+      entityType: 'transaction',
+      recordId: localId,
+      localRecord: expect.objectContaining({ title: 'Offline web edit', amountMinor: 2450n }),
+      cloudRecord: expect.objectContaining({ title: 'Newer mobile edit', amountMinor: 3100n }),
+    });
+    const activeEntries = (await repository.listOutbox(userId)).filter(
+      (entry) => entry.clientMutationId !== 'newer-cloud-create',
+    );
+    expect(activeEntries.every((entry) => entry.status === 'conflict')).toBe(true);
+    expect(
+      (await repository.listOutbox(userId)).find(
+        (entry) => entry.clientMutationId === 'newer-cloud-create',
+      )?.status,
+    ).toBe('synced');
+
+    // upsertCloudPage with a newer differing record on a dirty non-account entity also conflicts.
+    await repository.upsertCloudPage(userId, 'category', [
+      { _id: 'cat-newer', name: 'Food', updatedAt: 10 },
+    ]);
+    await repository.commitLocalWrite(
+      userId,
+      'category',
+      'category.update',
+      { id: 'cat-newer', _id: 'cat-newer', name: 'Dining Local' },
+      { id: 'cat-newer', name: 'Dining Local' },
+      { recordId: 'cat-newer', clientMutationId: 'cat-local-edit' },
+    );
+    expect(
+      await repository.upsertCloudPage(userId, 'category', [
+        { _id: 'cat-newer', name: 'Dining Cloud', updatedAt: Date.now() + 60_000 },
+      ]),
+    ).toBe(false);
+    expect(await repository.getLocalRecord(userId, 'category', 'cat-newer')).toMatchObject({
+      name: 'Dining Local',
+    });
+    expect(
+      (await repository.readConflicts(userId)).some(
+        (conflict) => conflict.recordId === 'cat-newer',
+      ),
+    ).toBe(true);
+  });
+
+  it('preserves local snapshot so group expense TRANSACTION_CHANGED displays a non-blank local vs cloud diff', async () => {
+    const userId = 'user-group-expense-diff';
+    await repository.upsertCloudPage(userId, 'transaction', [
+      {
+        _id: 'cloud-group-tx',
+        groupId: 'cloud-group-1',
+        title: 'Dinner',
+        amountMinor: 6000n,
+        occurredAt: 100,
+        version: 1,
+        updatedAt: 100,
+      },
+    ]);
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'group.updateExpense',
+      {
+        id: 'cloud-group-tx',
+        _id: 'cloud-group-tx',
+        groupId: 'cloud-group-1',
+        title: 'Dinner (Web draft)',
+        amountMinor: 6800n,
+        occurredAt: 100,
+        version: 1,
+      },
+      {
+        transactionId: 'cloud-group-tx',
+        title: 'Dinner (Web draft)',
+        amountMinor: 6800n,
+        expectedVersion: 1,
+      },
+      { recordId: 'cloud-group-tx', clientMutationId: 'mut-group-diff' },
+    );
+
+    // Newer cloud update arrives via applyCloudChanges before syncOutbox runs.
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-group-tx',
+          revision: 12n,
+          updatedAt: Date.now() + 60_000,
+          document: {
+            groupId: 'cloud-group-1',
+            title: 'Dinner (Mobile edit)',
+            amountMinor: 7200n,
+            occurredAt: 100,
+            version: 2,
+          },
+        },
+      ],
+      'cursor-group-diff',
+    );
+
+    // Even if recordOutboxConflict runs for TRANSACTION_CHANGED, local snapshot is preserved.
+    const entry = (await repository.listOutbox(userId)).find(
+      (item) => item.clientMutationId === 'mut-group-diff',
+    )!;
+    const localSnapshot = await repository.getLocalRecord(userId, 'transaction', 'cloud-group-tx');
+    await repository.recordOutboxConflict(userId, entry, {
+      localRecord: localSnapshot,
+      cloudRecord: {
+        _id: 'cloud-group-tx',
+        groupId: 'cloud-group-1',
+        title: 'Dinner (Mobile edit)',
+        amountMinor: 7200n,
+        occurredAt: 100,
+        version: 2,
+        updatedAt: Date.now() + 60_000,
+      },
+      retryCount: 1,
+      lastError: 'This shared expense changed on another device.',
+    });
+
+    const [conflict] = await repository.readConflicts(userId);
+    expect(conflict).toBeDefined();
+    expect(conflict!.localRecord.title).toBe('Dinner (Web draft)');
+    expect(conflict!.localRecord.amountMinor).toBe(6800n);
+    expect(conflict!.cloudRecord.title).toBe('Dinner (Mobile edit)');
+    expect(conflict!.cloudRecord.amountMinor).toBe(7200n);
+    expect(conflict!.localRecord.title).not.toBe(conflict!.cloudRecord.title);
+    expect(conflict!.localRecord.amountMinor).not.toBe(conflict!.cloudRecord.amountMinor);
+  });
+
+  it('cascades discardFailedEntry across multi-level dependent child outbox rows and cleans up unmapped child records', async () => {
+    const userId = 'user-cascade-discard';
+    const parentAccountId = await repository.commitLocalWrite(
+      userId,
+      'account',
+      'account.create',
+      { name: 'Offline Account', balanceMinor: 0n },
+      { name: 'Offline Account' },
+      { clientMutationId: 'mut-parent-account' },
+    );
+    const childTxnId = await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.create',
+      { title: 'Child Expense', accountId: parentAccountId, amountMinor: 500n, occurredAt: 100 },
+      { title: 'Child Expense', accountId: parentAccountId, amountMinor: 500n },
+      { clientMutationId: 'mut-child-txn', dependencies: [`account:${parentAccountId}`] },
+    );
+    const grandchildTagId = await repository.commitLocalWrite(
+      userId,
+      'transactionTag',
+      'transactionTag.create',
+      { transactionId: childTxnId, tag: 'travel' },
+      { transactionId: childTxnId, tag: 'travel' },
+      { clientMutationId: 'mut-grandchild-tag', dependencies: [childTxnId] },
+    );
+    // Unrelated pending record must remain untouched.
+    const unrelatedId = await repository.commitLocalWrite(
+      userId,
+      'category',
+      'category.create',
+      { name: 'Unrelated Category' },
+      { name: 'Unrelated Category' },
+      { clientMutationId: 'mut-unrelated-cat' },
+    );
+
+    const parentOutboxId = await outboxIdFor(userId, 'mut-parent-account');
+    await repository.updateOutboxStatus(userId, parentOutboxId, 'failed', 1, null, 'REJECTED');
+
+    await repository.discardFailedEntry(userId, parentOutboxId);
+
+    const remainingOutbox = await repository.listOutbox(userId);
+    expect(remainingOutbox.map((entry) => entry.clientMutationId)).toEqual(['mut-unrelated-cat']);
+    expect(await repository.getLocalRecord(userId, 'account', parentAccountId)).toBeNull();
+    expect(await repository.getLocalRecord(userId, 'transaction', childTxnId)).toBeNull();
+    expect(await repository.getLocalRecord(userId, 'transactionTag', grandchildTagId)).toBeNull();
+    expect(await repository.getLocalRecord(userId, 'category', unrelatedId)).toMatchObject({
+      name: 'Unrelated Category',
+    });
+  });
+
+  it('syncOutbox syncs ready entries after 30 backed-off or dependency-blocked entries in one pass while preserving per-record FIFO', async () => {
+    const userId = 'user-ready-first-web';
+    let now = 5_000_000;
+    const futureRetryAt = now + 60_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      // 15 backed-off entries on distinct records
+      const backedOffRecordId = await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.create',
+        { title: 'Backed off 0', amountMinor: 100n, occurredAt: 10 },
+        { title: 'Backed off 0' },
+        { clientMutationId: 'backed-off-0' },
+      );
+      await repository.updateOutboxStatus(
+        userId,
+        await outboxIdFor(userId, 'backed-off-0'),
+        'pending',
+        1,
+        futureRetryAt,
+        'temporary',
+      );
+      now += 10;
+      // A second ready edit on the SAME backed-off record must NOT overtake it!
+      await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.update',
+        { id: backedOffRecordId, title: 'Second edit on backed-off', amountMinor: 150n },
+        { id: backedOffRecordId, title: 'Second edit on backed-off' },
+        { recordId: backedOffRecordId, clientMutationId: 'fifo-follower' },
+      );
+
+      for (let index = 1; index < 15; index += 1) {
+        now += 10;
+        await repository.commitLocalWrite(
+          userId,
+          'transaction',
+          'transaction.create',
+          { title: `Backed off ${index}`, amountMinor: 100n, occurredAt: 10 + index },
+          { title: `Backed off ${index}` },
+          { clientMutationId: `backed-off-${index}` },
+        );
+        await repository.updateOutboxStatus(
+          userId,
+          await outboxIdFor(userId, `backed-off-${index}`),
+          'pending',
+          1,
+          futureRetryAt,
+          'temporary',
+        );
+      }
+
+      // 15 dependency-blocked entries referencing an unmapped parent
+      for (let index = 0; index < 15; index += 1) {
+        now += 10;
+        await repository.commitLocalWrite(
+          userId,
+          'transaction',
+          'transaction.create',
+          { title: `Dep blocked ${index}`, amountMinor: 200n, occurredAt: 100 + index },
+          { title: `Dep blocked ${index}` },
+          {
+            clientMutationId: `dep-blocked-${index}`,
+            dependencies: ['account:missing-parent-account'],
+          },
+        );
+      }
+
+      // Ready entries queued after the 30 blocked entries (including a parent + dependent child)
+      now += 10;
+      const readyParentId = await repository.commitLocalWrite(
+        userId,
+        'account',
+        'account.create',
+        { name: 'Ready Parent Account' },
+        { name: 'Ready Parent Account' },
+        { clientMutationId: 'ready-parent' },
+      );
+      now += 10;
+      await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.create',
+        {
+          title: 'Ready Child Expense',
+          accountId: readyParentId,
+          amountMinor: 900n,
+          occurredAt: 200,
+        },
+        { title: 'Ready Child Expense', accountId: readyParentId, amountMinor: 900n },
+        { clientMutationId: 'ready-child', dependencies: [`account:${readyParentId}`] },
+      );
+
+      const sentMutations: string[] = [];
+      let rev = 1;
+      const results = await syncOutbox(userId, async (entry) => {
+        sentMutations.push(entry.clientMutationId);
+        rev += 1;
+        return { serverId: `srv-${entry.clientMutationId}`, revision: String(rev), updatedAt: 500 };
+      });
+
+      expect(sentMutations).toEqual(['ready-parent', 'ready-child']);
+      expect(results).toHaveLength(2);
+      expect(results.every((result) => result.status === 'synced')).toBe(true);
+      // Verify per-record FIFO follower did NOT run ahead of its backed-off first edit
+      expect(
+        (await repository.listOutbox(userId)).find(
+          (entry) => entry.clientMutationId === 'fifo-follower',
+        )?.status,
+      ).toBe('pending');
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

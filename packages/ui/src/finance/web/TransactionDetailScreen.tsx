@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { ArrowLeft, Pencil, Copy } from 'lucide-react';
-import { Button } from '@finapp/ui/web';
+import { Button, Heading } from '@finapp/ui/web';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
 import { TransactionTable, type TransactionTableItem } from './TransactionsScreen';
@@ -149,12 +149,16 @@ export function TransactionDetailScreen(p: TransactionDetailScreenProps) {
           )}
           {p.note && (
             <div className={styles.notePanel}>
-              <h3>Transaction notes</h3>
+              <Heading level={2} variant="heading">
+                Transaction notes
+              </Heading>
               <p>{p.note}</p>
             </div>
           )}
           <div className={styles.notePanel}>
-            <h3>Transaction metadata</h3>
+            <Heading level={2} variant="heading">
+              Transaction metadata
+            </Heading>
             <span className={styles.chip}>
               <CategoryIcon label={p.category} icon={p.categoryIcon} />
               {p.category}

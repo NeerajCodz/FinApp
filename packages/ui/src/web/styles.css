@@ -1,14 +1,6 @@
 :root {
   /* WCAG 2.2 SC 2.5.8 minimum interactive pointer target size. */
   --finapp-target-min: 24px;
-  /* Chart colours (mode-invariant). */
-  --finapp-chart-volt: #b7ff4a;
-  --finapp-chart-blue: #5b8cff;
-  --finapp-chart-violet: #9d7bff;
-  --finapp-chart-orange: #ff9a51;
-  --finapp-chart-pink: #ff6e9c;
-  --finapp-chart-cyan: #4eddd0;
-  --finapp-chart-yellow: #ffd75a;
   /* Font roles: brand (display, headings, buttons, logo), sans (reading), ai (FinAI replies). */
   --finapp-font-brand: var(--font-space-grotesk, 'Space Grotesk', 'Avenir Next', sans-serif);
   --finapp-font-sans: var(--font-manrope, 'Manrope', system-ui, sans-serif);
@@ -109,6 +101,13 @@
   --finapp-transfer: #ffd75a;
   --finapp-split: #78a1ff;
   --finapp-settlement: #ff9a51;
+  --finapp-chart-volt: #b7ff4a;
+  --finapp-chart-blue: #5b8cff;
+  --finapp-chart-violet: #9d7bff;
+  --finapp-chart-orange: #ff9a51;
+  --finapp-chart-pink: #ff6e9c;
+  --finapp-chart-cyan: #4eddd0;
+  --finapp-chart-yellow: #ffd75a;
   /* Tinted surfaces for icon tiles, pills and illustration fills. */
   --finapp-primary-soft: color-mix(in srgb, var(--finapp-primary) 14%, transparent);
   --finapp-income-soft: color-mix(in srgb, var(--finapp-income) 14%, transparent);
@@ -160,6 +159,13 @@
   --finapp-transfer: #7a5b00;
   --finapp-split: #2b5bb0;
   --finapp-settlement: #9e4912;
+  --finapp-chart-volt: #3d6b00;
+  --finapp-chart-blue: #2563eb;
+  --finapp-chart-violet: #6d4aff;
+  --finapp-chart-orange: #c2510a;
+  --finapp-chart-pink: #c21e56;
+  --finapp-chart-cyan: #0e7470;
+  --finapp-chart-yellow: #8a6500;
   /* Tinted surfaces for icon tiles, pills and illustration fills. */
   --finapp-primary-soft: color-mix(in srgb, var(--finapp-primary) 14%, transparent);
   --finapp-income-soft: color-mix(in srgb, var(--finapp-income) 14%, transparent);
@@ -195,6 +201,7 @@
 .finapp-typography--display,
 .finapp-typography--title,
 .finapp-typography--heading,
+.finapp-typography--metric,
 .finapp-typography--overline,
 .finapp-button {
   font-family: var(--finapp-font-brand);
@@ -267,6 +274,36 @@
   font-weight: 600;
   line-height: 1.28;
   letter-spacing: -0.015em;
+}
+
+.finapp-typography--metric {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.finapp-page-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.finapp-page-header__heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.finapp-page-header__subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--finapp-foreground-muted);
+}
+
+.finapp-page-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .finapp-typography--bodyLarge {
@@ -380,6 +417,15 @@
   padding: 0;
 }
 
+.finapp-button--compact-icon {
+  width: var(--finapp-target-min, 24px);
+  height: var(--finapp-target-min, 24px);
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
+  padding: 0;
+  border-radius: 999px;
+}
+
 .finapp-button:disabled,
 .finapp-button[aria-disabled='true'] {
   border-color: transparent;
@@ -487,7 +533,7 @@
   min-width: 0;
   min-height: 44px;
   padding: 0 0.75rem;
-  border: 1px solid var(--finapp-border-subtle);
+  border: 1px solid var(--finapp-border-control);
   border-radius: 0.75rem;
   background: var(--finapp-surface-subtle);
   color: var(--finapp-foreground-muted);
@@ -531,8 +577,10 @@
 
 .finapp-search-field__input {
   flex: 1;
+  align-self: stretch;
   width: 100%;
   min-width: 0;
+  min-height: var(--finapp-target-min, 24px);
   border: 0;
   padding: 0;
   background: transparent;
@@ -550,7 +598,7 @@
 }
 
 .finapp-search-field__input::placeholder {
-  color: var(--finapp-foreground-disabled);
+  color: var(--finapp-foreground-subtle);
   opacity: 1;
 }
 
@@ -568,9 +616,11 @@
 .finapp-search-field__clear {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: var(--finapp-target-min, 24px);
+  height: var(--finapp-target-min, 24px);
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
+  flex: 0 0 var(--finapp-target-min, 24px);
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -717,10 +767,16 @@
 .finapp-choice {
   position: relative;
   display: flex;
+  min-width: var(--finapp-target-min, 24px);
   min-height: 44px;
   align-items: center;
   gap: 0.625rem;
   cursor: pointer;
+}
+
+.finapp-choice--icon-only {
+  justify-content: center;
+  gap: 0;
 }
 
 .finapp-choice input {
@@ -784,6 +840,10 @@
 .finapp-choice:has(input:disabled) {
   color: var(--finapp-foreground-disabled);
   cursor: not-allowed;
+}
+
+.finapp-choice.is-disabled .finapp-choice__indicator {
+  opacity: 0.5;
 }
 
 .finapp-radio-group {
@@ -870,7 +930,8 @@
   cursor: pointer;
 }
 
-.finapp-tab[aria-selected='true'] {
+.finapp-tab[aria-selected='true'],
+.finapp-tab[aria-pressed='true'] {
   background: var(--finapp-primary);
   color: var(--finapp-primary-foreground);
   font-weight: 600;
@@ -910,6 +971,12 @@
   color: var(--finapp-popover-foreground);
   box-shadow: 0 24px 80px #0006;
   animation: finapp-panel-in 180ms ease-out both;
+}
+
+.finapp-overlay__panel--compact {
+  width: min(100%, 280px);
+  padding: 1rem;
+  border-radius: 1rem;
 }
 
 .finapp-overlay__panel:focus-visible {
@@ -1035,6 +1102,13 @@
   animation: finapp-shimmer 1.5s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .finapp-skeleton {
+    animation: none;
+    background: var(--finapp-surface-raised);
+  }
+}
+
 .finapp-empty {
   display: flex;
   min-height: 16rem;
@@ -1103,6 +1177,7 @@
   display: flex;
   gap: clamp(0.375rem, 2vw, 0.5rem);
   justify-content: space-between;
+  border-radius: 0.75rem;
   cursor: text;
 }
 
@@ -1130,6 +1205,20 @@
   border-color: var(--finapp-destructive);
 }
 
+.finapp-otp:has(.finapp-otp__input:focus-visible) .finapp-otp__cells {
+  outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+  outline-offset: var(--finapp-focus-ring-offset);
+  box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+}
+
+@supports not selector(:has(*)) {
+  .finapp-otp:focus-within .finapp-otp__cells {
+    outline: var(--finapp-focus-ring-width) solid var(--finapp-focus-ring-color);
+    outline-offset: var(--finapp-focus-ring-offset);
+    box-shadow: 0 0 0 4px var(--finapp-focus-ring-halo);
+  }
+}
+
 .finapp-otp__input {
   position: absolute;
   inset: 0;
@@ -1138,11 +1227,6 @@
   border: 0;
   opacity: 0;
   cursor: text;
-}
-
-.finapp-otp__input:focus-visible {
-  outline: 2px solid var(--finapp-ring);
-  outline-offset: 3px;
 }
 
 .finapp-collapsible {
@@ -1214,9 +1298,13 @@
   align-items: center;
 }
 
-.finapp-tooltip__trigger {
+.finapp-tooltip__trigger,
+.finapp-hover-card__trigger {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
   border: 0;
   padding: 0;
   background: transparent;
@@ -1642,4 +1730,110 @@
   white-space: normal;
   outline: 2px solid var(--finapp-ring);
   outline-offset: 2px;
+}
+
+.finapp-main-landmark:focus,
+.finapp-main-landmark:focus-visible {
+  outline: none;
+}
+
+.finapp-interactive-row[data-interactive='true'] {
+  cursor: pointer;
+}
+
+.finapp-row-action {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--finapp-target-min, 24px);
+  max-width: 100%;
+}
+
+.finapp-row-action:focus-visible {
+  outline: var(--finapp-focus-ring-width, 2px) solid
+    var(--finapp-focus-ring-color, var(--finapp-ring));
+  outline-offset: var(--finapp-focus-ring-offset, 2px);
+}
+
+.finapp-reorderable-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.finapp-reorderable-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.finapp-reorderable-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.finapp-reorderable-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-width: var(--finapp-target-min, 24px);
+  min-height: var(--finapp-target-min, 24px);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--finapp-foreground-muted);
+  cursor: pointer;
+}
+
+.finapp-reorderable-btn:hover:not(:disabled) {
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground);
+  border-color: var(--finapp-border-subtle);
+}
+
+.finapp-reorderable-btn:focus-visible {
+  outline: var(--finapp-focus-ring-width, 2px) solid
+    var(--finapp-focus-ring-color, var(--finapp-ring));
+  outline-offset: var(--finapp-focus-ring-offset, 2px);
+}
+
+.finapp-reorderable-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+@media (forced-colors: active) {
+  .finapp-input:focus-visible,
+  .finapp-input:focus {
+    outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+    outline-offset: 1px;
+  }
+
+  .finapp-input-group:has(:focus-visible),
+  .finapp-search-field:focus-within,
+  .finapp-otp:has(.finapp-otp__input:focus-visible) .finapp-otp__cells {
+    outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+    outline-offset: var(--finapp-focus-ring-offset, 2px);
+  }
+
+  @supports not selector(:has(*)) {
+    .finapp-input-group:focus-within,
+    .finapp-otp:focus-within .finapp-otp__cells {
+      outline: var(--finapp-focus-ring-width, 2px) solid Highlight;
+      outline-offset: var(--finapp-focus-ring-offset, 2px);
+    }
+  }
 }
