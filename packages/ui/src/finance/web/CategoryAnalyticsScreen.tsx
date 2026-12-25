@@ -2,7 +2,16 @@
 
 import React from 'react';
 import { ArrowDownRight, ArrowUpRight, BarChart3, Tag, AlertTriangle, Wallet } from 'lucide-react';
-import { Heading, PageHeader, SearchField, Select, useTheme } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  Heading,
+  PageHeader,
+  SearchField,
+  Select,
+  TableHead,
+  TableHeaderCell,
+  useTheme,
+} from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
 import { FinanceEmptyState } from './FinanceEmptyState';
@@ -393,87 +402,90 @@ export function CategoryAnalyticsScreen({
           <section className={`${styles.panel} ${styles.performancePanel}`}>
             <PanelHeading title="Category performance" note={periodRange} />
             {allPerformance.length ? (
-              <div className={styles.performanceWrap}>
-                <table className={styles.performance}>
-                  <thead>
-                    <tr>
-                      <th>Category</th>
-                      <th>Transactions</th>
-                      <th>Spent</th>
-                      <th>Received</th>
-                      <th>Limit use</th>
-                      <th>Vs previous</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {allPerformance.map((item) => {
-                      const usage = item.limitMinor
-                        ? categoryAnalyticsPercent(item.monthSpent, item.limitMinor)
-                        : null;
-                      return (
-                        <tr key={item.id}>
-                          <td>
-                            <button
-                              type="button"
-                              className={styles.performanceCategory}
-                              onClick={() => onOpenCategory(item.id)}
-                            >
-                              <CategoryIcon label={item.name} icon={item.icon} />
-                              <span>{item.name}</span>
-                            </button>
-                          </td>
-                          <td>{item.count}</td>
-                          <td className={styles.expenseText}>
-                            {item.spent ? formatMinor(item.spent, currency) : '—'}
-                          </td>
-                          <td className={styles.incomeText}>
-                            {item.received ? formatMinor(item.received, currency) : '—'}
-                          </td>
-                          <td>
-                            {usage === null ? (
-                              '—'
-                            ) : (
-                              <span className={styles.performanceLimit}>
-                                <Meter
-                                  value={Number(item.monthSpent)}
-                                  max={Number(item.limitMinor ?? 0n)}
-                                  warnAt={(item.limitAlertPercent ?? 80) / 100}
-                                  label={`${usage}% of ${formatMinor(item.limitMinor ?? 0n, item.currency)}`}
-                                  thin
-                                />
-                              </span>
-                            )}
-                          </td>
-                          <td
-                            className={
-                              item.change === null
-                                ? ''
-                                : item.change > 0
-                                  ? styles.expenseText
-                                  : styles.incomeText
-                            }
+              <AccessibleTable
+                caption="Category performance"
+                captionHidden
+                wrapperClassName={styles.performanceWrap}
+                className={styles.performance}
+              >
+                <TableHead>
+                  <tr>
+                    <TableHeaderCell>Category</TableHeaderCell>
+                    <TableHeaderCell>Transactions</TableHeaderCell>
+                    <TableHeaderCell>Spent</TableHeaderCell>
+                    <TableHeaderCell>Received</TableHeaderCell>
+                    <TableHeaderCell>Limit use</TableHeaderCell>
+                    <TableHeaderCell>Vs previous</TableHeaderCell>
+                    <TableHeaderCell visuallyHidden>Actions</TableHeaderCell>
+                  </tr>
+                </TableHead>
+                <tbody>
+                  {allPerformance.map((item) => {
+                    const usage = item.limitMinor
+                      ? categoryAnalyticsPercent(item.monthSpent, item.limitMinor)
+                      : null;
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className={styles.performanceCategory}
+                            onClick={() => onOpenCategory(item.id)}
                           >
-                            {item.change === null
-                              ? '—'
-                              : `${item.change > 0 ? '↑' : item.change < 0 ? '↓' : '–'} ${Math.abs(item.change)}%`}
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className={styles.arrowButton}
-                              aria-label={`Open ${item.name}`}
-                              onClick={() => onOpenCategory(item.id)}
-                            >
-                              ›
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                            <CategoryIcon label={item.name} icon={item.icon} />
+                            <span>{item.name}</span>
+                          </button>
+                        </td>
+                        <td>{item.count}</td>
+                        <td className={styles.expenseText}>
+                          {item.spent ? formatMinor(item.spent, currency) : '—'}
+                        </td>
+                        <td className={styles.incomeText}>
+                          {item.received ? formatMinor(item.received, currency) : '—'}
+                        </td>
+                        <td>
+                          {usage === null ? (
+                            '—'
+                          ) : (
+                            <span className={styles.performanceLimit}>
+                              <Meter
+                                value={Number(item.monthSpent)}
+                                max={Number(item.limitMinor ?? 0n)}
+                                warnAt={(item.limitAlertPercent ?? 80) / 100}
+                                label={`${usage}% of ${formatMinor(item.limitMinor ?? 0n, item.currency)}`}
+                                thin
+                              />
+                            </span>
+                          )}
+                        </td>
+                        <td
+                          className={
+                            item.change === null
+                              ? ''
+                              : item.change > 0
+                                ? styles.expenseText
+                                : styles.incomeText
+                          }
+                        >
+                          {item.change === null
+                            ? '—'
+                            : `${item.change > 0 ? '↑' : item.change < 0 ? '↓' : '–'} ${Math.abs(item.change)}%`}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={styles.arrowButton}
+                            aria-label={`Open ${item.name}`}
+                            onClick={() => onOpenCategory(item.id)}
+                          >
+                            ›
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </AccessibleTable>
             ) : (
               <FinanceEmptyState
                 kind="search"

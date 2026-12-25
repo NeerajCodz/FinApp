@@ -175,6 +175,14 @@ export { MainLandmark, type MainLandmarkProps } from './MainLandmark';
 export { SkipLink, type SkipLinkProps } from './SkipLink';
 export { Spinner, type SpinnerProps } from './Spinner';
 export { ThinkingOrb, type ThinkingOrbProps, type ThinkingOrbState } from './ThinkingOrb';
+export {
+  AccessibleTable,
+  TableHead,
+  TableHeaderCell,
+  type AccessibleTableProps,
+  type TableHeadProps,
+  type TableHeaderCellProps,
+} from './AccessibleTable';
 export { Table, type TableColumn, type TableProps } from './Table';
 export {
   ToggleGroup,

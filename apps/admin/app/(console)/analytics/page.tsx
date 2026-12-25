@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from 'convex/react';
-import { Tabs } from '@finapp/ui/web';
+import { AccessibleTable, TableHead, TableHeaderCell, Tabs } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import { RankBars, SplitChart, TimeChart } from '@/components/charts';
 import { Kpi, Loading, PageHeader, Panel, RequirePermission, Select } from '@/components/ui';
@@ -95,46 +95,49 @@ function Retention() {
   const width = Math.max(...cohorts.map((cohort) => cohort.retained.length), 1);
   return (
     <Panel title="Weekly retention" description="Share of each sign-up week active in later weeks">
-      <div className="admin-table-wrap">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>Cohort</th>
-              <th>Users</th>
-              {Array.from({ length: width }, (_, index) => (
-                <th key={index}>W{index}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {cohorts.map((cohort) => (
-              <tr key={cohort.week}>
-                <td>{formatDay(cohort.week)}</td>
-                <td>{cohort.size}</td>
-                {Array.from({ length: width }, (_, index) => {
-                  const value = cohort.retained[index];
-                  return (
-                    <td
-                      key={index}
-                      style={
-                        value === undefined
-                          ? undefined
-                          : {
-                              background: `color-mix(in srgb, var(--finapp-primary) ${Math.round(
-                                value * 70,
-                              )}%, transparent)`,
-                            }
-                      }
-                    >
-                      {value === undefined || !cohort.size ? '' : formatPercent(value)}
-                    </td>
-                  );
-                })}
-              </tr>
+      <AccessibleTable
+        caption="Weekly retention"
+        captionHidden
+        wrapperClassName="admin-table-wrap"
+        className="admin-table"
+      >
+        <TableHead>
+          <tr>
+            <TableHeaderCell>Cohort</TableHeaderCell>
+            <TableHeaderCell>Users</TableHeaderCell>
+            {Array.from({ length: width }, (_, index) => (
+              <TableHeaderCell key={index}>W{index}</TableHeaderCell>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </tr>
+        </TableHead>
+        <tbody>
+          {cohorts.map((cohort) => (
+            <tr key={cohort.week}>
+              <td>{formatDay(cohort.week)}</td>
+              <td>{cohort.size}</td>
+              {Array.from({ length: width }, (_, index) => {
+                const value = cohort.retained[index];
+                return (
+                  <td
+                    key={index}
+                    style={
+                      value === undefined
+                        ? undefined
+                        : {
+                            background: `color-mix(in srgb, var(--finapp-primary) ${Math.round(
+                              value * 70,
+                            )}%, transparent)`,
+                          }
+                    }
+                  >
+                    {value === undefined || !cohort.size ? '' : formatPercent(value)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </AccessibleTable>
     </Panel>
   );
 }

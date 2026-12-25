@@ -4,7 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { toast } from 'sonner';
 import { GripVertical, Lock, Plus, Trash2 } from 'lucide-react';
-import { Button, Input, ReorderableList, Switch, Tabs } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  Button,
+  Input,
+  ReorderableList,
+  Switch,
+  TableHead,
+  TableHeaderCell,
+  Tabs,
+} from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import {
@@ -174,7 +183,18 @@ function Members({ role }: { role: Role }) {
       ) : members.length === 0 ? (
         <Empty>No one has this role.</Empty>
       ) : (
-        <table className="admin-table">
+        <AccessibleTable
+          caption={`${role.name} role members`}
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell>Member</TableHeaderCell>
+              <TableHeaderCell visuallyHidden>Actions</TableHeaderCell>
+            </tr>
+          </TableHead>
           <tbody>
             {members.map((member) => (
               <tr key={member.id}>
@@ -203,7 +223,7 @@ function Members({ role }: { role: Role }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </AccessibleTable>
       )}
     </div>
   );

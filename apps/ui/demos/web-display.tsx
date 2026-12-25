@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  AccessibleTable,
   AspectRatio,
   Avatar,
   AvatarStack,
@@ -39,6 +40,8 @@ import {
   StatTile,
   StatusPill,
   Table,
+  TableHead,
+  TableHeaderCell,
   Text,
   Typography,
   type ButtonSize,
@@ -150,6 +153,7 @@ export const displayDemos: Record<string, Demo> = {
     code: `import { DataTable } from '@finapp/ui/web';
 
 <DataTable
+  caption="Recent transactions"
   rows={transactions}
   rowKey="id"
   columns={[
@@ -161,6 +165,7 @@ export const displayDemos: Record<string, Demo> = {
     stretch: true,
     Preview: () => (
       <DataTable<Row>
+        caption="Recent transactions"
         rows={rows}
         rowKey="id"
         columns={[
@@ -173,6 +178,8 @@ export const displayDemos: Record<string, Demo> = {
     Playground: ({ state }) => (
       <div className="sc-demo-wide">
         <DataTable<Row>
+          caption="Recent transactions"
+          captionHidden={bool(state, 'captionHidden', false)}
           rows={rows.slice(0, 3)}
           rowKey="id"
           emptyMessage={str(state, 'emptyMessage') || undefined}
@@ -188,6 +195,7 @@ export const displayDemos: Record<string, Demo> = {
     code: `import { Table } from '@finapp/ui/web';
 
 <Table
+  caption="Account balances"
   rows={accounts}
   rowKey="id"
   columns={[
@@ -200,6 +208,7 @@ export const displayDemos: Record<string, Demo> = {
     stretch: true,
     Preview: () => (
       <Table
+        caption="Account balances"
         rows={accounts.map((account) => ({ ...account }))}
         rowKey="id"
         columns={[
@@ -209,6 +218,84 @@ export const displayDemos: Record<string, Demo> = {
         ]}
         emptyState="No accounts"
       />
+    ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-wide">
+        <Table
+          caption="Account balances"
+          captionHidden={bool(state, 'captionHidden', false)}
+          rows={accounts.map((account) => ({ ...account }))}
+          rowKey="id"
+          columns={[
+            { key: 'name', header: 'Account' },
+            { key: 'kind', header: 'Type' },
+            { key: 'balance', header: 'Balance', render: (row) => formatInr(row.balance) },
+          ]}
+          emptyState="No accounts"
+        />
+      </div>
+    ),
+  },
+  'accessible-table': {
+    code: `import { AccessibleTable, TableHead, TableHeaderCell } from '@finapp/ui/web';
+
+<AccessibleTable caption="Account balances">
+  <TableHead>
+    <tr>
+      <TableHeaderCell>Account</TableHeaderCell>
+      <TableHeaderCell>Balance</TableHeaderCell>
+      <TableHeaderCell visuallyHidden>Actions</TableHeaderCell>
+    </tr>
+  </TableHead>
+  <tbody>…</tbody>
+</AccessibleTable>`,
+    stretch: true,
+    Preview: () => (
+      <AccessibleTable
+        caption="Account balances"
+        style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}
+      >
+        <TableHead>
+          <tr>
+            <TableHeaderCell style={{ padding: '8px 10px' }}>Account</TableHeaderCell>
+            <TableHeaderCell style={{ padding: '8px 10px' }}>Type</TableHeaderCell>
+            <TableHeaderCell style={{ padding: '8px 10px' }}>Balance</TableHeaderCell>
+          </tr>
+        </TableHead>
+        <tbody>
+          {accounts.map((account) => (
+            <tr key={account.id}>
+              <td style={{ padding: '8px 10px' }}>{account.name}</td>
+              <td style={{ padding: '8px 10px' }}>{account.kind}</td>
+              <td style={{ padding: '8px 10px' }}>{formatInr(account.balance)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </AccessibleTable>
+    ),
+    Playground: ({ state }) => (
+      <div className="sc-demo-wide">
+        <AccessibleTable
+          caption="Account balances"
+          captionHidden={bool(state, 'captionHidden', false)}
+          style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell style={{ padding: '8px 10px' }}>Account</TableHeaderCell>
+              <TableHeaderCell style={{ padding: '8px 10px' }}>Balance</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {accounts.slice(0, 2).map((account) => (
+              <tr key={account.id}>
+                <td style={{ padding: '8px 10px' }}>{account.name}</td>
+                <td style={{ padding: '8px 10px' }}>{formatInr(account.balance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </AccessibleTable>
+      </div>
     ),
   },
   'interactive-table-row': {

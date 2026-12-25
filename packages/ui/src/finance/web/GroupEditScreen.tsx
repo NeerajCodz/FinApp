@@ -5,7 +5,17 @@ import {
   INVITATION_LINK_EXPIRY_OPTIONS,
   type InvitationLinkExpiryMs,
 } from '../groupInvitationExpiry';
-import { AlertDialog, Button, Input, Empty, StatusPill, useTheme } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  AlertDialog,
+  Button,
+  Empty,
+  Input,
+  StatusPill,
+  TableHead,
+  TableHeaderCell,
+  useTheme,
+} from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { shortDate, type BalanceMap, type OutstandingBalance } from '../groupSettle';
 import { OutstandingBalanceDialog, settleStyles } from './GroupSettleParts';
@@ -325,8 +335,21 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
                 Loading saved membership…
               </p>
             ) : p.members.length ? (
-              <div className={s.tableWrap}>
-                <table className={s.table}>
+              <>
+                <AccessibleTable
+                  caption="Group members"
+                  captionHidden
+                  wrapperClassName={s.tableWrap}
+                  className={s.table}
+                >
+                  <TableHead>
+                    <tr>
+                      <TableHeaderCell>Member</TableHeaderCell>
+                      <TableHeaderCell>Balance</TableHeaderCell>
+                      <TableHeaderCell>Role</TableHeaderCell>
+                      <TableHeaderCell visuallyHidden>Actions</TableHeaderCell>
+                    </tr>
+                  </TableHead>
                   <tbody>
                     {members.map((m) => {
                       const owner =
@@ -415,7 +438,7 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
                       );
                     })}
                   </tbody>
-                </table>
+                </AccessibleTable>
                 {!members.length && (
                   <FinanceEmptyState
                     kind="search"
@@ -424,7 +447,7 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
                     description="Try another name or username."
                   />
                 )}
-              </div>
+              </>
             ) : (
               <Empty
                 title="Membership is not cached yet"

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from 'convex/react';
 import { ArrowLeft } from 'lucide-react';
-import { useDocumentTitle } from '@finapp/ui/web';
+import { AccessibleTable, TableHead, TableHeaderCell, useDocumentTitle } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { TimeChart } from '@/components/charts';
@@ -48,14 +48,19 @@ function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
         />
       </Panel>
       <Panel title="Members">
-        <table className="admin-table">
-          <thead>
+        <AccessibleTable
+          caption="Group members"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+        >
+          <TableHead>
             <tr>
-              <th>Member</th>
-              <th>Role</th>
-              <th>Joined</th>
+              <TableHeaderCell>Member</TableHeaderCell>
+              <TableHeaderCell>Role</TableHeaderCell>
+              <TableHeaderCell>Joined</TableHeaderCell>
             </tr>
-          </thead>
+          </TableHead>
           <tbody>
             {group.members.map((member, index) => (
               <tr key={member.user?.id ?? index}>
@@ -67,7 +72,7 @@ function GroupDetail({ groupId }: { groupId: Id<'groups'> }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </AccessibleTable>
       </Panel>
     </>
   );

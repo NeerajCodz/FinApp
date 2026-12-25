@@ -1,14 +1,17 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 
 export type TableColumn<Row> = {
   key: keyof Row;
   header: React.ReactNode;
+  headerHidden?: boolean;
   render?: (row: Row) => React.ReactNode;
 };
 
 export type TableProps<Row> = {
+  caption: string;
+  captionHidden?: boolean;
   columns: TableColumn<Row>[];
   rows: Row[];
   emptyState?: React.ReactNode;
@@ -17,7 +20,19 @@ export type TableProps<Row> = {
   style?: React.CSSProperties;
 };
 
+const VISIBLE_CAPTION_STYLE: React.CSSProperties = {
+  captionSide: 'top',
+  padding: '0.75rem 1rem',
+  textAlign: 'left',
+  fontSize: '0.9rem',
+  fontWeight: 650,
+  color: 'var(--finapp-foreground)',
+  borderBottom: '1px solid var(--finapp-border-subtle)',
+};
+
 export function Table<Row extends Record<string, unknown>>({
+  caption,
+  captionHidden = false,
   columns,
   rows,
   emptyState = 'No records found.',
@@ -25,10 +40,12 @@ export function Table<Row extends Record<string, unknown>>({
   className,
   style,
 }: TableProps<Row>) {
+  const captionId = useId();
+
   return (
     <div
       role="region"
-      aria-label="Table"
+      aria-labelledby={captionId}
       tabIndex={0}
       className={className}
       style={{
@@ -40,6 +57,13 @@ export function Table<Row extends Record<string, unknown>>({
       }}
     >
       <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <caption
+          id={captionId}
+          className={captionHidden ? 'finapp-sr-only' : undefined}
+          style={captionHidden ? undefined : VISIBLE_CAPTION_STYLE}
+        >
+          {caption}
+        </caption>
         <thead style={{ background: 'var(--finapp-surface-subtle)' }}>
           <tr>
             {columns.map((column) => (
@@ -54,7 +78,11 @@ export function Table<Row extends Record<string, unknown>>({
                   fontWeight: 650,
                 }}
               >
-                {column.header}
+                {column.headerHidden ? (
+                  <span className="finapp-sr-only">{column.header}</span>
+                ) : (
+                  column.header
+                )}
               </th>
             ))}
           </tr>

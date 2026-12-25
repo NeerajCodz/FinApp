@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { usePaginatedQuery } from 'convex/react';
-import { Button, Input } from '@finapp/ui/web';
+import { AccessibleTable, Button, Input, TableHead, TableHeaderCell } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import {
   Empty,
@@ -61,37 +61,40 @@ function UsersTable() {
       ) : results.length === 0 ? (
         <Empty>No users found.</Empty>
       ) : (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>Status</th>
-                <th>Platform</th>
-                <th>Last active</th>
-                <th>Joined</th>
+        <AccessibleTable
+          caption="Users"
+          captionHidden
+          wrapperClassName="admin-table-wrap"
+          className="admin-table"
+        >
+          <TableHead>
+            <tr>
+              <TableHeaderCell>User</TableHeaderCell>
+              <TableHeaderCell>Status</TableHeaderCell>
+              <TableHeaderCell>Platform</TableHeaderCell>
+              <TableHeaderCell>Last active</TableHeaderCell>
+              <TableHeaderCell>Joined</TableHeaderCell>
+            </tr>
+          </TableHead>
+          <tbody>
+            {results.map((user) => (
+              <tr key={user.id}>
+                <td>
+                  <UserCell user={user} />
+                </td>
+                <td>
+                  <span className="admin-actions">
+                    <StatePill state={user.state} />
+                    {user.staff ? <Pill tone="accent">staff</Pill> : null}
+                  </span>
+                </td>
+                <td>{user.platform ?? '—'}</td>
+                <td>{timeAgo(user.lastActiveAt)}</td>
+                <td>{formatDate(user.createdAt)}</td>
               </tr>
-            </thead>
-            <tbody>
-              {results.map((user) => (
-                <tr key={user.id}>
-                  <td>
-                    <UserCell user={user} />
-                  </td>
-                  <td>
-                    <span className="admin-actions">
-                      <StatePill state={user.state} />
-                      {user.staff ? <Pill tone="accent">staff</Pill> : null}
-                    </span>
-                  </td>
-                  <td>{user.platform ?? '—'}</td>
-                  <td>{timeAgo(user.lastActiveAt)}</td>
-                  <td>{formatDate(user.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </AccessibleTable>
       )}
       {status === 'CanLoadMore' ? (
         <div style={{ marginTop: 12 }}>

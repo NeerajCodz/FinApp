@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePaginatedQuery, useQuery } from 'convex/react';
-import { Button, Tabs } from '@finapp/ui/web';
+import { AccessibleTable, Button, TableHead, TableHeaderCell, Tabs } from '@finapp/ui/web';
 import { api } from '@convex/_generated/api';
 import { TICKET_CATEGORIES } from '@convex/support/domain';
 import {
@@ -96,56 +96,59 @@ function Inbox() {
         ) : results.length === 0 ? (
           <Empty>No tickets match.</Empty>
         ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Subject</th>
-                  <th>From</th>
-                  <th>Status</th>
-                  <th>Priority</th>
-                  <th>Assignee</th>
-                  <th>Updated</th>
+          <AccessibleTable
+            caption="Support tickets"
+            captionHidden
+            wrapperClassName="admin-table-wrap"
+            className="admin-table"
+          >
+            <TableHead>
+              <tr>
+                <TableHeaderCell>#</TableHeaderCell>
+                <TableHeaderCell>Subject</TableHeaderCell>
+                <TableHeaderCell>From</TableHeaderCell>
+                <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell>Priority</TableHeaderCell>
+                <TableHeaderCell>Assignee</TableHeaderCell>
+                <TableHeaderCell>Updated</TableHeaderCell>
+              </tr>
+            </TableHead>
+            <tbody>
+              {results.map((ticket) => (
+                <tr key={ticket.id}>
+                  <td className="admin-muted">#{ticket.number}</td>
+                  <td>
+                    <Link href={`/tickets/${ticket.id}`}>
+                      <strong>{ticket.subject}</strong>
+                    </Link>
+                    <div className="admin-actions" style={{ marginTop: 4 }}>
+                      <Pill>{ticket.categoryLabel}</Pill>
+                      {ticket.aiCategory && ticket.aiCategory !== ticket.category ? (
+                        <Pill tone="accent">AI: {ticket.aiCategory}</Pill>
+                      ) : null}
+                      {ticket.duplicateOf ? <Pill tone="warn">possible duplicate</Pill> : null}
+                      {ticket.lastAuthor === 'user' && ticket.status === 'open' ? (
+                        <Pill tone="accent">awaiting staff</Pill>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td>
+                    <UserCell user={ticket.user} />
+                  </td>
+                  <td>
+                    <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
+                  </td>
+                  <td>
+                    <Pill tone={priorityTone(ticket.priority)}>{ticket.priority}</Pill>
+                  </td>
+                  <td>
+                    {ticket.assignee ? <UserCell user={ticket.assignee} link={false} /> : '—'}
+                  </td>
+                  <td>{timeAgo(ticket.updatedAt)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {results.map((ticket) => (
-                  <tr key={ticket.id}>
-                    <td className="admin-muted">#{ticket.number}</td>
-                    <td>
-                      <Link href={`/tickets/${ticket.id}`}>
-                        <strong>{ticket.subject}</strong>
-                      </Link>
-                      <div className="admin-actions" style={{ marginTop: 4 }}>
-                        <Pill>{ticket.categoryLabel}</Pill>
-                        {ticket.aiCategory && ticket.aiCategory !== ticket.category ? (
-                          <Pill tone="accent">AI: {ticket.aiCategory}</Pill>
-                        ) : null}
-                        {ticket.duplicateOf ? <Pill tone="warn">possible duplicate</Pill> : null}
-                        {ticket.lastAuthor === 'user' && ticket.status === 'open' ? (
-                          <Pill tone="accent">awaiting staff</Pill>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td>
-                      <UserCell user={ticket.user} />
-                    </td>
-                    <td>
-                      <Pill tone={statusTone(ticket.status)}>{ticket.status}</Pill>
-                    </td>
-                    <td>
-                      <Pill tone={priorityTone(ticket.priority)}>{ticket.priority}</Pill>
-                    </td>
-                    <td>
-                      {ticket.assignee ? <UserCell user={ticket.assignee} link={false} /> : '—'}
-                    </td>
-                    <td>{timeAgo(ticket.updatedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </AccessibleTable>
         )}
         {loadStatus === 'CanLoadMore' ? (
           <Button

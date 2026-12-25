@@ -13,7 +13,13 @@ import {
   SettingsSwitch,
   useDeveloperWebhooksController,
 } from '@finapp/ui/finance';
-import { FormMessage, useConfirm } from '@finapp/ui/web';
+import {
+  AccessibleTable,
+  FormMessage,
+  TableHead,
+  TableHeaderCell,
+  useConfirm,
+} from '@finapp/ui/web';
 import { ScopeChips, SecretReveal } from './shared';
 import styles from './developer.module.css';
 
@@ -190,30 +196,33 @@ export function WebhooksSection({ live }: { live: boolean }) {
               {endpoint.deliveries.length ? (
                 <details>
                   <summary className={styles.meta}>Recent deliveries</summary>
-                  <div className={styles.tableWrap}>
-                    <table className={styles.table}>
-                      <thead>
-                        <tr>
-                          <th>Event</th>
-                          <th>Attempt</th>
-                          <th>Result</th>
-                          <th>When</th>
+                  <AccessibleTable
+                    caption={`Recent deliveries for ${endpoint.url}`}
+                    captionHidden
+                    wrapperClassName={styles.tableWrap}
+                    className={styles.table}
+                  >
+                    <TableHead>
+                      <tr>
+                        <TableHeaderCell>Event</TableHeaderCell>
+                        <TableHeaderCell>Attempt</TableHeaderCell>
+                        <TableHeaderCell>Result</TableHeaderCell>
+                        <TableHeaderCell>When</TableHeaderCell>
+                      </tr>
+                    </TableHead>
+                    <tbody>
+                      {endpoint.deliveries.map((delivery) => (
+                        <tr key={delivery.id}>
+                          <td>
+                            <code>{delivery.eventType}</code>
+                          </td>
+                          <td>{delivery.attempt}</td>
+                          <td>{formatWebhookDeliverySummary(delivery)}</td>
+                          <td>{formatDeveloperTimestamp(delivery.createdAt)}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {endpoint.deliveries.map((delivery) => (
-                          <tr key={delivery.id}>
-                            <td>
-                              <code>{delivery.eventType}</code>
-                            </td>
-                            <td>{delivery.attempt}</td>
-                            <td>{formatWebhookDeliverySummary(delivery)}</td>
-                            <td>{formatDeveloperTimestamp(delivery.createdAt)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      ))}
+                    </tbody>
+                  </AccessibleTable>
                 </details>
               ) : null}
             </div>
