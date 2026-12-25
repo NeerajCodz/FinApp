@@ -28,6 +28,12 @@ import {
   type TransactionQueryParams,
 } from './personalTransactionForm';
 import { describeSyncError } from './syncErrors';
+import {
+  buildQuickCategoryCreateWrite,
+  buildQuickTransactionAccountCreateWrite,
+  type QuickCategoryInput,
+  type QuickTransactionAccountInput,
+} from './quickCreate';
 
 export type UseTransactionCreateControllerOptions = {
   userId: string | null | undefined;
@@ -39,6 +45,7 @@ export type UseTransactionCreateControllerOptions = {
   initialParams?: TransactionQueryParams;
   filterByOwner?: boolean;
   formatAccountName?: (name: string) => string;
+  currencies?: readonly string[];
   commitWrite: CommitTransactionWrite;
   commitAttachments?: (target: { localId?: string; cloudId?: string }) => Promise<void>;
   onCreated?: (localId: string, type: TransactionFormType) => void | Promise<void>;
@@ -56,6 +63,7 @@ export function useTransactionCreateController({
   initialParams,
   filterByOwner = false,
   formatAccountName,
+  currencies,
   commitWrite,
   commitAttachments,
   onCreated,
@@ -222,6 +230,47 @@ export function useTransactionCreateController({
     }
   }
 
+  async function createCategory(input: QuickCategoryInput): Promise<string> {
+    if (!userId) throw new Error('Sign in to create a category.');
+    const write = buildQuickCategoryCreateWrite({
+      ownerId: userId,
+      name: input.name,
+      kind: input.kind,
+      icon: input.icon,
+    });
+    const localId = await commitWrite(
+      userId,
+      'category',
+      'category.create',
+      write.record,
+      write.payload,
+    );
+    onSelectionFeedback?.();
+    queryOverrides.current.category = false;
+    setCategoryId(localId);
+    return localId;
+  }
+
+  async function createAccount(input: QuickTransactionAccountInput): Promise<string> {
+    if (!userId) throw new Error('Sign in to create an account.');
+    const write = buildQuickTransactionAccountCreateWrite({
+      ownerId: userId,
+      name: input.name,
+      type: input.type,
+      currency: input.currency,
+      openingBalance: input.openingBalance,
+    });
+    const localId = await commitWrite(
+      userId,
+      'account',
+      'account.create',
+      write.record,
+      write.payload,
+    );
+    onSelectionFeedback?.();
+    return localId;
+  }
+
   const formProps = {
     mode: 'create' as const,
     signedIn: Boolean(userId),
@@ -276,6 +325,9 @@ export function useTransactionCreateController({
     onItemsChange: setItems,
     review,
     onDismissReview: () => setReview(null),
+    onCreateCategory: userId ? createCategory : undefined,
+    onCreateAccount: userId ? createAccount : undefined,
+    currencies,
   };
 
   return {
