@@ -48,6 +48,7 @@
     "expo:doctor": "node scripts/validate.mjs --only expo:doctor",
     "convex:validate": "node scripts/validate.mjs --only convex:codegen",
     "workflows:check-timeouts": "node scripts/check-workflow-timeouts.mjs",
+    "workflows:check-routing": "node scripts/check-workflow-routing.mjs",
     "validate": "node scripts/validate.mjs",
     "generate:avatars": "bun scripts/generate-avatar-variants.ts",
     "cleanup:avatar-storage": "bun scripts/cleanup-avatar-storage.ts",

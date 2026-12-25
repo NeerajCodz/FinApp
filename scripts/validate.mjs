@@ -22,6 +22,7 @@ export const DEFAULT_EXPO_ENV = Object.freeze({
 export const STEP_NAMES = Object.freeze([
   'version:check',
   'workflows:check-timeouts',
+  'workflows:check-routing',
   'docker:compose',
   'docker:check',
   'convex:codegen',
@@ -143,6 +144,13 @@ export function buildValidationSteps(options = {}) {
       name: 'workflows:check-timeouts',
       command: 'bun',
       args: ['run', 'workflows:check-timeouts'],
+      env,
+      notice: null,
+    },
+    {
+      name: 'workflows:check-routing',
+      command: 'bun',
+      args: ['run', 'workflows:check-routing'],
       env,
       notice: null,
     },

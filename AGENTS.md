@@ -32,7 +32,7 @@ bunx lefthook run pre-commit
 
 ## Local CI Validation
 
-Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, `build`, and `docker` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job. Reproduce all CI checks locally before opening or merging a pull request.
+Every pull request and push to `main` or `prod` runs `.github/workflows/ci.yml` once (`checks`, `typecheck`, `lint`, `test`, `build`, and `docker` in parallel, aggregated by the `validate` job). On `prod` pushes, production Convex deployment (`.github/workflows/convex-deploy.yml`) and GitHub release tagging/publishing (`.github/workflows/release.yml`) chain after `CI` succeeds via `workflow_run` instead of re-running `ci.yml`; manual `workflow_dispatch` runs of either workflow still invoke `./.github/workflows/ci.yml` via their `validate` job and require `refs/heads/prod`. Manual Android APK builds (`.github/workflows/android-release.yml`) also require `refs/heads/prod` on both `build` and `publish` and attest build provenance before uploading release assets. Use the manual `.github/workflows/promote-prod.yml` workflow to open or update a `main` → `prod` promotion pull request. Reproduce all CI checks locally before opening or merging a pull request.
 
 ### 1. Core validation suite
 
@@ -47,6 +47,7 @@ bun run validate
 ```sh
 bun run version:check
 bun run workflows:check-timeouts
+bun run workflows:check-routing
 docker compose config --quiet
 bun run docker:check
 bun run convex:validate
@@ -101,12 +102,13 @@ When `CONVEX_DEPLOYMENT` is configured in the environment, run full codegen:
 bunx convex codegen
 ```
 
-### 5. Workflow job timeouts policy (`checks` job)
+### 5. Workflow policy checks (`checks` job)
 
-Verify that every GitHub Actions runner job (`runs-on`) under `.github/workflows/` defines a positive integer `timeout-minutes` value (while reusable workflow caller jobs using `uses` without `runs-on` omit `timeout-minutes`):
+Verify that every GitHub Actions runner job (`runs-on`) under `.github/workflows/` defines a positive integer `timeout-minutes` value (while reusable workflow caller jobs using `uses` without `runs-on` omit `timeout-minutes`), and verify `main`/`prod` branch routing, `refs/heads/prod` release/deploy guards, read-only top-level permissions, and pre-publish build provenance attestation ordering:
 
 ```sh
 bun run workflows:check-timeouts
+bun run workflows:check-routing
 ```
 
 ### Backend pre-deploy checks
