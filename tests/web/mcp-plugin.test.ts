@@ -418,7 +418,7 @@ describe('MCP plugin tools', () => {
         const uri = tool?._meta?.['openai/outputTemplate'];
         if (typeof uri !== 'string') throw new Error('The settlement tool has no widget URI');
         const resource = (await client.readResource({ uri })).contents[0];
-        if (typeof resource?.text !== 'string') throw new Error('The widget has no HTML');
+        if (!resource || !('text' in resource)) throw new Error('The widget has no HTML');
         const initial = CallToolResultSchema.parse(
           await client.callTool({ name, arguments: { groupId: 'group-1' } }),
         );
