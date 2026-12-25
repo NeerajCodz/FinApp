@@ -79,13 +79,34 @@ Do not use a preview key, commit the production key, or expose it to PR jobs.
 For a failed deployment, promote the fix to `prod` and run the workflow against the latest `prod`.
 This workflow does not execute data migrations explicitly.
 
+## Vercel production deployments
+
+Vercel's Git integration deploys each site as a separate Next.js project when `prod` advances.
+Every project tracks `prod`, disables preview deployments, and includes shared files outside
+its application root. The app-level `vercel.json` files also disable automatic builds on
+all branches except `prod`. Do not add a second GitHub Actions deploy job for these projects.
+
+| App         | Vercel project | Root directory |
+| ----------- | -------------- | -------------- |
+| Web         | `finapp`       | `apps/web`     |
+| Admin       | `finapp-admin` | `apps/admin`   |
+| Docs        | `finapp-docs`  | `apps/docs`    |
+| UI showcase | `finapp-ui`    | `apps/ui`      |
+
+Vercel builds and Convex deploys run independently. Verify the latest `prod` commit in
+Vercel and the **Deploy Convex** workflow before calling a release live. For a manual
+Vercel redeploy, use a clean checkout of the current `prod` commit, link the repository
+root to the intended project with `vercel link --project <project> --scope gskneeraj`,
+then run `vercel deploy --prod --scope gskneeraj`. Never deploy from a development checkout.
+
 ## Android APKs
 
 Android builds ship only when approved: run the **Android APKs** workflow on the `prod` branch
 (Actions → Android APKs → Run workflow → Use workflow from `prod`, optionally with a version).
 Non-`prod` refs skip `build` and `publish` cleanly. On `prod`, it validates the SemVer version,
-builds every EAS profile, verifies the existing `finapp-v<version>` release, generates
-`SHA256SUMS.txt`, attests build provenance first, and attaches these files to the release only
+builds every EAS profile, verifies each APK's architecture and that all five APKs exist,
+checks for the existing `finapp-v<version>` release, and generates `SHA256SUMS.txt`.
+It attests build provenance first and attaches these files to the release only
 after attestation succeeds:
 
 - `finapp-v1_8_0.apk`: universal

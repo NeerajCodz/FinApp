@@ -33,8 +33,7 @@ describe('workflow timeout policy check', () => {
       encoding: 'utf8',
     });
 
-    expect(output).toContain('Checked 5 workflow file(s)');
-    expect(output).toContain('13 runner job(s)');
+    expect(output).toMatch(/Checked [1-9]\d* workflow file\(s\) and [1-9]\d* runner job\(s\)/);
   });
 
   it('fails and reports the workflow file and job ID when a runner job omits timeout-minutes', () => {

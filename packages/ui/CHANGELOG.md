@@ -3,7 +3,8 @@
 ## 1.14.0
 
 - Share Activity ledger rows, filtering, and period comparisons across web and mobile.
-- Improve chart labels and accessibility, focus indicators, and form labels.
+- Improve light-mode chart contrast, keyboard focus, form controls, and accessible table headings.
+- Share chart calculations between web and native renderers.
 - Add shared chart and analytics models and a reusable quick account form.
 
 ## 1.13.5

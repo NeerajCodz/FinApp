@@ -45,7 +45,8 @@ jobs:
         env:
           CONVEX_DEPLOYMENT: ${{ secrets.CONVEX_DEPLOYMENT }}
 
-  typecheck:
+  typecheck-workspaces:
+    name: typecheck (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -69,6 +70,18 @@ jobs:
       - uses: ./.github/actions/setup-bun-deps
       - name: Typecheck (${{ matrix.target }})
         run: bun run typecheck:${{ matrix.target }}
+
+  typecheck:
+    name: typecheck
+    needs: typecheck-workspaces
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all workspace typechecks succeeded
+        env:
+          RESULT: ${{ needs.typecheck-workspaces.result }}
+        run: test "$RESULT" = success
 
   lint:
     runs-on: ubuntu-latest

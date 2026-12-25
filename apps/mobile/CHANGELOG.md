@@ -4,6 +4,9 @@
 
 - Rebuild Activity with transaction-style rows, date filters, and period comparisons.
 - Keep amounts visible beneath the floating FinAI button and prevent Activity controls from wrapping.
+- Start with editable categories and add an account or category while recording a transaction.
+- Open the right screen from support, group invite, and account notifications.
+- Speed up transaction, category, and group detail screens.
 - Fix the FinApp launcher icon in standard and themed Android modes.
 
 ## 1.13.5
