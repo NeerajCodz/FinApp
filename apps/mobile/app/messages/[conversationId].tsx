@@ -71,7 +71,6 @@ export default function DirectConversationScreen() {
     api.directMessages.queries.conversationMeta,
     live ? { conversationId } : 'skip',
   );
-  const conversations = useQuery(api.directMessages.queries.listConversations, live ? {} : 'skip');
   const presence = useQuery(
     api.presence.queries.scopeState,
     live ? { scopeType: 'direct', scopeId: conversationId } : 'skip',
@@ -100,13 +99,10 @@ export default function DirectConversationScreen() {
       : undefined,
     meta?.myLastReadAt,
   );
-  const conversation = useMemo(
-    () => conversations?.find((row) => String(row.id) === String(conversationId)),
-    [conversations, conversationId],
-  );
   const participant = presence?.participants?.[0];
-  const peerName = conversation?.displayName ?? 'Friend';
-  const presenceLabel = typistIds.length
+  const peerName = meta?.displayName ?? 'Friend';
+  const peerTyping = Boolean(meta && typistIds.includes(meta.peerId));
+  const presenceLabel = peerTyping
     ? 'Typing…'
     : participant?.active === true
       ? 'Active now'
@@ -213,7 +209,7 @@ export default function DirectConversationScreen() {
     }
   }
 
-  const username = conversation?.username?.replace(/^@+/, '');
+  const username = meta?.username?.replace(/^@+/, '');
   const openProfile = username
     ? () => router.push(`/@${encodeURIComponent(username)}` as never)
     : undefined;
@@ -237,17 +233,17 @@ export default function DirectConversationScreen() {
         accessibilityLabel="Direct conversation"
         header={
           <ChatHeader
-            title={conversation?.displayName ?? 'Conversation'}
+            title={meta?.displayName ?? 'Conversation'}
             subtitle={subtitle || undefined}
-            subtitleActive={typistIds.length > 0}
+            subtitleActive={peerTyping}
             leading={
-              conversation ? (
+              meta ? (
                 <Avatar
                   label={peerName}
                   initials={peerName.slice(0, 2).toUpperCase()}
                   size={40}
-                  avatarId={conversation.avatarId}
-                  imageUrl={conversation.avatarUrl}
+                  avatarId={meta.avatarId}
+                  imageUrl={meta.avatarUrl}
                 />
               ) : null
             }
@@ -278,7 +274,7 @@ export default function DirectConversationScreen() {
           )
         ) : !isConnected ? (
           notice('You’re offline', 'Reconnect to load and send messages in this conversation.')
-        ) : conversations !== undefined && !conversation ? (
+        ) : meta === null ? (
           notice(
             'Conversation unavailable',
             'This conversation is unavailable or you are not a participant.',
@@ -287,17 +283,12 @@ export default function DirectConversationScreen() {
           <ChatThread
             mode="direct"
             messages={messages}
-            loading={
-              history.status === 'LoadingFirstPage' || conversations === undefined || loadingUnread
-            }
+            loading={history.status === 'LoadingFirstPage' || meta === undefined || loadingUnread}
             canLoadOlder={history.status === 'CanLoadMore'}
             loadingOlder={history.status === 'LoadingMore'}
             onLoadOlder={() => history.loadMore(PAGE_SIZE)}
             firstUnreadId={firstUnreadId ?? undefined}
-            typingNames={[
-              ...(typistIds.length ? [peerName] : []),
-              ...finaiTypingNames(serverMessages),
-            ]}
+            typingNames={[...(peerTyping ? [peerName] : []), ...finaiTypingNames(serverMessages)]}
             renderAiContent={(message) => (
               <FinaiSurface
                 a2ui={message.ai?.a2ui}
