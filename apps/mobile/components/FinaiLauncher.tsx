@@ -37,12 +37,13 @@ export function FinaiLauncher() {
       else toast.info('FinAI replied', options);
     },
   );
-  // The Activity ledger and its bulk action bar use the full width up to the tab bar.
+  // Keep the overlay clear of the Activity actions and Profile workspace links.
   if (
     !isAuthenticated ||
     segments[0] !== '(tabs)' ||
     segments.length > 2 ||
-    pathname === '/activity'
+    pathname === '/activity' ||
+    pathname === '/profile'
   )
     return null;
   if (finaiSettings && (!finaiSettings.enabled || !finaiSettings.showLauncher)) return null;

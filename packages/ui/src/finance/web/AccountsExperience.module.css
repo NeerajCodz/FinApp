@@ -2,7 +2,7 @@
   --account-accent: var(--finapp-primary);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  gap: 12px;
   width: 100%;
   max-width: 1460px;
   margin: 0 auto;
@@ -25,7 +25,6 @@
 .inclusion,
 .summaryCard,
 .summaryIcon,
-.totalNote,
 .propertiesHeading,
 .property,
 .customizeHeader,
@@ -55,11 +54,10 @@
 .headingBlock :global(h1),
 .detailTitle :global(h1) {
   margin: 0;
-  font-size: clamp(2rem, 3vw, 2.8rem);
+  font-size: clamp(1.5rem, 3vw, 2rem);
   letter-spacing: -0.045em;
 }
 
-.headingBlock > :last-child,
 .summaryCopy > :last-child,
 .propertiesHeading > :last-child {
   color: var(--finapp-foreground-muted);
@@ -88,51 +86,35 @@
   white-space: nowrap;
 }
 
-.summaryGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
 .summaryCard {
-  min-height: 142px;
-  gap: 24px;
+  min-height: 72px;
+  gap: 12px;
   border: 1px solid var(--finapp-border-subtle);
   border-radius: 12px;
-  padding: 20px;
+  padding: 12px;
   background: var(--finapp-card);
 }
 
 .summaryIcon {
-  width: 64px;
-  height: 64px;
-  flex: 0 0 64px;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
   justify-content: center;
-  border-radius: 14px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--finapp-primary) 12%, var(--finapp-surface-raised));
   color: var(--finapp-primary);
-}
-
-.neutralIcon {
-  background: var(--finapp-surface-raised);
-  color: var(--finapp-foreground-muted);
-}
-
-.summaryCopy .summaryValue {
-  margin: 0;
-  font-size: clamp(1.8rem, 2vw, 2.1rem);
-  letter-spacing: -0.04em;
 }
 
 .totalValues {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px 15px;
+  gap: 4px 12px;
 }
 
 .totalValues > * {
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .accountsPanel,
@@ -140,7 +122,6 @@
 .chartPanel,
 .propertiesPanel,
 .activityPanel,
-.totalNote,
 .statePanel {
   border: 1px solid var(--finapp-border-subtle);
   border-radius: 12px;
@@ -150,7 +131,7 @@
 .accountsPanel {
   display: grid;
   gap: 0;
-  padding: 20px 20px 12px;
+  padding: 12px;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
@@ -219,27 +200,19 @@
 
 .accountRows {
   display: grid;
-  gap: 5px;
 }
 
 .accountRow {
-  min-height: 74px;
-  gap: 22px;
-  border: 1px solid var(--finapp-border-subtle);
-  border-radius: 12px;
-  padding: 10px 12px;
+  min-height: 54px;
+  gap: 12px;
+  border-top: 1px solid var(--finapp-border-subtle);
+  padding: 6px;
   color: inherit;
   text-decoration: none;
-  transition:
-    border-color 140ms ease,
-    background 140ms ease,
-    transform 140ms ease;
 }
 
 .accountRow:hover {
-  border-color: var(--finapp-border);
   background: var(--finapp-surface-subtle);
-  transform: translateY(-1px);
 }
 
 .accountIcon,
@@ -311,44 +284,6 @@
   color: var(--finapp-foreground-subtle);
 }
 
-.totalNote {
-  min-height: 86px;
-  gap: 18px;
-  padding: 16px 20px;
-  color: var(--finapp-foreground-muted);
-}
-
-.totalNote > div {
-  display: grid;
-  gap: 4px;
-}
-
-.noteIcon {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--finapp-surface-raised);
-  color: var(--finapp-primary);
-}
-
-.noteTotal {
-  color: var(--finapp-foreground);
-  font-size: 1.1rem;
-  font-weight: 650;
-}
-
-.totalNote p {
-  margin: 0 0 0 auto;
-  max-width: 52ch;
-  border-left: 1px solid var(--finapp-border-subtle);
-  padding-left: 22px;
-  font-size: 0.82rem;
-  line-height: 1.5;
-}
-
 .statePanel,
 .noResults,
 .activityEmpty {
@@ -414,9 +349,9 @@
 }
 
 .detailIcon {
-  width: 62px;
-  height: 62px;
-  border-radius: 18px;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
 }
 
 .detailTitle {
@@ -449,13 +384,13 @@
 .balancePanel,
 .chartPanel {
   min-width: 0;
-  padding: 22px;
+  padding: 14px;
 }
 
 .balancePanel {
   display: grid;
   align-content: start;
-  gap: 15px;
+  gap: 8px;
   background: var(--finapp-card);
 }
 
@@ -791,7 +726,7 @@
 }
 
 .skeleton {
-  min-height: 116px;
+  min-height: 72px;
   animation: pulse 1.3s ease-in-out infinite alternate;
 }
 
@@ -828,7 +763,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .detailActions :global(button) {
-    min-height: 38px;
+    min-height: 44px;
   }
 }
 
@@ -873,19 +808,6 @@
     gap: 16px;
     padding-bottom: 24px;
   }
-  .summaryGrid {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .summaryCard {
-    min-height: 82px;
-    padding: 12px 14px;
-  }
-  .summaryIcon {
-    width: 43px;
-    height: 43px;
-    flex-basis: 43px;
-  }
   .summaryCopy :global(h2) {
     font-size: 1.45rem;
   }
@@ -909,13 +831,13 @@
   }
   .filterButton {
     flex: 0 0 auto;
-    min-height: 34px;
-    padding: 0 11px;
+    min-height: 44px;
+    padding: 0 9px;
   }
   .accountRow {
-    min-height: 71px;
-    gap: 9px;
-    padding: 9px 8px;
+    min-height: 54px;
+    gap: 7px;
+    padding: 6px 4px;
   }
   .accountIcon {
     width: 40px;
@@ -941,14 +863,6 @@
   }
   .chevron {
     width: 15px;
-  }
-  .totalNote {
-    align-items: flex-start;
-    gap: 12px;
-    padding: 14px;
-  }
-  .totalNote p {
-    display: none;
   }
   .detailHeader {
     gap: 11px;
@@ -982,7 +896,7 @@
   }
   .detailActions :global(button) {
     width: 100%;
-    min-height: 40px;
+    min-height: 44px;
     justify-content: center;
     padding-inline: 9px;
     font-size: 0.82rem;

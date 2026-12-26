@@ -86,6 +86,7 @@ export function AccountFormScreen({
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const edit = mode === 'edit';
+  const typeLabel = accountTypes.find((type) => type[1] === value.type)?.[0];
   const [sheet, setSheet] = useState<'type' | 'currency' | null>(null);
   const [revealNumber, setRevealNumber] = useState(false);
   const [dateError, setDateError] = useState('');
@@ -97,30 +98,28 @@ export function AccountFormScreen({
     [value.openedAt],
   );
   const set = (patch: Partial<AccountFormValue>) => onChange({ ...value, ...patch });
-  const panel = {
-    gap: 14,
-    padding: 16,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: tokens.border,
-    backgroundColor: tokens.surfaceSubtle,
+  const section = {
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: tokens.borderSubtle,
   } as const;
-  const field = { gap: 7 } as const;
+  const field = { gap: 4 } as const;
   const tile = (
     <View
       style={{
-        width: 62,
-        height: 62,
-        borderRadius: 11,
+        width: 44,
+        height: 44,
+        borderRadius: 8,
         backgroundColor: tokens.surfaceRaised,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
       {value.icon ? (
-        <EntityIcon value={value.icon} size={30} color={value.color ?? tokens.primary} />
+        <EntityIcon value={value.icon} size={24} color={value.color ?? tokens.primary} />
       ) : (
-        <Landmark size={30} color={value.color ?? tokens.primary} />
+        <Landmark size={24} color={value.color ?? tokens.primary} />
       )}
     </View>
   );
@@ -148,7 +147,7 @@ export function AccountFormScreen({
     checked: boolean,
     change: (value: boolean) => void,
   ) => (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
       <View style={{ flex: 1, gap: 3 }}>
         <Text>{label}</Text>
         <Typography variant="caption">{note}</Typography>
@@ -170,39 +169,28 @@ export function AccountFormScreen({
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          paddingHorizontal: 18,
-          paddingTop: insets.top + 10,
-          paddingBottom: insets.bottom + 28,
-          gap: 14,
+          width: '100%',
+          maxWidth: 640,
+          alignSelf: 'center',
+          paddingHorizontal: 16,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom + 16,
+          gap: 12,
         }}
       >
-        <Button variant="ghost" onPress={onBack} style={{ alignSelf: 'flex-start' }}>
+        <Button variant="ghost" onPress={onBack} style={{ alignSelf: 'flex-start', minHeight: 48 }}>
           <ArrowLeft size={18} color={tokens.foreground} /> Accounts
         </Button>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {edit && tile}
           <View style={{ flex: 1, gap: 4 }}>
-            <Typography variant="title" style={{ fontSize: 29 }}>
+            <Typography variant="title" accessibilityRole="header" style={{ fontSize: 25 }}>
               {title}
             </Typography>
             <Typography variant="small">{subtitle}</Typography>
           </View>
         </View>
-        <View style={panel}>
-          {edit ? (
-            <View>
-              <Typography variant="heading">Basic information</Typography>
-              <Typography variant="caption">
-                Update the essential details for this account.
-              </Typography>
-            </View>
-          ) : (
-            <View style={field}>
-              <Label>Account icon</Label>
-              <Typography variant="caption">Choose an icon to identify this account.</Typography>
-              {appearance}
-            </View>
-          )}
+        <View style={section}>
           <View style={field}>
             <Label>Account name</Label>
             <Input
@@ -216,11 +204,12 @@ export function AccountFormScreen({
           <View style={field}>
             <Label>Account type</Label>
             <Button
+              accessibilityLabel={`Account type: ${typeLabel ?? ''}`}
               variant="outline"
               onPress={() => setSheet('type')}
-              style={{ justifyContent: 'space-between' }}
+              style={{ justifyContent: 'space-between', minHeight: 48 }}
             >
-              {accountTypes.find((type) => type[1] === value.type)?.[0]} ▾
+              {typeLabel} ▾
             </Button>
           </View>
           {value.type === 'other' && (
@@ -237,7 +226,11 @@ export function AccountFormScreen({
           {!edit && (
             <View style={field}>
               <Label>Currency</Label>
-              <Button variant="outline" onPress={() => setSheet('currency')}>
+              <Button
+                variant="outline"
+                onPress={() => setSheet('currency')}
+                style={{ minHeight: 48 }}
+              >
                 {value.currency || 'Choose currency'} ▾
               </Button>
             </View>
@@ -298,21 +291,22 @@ export function AccountFormScreen({
               placeholder="Add any additional information."
               multiline
               maxLength={200}
-              style={{ minHeight: 82, textAlignVertical: 'top' }}
+              style={{ minHeight: 64, textAlignVertical: 'top' }}
             />
           </View>
         </View>
-        {edit ? (
+        <View style={section}>
+          <Typography variant="heading" accessibilityRole="header">
+            Appearance
+          </Typography>
+          {appearance}
+        </View>
+        {edit && (
           <>
-            <View style={panel}>
-              <Typography variant="heading">Account icon</Typography>
-              <Typography variant="caption">
-                Choose an icon to help you easily identify this account.
+            <View style={section}>
+              <Typography variant="heading" accessibilityRole="header">
+                Settings
               </Typography>
-              {appearance}
-            </View>
-            <View style={panel}>
-              <Typography variant="heading">Settings</Typography>
               {setting(
                 'Include in analytics',
                 'Show this account in charts and insights.',
@@ -333,8 +327,10 @@ export function AccountFormScreen({
                   onPrimaryChange,
                 )}
             </View>
-            <View style={panel}>
-              <Typography variant="heading">Metadata</Typography>
+            <View style={section}>
+              <Typography variant="heading" accessibilityRole="header">
+                Account details
+              </Typography>
               <View style={field}>
                 <Label>Opened on (YYYY-MM-DD)</Label>
                 <Input
@@ -358,66 +354,27 @@ export function AccountFormScreen({
                 Added {createdAt ? new Date(createdAt).toLocaleDateString() : 'date unavailable'}
               </Typography>
               <Label>Currency</Label>
-              <Button variant="outline" onPress={() => setSheet('currency')}>
+              <Button
+                variant="outline"
+                onPress={() => setSheet('currency')}
+                style={{ minHeight: 48 }}
+              >
                 {value.currency} ▾
               </Button>
             </View>
-            <View style={panel}>
-              <Typography variant="heading">Recent transactions</Typography>
-              <Typography variant="caption">
-                Five most recent transactions from this account.
-              </Typography>
-              {activity.length ? (
-                activity
-                  .slice(0, 5)
-                  .map((row) => (
-                    <TransactionRow
-                      key={row.id}
-                      title={row.title}
-                      category={row.category}
-                      categoryIcon={row.categoryIcon}
-                      account={row.account}
-                      date={row.date}
-                      amountMinor={row.amountMinor}
-                      currency={row.currency}
-                      type={row.type as 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment'}
-                      onPress={onOpenTransaction ? () => onOpenTransaction(row.id) : undefined}
-                    />
-                  ))
-              ) : (
-                <FinanceEmptyState
-                  kind="activity"
-                  title="No posted transactions yet."
-                  description="Activity recorded for this account will appear here."
-                  compact
-                />
-              )}
-              {!!onViewTransactions && (
-                <Button variant="outline" onPress={onViewTransactions}>
-                  View all transactions
-                </Button>
-              )}
-            </View>
           </>
-        ) : (
-          <View style={panel}>
-            <Typography variant="heading">About account types</Typography>
-            <Typography variant="small">Choose the type that best matches your account.</Typography>
-            {accountTypes.map((type) => (
-              <View key={type[1]} style={{ gap: 3, paddingVertical: 6 }}>
-                <Text style={{ fontWeight: '600' }}>{type[0]}</Text>
-                <Typography variant="caption">{type[2]}</Typography>
-              </View>
-            ))}
-          </View>
         )}
-        {!!error && <Typography style={{ color: tokens.destructive }}>{error}</Typography>}
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button variant="outline" onPress={onBack}>
+        {!!error && (
+          <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
+            {error}
+          </Typography>
+        )}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Button variant="outline" onPress={onBack} style={{ minHeight: 48 }}>
             Cancel
           </Button>
           <Button
-            style={{ flex: 1 }}
+            style={{ flexGrow: 1, minHeight: 48 }}
             disabled={
               disabled ||
               saving ||
@@ -431,6 +388,43 @@ export function AccountFormScreen({
             {saving ? 'Saving…' : submitLabel}
           </Button>
         </View>
+        {edit && (
+          <View style={section}>
+            <Typography variant="heading" accessibilityRole="header">
+              Recent transactions
+            </Typography>
+            {activity.length ? (
+              activity
+                .slice(0, 5)
+                .map((row) => (
+                  <TransactionRow
+                    key={row.id}
+                    title={row.title}
+                    category={row.category}
+                    categoryIcon={row.categoryIcon}
+                    account={row.account}
+                    date={row.date}
+                    amountMinor={row.amountMinor}
+                    currency={row.currency}
+                    type={row.type as 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment'}
+                    onPress={onOpenTransaction ? () => onOpenTransaction(row.id) : undefined}
+                  />
+                ))
+            ) : (
+              <FinanceEmptyState
+                kind="activity"
+                title="No posted transactions yet."
+                description="Activity recorded for this account will appear here."
+                compact
+              />
+            )}
+            {!!onViewTransactions && (
+              <Button variant="outline" onPress={onViewTransactions}>
+                View all transactions
+              </Button>
+            )}
+          </View>
+        )}
         <Sheet
           visible={sheet !== null}
           title={sheet === 'type' ? 'Account type' : 'Currency'}
@@ -438,12 +432,15 @@ export function AccountFormScreen({
         >
           <ScrollView>
             {(sheet === 'type'
-              ? accountTypes.map((type) => [type[0], type[1]])
-              : currencies.map((code) => [code, code])
-            ).map(([label, option]) => (
+              ? accountTypes
+              : currencies.map((code): [string, string, undefined] => [code, code, undefined])
+            ).map(([label, option, description]) => (
               <Button
                 key={option}
+                accessibilityLabel={label}
+                accessibilityHint={description}
                 variant="ghost"
+                style={{ minHeight: 48 }}
                 onPress={() => {
                   set(
                     sheet === 'type'

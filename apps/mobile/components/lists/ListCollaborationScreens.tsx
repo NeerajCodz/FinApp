@@ -34,7 +34,6 @@ import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import {
   Button,
-  FilterSheet,
   NativeSelect,
   Pressable,
   Sheet,
@@ -48,7 +47,6 @@ import {
   formatTransactionDate,
   resolveOnlineQueryState,
 } from '@finapp/ui/finance';
-import { Illustration } from '@finapp/ui/illustrations';
 import {
   isListShared,
   listRole,
@@ -59,6 +57,7 @@ import { formatMinor } from '@finapp/ui/finance/money';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
 import { toast } from '@/lib/toast';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
+import { ListPickerRow } from './ListScreens';
 
 type ListId = Id<'transactionLists'>;
 type ShareId = Id<'transactionListLinks'>;
@@ -123,7 +122,37 @@ type ListRecord = {
   items: ListItem[];
 };
 
+type DirectoryEntry = Pick<
+  ListRecord,
+  | 'id'
+  | 'name'
+  | 'transactionCount'
+  | 'icon'
+  | 'color'
+  | 'role'
+  | 'access'
+  | 'shareMode'
+  | 'isShared'
+>;
+
 const PUBLIC_LIST_URL = 'https://fin.neeraj.fyi/list/shared/';
+const compactAction = {
+  height: 'auto',
+  minHeight: 48,
+  minWidth: 48,
+  flexShrink: 0,
+  paddingVertical: 7,
+} as const;
+const peopleRoles = [
+  { label: 'Viewer', value: 'viewer' },
+  { label: 'Editor', value: 'editor' },
+  { label: 'Owner', value: 'owner' },
+];
+const linkRoles = peopleRoles.slice(0, 2);
+
+function transactionCount(count: number) {
+  return `${count} ${count === 1 ? 'transaction' : 'transactions'}`;
+}
 
 function ListIcon({
   icon,
@@ -195,35 +224,19 @@ function ListHeader({
 }) {
   const { tokens } = useTheme();
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 12,
-      }}
-    >
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {back ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={back}
-            style={({ pressed }) => ({ padding: 5, opacity: pressed ? 0.2 : 1 })}
-          >
-            <ArrowLeft size={18} color={tokens.foregroundMuted} />
-          </Pressable>
+          <IconAction label="Go back" onPress={back}>
+            <ArrowLeft size={20} color={tokens.foregroundMuted} />
+          </IconAction>
         ) : null}
         {leading}
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Typography variant="title" numberOfLines={1}>
+          <Typography accessibilityRole="header" variant="title">
             {title}
           </Typography>
-          {subtitle ? (
-            <Typography variant="caption" numberOfLines={1}>
-              {subtitle}
-            </Typography>
-          ) : null}
+          {subtitle ? <Typography variant="caption">{subtitle}</Typography> : null}
         </View>
       </View>
       {action}
@@ -251,11 +264,10 @@ function IconAction({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        width: 38,
-        height: 38,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: tokens.borderSubtle,
+        width: 48,
+        height: 48,
+        borderRadius: 10,
+        backgroundColor: tokens.surfaceSubtle,
         alignItems: 'center',
         justifyContent: 'center',
         opacity: pressed ? 0.2 : 1,
@@ -279,32 +291,46 @@ function SearchField({
   return (
     <View
       style={{
-        minHeight: 44,
+        minHeight: 48,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        paddingHorizontal: 12,
+        paddingLeft: 12,
         borderWidth: 1,
         borderColor: tokens.borderSubtle,
-        borderRadius: 12,
-        backgroundColor: tokens.surfaceRaised,
+        borderRadius: 10,
+        backgroundColor: tokens.input,
       }}
     >
       <Search size={16} color={tokens.foregroundSubtle} />
       <TextInput
+        accessibilityLabel={placeholder}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={tokens.foregroundSubtle}
         returnKeyType="search"
-        style={{ flex: 1, minWidth: 0, paddingVertical: 10, color: tokens.foreground }}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          minHeight: 48,
+          paddingVertical: 8,
+          paddingRight: 8,
+          color: tokens.foreground,
+        }}
       />
       {value ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Clear search"
           onPress={() => onChangeText('')}
-          style={({ pressed }) => ({ opacity: pressed ? 0.2 : 1 })}
+          style={({ pressed }) => ({
+            width: 48,
+            height: 48,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.65 : 1,
+          })}
         >
           <X size={15} color={tokens.foregroundMuted} />
         </Pressable>
@@ -315,13 +341,14 @@ function SearchField({
 
 export function ListsIndexScreen() {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const { isConnected, retryNow } = useLocalSync();
   const lists = useQuery(api.lists.queries.mine, isConnected ? {} : 'skip');
   const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const [search, setSearch] = React.useState('');
   const [roleFilter, setRoleFilter] = React.useState('all');
   const [sort, setSort] = React.useState('updated');
-  const [actionsFor, setActionsFor] = React.useState<ListRecord | null>(null);
+  const [actionsFor, setActionsFor] = React.useState<DirectoryEntry | null>(null);
   const filtered = React.useMemo(() => {
     const term = search.trim().toLowerCase();
     const rows = (lists ?? []).filter((list) => {
@@ -342,7 +369,7 @@ export function ListsIndexScreen() {
   const archive = useMutation(api.lists.lifecycle.archive);
   const trash = useMutation(api.lists.mutations.remove);
 
-  async function runListAction(action: 'archive' | 'remove' | 'trash', list: ListRecord) {
+  async function runListAction(action: 'archive' | 'remove' | 'trash', list: DirectoryEntry) {
     const listId = list.id as ListId;
     try {
       if (action === 'archive') await archive({ listId });
@@ -357,7 +384,7 @@ export function ListsIndexScreen() {
     }
   }
 
-  function confirmAction(action: 'archive' | 'remove' | 'trash', list: ListRecord) {
+  function confirmAction(action: 'archive' | 'remove' | 'trash', list: DirectoryEntry) {
     const copy =
       action === 'trash'
         ? [
@@ -383,31 +410,38 @@ export function ListsIndexScreen() {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 14 }}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 6,
+        paddingBottom: insets.bottom + 20,
+        gap: 10,
+      }}
+      keyboardShouldPersistTaps="handled"
     >
-      <ListHeader
-        title="Lists"
-        subtitle="Transactions, collected your way"
-        action={
-          <View style={{ flexDirection: 'row', gap: 7 }}>
-            <IconAction
-              label="Archived lists"
-              onPress={() => router.push('/lists/archive' as never)}
-            >
-              <Archive size={18} color={tokens.foregroundMuted} />
-            </IconAction>
-            <Button size="sm" onPress={() => router.push('/lists/new' as never)}>
-              <Plus size={16} color={tokens.primaryForeground} /> New
-            </Button>
-          </View>
-        }
-      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Typography accessibilityRole="header" variant="title" style={{ flex: 1, minWidth: 0 }}>
+          Lists
+        </Typography>
+        <IconAction label="Archived lists" onPress={() => router.push('/lists/archive' as never)}>
+          <Archive size={18} color={tokens.foregroundMuted} />
+        </IconAction>
+        <Button
+          size="sm"
+          style={compactAction}
+          accessibilityLabel="Create a list"
+          onPress={() => router.push('/lists/new' as never)}
+        >
+          New
+        </Button>
+      </View>
       <SearchField value={search} onChangeText={setSearch} placeholder="Search lists" />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <FilterSheet
-          label="Lists"
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 }}>
+        <NativeSelect
+          label="Filter lists"
+          hideLabel
           value={roleFilter}
           onChange={setRoleFilter}
+          style={{ flexBasis: 124, flexGrow: 1 }}
           options={[
             { label: 'All lists', value: 'all' },
             { label: 'Owned by me', value: 'owned' },
@@ -419,6 +453,7 @@ export function ListsIndexScreen() {
           hideLabel
           value={sort}
           onChange={setSort}
+          style={{ flexBasis: 144, flexGrow: 1 }}
           options={[
             { label: 'Recently updated', value: 'updated' },
             { label: 'Name', value: 'name' },
@@ -434,88 +469,36 @@ export function ListsIndexScreen() {
       ) : listsState === 'loading' ? (
         <Typography variant="small">Loading your lists…</Typography>
       ) : listsState === 'ready' && filtered.length ? (
-        <View style={{ gap: 8 }}>
+        <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle }}>
           {filtered.map((list) => (
-            <View
+            <ListDirectoryRow
               key={list.id}
-              style={{
-                minHeight: 72,
-                padding: 11,
-                borderRadius: 15,
-                borderWidth: 1,
-                borderColor: tokens.borderSubtle,
-                backgroundColor: tokens.surfaceRaised,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={list.name + ', ' + list.transactionCount + ' transactions'}
-                onPress={() => router.push(('/lists/' + encodeURIComponent(list.id)) as never)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minWidth: 0,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  opacity: pressed ? 0.75 : 1,
-                })}
-              >
-                <ListIcon
-                  icon={list.icon}
-                  color={list.color}
-                  size={46}
-                  shared={isListShared(list)}
-                />
-                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                  <Typography variant="bodyLarge" numberOfLines={1}>
-                    {list.name}
-                  </Typography>
-                  <Typography variant="caption" numberOfLines={1}>
-                    {list.transactionCount}{' '}
-                    {list.transactionCount === 1 ? 'transaction' : 'transactions'}
-                    {listRole(list) !== 'owner' ? ' · ' + listRoleLabel[listRole(list)] : ''}
-                  </Typography>
-                </View>
-                <ArrowUpRight size={17} color={tokens.foregroundMuted} />
-              </Pressable>
-              <IconAction
-                label={'Actions for ' + list.name}
-                onPress={() => setActionsFor(list as unknown as ListRecord)}
-              >
-                <MoreHorizontal size={18} color={tokens.foregroundMuted} />
-              </IconAction>
-            </View>
+              list={list}
+              action={
+                <IconAction label={'Actions for ' + list.name} onPress={() => setActionsFor(list)}>
+                  <MoreHorizontal size={18} color={tokens.foregroundMuted} />
+                </IconAction>
+              }
+            />
           ))}
         </View>
       ) : (
         <View
           style={{
-            minHeight: 200,
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 10,
-            padding: 22,
-            borderRadius: 16,
-            borderWidth: 1,
+            gap: 5,
+            paddingVertical: 14,
+            borderTopWidth: 1,
             borderColor: tokens.borderSubtle,
-            backgroundColor: tokens.surfaceRaised,
           }}
         >
-          <ListIcon size={54} />
           <Typography variant="heading">
             {search || roleFilter !== 'all' ? 'No matching lists' : 'Start a transaction list'}
           </Typography>
-          <Typography variant="body" style={{ textAlign: 'center' }}>
+          <Typography variant="caption">
             {search || roleFilter !== 'all'
               ? 'Try another search or filter.'
               : 'Collect transactions for a trip, project, or something you want to review.'}
           </Typography>
-          {!search && roleFilter === 'all' ? (
-            <Button onPress={() => router.push('/lists/new' as never)}>Create a list</Button>
-          ) : null}
         </View>
       )}
       <ListActionsSheet
@@ -527,14 +510,59 @@ export function ListsIndexScreen() {
   );
 }
 
+function ListDirectoryRow({ list, action }: { list: DirectoryEntry; action: React.ReactNode }) {
+  const { tokens } = useTheme();
+  const role = listRole(list);
+  const meta = `${transactionCount(list.transactionCount)} · ${listRoleLabel[role]}`;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 6,
+        paddingVertical: 4,
+        borderBottomWidth: 1,
+        borderColor: tokens.borderSubtle,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${list.name}, ${meta}`}
+        onPress={() => router.push(('/lists/' + encodeURIComponent(list.id)) as never)}
+        style={({ pressed }) => ({
+          flexBasis: 110,
+          flexGrow: 1,
+          minWidth: 0,
+          minHeight: 52,
+          paddingVertical: 4,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <ListIcon icon={list.icon} color={list.color} size={36} shared={isListShared(list)} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Typography variant="bodyLarge" numberOfLines={2}>
+            {list.name}
+          </Typography>
+          <Typography variant="caption">{meta}</Typography>
+        </View>
+      </Pressable>
+      {action}
+    </View>
+  );
+}
+
 function ListActionsSheet({
   list,
   onClose,
   onAction,
 }: {
-  list: ListRecord | null;
+  list: DirectoryEntry | null;
   onClose: () => void;
-  onAction: (action: 'archive' | 'remove' | 'trash', list: ListRecord) => void;
+  onAction: (action: 'archive' | 'remove' | 'trash', list: DirectoryEntry) => void;
 }) {
   if (!list) return null;
   return (
@@ -585,18 +613,39 @@ function ListActionsSheet({
 
 export function ListsArchiveScreen() {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const { isConnected, retryNow } = useLocalSync();
   const lists = useQuery(api.lists.queries.archived, isConnected ? {} : 'skip');
   const listsState = resolveOnlineQueryState({ isConnected, data: lists });
   const unarchive = useMutation(api.lists.lifecycle.unarchive);
   const [search, setSearch] = React.useState('');
-  const rows = (lists ?? []).filter(
-    (list) => !search || list.name.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const [unarchiving, setUnarchiving] = React.useState<string | null>(null);
+  const term = search.trim().toLowerCase();
+  const rows = (lists ?? []).filter((list) => !term || list.name.toLowerCase().includes(term));
+
+  async function restore(listId: string) {
+    if (unarchiving) return;
+    setUnarchiving(listId);
+    try {
+      await unarchive({ listId: listId as ListId });
+    } catch (cause) {
+      toast.error('Could not unarchive the list', {
+        description: describeSyncError(cause, 'Could not unarchive the list. Try again.'),
+      });
+    } finally {
+      setUnarchiving(null);
+    }
+  }
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 14 }}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 6,
+        paddingBottom: insets.bottom + 20,
+        gap: 10,
+      }}
+      keyboardShouldPersistTaps="handled"
     >
       <ListHeader
         title="Archived lists"
@@ -612,51 +661,30 @@ export function ListsArchiveScreen() {
       ) : listsState === 'loading' ? (
         <Typography variant="small">Loading archive…</Typography>
       ) : listsState === 'ready' && rows.length ? (
-        rows.map((list) => (
-          <View
-            key={list.id}
-            style={{
-              minHeight: 70,
-              padding: 11,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 11,
-              borderRadius: 15,
-              borderWidth: 1,
-              borderColor: tokens.borderSubtle,
-              backgroundColor: tokens.surfaceRaised,
-            }}
-          >
-            <Pressable
-              onPress={() => router.push(('/lists/' + encodeURIComponent(list.id)) as never)}
-              style={({ pressed }) => ({
-                flex: 1,
-                minWidth: 0,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 11,
-                opacity: pressed ? 0.2 : 1,
-              })}
-            >
-              <ListIcon icon={list.icon} color={list.color} shared={isListShared(list)} size={44} />
-              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <Typography variant="bodyLarge" numberOfLines={1}>
-                  {list.name}
-                </Typography>
-                <Typography variant="caption">{list.transactionCount} transactions</Typography>
-              </View>
-            </Pressable>
-            <Button
-              size="sm"
-              variant="outline"
-              onPress={() => void unarchive({ listId: list.id as ListId })}
-            >
-              Unarchive
-            </Button>
-          </View>
-        ))
+        <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle }}>
+          {rows.map((list) => (
+            <ListDirectoryRow
+              key={list.id}
+              list={list}
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  style={compactAction}
+                  disabled={unarchiving !== null}
+                  accessibilityLabel={`Unarchive ${list.name}`}
+                  onPress={() => void restore(list.id)}
+                >
+                  {unarchiving === list.id ? 'Unarchiving…' : 'Unarchive'}
+                </Button>
+              }
+            />
+          ))}
+        </View>
       ) : (
-        <Typography variant="small">No archived lists.</Typography>
+        <Typography variant="small">
+          {term && lists?.length ? 'No archived lists match this search.' : 'No archived lists.'}
+        </Typography>
       )}
     </ScrollView>
   );
@@ -676,10 +704,10 @@ function ListInfoSheet({
   const { tokens } = useTheme();
   return (
     <Sheet visible={visible} onClose={onClose} title="List access and details">
-      <View style={{ gap: 13 }}>
+      <View style={{ gap: 8 }}>
         {roleLabel ? <Typography variant="body">Your access: {roleLabel}</Typography> : null}
         <View
-          style={{ padding: 13, gap: 5, borderRadius: 12, backgroundColor: tokens.surfaceRaised }}
+          style={{ gap: 3, borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 8 }}
         >
           <Typography variant="small">Category</Typography>
           <Typography variant="caption">
@@ -689,7 +717,7 @@ function ListInfoSheet({
           </Typography>
         </View>
         <View
-          style={{ padding: 13, gap: 5, borderRadius: 12, backgroundColor: tokens.surfaceRaised }}
+          style={{ gap: 3, borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 8 }}
         >
           <Typography variant="small">Date and time</Typography>
           <Typography variant="caption">
@@ -711,6 +739,54 @@ function memberTitle(member: ListMember) {
 
 function memberRecipient(member: ListMember) {
   return member.username ? '@' + member.username : member.email || '';
+}
+
+function SharedLinkRow({
+  label,
+  status,
+  canShare,
+  busy,
+  onShare,
+  onRefresh,
+  onRevoke,
+  permission,
+}: {
+  label: string;
+  status: string;
+  canShare: boolean;
+  busy: boolean;
+  onShare: () => void;
+  onRefresh: () => void;
+  onRevoke: () => void;
+  permission?: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 9, gap: 6 }}>
+      <View style={{ gap: 2 }}>
+        <Typography variant="small">{label}</Typography>
+        <Typography variant="caption">{status}</Typography>
+      </View>
+      {permission}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        <Button
+          size="sm"
+          variant="outline"
+          style={compactAction}
+          disabled={!canShare || busy}
+          onPress={onShare}
+        >
+          Copy or share
+        </Button>
+        <Button size="sm" variant="ghost" style={compactAction} disabled={busy} onPress={onRefresh}>
+          Refresh
+        </Button>
+        <Button size="sm" variant="ghost" style={compactAction} disabled={busy} onPress={onRevoke}>
+          Revoke
+        </Button>
+      </View>
+    </View>
+  );
 }
 
 function shareUrl(token: string) {
@@ -837,207 +913,217 @@ function ListShareSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} title="Share list">
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
+          {error}
+        </Text>
+      ) : null}
       <ScrollView
-        style={{ maxHeight: Math.max(180, height - 160) }}
-        contentContainerStyle={{ gap: 17, paddingBottom: 8 }}
+        style={{ maxHeight: Math.max(130, height - 190) }}
+        contentContainerStyle={{ gap: 13, paddingBottom: 8 }}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <ListIcon icon={list.icon} color={list.color} size={38} shared={isListShared(list)} />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Typography variant="bodyLarge" numberOfLines={1}>
-              {list.name}
-            </Typography>
-            <Typography variant="caption">Choose who can access this list</Typography>
+        <View style={{ gap: 7 }}>
+          <Typography accessibilityRole="header" variant="heading">
+            Invite someone
+          </Typography>
+          <TextInput
+            accessibilityLabel="Invite by email or username"
+            value={recipient}
+            onChangeText={setRecipient}
+            placeholder="Email or username"
+            placeholderTextColor={tokens.foregroundSubtle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            onSubmitEditing={() => void addPerson()}
+            style={{
+              minHeight: 44,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderWidth: 1,
+              borderColor: tokens.borderSubtle,
+              borderRadius: 10,
+              backgroundColor: tokens.input,
+              color: tokens.foreground,
+            }}
+          />
+          <View
+            style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 }}
+          >
+            <NativeSelect
+              label="New person access"
+              hideLabel
+              value={memberRole}
+              onChange={(value) => setMemberRole(value as ListRole)}
+              options={peopleRoles}
+              style={{ flexBasis: 124, flexGrow: 1 }}
+            />
+            <Button
+              size="sm"
+              style={compactAction}
+              disabled={!recipient.trim() || Boolean(busy)}
+              onPress={() => void addPerson()}
+            >
+              {busy === 'add-person' ? 'Adding…' : 'Add'}
+            </Button>
           </View>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Send an in-app notification to the person"
+            accessibilityState={{ checked: notify }}
+            onPress={() => setNotify((current) => !current)}
+            style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+          >
+            <Typography variant="caption" style={{ flex: 1 }}>
+              Send an in-app notification to the person
+            </Typography>
+            <View
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Switch value={notify} trackColor={{ true: tokens.primary }} />
+            </View>
+          </Pressable>
         </View>
-        <View style={{ gap: 9 }}>
-          <Typography variant="label">People with access</Typography>
+        <View style={{ gap: 5 }}>
+          <Typography accessibilityRole="header" variant="heading">
+            People with access
+          </Typography>
           {members.length ? (
             members.map((member) => {
               const name = memberTitle(member);
               const recipientValue = memberRecipient(member);
+              const locked = member.isSelf || member.isCreator || !recipientValue;
               return (
                 <View
-                  key={recipientValue || name}
+                  key={member.userId || recipientValue || name}
                   style={{
-                    minHeight: 58,
                     flexDirection: 'row',
                     flexWrap: 'wrap',
                     alignItems: 'center',
-                    gap: 9,
+                    gap: 6,
+                    paddingVertical: 7,
+                    borderTopWidth: 1,
+                    borderColor: tokens.borderSubtle,
                   }}
                 >
-                  {member.avatarUrl ? (
-                    <Image
-                      source={{ uri: member.avatarUrl }}
-                      style={{ width: 34, height: 34, borderRadius: 17 }}
-                    />
-                  ) : (
+                  <View
+                    style={{
+                      flexBasis: 148,
+                      flexGrow: 1,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    {member.avatarUrl ? (
+                      <Image
+                        source={{ uri: member.avatarUrl }}
+                        style={{ width: 32, height: 32, borderRadius: 16 }}
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 16,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: tokens.surfaceRaised,
+                        }}
+                      >
+                        <UserRound size={17} color={tokens.foregroundMuted} />
+                      </View>
+                    )}
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Typography variant="small">
+                        {name}
+                        {member.isSelf ? ' (you)' : ''}
+                      </Typography>
+                      <Typography variant="caption">
+                        {listRoleLabel[member.role]}
+                        {member.email && !member.userId ? ' · Unclaimed email' : ''}
+                      </Typography>
+                      {member.email && name !== member.email ? (
+                        <Typography variant="caption">{member.email}</Typography>
+                      ) : null}
+                    </View>
+                  </View>
+                  {!locked ? (
                     <View
                       style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: 17,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: tokens.surfaceRaised,
+                        flexBasis: 148,
+                        flexGrow: 1,
+                        flexDirection: 'row',
+                        alignItems: 'flex-start',
+                        gap: 6,
                       }}
                     >
-                      <UserRound size={17} color={tokens.foregroundMuted} />
+                      <NativeSelect
+                        label={'Access for ' + name}
+                        hideLabel
+                        value={member.role}
+                        onChange={(value) => void updatePerson(member, value as ListRole)}
+                        disabled={Boolean(busy)}
+                        options={peopleRoles}
+                        style={{ flex: 1, minWidth: 0 }}
+                      />
+                      <IconAction
+                        disabled={Boolean(busy)}
+                        label={'Remove ' + name}
+                        onPress={() =>
+                          Alert.alert(
+                            'Remove access?',
+                            name + ' will no longer have direct access to this list.',
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Remove',
+                                style: 'destructive',
+                                onPress: () =>
+                                  void run('remove-' + name, () =>
+                                    removeMember({
+                                      listId: list.id as ListId,
+                                      recipient: recipientValue,
+                                    }),
+                                  ),
+                              },
+                            ],
+                          )
+                        }
+                      >
+                        <X size={17} color={tokens.foregroundMuted} />
+                      </IconAction>
                     </View>
-                  )}
-                  <View style={{ flexGrow: 1, flexBasis: '55%', minWidth: 0, gap: 2 }}>
-                    <Typography variant="small" numberOfLines={1}>
-                      {name}
-                    </Typography>
-                    {member.username && member.email ? (
-                      <Typography variant="caption" numberOfLines={1}>
-                        {member.email}
-                      </Typography>
-                    ) : null}
-                  </View>
-                  <NativeSelect
-                    label={'Access for ' + name}
-                    hideLabel
-                    value={member.role}
-                    onChange={(value) => void updatePerson(member, value as ListRole)}
-                    disabled={busy.length > 0 || Boolean(member.isSelf || member.isCreator)}
-                    options={[
-                      { label: 'Viewer', value: 'viewer' },
-                      { label: 'Editor', value: 'editor' },
-                      { label: 'Owner', value: 'owner' },
-                    ]}
-                    style={{ width: 126 }}
-                  />
-                  <IconAction
-                    disabled={Boolean(member.isSelf || member.isCreator || busy.length > 0)}
-                    label={'Remove ' + name}
-                    onPress={() =>
-                      Alert.alert(
-                        'Remove access?',
-                        name + ' will no longer have direct access to this list.',
-                        [
-                          { text: 'Cancel', style: 'cancel' },
-                          {
-                            text: 'Remove',
-                            style: 'destructive',
-                            onPress: () =>
-                              void run('remove-' + name, () =>
-                                removeMember({
-                                  listId: list.id as ListId,
-                                  recipient: recipientValue,
-                                }),
-                              ),
-                          },
-                        ],
-                      )
-                    }
-                  >
-                    <X size={17} color={tokens.foregroundMuted} />
-                  </IconAction>
+                  ) : null}
                 </View>
               );
             })
           ) : (
             <Typography variant="caption">No one else has direct access yet.</Typography>
           )}
-          <View style={{ gap: 8 }}>
-            <View style={{ gap: 5 }}>
-              <Typography variant="caption">Add a person</Typography>
-              <TextInput
-                value={recipient}
-                onChangeText={setRecipient}
-                placeholder="Email or username"
-                placeholderTextColor={tokens.foregroundSubtle}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="done"
-                onSubmitEditing={() => void addPerson()}
-                style={{
-                  minHeight: 46,
-                  paddingHorizontal: 12,
-                  borderWidth: 1,
-                  borderColor: tokens.borderSubtle,
-                  borderRadius: 11,
-                  backgroundColor: tokens.background,
-                  color: tokens.foreground,
-                }}
-              />
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-              <NativeSelect
-                label="New person access"
-                hideLabel
-                value={memberRole}
-                onChange={(value) => setMemberRole(value as ListRole)}
-                options={[
-                  { label: 'Viewer', value: 'viewer' },
-                  { label: 'Editor', value: 'editor' },
-                  { label: 'Owner', value: 'owner' },
-                ]}
-                style={{ flex: 1 }}
-              />
-              <Button
-                size="sm"
-                disabled={!recipient.trim() || busy.length > 0}
-                onPress={() => void addPerson()}
-              >
-                Add
-              </Button>
-            </View>
+        </View>
+        <View
+          style={{ gap: 8, borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 10 }}
+        >
+          <View style={{ gap: 2 }}>
+            <Typography accessibilityRole="header" variant="heading">
+              Share links
+            </Typography>
+            <Typography variant="caption">Anyone with a link can open this list.</Typography>
           </View>
           <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-            }}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 }}
           >
-            <Typography variant="caption" style={{ flex: 1 }}>
-              Send an in-app notification to the person
-            </Typography>
-            <Switch
-              value={notify}
-              onValueChange={setNotify}
-              trackColor={{ true: tokens.primary }}
-            />
-          </View>
-        </View>
-        <View style={{ height: 1, backgroundColor: tokens.borderSubtle }} />
-        <View style={{ gap: 9 }}>
-          <Typography variant="label">General access</Typography>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-            <View
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 17,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: tokens.surfaceRaised,
-              }}
-            >
-              <Share2 size={17} color={tokens.foregroundMuted} />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Typography variant="small">Anyone with the link</Typography>
-              <Typography variant="caption">Anyone with the URL can open this list</Typography>
-            </View>
-          </View>
-          <View style={{ gap: 8 }}>
             <NativeSelect
               label="Link access"
               hideLabel
               value={linkRole}
               onChange={(value) => setLinkRole(value as LinkRole)}
-              options={[
-                { label: 'Viewer', value: 'viewer' },
-                { label: 'Editor', value: 'editor' },
-              ]}
-              style={{ width: '100%' }}
+              options={linkRoles}
+              style={{ flexBasis: 120, flexGrow: 1 }}
             />
             <NativeSelect
               label="Link expiration"
@@ -1050,160 +1136,73 @@ function ListShareSheet({
                 { label: '7 days', value: '7d' },
                 { label: '30 days', value: '30d' },
               ]}
-              style={{ width: '100%' }}
+              style={{ flexBasis: 120, flexGrow: 1 }}
             />
           </View>
           <Button
+            size="sm"
             variant="outline"
-            disabled={busy.length > 0}
+            style={{ ...compactAction, alignSelf: 'flex-start' }}
+            disabled={Boolean(busy)}
             onPress={() => void createAccessLink()}
           >
-            <Plus size={16} color={tokens.foreground} /> Create{' '}
-            {linkRole === 'viewer' ? 'view' : 'edit'} link
+            <Plus size={16} color={tokens.foreground} />{' '}
+            {busy === 'create-link'
+              ? 'Creating…'
+              : linkRole === 'viewer'
+                ? 'Create view link'
+                : 'Create edit link'}
           </Button>
           {legacyToken ? (
-            <View
-              style={{
-                padding: 11,
-                gap: 8,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: tokens.borderSubtle,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: 8,
-                }}
-              >
-                <View style={{ alignSelf: 'stretch' }}>
-                  <Typography variant="small">Legacy view link</Typography>
-                  <Typography variant="caption">Anyone with the link can view</Typography>
-                </View>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy.length > 0}
-                  onPress={() => void shareLink(legacyToken, list.name)}
-                >
-                  Copy or share
-                </Button>
-              </View>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy.length > 0}
-                  onPress={() => void rotateLegacy()}
-                >
-                  Refresh link
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy.length > 0}
-                  onPress={() =>
-                    void run('revoke-legacy', () => revokeLegacyLink({ listId: list.id as ListId }))
-                  }
-                >
-                  Revoke
-                </Button>
-              </View>
-            </View>
+            <SharedLinkRow
+              label="Legacy view link"
+              status="Anyone with the link can view"
+              canShare
+              busy={Boolean(busy)}
+              onShare={() => void run('share-legacy', () => shareLink(legacyToken, list.name))}
+              onRefresh={() => void rotateLegacy()}
+              onRevoke={() =>
+                void run('revoke-legacy', () => revokeLegacyLink({ listId: list.id as ListId }))
+              }
+            />
           ) : null}
           {activeLinks.map((link) => {
             const expired = link.expiresAt !== undefined && link.expiresAt <= Date.now();
             return (
-              <View
+              <SharedLinkRow
                 key={link.id}
-                style={{
-                  padding: 11,
-                  gap: 8,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: tokens.borderSubtle,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                  }}
-                >
-                  <View style={{ alignSelf: 'stretch', gap: 2 }}>
-                    <Typography variant="small">
-                      Anyone with the link · {link.role === 'viewer' ? 'Viewer' : 'Editor'}
-                    </Typography>
-                    <Typography variant="caption">
-                      {expired
-                        ? 'Expired'
-                        : link.expiresAt
-                          ? 'Expires ' + new Date(link.expiresAt).toLocaleDateString()
-                          : 'No expiry'}
-                    </Typography>
-                  </View>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={expired || busy.length > 0}
-                    onPress={() => void shareLink(link.token, list.name)}
-                  >
-                    Copy or share
-                  </Button>
-                </View>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    alignItems: 'flex-start',
-                    gap: 7,
-                  }}
-                >
+                label={`${listRoleLabel[link.role]} link`}
+                status={
+                  expired
+                    ? 'Expired'
+                    : link.expiresAt
+                      ? 'Expires ' + new Date(link.expiresAt).toLocaleDateString()
+                      : 'No expiry'
+                }
+                canShare={!expired}
+                busy={Boolean(busy)}
+                onShare={() => void run('share-' + link.id, () => shareLink(link.token, list.name))}
+                onRefresh={() => void rotateAccessLink(link)}
+                onRevoke={() =>
+                  void run('revoke-' + link.id, () =>
+                    revokeLink({ listId: list.id as ListId, linkId: link.id as ShareId }),
+                  )
+                }
+                permission={
                   <NativeSelect
                     label="Link permission"
                     hideLabel
                     value={link.role}
+                    disabled={Boolean(busy)}
+                    options={linkRoles}
+                    style={{ alignSelf: 'flex-start', minWidth: 116, maxWidth: '100%' }}
                     onChange={(value) => void rotateAccessLink(link, value as LinkRole)}
-                    options={[
-                      { label: 'Viewer', value: 'viewer' },
-                      { label: 'Editor', value: 'editor' },
-                    ]}
-                    style={{ minWidth: 126, flexGrow: 1 }}
                   />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy.length > 0}
-                    onPress={() => void rotateAccessLink(link)}
-                  >
-                    Refresh
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy.length > 0}
-                    onPress={() =>
-                      void run('revoke-' + link.id, () =>
-                        revokeLink({ listId: list.id as ListId, linkId: link.id as ShareId }),
-                      )
-                    }
-                  >
-                    Revoke
-                  </Button>
-                </View>
-              </View>
+                }
+              />
             );
           })}
         </View>
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-            {error}
-          </Text>
-        ) : null}
       </ScrollView>
     </Sheet>
   );
@@ -1214,15 +1213,13 @@ function AddTransactionsSheet({
   visible,
   onClose,
   linkToken,
-  onAdded,
 }: {
   list: ListRecord;
   visible: boolean;
   onClose: () => void;
   linkToken?: string;
-  onAdded: () => void;
 }) {
-  const { tokens } = useTheme();
+  const { height } = useWindowDimensions();
   const { isConnected, retryNow } = useLocalSync();
   const [hasOpened, setHasOpened] = React.useState(false);
   const transactions = useQuery(
@@ -1237,21 +1234,16 @@ function AddTransactionsSheet({
   const [search, setSearch] = React.useState('');
   const [selected, setSelected] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
-  const rows = (transactions ?? []).filter((transaction) => {
+  const rows = React.useMemo(() => {
     const term = search.trim().toLowerCase();
-    return (
-      !term ||
-      (
-        transaction.title +
-        ' ' +
-        (transaction.merchant ?? '') +
-        ' ' +
-        (transaction.categoryName ?? '')
-      )
-        .toLowerCase()
-        .includes(term)
-    );
-  });
+    return term
+      ? (transactions ?? []).filter((transaction) =>
+          `${transaction.title} ${transaction.merchant ?? ''} ${transaction.categoryName ?? ''}`
+            .toLowerCase()
+            .includes(term),
+        )
+      : (transactions ?? []);
+  }, [search, transactions]);
   function toggle(id: string) {
     setSelected((current) =>
       current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
@@ -1267,7 +1259,6 @@ function AddTransactionsSheet({
         ...(linkToken ? { linkToken } : {}),
       });
       setSelected([]);
-      onAdded();
       onClose();
     } catch (cause) {
       toast.error('Could not add transactions', {
@@ -1281,8 +1272,7 @@ function AddTransactionsSheet({
     <Sheet visible={visible} onClose={onClose} title="Add your transactions">
       <SearchField value={search} onChangeText={setSearch} placeholder="Search your transactions" />
       <ScrollView
-        style={{ maxHeight: 390 }}
-        contentContainerStyle={{ gap: 2 }}
+        style={{ maxHeight: Math.max(100, Math.min(390, height - 270)) }}
         keyboardShouldPersistTaps="handled"
       >
         {transactionsState === 'offline' ? (
@@ -1294,53 +1284,16 @@ function AddTransactionsSheet({
         ) : transactionsState === 'loading' ? (
           <Typography variant="small">Loading transactions…</Typography>
         ) : transactionsState === 'ready' && rows.length ? (
-          rows.map((transaction) => {
-            const checked = selected.includes(transaction.id);
-            return (
-              <Pressable
-                key={transaction.id}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked }}
-                onPress={() => toggle(transaction.id)}
-                style={({ pressed }) => ({
-                  minHeight: 58,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  borderBottomWidth: 1,
-                  borderBottomColor: tokens.borderSubtle,
-                  opacity: pressed ? 0.2 : 1,
-                })}
-              >
-                <View
-                  style={{
-                    width: 21,
-                    height: 21,
-                    borderRadius: 6,
-                    borderWidth: 1,
-                    borderColor: checked ? tokens.primary : tokens.border,
-                    backgroundColor: checked ? tokens.primary : 'transparent',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {checked ? <Text style={{ color: tokens.primaryForeground }}>✓</Text> : null}
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Typography variant="small" numberOfLines={1}>
-                    {transaction.title}
-                  </Typography>
-                  <Typography variant="caption" numberOfLines={1}>
-                    {transaction.categoryName ?? transaction.type} ·{' '}
-                    {new Date(transaction.occurredAt).toLocaleDateString()}
-                  </Typography>
-                </View>
-                <Typography variant="small">
-                  {formatMinor(transaction.amountMinor, transaction.currency)}
-                </Typography>
-              </Pressable>
-            );
-          })
+          rows.map((transaction) => (
+            <ListPickerRow
+              key={transaction.id}
+              title={transaction.title}
+              subtitle={`${transaction.categoryName ?? transaction.type} · ${new Date(transaction.occurredAt).toLocaleDateString()}`}
+              amount={formatMinor(transaction.amountMinor, transaction.currency)}
+              selected={selected.includes(transaction.id)}
+              onToggle={() => toggle(transaction.id)}
+            />
+          ))
         ) : (
           <Typography variant="caption">No transactions found.</Typography>
         )}
@@ -1350,11 +1303,19 @@ function AddTransactionsSheet({
           flexDirection: 'row',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: 12,
+          flexWrap: 'wrap',
+          gap: 8,
         }}
       >
-        <Typography variant="caption">{selected.length} selected</Typography>
-        <Button disabled={!selected.length || busy} onPress={() => void save()}>
+        <Typography variant="caption" accessibilityLiveRegion="polite">
+          {selected.length} selected
+        </Typography>
+        <Button
+          size="sm"
+          style={compactAction}
+          disabled={!selected.length || busy}
+          onPress={() => void save()}
+        >
           {busy ? 'Adding…' : 'Add transactions'}
         </Button>
       </View>
@@ -1443,7 +1404,7 @@ export function ListTransactionSection({
   canAdd = false,
   onAdd,
   onRemove,
-  sort: controlledSort,
+  sortControl,
 }: {
   items: readonly ListItem[];
   showDateTime?: boolean;
@@ -1451,14 +1412,15 @@ export function ListTransactionSection({
   canAdd?: boolean;
   onAdd?: () => void;
   onRemove?: (id: string) => void;
-  sort?: string;
+  sortControl?: React.ReactNode;
 }) {
   const { tokens } = useTheme();
+  const { height } = useWindowDimensions();
   const [search, setSearch] = React.useState('');
   const [kind, setKind] = React.useState('all');
   const [categoryFilter, setCategoryFilter] = React.useState('all');
   const [localSort, setLocalSort] = React.useState('title');
-  const sort = controlledSort ?? localSort;
+  const externallySorted = sortControl !== undefined;
   const [selecting, setSelecting] = React.useState(false);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [detailId, setDetailId] = React.useState<string | null>(null);
@@ -1500,25 +1462,22 @@ export function ListTransactionSection({
       ],
     );
   }
-  const categories = [
-    ...new Set(
-      (showCategory ? items : [])
-        .map((item) => item.categoryName)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  ].sort();
+  const categories = React.useMemo(
+    () =>
+      showCategory && !externallySorted
+        ? [
+            ...new Set(items.flatMap((item) => (item.categoryName ? [item.categoryName] : []))),
+          ].sort()
+        : [],
+    [externallySorted, items, showCategory],
+  );
   const rows = React.useMemo(() => {
     const term = search.trim().toLowerCase();
+    if (externallySorted && !term) return items;
     const result = items.filter((item) => {
       const matchesSearch =
         !term ||
-        (
-          item.title +
-          ' ' +
-          item.type +
-          ' ' +
-          (showCategory ? ((showCategory && item.categoryName) ?? '') : '')
-        )
+        `${item.title} ${item.type} ${showCategory ? (item.categoryName ?? '') : ''}`
           .toLowerCase()
           .includes(term);
       return (
@@ -1527,42 +1486,70 @@ export function ListTransactionSection({
         (!showCategory || categoryFilter === 'all' || item.categoryName === categoryFilter)
       );
     });
+    if (externallySorted) return result;
     return result.sort((a, b) => {
-      if (showDateTime && sort === 'date-asc') return (a.occurredAt ?? 0) - (b.occurredAt ?? 0);
-      if (showDateTime && sort === 'date-desc') return (b.occurredAt ?? 0) - (a.occurredAt ?? 0);
-      if (sort === 'amount-desc')
+      if (showDateTime && localSort === 'date-asc')
+        return (a.occurredAt ?? 0) - (b.occurredAt ?? 0);
+      if (showDateTime && localSort === 'date-desc')
+        return (b.occurredAt ?? 0) - (a.occurredAt ?? 0);
+      if (localSort === 'amount-desc')
         return a.amountMinor === b.amountMinor ? 0 : b.amountMinor > a.amountMinor ? 1 : -1;
-      if (sort === 'amount-asc')
+      if (localSort === 'amount-asc')
         return a.amountMinor === b.amountMinor ? 0 : a.amountMinor > b.amountMinor ? 1 : -1;
       return a.title.localeCompare(b.title);
     });
-  }, [categoryFilter, items, kind, search, showCategory, showDateTime, sort]);
+  }, [
+    categoryFilter,
+    externallySorted,
+    items,
+    kind,
+    localSort,
+    search,
+    showCategory,
+    showDateTime,
+  ]);
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 8, borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 10 }}>
       <View
         style={{
           flexDirection: 'row',
+          flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 8,
+          gap: 6,
         }}
       >
-        <Typography variant="heading">Transactions</Typography>
+        <View style={{ flexBasis: 140, flexGrow: 1, minWidth: 0 }}>
+          <Typography accessibilityRole="header" variant="heading">
+            Transactions
+          </Typography>
+          <Typography variant="caption">
+            {rows.length === items.length
+              ? transactionCount(rows.length)
+              : `${rows.length} of ${transactionCount(items.length)}`}
+          </Typography>
+        </View>
         {canAdd ? (
-          <Button size="sm" variant="outline" onPress={onAdd}>
-            <Plus size={15} color={tokens.foreground} /> Add
+          <Button
+            size="sm"
+            style={compactAction}
+            accessibilityLabel="Add transactions"
+            onPress={onAdd}
+          >
+            <Plus size={15} color={tokens.primaryForeground} /> Add
           </Button>
         ) : null}
       </View>
       {onRemove && selecting ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <Typography variant="caption">{selectedItems.length} selected</Typography>
-          <Button size="sm" variant="outline" onPress={cancelSelection}>
+          <Button size="sm" variant="outline" style={compactAction} onPress={cancelSelection}>
             Cancel
           </Button>
           <Button
             size="sm"
             variant="destructive"
+            style={compactAction}
             disabled={selectedItems.length === 0}
             onPress={() => confirmRemove(selectedItems.map((item) => item.id))}
           >
@@ -1570,100 +1557,104 @@ export function ListTransactionSection({
           </Button>
         </View>
       ) : null}
-      {items.length > 0 ? (
-        <>
-          <SearchField value={search} onChangeText={setSearch} placeholder="Search transactions" />
-          {controlledSort === undefined ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
-              <FilterSheet
-                label="Type"
-                value={kind}
-                onChange={setKind}
-                options={[
-                  { label: 'All', value: 'all' },
-                  { label: 'Expenses', value: 'expense' },
-                  { label: 'Income', value: 'income' },
-                  { label: 'Transfers', value: 'transfer' },
-                  { label: 'Refunds', value: 'refund' },
-                  { label: 'Adjustments', value: 'adjustment' },
-                ]}
-              />
-              {categories.length ? (
-                <FilterSheet
-                  label="Category"
-                  value={categoryFilter}
-                  onChange={setCategoryFilter}
-                  options={[
-                    { label: 'All', value: 'all' },
-                    ...categories.map((value) => ({ label: value, value })),
-                  ]}
-                />
-              ) : null}
-              <FilterSheet
-                label="Sort"
-                value={sort}
-                onChange={setLocalSort}
-                options={[
-                  ...(showDateTime
-                    ? [
-                        { label: 'Newest', value: 'date-desc' },
-                        { label: 'Oldest', value: 'date-asc' },
-                      ]
-                    : []),
-                  { label: 'Name', value: 'title' },
-                  { label: 'Highest amount', value: 'amount-desc' },
-                  { label: 'Lowest amount', value: 'amount-asc' },
-                ]}
-              />
-            </View>
+      {items.length ? (
+        <SearchField value={search} onChangeText={setSearch} placeholder="Search transactions" />
+      ) : null}
+      {externallySorted ? (
+        sortControl
+      ) : items.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 6 }}>
+          <NativeSelect
+            label="Transaction type"
+            hideLabel
+            style={{ flexBasis: 118, flexGrow: 1 }}
+            value={kind}
+            onChange={setKind}
+            options={[
+              { label: 'All types', value: 'all' },
+              { label: 'Expenses', value: 'expense' },
+              { label: 'Income', value: 'income' },
+              { label: 'Transfers', value: 'transfer' },
+              { label: 'Refunds', value: 'refund' },
+              { label: 'Adjustments', value: 'adjustment' },
+            ]}
+          />
+          {categories.length ? (
+            <NativeSelect
+              label="Category"
+              hideLabel
+              style={{ flexBasis: 118, flexGrow: 1 }}
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+              options={[
+                { label: 'All categories', value: 'all' },
+                ...categories.map((value) => ({ label: value, value })),
+              ]}
+            />
           ) : null}
-        </>
+          <NativeSelect
+            label="Sort transactions"
+            hideLabel
+            style={{ flexBasis: 118, flexGrow: 1 }}
+            value={localSort}
+            onChange={setLocalSort}
+            options={[
+              ...(showDateTime
+                ? [
+                    { label: 'Newest', value: 'date-desc' },
+                    { label: 'Oldest', value: 'date-asc' },
+                  ]
+                : []),
+              { label: 'Name', value: 'title' },
+              { label: 'Highest amount', value: 'amount-desc' },
+              { label: 'Lowest amount', value: 'amount-asc' },
+            ]}
+          />
+        </View>
       ) : null}
       {rows.length ? (
-        rows.map((item) => {
-          const incoming = item.type === 'income' || item.type === 'refund';
-          const outgoing = item.type === 'expense';
-          const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
-          const amountColor = incoming
-            ? tokens.income
-            : outgoing
-              ? tokens.expense
-              : tokens.transfer;
-          return (
-            <ListTransactionRow
-              key={item.id}
-              label={item.title}
-              removable={Boolean(item.canRemove && onRemove)}
-              selecting={selecting}
-              selected={selectedIds.has(item.id)}
-              onPress={() => (selecting ? toggleSelection(item.id) : setDetailId(item.id))}
-              onSelect={() => toggleSelection(item.id)}
-              onSwipeRight={() => confirmRemove([item.id])}
-            >
-              <View
-                style={{
-                  minHeight: 60,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  borderBottomWidth: 1,
-                  borderBottomColor: tokens.borderSubtle,
-                }}
+        <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle }}>
+          {rows.map((item) => {
+            const incoming = item.type === 'income' || item.type === 'refund';
+            const outgoing = item.type === 'expense';
+            const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
+            const amountColor = incoming
+              ? tokens.income
+              : outgoing
+                ? tokens.expense
+                : tokens.transfer;
+            const sign = incoming ? '+' : outgoing || item.amountMinor < 0n ? '−' : '';
+            const displayAmount = sign + formatMinor(amount, item.currency);
+            const category = showCategory ? item.categoryName : undefined;
+            const date =
+              showDateTime && item.occurredAt !== undefined
+                ? formatTransactionDate(item.occurredAt)
+                : undefined;
+            return (
+              <ListTransactionRow
+                key={item.id}
+                label={[item.title, category, date, displayAmount].filter(Boolean).join(', ')}
+                removable={Boolean(item.canRemove && onRemove)}
+                selecting={selecting}
+                selected={selectedIds.has(item.id)}
+                onPress={() => (selecting ? toggleSelection(item.id) : setDetailId(item.id))}
+                onSelect={() => toggleSelection(item.id)}
+                onSwipeRight={() => confirmRemove([item.id])}
               >
-                {selecting && item.canRemove && onRemove ? (
-                  <Typography variant="body">{selectedIds.has(item.id) ? '☑' : '☐'}</Typography>
-                ) : null}
                 <View
                   style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 12,
+                    minHeight: 52,
+                    paddingVertical: 7,
+                    flexDirection: 'row',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor:
-                      showCategory && item.categoryIcon ? tokens.surfaceSubtle : 'transparent',
+                    gap: 8,
+                    borderBottomWidth: 1,
+                    borderBottomColor: tokens.borderSubtle,
                   }}
                 >
+                  {selecting && item.canRemove && onRemove ? (
+                    <Typography variant="body">{selectedIds.has(item.id) ? '☑' : '☐'}</Typography>
+                  ) : null}
                   {showCategory && item.categoryIcon ? (
                     <EntityIcon
                       value={item.categoryIcon}
@@ -1671,47 +1662,41 @@ export function ListTransactionSection({
                       color={tokens.foregroundMuted}
                     />
                   ) : null}
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Typography variant="bodyLarge" numberOfLines={1}>
-                    {item.title}
-                  </Typography>
-                  {showCategory && item.categoryName ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                      <Typography variant="caption" numberOfLines={1}>
-                        {item.categoryName}
-                      </Typography>
-                    </View>
-                  ) : null}
-                  {showDateTime && item.occurredAt ? (
-                    <Typography variant="caption">
-                      {formatTransactionDate(item.occurredAt)}
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Typography variant="bodyLarge" numberOfLines={2}>
+                      {item.title}
                     </Typography>
-                  ) : null}
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 3 }}>
-                  {incoming ? (
-                    <ArrowDownLeft size={14} color={amountColor} />
-                  ) : outgoing ? (
-                    <ArrowUpRight size={14} color={amountColor} />
-                  ) : null}
-                  <Typography
-                    variant="small"
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    style={{ color: amountColor, flexShrink: 1 }}
+                    {category || date ? (
+                      <Typography variant="caption">
+                        {category && date ? `${category} · ${date}` : (category ?? date)}
+                      </Typography>
+                    ) : null}
+                  </View>
+                  <View
+                    style={{ flexDirection: 'row', alignItems: 'center', maxWidth: '46%', gap: 3 }}
                   >
-                    {incoming ? '+' : outgoing ? '−' : item.amountMinor < 0n ? '−' : ''}
-                    {formatMinor(amount, item.currency)}
-                  </Typography>
+                    {incoming ? <ArrowDownLeft size={14} color={amountColor} /> : null}
+                    {outgoing ? <ArrowUpRight size={14} color={amountColor} /> : null}
+                    <Typography
+                      variant="small"
+                      style={{
+                        color: amountColor,
+                        flexShrink: 1,
+                        textAlign: 'right',
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {displayAmount}
+                    </Typography>
+                  </View>
                 </View>
-              </View>
-            </ListTransactionRow>
-          );
-        })
+              </ListTransactionRow>
+            );
+          })}
+        </View>
       ) : (
         <Typography variant="caption">
-          {items.length || controlledSort !== undefined
+          {items.length || externallySorted
             ? 'No transactions match these filters.'
             : 'This list has no transactions yet.'}
         </Typography>
@@ -1727,113 +1712,58 @@ export function ListTransactionSection({
         title="Transaction details"
       >
         {detail ? (
-          <View style={{ gap: 16, paddingBottom: 8 }}>
-            <View
-              style={{
-                alignItems: 'center',
-                gap: 8,
-                paddingVertical: 22,
-                paddingHorizontal: 16,
-                borderRadius: 18,
-                backgroundColor: tokens.surfaceRaised,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Illustration scene="transaction" size={76} backdrop={false} />
+          <ScrollView
+            style={{ maxHeight: Math.max(120, height - 160) }}
+            contentContainerStyle={{ gap: 10 }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {showCategory && detail.categoryIcon ? (
+                <EntityIcon value={detail.categoryIcon} size={24} color={tokens.foreground} />
+              ) : detail.type === 'income' || detail.type === 'refund' ? (
+                <ArrowDownLeft size={24} color={tokens.income} />
+              ) : detail.type === 'expense' ? (
+                <ArrowUpRight size={24} color={tokens.expense} />
+              ) : (
+                <ChartNoAxesCombined size={24} color={tokens.transfer} />
+              )}
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Typography variant="caption" style={{ textTransform: 'capitalize' }}>
+                  {detail.type}
+                </Typography>
+                <Typography variant="heading">
+                  {formatMinor(detail.amountMinor, detail.currency)}
+                </Typography>
+                <Typography variant="body">{detail.title}</Typography>
+              </View>
+            </View>
+            {[
+              ['Contributor', detail.contributor],
+              [
+                'Date and time',
+                showDateTime && detail.occurredAt !== undefined
+                  ? new Date(detail.occurredAt).toLocaleString()
+                  : undefined,
+              ],
+              ['Category', showCategory ? detail.categoryName : undefined],
+              ['Merchant', detail.privateDetails?.merchant],
+              ['Note', detail.privateDetails?.note],
+            ].map(([label, value]) =>
+              value ? (
                 <View
+                  key={label}
                   style={{
-                    width: 52,
-                    height: 52,
-                    borderRadius: 17,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: tokens.surfaceSubtle,
-                    marginBottom: 4,
+                    borderTopWidth: 1,
+                    borderColor: tokens.borderSubtle,
+                    paddingTop: 8,
+                    gap: 2,
                   }}
                 >
-                  {showCategory && detail.categoryIcon ? (
-                    <EntityIcon value={detail.categoryIcon} size={25} color={tokens.foreground} />
-                  ) : detail.type === 'income' || detail.type === 'refund' ? (
-                    <ArrowDownLeft size={24} color={tokens.income} />
-                  ) : detail.type === 'expense' ? (
-                    <ArrowUpRight size={24} color={tokens.expense} />
-                  ) : (
-                    <ChartNoAxesCombined size={24} color={tokens.transfer} />
-                  )}
+                  <Typography variant="caption">{label}</Typography>
+                  <Typography variant="body">{value}</Typography>
                 </View>
-              </View>
-              <Typography
-                variant="caption"
-                style={{ color: tokens.foregroundMuted, textTransform: 'capitalize' }}
-              >
-                {detail.type}
-              </Typography>
-              <Typography variant="title" style={{ textAlign: 'center' }}>
-                {formatMinor(detail.amountMinor, detail.currency)}
-              </Typography>
-              <Typography
-                variant="body"
-                style={{ textAlign: 'center', color: tokens.foregroundMuted }}
-              >
-                {detail.title}
-              </Typography>
-            </View>
-            <View
-              style={{
-                borderWidth: 1,
-                borderColor: tokens.borderSubtle,
-                borderRadius: 16,
-                padding: 16,
-                gap: 15,
-              }}
-            >
-              <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-                DETAILS
-              </Typography>
-              {detail.contributor ? (
-                <View style={{ gap: 3 }}>
-                  <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                    Contributor
-                  </Typography>
-                  <Typography variant="body">{detail.contributor}</Typography>
-                </View>
-              ) : null}
-              {showDateTime && detail.occurredAt !== undefined ? (
-                <View style={{ gap: 3 }}>
-                  <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                    Date and time
-                  </Typography>
-                  <Typography variant="body">
-                    {new Date(detail.occurredAt).toLocaleString()}
-                  </Typography>
-                </View>
-              ) : null}
-              {showCategory && detail.categoryName ? (
-                <View style={{ gap: 3 }}>
-                  <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                    Category
-                  </Typography>
-                  <Typography variant="body">{detail.categoryName}</Typography>
-                </View>
-              ) : null}
-              {detail.privateDetails?.merchant ? (
-                <View style={{ gap: 3 }}>
-                  <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                    Merchant
-                  </Typography>
-                  <Typography variant="body">{detail.privateDetails.merchant}</Typography>
-                </View>
-              ) : null}
-              {detail.privateDetails?.note ? (
-                <View style={{ gap: 3 }}>
-                  <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                    Note
-                  </Typography>
-                  <Typography variant="body">{detail.privateDetails.note}</Typography>
-                </View>
-              ) : null}
-            </View>
-          </View>
+              ) : null,
+            )}
+          </ScrollView>
         ) : null}
       </Sheet>
     </View>
@@ -1978,15 +1908,16 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        padding: 16,
-        paddingTop: insets.top + 8,
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 6,
         paddingBottom: insets.bottom + 24,
-        gap: 13,
+        gap: 10,
       }}
+      keyboardShouldPersistTaps="handled"
     >
       <ListHeader
         title={current.name}
-        subtitle={owner ? 'Your list' : 'Shared by ' + current.ownerName}
+        subtitle={owner ? 'Owner' : `${listRoleLabel[role]} · Shared by ${current.ownerName}`}
         leading={
           <ListIcon
             icon={current.icon}
@@ -1997,9 +1928,11 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         }
         back={() => router.push('/lists' as never)}
         action={
-          <View style={{ flexDirection: 'row', gap: 5 }}>
-            <IconAction
-              label="List analytics"
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+            <Button
+              size="sm"
+              variant="outline"
+              style={compactAction}
               onPress={() =>
                 router.push({
                   pathname: '/list/[id]/analytics',
@@ -2007,12 +1940,17 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
                 })
               }
             >
-              <ChartNoAxesCombined size={18} color={tokens.foreground} />
-            </IconAction>
+              <ChartNoAxesCombined size={16} color={tokens.foreground} /> Analytics
+            </Button>
             {owner ? (
-              <IconAction label="Share list" onPress={() => setShareOpen(true)}>
-                <Share2 size={18} color={tokens.primary} />
-              </IconAction>
+              <Button
+                size="sm"
+                variant="outline"
+                style={compactAction}
+                onPress={() => setShareOpen(true)}
+              >
+                <Share2 size={16} color={tokens.primary} /> Share
+              </Button>
             ) : null}
             <IconAction label="More list actions" onPress={() => setMoreOpen(true)}>
               <MoreHorizontal size={18} color={tokens.foregroundMuted} />
@@ -2021,24 +1959,14 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         }
       />
       {current.description ? <Typography variant="body">{current.description}</Typography> : null}
-      <View
-        style={{
-          padding: 13,
-          borderRadius: 15,
-          borderWidth: 1,
-          borderColor: tokens.borderSubtle,
-          backgroundColor: tokens.surfaceRaised,
-        }}
-      >
-        <ListTransactionSection
-          items={current.items}
-          showDateTime={current.showDateTime}
-          showCategory={current.showCategory}
-          canAdd={canAdd}
-          onAdd={() => setAddOpen(true)}
-          onRemove={(itemId) => void removeListItem(itemId)}
-        />
-      </View>
+      <ListTransactionSection
+        items={current.items}
+        showDateTime={current.showDateTime}
+        showCategory={current.showCategory}
+        canAdd={canAdd}
+        onAdd={() => setAddOpen(true)}
+        onRemove={canAdd ? removeListItem : undefined}
+      />
       <ListInfoSheet
         list={current}
         visible={infoOpen}
@@ -2054,7 +1982,6 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
           visible={addOpen}
           linkToken={linkToken}
           onClose={() => setAddOpen(false)}
-          onAdded={() => undefined}
         />
       ) : null}
       <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="List actions">
@@ -2185,7 +2112,6 @@ export function PublicListScreen({ token }: { token: string }) {
           backgroundColor: tokens.background,
         }}
       >
-        <Illustration scene="invitation" size={156} />
         <Typography variant="small" accessibilityLiveRegion="polite">
           Loading shared list…
         </Typography>
@@ -2216,20 +2142,23 @@ export function PublicListScreen({ token }: { token: string }) {
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        padding: 16,
-        paddingTop: insets.top + 8,
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 6,
         paddingBottom: insets.bottom + 24,
-        gap: 13,
+        gap: 10,
       }}
+      keyboardShouldPersistTaps="handled"
     >
       <ListHeader
         title={current.name}
-        subtitle={'Shared by ' + current.ownerName}
+        subtitle={'View only · Shared by ' + current.ownerName}
         leading={<ListIcon icon={current.icon} color={current.color} size={38} shared />}
         action={
-          <View style={{ flexDirection: 'row', gap: 5 }}>
-            <IconAction
-              label="List analytics"
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+            <Button
+              size="sm"
+              variant="outline"
+              style={compactAction}
               onPress={() =>
                 router.push({
                   pathname: '/list/shared/[token]/analytics',
@@ -2237,8 +2166,8 @@ export function PublicListScreen({ token }: { token: string }) {
                 })
               }
             >
-              <ChartNoAxesCombined size={18} color={tokens.foreground} />
-            </IconAction>
+              <ChartNoAxesCombined size={16} color={tokens.foreground} /> Analytics
+            </Button>
             <IconAction label="List information" onPress={() => setInfoOpen(true)}>
               <Info size={18} color={tokens.foregroundMuted} />
             </IconAction>
@@ -2246,24 +2175,10 @@ export function PublicListScreen({ token }: { token: string }) {
         }
       />
       {current.description ? <Typography variant="body">{current.description}</Typography> : null}
-      <View
-        style={{
-          padding: 13,
-          borderRadius: 15,
-          borderWidth: 1,
-          borderColor: tokens.borderSubtle,
-          backgroundColor: tokens.surfaceRaised,
-        }}
-      >
-        <ListTransactionSection
-          items={current.items}
-          showDateTime={current.showDateTime}
-          showCategory={current.showCategory}
-        />
-      </View>
       {!auth.isAuthenticated && current.linkRole === 'editor' ? (
         <Button
           variant="outline"
+          style={{ height: 'auto', paddingVertical: 8 }}
           onPress={() =>
             router.push({
               pathname: '/(auth)/sign-in',
@@ -2271,9 +2186,16 @@ export function PublicListScreen({ token }: { token: string }) {
             } as never)
           }
         >
-          Sign in to add transactions
+          <Typography variant="small" style={{ flexShrink: 1, textAlign: 'center' }}>
+            Sign in to add transactions
+          </Typography>
         </Button>
       ) : null}
+      <ListTransactionSection
+        items={current.items}
+        showDateTime={current.showDateTime}
+        showCategory={current.showCategory}
+      />
       <ListInfoSheet
         list={current}
         visible={infoOpen}

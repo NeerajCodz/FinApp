@@ -317,7 +317,11 @@ export function EntityIconPicker({
         size={compact ? 'icon' : 'default'}
         accessibilityLabel={triggerLabel}
         onPress={openPicker}
-        style={compact ? undefined : { alignSelf: 'flex-start', flexDirection: 'row', gap: 10 }}
+        style={
+          compact
+            ? { width: 48, height: 48 }
+            : { alignSelf: 'flex-start', flexDirection: 'row', gap: 10 }
+        }
       >
         {value ? (
           <EntityIcon value={value} size={22} color={tokens.primary} />

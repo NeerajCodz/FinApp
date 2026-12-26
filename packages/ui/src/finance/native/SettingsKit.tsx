@@ -117,10 +117,9 @@ export function SettingsIconButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={6}
       style={({ pressed }) => ({
-        width: 42,
-        height: 42,
+        width: 48,
+        height: 48,
         borderRadius: 13,
         borderWidth: 1,
         borderColor: tokens.borderSubtle,

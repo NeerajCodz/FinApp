@@ -1,20 +1,19 @@
 import React from 'react';
-import { ScrollView, View } from 'react-native';
-import { ArrowLeft, CalendarDays, Wallet } from '@finapp/ui/icons/native';
 import {
-  ArrowDownRight,
-  ArrowUpRight,
-  ChevronRight,
-  Plus,
-  Repeat2,
-  Search,
-} from 'lucide-react-native';
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { ArrowLeft, CalendarDays, Wallet } from '@finapp/ui/icons/native';
+import { ArrowDownRight, ArrowUpRight, ChevronRight, Plus, Repeat2 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Input, Pressable, Typography, useTheme } from '@finapp/ui/native';
+import { Button, Input, NativeSelect, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { nextOccurrence, type Recurrence } from '@convex/recurring/domain';
-import { CurrencyInput } from './CurrencyInput';
 
 export type RecurringRuleView = {
   id: string;
@@ -241,6 +240,301 @@ function txAmountText(tx: RecurringLinkedTransactionView) {
   }
 }
 
+const layout = StyleSheet.create({
+  page: { flex: 1 },
+  content: { gap: 12 },
+  headerCopy: { flexBasis: 164, flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 },
+  header: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  title: { fontSize: 25, lineHeight: 30 },
+  sectionTitle: { fontSize: 18, lineHeight: 24 },
+  flow: { gap: 8, minWidth: 0 },
+  field: { gap: 4, minWidth: 0 },
+  section: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 7 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  filter: {
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: 'center',
+    borderRadius: 9,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  form: { borderTopWidth: 2, gap: 10, paddingTop: 6, paddingBottom: 8 },
+  formSection: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, marginTop: 2 },
+  action: {
+    height: 'auto',
+    minHeight: 48,
+    minWidth: 48,
+    maxWidth: '100%',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  actionContent: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, gap: 6 },
+  actionLabel: { flexShrink: 1, textAlign: 'center', fontFamily: 'SpaceGrotesk_600SemiBold' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  detailAction: { flexBasis: 128, flexGrow: 1 },
+  primaryAction: { flexBasis: '100%', flexGrow: 1 },
+  input: { minHeight: 48, borderRadius: 10, paddingHorizontal: 10 },
+  amountField: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  amountInput: { flex: 1, minWidth: 0 },
+  metricGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: StyleSheet.hairlineWidth,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  metric: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    minWidth: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  wideMetric: { flexBasis: '100%' },
+  metricLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  metricValue: {
+    fontFamily: 'SpaceGrotesk_600SemiBold',
+    fontSize: 19,
+    fontVariant: ['tabular-nums'],
+  },
+  tile: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  heroTile: { width: 42, height: 42, borderRadius: 10 },
+  openRow: { minHeight: 48, paddingVertical: 7, justifyContent: 'center' },
+  ledgerRow: { borderTopWidth: StyleSheet.hairlineWidth },
+  rowLine: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  rowText: { flex: 1, minWidth: 0, gap: 2 },
+  moneyIdentity: { flexBasis: 134, flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  ruleFooter: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingBottom: 4 },
+  timeline: { borderStartWidth: 2, paddingStart: 8 },
+  rowTitle: { fontFamily: 'SpaceGrotesk_600SemiBold', fontSize: 15 },
+  moneyLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  money: {
+    flexShrink: 1,
+    maxWidth: '100%',
+    marginStart: 'auto',
+    textAlign: 'right',
+    fontFamily: 'SpaceGrotesk_600SemiBold',
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  toggle: { paddingHorizontal: 10 },
+  detailValue: { flex: 2, minWidth: 0, textAlign: 'right' },
+  back: {
+    minHeight: 48,
+    minWidth: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+  },
+});
+
+type RecurringMetric = {
+  label: string;
+  value: string;
+  note: string;
+  icon: typeof Repeat2 | typeof CalendarDays;
+  color?: string;
+};
+
+function RecurringPage({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const { tokens } = useTheme();
+  return (
+    <ScrollView
+      automaticallyAdjustKeyboardInsets
+      contentInsetAdjustmentBehavior="never"
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
+      style={[layout.page, { backgroundColor: tokens.background }]}
+      contentContainerStyle={[
+        layout.content,
+        {
+          paddingTop: insets.top + 4,
+          paddingBottom: insets.bottom + 16,
+          paddingLeft: Math.max(12, insets.left),
+          paddingRight: Math.max(12, insets.right),
+        },
+      ]}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+function RecurringMetrics({ metrics }: { metrics: readonly RecurringMetric[] }) {
+  const { tokens } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const singleColumn = width / fontScale < 245;
+  return (
+    <View
+      style={[
+        layout.metricGrid,
+        { backgroundColor: tokens.borderSubtle, borderColor: tokens.borderSubtle },
+      ]}
+    >
+      {metrics.map(({ label, value, note, icon: Icon, color }) => (
+        <View
+          key={label}
+          style={[
+            layout.metric,
+            singleColumn && layout.wideMetric,
+            { backgroundColor: tokens.card },
+          ]}
+        >
+          <View style={layout.metricLabel}>
+            <Icon size={14} color={tokens.primary} />
+            <Typography variant="small" style={{ flex: 1, color: tokens.foregroundMuted }}>
+              {label}
+            </Typography>
+          </View>
+          <Typography style={[layout.metricValue, { color: color ?? tokens.foreground }]}>
+            {value}
+          </Typography>
+          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            {note}
+          </Typography>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function RecurringAction({
+  label,
+  accessibilityLabel = label,
+  variant = 'primary',
+  icon: Icon,
+  disabled,
+  onPress,
+  style,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  variant?: 'primary' | 'outline' | 'ghost' | 'secondary';
+  icon?: typeof Plus;
+  disabled?: boolean;
+  onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { tokens } = useTheme();
+  const color = disabled
+    ? tokens.controlDisabledForeground
+    : variant === 'primary'
+      ? tokens.primaryForeground
+      : variant === 'secondary'
+        ? tokens.secondaryForeground
+        : tokens.foreground;
+  return (
+    <Button
+      accessibilityLabel={accessibilityLabel}
+      variant={variant}
+      disabled={disabled}
+      onPress={onPress}
+      style={[layout.action, style]}
+    >
+      <View style={layout.actionContent}>
+        {Icon ? <Icon size={16} color={color} /> : null}
+        <Typography style={[layout.actionLabel, { color }]}>{label}</Typography>
+      </View>
+    </Button>
+  );
+}
+
+function ScheduleFieldsHeading() {
+  const { tokens } = useTheme();
+  return (
+    <Typography
+      variant="label"
+      accessibilityRole="header"
+      style={[layout.formSection, { borderColor: tokens.borderSubtle }]}
+    >
+      Schedule
+    </Typography>
+  );
+}
+
+function RecurringForm({
+  title,
+  onCancel,
+  children,
+}: {
+  title: string;
+  onCancel: () => void;
+  children: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View style={[layout.form, { borderColor: tokens.primary }]}>
+      <View style={layout.header}>
+        <Typography
+          variant="heading"
+          accessibilityRole="header"
+          style={[layout.sectionTitle, layout.headerCopy]}
+        >
+          {title}
+        </Typography>
+        <RecurringAction variant="ghost" label="Cancel" onPress={onCancel} />
+      </View>
+      {children}
+    </View>
+  );
+}
+
+function RecurringAmountField({
+  currency,
+  value,
+  onChangeText,
+}: {
+  currency: string;
+  value: string;
+  onChangeText: (value: string) => void;
+}) {
+  return (
+    <View style={layout.field}>
+      <Typography variant="label">Amount</Typography>
+      <View style={layout.amountField}>
+        <Typography variant="small">{currency === 'INR' ? '₹' : currency}</Typography>
+        <Input
+          accessibilityLabel={`Amount in ${currency}`}
+          keyboardType="decimal-pad"
+          value={value}
+          placeholder="0"
+          onChangeText={onChangeText}
+          style={[layout.input, layout.amountInput]}
+        />
+      </View>
+    </View>
+  );
+}
+
+const typeOptions = recurringTypes.map((option) => ({
+  value: option,
+  label: option === 'income' ? 'Income' : 'Expense',
+}));
+const frequencyOptions = frequencies.map((option) => ({
+  value: option,
+  label: option[0]!.toUpperCase() + option.slice(1),
+}));
+const unassignedOption = { value: '', label: 'Unassigned' };
+
 export function RecurringIndexView({
   rules,
   accounts,
@@ -257,7 +551,6 @@ export function RecurringIndexView({
   onCreate,
 }: RecurringIndexViewProps) {
   const { tokens } = useTheme();
-  const insets = useSafeAreaInsets();
   const [adding, setAdding] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<'all' | 'expenses' | 'income' | 'active'>('all');
@@ -272,14 +565,16 @@ export function RecurringIndexView({
   const now = Date.now();
   const visible = rules
     .filter((rule) => rule.archivedAt === undefined)
-    .slice()
     .sort((a, b) => Number(a.nextOccurrence ?? 0) - Number(b.nextOccurrence ?? 0));
   const active = visible.filter((rule) => rule.enabled);
+  const incomeCount = visible.filter((rule) => rule.template?.type === 'income').length;
+  const expenseCount = visible.length - incomeCount;
+  const queryKey = query.trim().toLocaleLowerCase();
   const displayed = visible.filter((rule) => {
     const categoryLabel = resolveCategoryName(categories, rule.template?.categoryId) ?? '';
     const matchesQuery = `${rule.name ?? ''} ${rule.frequency ?? ''} ${categoryLabel}`
       .toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase());
+      .includes(queryKey);
     const isIncome = rule.template?.type === 'income';
     return (
       matchesQuery &&
@@ -396,25 +691,25 @@ export function RecurringIndexView({
       return '—';
     }
   };
-  const metrics = [
+  const metrics: RecurringMetric[] = [
     {
       label: 'Total recurring',
       value: String(visible.length),
-      note: `${visible.filter((rule) => rule.template?.type !== 'income').length} expenses · ${visible.filter((rule) => rule.template?.type === 'income').length} income`,
+      note: `${expenseCount} expenses · ${incomeCount} income`,
       icon: Repeat2,
       color: tokens.foreground,
     },
     {
       label: 'Monthly expenses',
       value: money(monthlyTotal),
-      note: `${primaryCurrency ?? ''} · estimated from active reminders`,
+      note: primaryCurrency ? `${primaryCurrency} · Monthly estimate` : 'Monthly estimate',
       icon: ArrowDownRight,
       color: tokens.expense,
     },
     {
       label: 'Monthly income',
       value: money(monthlyIncome),
-      note: `${primaryCurrency ?? ''} · estimated from active reminders`,
+      note: primaryCurrency ? `${primaryCurrency} · Monthly estimate` : 'Monthly estimate',
       icon: ArrowUpRight,
       color: tokens.income,
     },
@@ -426,113 +721,35 @@ export function RecurringIndexView({
       color: tokens.foreground,
     },
   ];
-  const filterCount = (item: 'all' | 'expenses' | 'income' | 'active') =>
-    item === 'all'
-      ? visible.length
-      : item === 'active'
-        ? active.length
-        : visible.filter((rule) =>
-            item === 'income' ? rule.template?.type === 'income' : rule.template?.type !== 'income',
-          ).length;
+  const filterCounts = {
+    all: visible.length,
+    expenses: expenseCount,
+    income: incomeCount,
+    active: active.length,
+  };
   return (
-    <View style={{ flex: 1, backgroundColor: tokens.background }}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: insets.top + 16,
-          paddingBottom: insets.bottom + 110,
-          gap: 16,
-        }}
-      >
-        <View style={{ gap: 6 }}>
-          <Typography variant="title">Recurring</Typography>
-          <Typography variant="body" style={{ color: tokens.foregroundMuted }}>
-            Manage your subscriptions, bills and recurring income.
+    <RecurringPage>
+      <View style={layout.header}>
+        <View style={layout.headerCopy}>
+          <Typography variant="title" accessibilityRole="header" style={layout.title}>
+            Recurring
+          </Typography>
+          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            Subscriptions, bills and recurring income.
           </Typography>
         </View>
-        <View
-          style={{
-            minHeight: 50,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            paddingHorizontal: 16,
-            borderWidth: 1,
-            borderRadius: 12,
-            borderColor: tokens.borderSubtle,
-            backgroundColor: tokens.card,
-          }}
-        >
-          <Search size={19} color={tokens.foregroundMuted} />
-          <Input
-            accessibilityLabel="Search recurring"
-            placeholder="Search recurring…"
-            value={query}
-            onChangeText={setQuery}
-            style={{
-              flex: 1,
-              minHeight: 46,
-              borderWidth: 0,
-              paddingHorizontal: 0,
-              backgroundColor: 'transparent',
-            }}
-          />
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-          {metrics.map(({ label, value, note, icon: Icon, color }) => (
-            <View
-              key={label}
-              style={{
-                flexGrow: 1,
-                flexBasis: '45%',
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                gap: 10,
-                padding: 14,
-                borderWidth: 1,
-                borderRadius: 14,
-                borderColor: tokens.borderSubtle,
-                backgroundColor: tokens.card,
-              }}
-            >
-              <View
-                style={{
-                  width: 44,
-                  height: 44,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: 11,
-                  backgroundColor: `${tokens.primary}24`,
-                }}
-              >
-                <Icon size={26} color={tokens.primary} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <Typography variant="caption" style={{ color: tokens.foreground }}>
-                  {label}
-                </Typography>
-                <Typography
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={{
-                    color,
-                    fontFamily: 'SpaceGrotesk_600SemiBold',
-                    fontSize: 22,
-                    lineHeight: 28,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {value}
-                </Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  {note}
-                </Typography>
-              </View>
-            </View>
-          ))}
-        </View>
+        {!adding && (
+          <Button
+            style={layout.action}
+            accessibilityLabel="Add recurring reminder"
+            disabled={loading || !!error || pending}
+            onPress={() => setAdding(true)}
+          >
+            Add reminder
+          </Button>
+        )}
+      </View>
+      <View style={layout.flow}>
         {!connected && (
           <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
             Offline: showing reminders saved on this device.
@@ -547,149 +764,109 @@ export function RecurringIndexView({
             {actionError}
           </Typography>
         )}
-        {!!adding && (
-          <Card style={{ padding: 18, gap: 13 }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <Typography variant="heading">New recurring reminder</Typography>
-              <Button variant="ghost" size="sm" onPress={() => setAdding(false)}>
-                Cancel
-              </Button>
+        {adding && (
+          <RecurringForm title="New recurring reminder" onCancel={() => setAdding(false)}>
+            <View style={layout.field}>
+              <Typography variant="label">Name</Typography>
+              <Input
+                accessibilityLabel="Recurring name"
+                placeholder="Name"
+                value={name}
+                maxLength={80}
+                onChangeText={setName}
+                style={layout.input}
+              />
             </View>
-            <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-              {schedulePreview}
-            </Typography>
-            <Typography variant="label">Name</Typography>
-            <Input
-              accessibilityLabel="Recurring name"
-              placeholder="Name"
-              value={name}
-              maxLength={80}
-              onChangeText={setName}
+            <NativeSelect
+              label="Type"
+              options={typeOptions}
+              value={type}
+              onChange={(value) => handleTypeChange(value as typeof type)}
             />
-            <Typography variant="label">Type</Typography>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-              {recurringTypes.map((option) => (
-                <Button
-                  key={option}
-                  size="sm"
-                  variant={type === option ? 'secondary' : 'outline'}
-                  accessibilityState={{ selected: type === option }}
-                  onPress={() => handleTypeChange(option)}
-                >
-                  {option === 'income' ? 'Income' : 'Expense'}
-                </Button>
-              ))}
-            </View>
-            <Typography variant="label">Amount</Typography>
-            <CurrencyInput
+            <RecurringAmountField
               currency={selectedAccount?.currency ?? 'INR'}
               value={amount}
               onChangeText={setAmount}
             />
-            <Typography variant="label">Account</Typography>
-            {usableAccounts.map((account) => (
-              <Button
-                key={account.id}
-                size="sm"
-                variant={selectedAccount?.id === account.id ? 'secondary' : 'outline'}
-                onPress={() => setAccountId(account.id)}
-                style={{ justifyContent: 'flex-start' }}
-              >
-                {account.name || 'Account'} · {account.currency || 'INR'}
-              </Button>
-            ))}
-            {usableAccounts.length === 0 && (
-              <Button variant="outline" size="sm" onPress={onAddAccount}>
-                Add an account
-              </Button>
+            {usableAccounts.length ? (
+              <NativeSelect
+                label="Account"
+                options={usableAccounts.map((account) => ({
+                  value: account.id,
+                  label: `${account.name || 'Account'} · ${account.currency || 'INR'}`,
+                }))}
+                value={selectedAccount?.id ?? ''}
+                onChange={setAccountId}
+              />
+            ) : (
+              <RecurringAction variant="outline" label="Add an account" onPress={onAddAccount} />
             )}
-            <Typography variant="label">Category</Typography>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-              <Button
-                size="sm"
-                variant={categoryId === '' ? 'secondary' : 'outline'}
-                accessibilityState={{ selected: categoryId === '' }}
-                onPress={() => setCategoryId('')}
-              >
-                Unassigned
-              </Button>
-              {availableCategories.map((cat) => (
-                <Button
-                  key={cat.id}
-                  size="sm"
-                  variant={categoryId === cat.id ? 'secondary' : 'outline'}
-                  accessibilityState={{ selected: categoryId === cat.id }}
-                  onPress={() => setCategoryId(cat.id)}
-                >
-                  {cat.name || 'Category'}
-                </Button>
-              ))}
-            </View>
-            <Typography variant="label">Frequency</Typography>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-              {frequencies.map((option) => (
-                <Button
-                  key={option}
-                  size="sm"
-                  variant={frequency === option ? 'secondary' : 'outline'}
-                  accessibilityState={{ selected: frequency === option }}
-                  onPress={() => setFrequency(option)}
-                >
-                  {option[0]!.toUpperCase() + option.slice(1)}
-                </Button>
-              ))}
-            </View>
-            <Typography variant="label">First due date (YYYY-MM-DD)</Typography>
-            <Input
-              accessibilityLabel="First due date"
-              placeholder="YYYY-MM-DD"
-              value={firstDueDate}
-              maxLength={10}
-              onChangeText={setFirstDueDate}
+            <NativeSelect
+              label="Category"
+              options={[
+                unassignedOption,
+                ...availableCategories.map((category) => ({
+                  value: category.id,
+                  label: category.name || 'Category',
+                })),
+              ]}
+              value={categoryId}
+              onChange={setCategoryId}
             />
-            <Typography variant="label">Note (optional)</Typography>
-            <Input
-              accessibilityLabel="Recurring note"
-              placeholder="Optional note"
-              value={note}
-              maxLength={500}
-              onChangeText={setNote}
+            <ScheduleFieldsHeading />
+            <NativeSelect
+              label="Frequency"
+              options={frequencyOptions}
+              value={frequency}
+              onChange={(value) => setFrequency(value as typeof frequency)}
             />
-            <Button
+            <View style={layout.field}>
+              <Typography variant="label">First due date (YYYY-MM-DD)</Typography>
+              <Input
+                accessibilityLabel="First due date"
+                placeholder="YYYY-MM-DD"
+                value={firstDueDate}
+                maxLength={10}
+                onChangeText={setFirstDueDate}
+                style={layout.input}
+              />
+            </View>
+            <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+              {schedulePreview}
+            </Typography>
+            <View style={layout.field}>
+              <Typography variant="label">Note (optional)</Typography>
+              <Input
+                accessibilityLabel="Recurring note"
+                placeholder="Optional note"
+                value={note}
+                maxLength={500}
+                onChangeText={setNote}
+                style={layout.input}
+              />
+            </View>
+            <RecurringAction
               disabled={
                 pending || !name.trim() || !amount.trim() || !selectedAccount || !parsedFirstDue
               }
               onPress={submit}
-            >
-              {pending ? 'Saving…' : 'Create reminder'}
-            </Button>
-          </Card>
+              label={pending ? 'Saving…' : 'Create reminder'}
+            />
+          </RecurringForm>
         )}
-        <View
-          style={{
-            padding: 20,
-            gap: 16,
-            borderWidth: 1,
-            borderRadius: 14,
-            borderColor: tokens.borderSubtle,
-            backgroundColor: tokens.card,
-          }}
-        >
-          <View style={{ gap: 6 }}>
-            <Typography variant="heading" style={{ fontSize: 22, lineHeight: 28 }}>
-              Your recurring transactions
-            </Typography>
-            <Typography variant="body" style={{ color: tokens.foregroundMuted }}>
-              View and manage all your subscriptions, bills and recurring income.
-            </Typography>
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <RecurringMetrics metrics={metrics} />
+        <View style={[layout.section, { borderColor: tokens.borderSubtle }]}>
+          <Typography variant="heading" accessibilityRole="header" style={layout.sectionTitle}>
+            Your reminders
+          </Typography>
+          <Input
+            accessibilityLabel="Search recurring"
+            placeholder="Search recurring…"
+            value={query}
+            onChangeText={setQuery}
+            style={layout.input}
+          />
+          <View accessibilityLabel="Filter reminders" style={layout.tabs}>
             {(['all', 'expenses', 'income', 'active'] as const).map((item) => {
               const selected = filter === item;
               return (
@@ -698,24 +875,17 @@ export function RecurringIndexView({
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => setFilter(item)}
-                  style={({ pressed }) => ({
-                    minHeight: 46,
-                    justifyContent: 'center',
-                    paddingHorizontal: 20,
-                    borderWidth: 1,
-                    borderRadius: 10,
-                    borderColor: selected ? tokens.foreground : tokens.borderSubtle,
-                    backgroundColor: selected ? tokens.foreground : tokens.surfaceRaised,
-                    opacity: pressed ? 0.2 : 1,
-                  })}
+                  style={({ pressed }) => [
+                    layout.filter,
+                    {
+                      borderColor: selected ? tokens.primary : tokens.borderControl,
+                      backgroundColor: selected ? `${tokens.primary}24` : 'transparent',
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
                 >
-                  <Typography
-                    style={{
-                      color: selected ? tokens.background : tokens.foreground,
-                      fontSize: 15,
-                    }}
-                  >
-                    {item[0]!.toUpperCase() + item.slice(1)} ({filterCount(item)})
+                  <Typography variant="small">
+                    {item[0]!.toUpperCase() + item.slice(1)} ({filterCounts[item]})
                   </Typography>
                 </Pressable>
               );
@@ -734,9 +904,7 @@ export function RecurringIndexView({
               <Typography variant="small" style={{ color: tokens.destructive }}>
                 {error}
               </Typography>
-              <Button variant="outline" onPress={onRetry}>
-                Retry
-              </Button>
+              <RecurringAction variant="outline" label="Retry" onPress={onRetry} />
             </View>
           ) : displayed.length ? (
             <View>
@@ -745,102 +913,66 @@ export function RecurringIndexView({
                 const at = upcoming(rule, now, 1)[0] ?? rule.nextOccurrence;
                 const income = rule.template?.type === 'income';
                 return (
-                  <Pressable
+                  <View
                     key={rule.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open ${rule.name || 'recurring reminder'}`}
-                    onPress={() => onOpen(rule.id)}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10,
-                      paddingVertical: 13,
-                      borderTopWidth: 1,
-                      borderColor: tokens.borderSubtle,
-                      opacity: pressed ? 0.72 : 1,
-                    })}
+                    style={[layout.ledgerRow, { borderColor: tokens.borderSubtle }]}
                   >
-                    <View
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: 10,
-                        backgroundColor: `${tokens.primary}24`,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityHint="Opens reminder details"
+                      onPress={() => onOpen(rule.id)}
+                      style={({ pressed }) => [
+                        layout.openRow,
+                        layout.rowLine,
+                        pressed && { opacity: 0.72 },
+                      ]}
                     >
-                      <Repeat2 size={19} color={tokens.primary} />
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <View style={[layout.tile, { backgroundColor: `${tokens.primary}24` }]}>
+                        <Repeat2 size={16} color={tokens.primary} />
+                      </View>
+                      <View style={[layout.rowText, layout.moneyLine]}>
+                        <View style={[layout.field, layout.moneyIdentity]}>
+                          <Typography style={layout.rowTitle}>
+                            {rule.name || 'Recurring reminder'}
+                          </Typography>
+                          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+                            {income ? 'Recurring income' : 'Recurring expense'} ·{' '}
+                            {resolveCategoryName(categories, rule.template?.categoryId) ??
+                              'Unassigned'}{' '}
+                            ·{' '}
+                            {accounts.find(
+                              (account) =>
+                                account.id === rule.template?.accountId ||
+                                account.cloudId === rule.template?.accountId,
+                            )?.name ?? 'Account unavailable'}
+                          </Typography>
+                        </View>
+                        <Typography
+                          style={[layout.money, { color: income ? tokens.income : tokens.expense }]}
+                        >
+                          {value === null ? '—' : `${income ? '+' : '−'}${value}`}
+                        </Typography>
+                      </View>
+                      <ChevronRight size={16} color={tokens.foregroundMuted} />
+                    </Pressable>
+                    <View style={layout.ruleFooter}>
                       <Typography
-                        numberOfLines={1}
-                        style={{ fontFamily: 'SpaceGrotesk_600SemiBold', fontSize: 15 }}
+                        variant="small"
+                        style={[layout.rowText, { color: tokens.foregroundMuted }]}
                       >
-                        {rule.name || 'Recurring reminder'}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        numberOfLines={1}
-                        style={{ color: tokens.foregroundMuted }}
-                      >
-                        {income ? 'Recurring income' : 'Recurring expense'} ·{' '}
-                        {resolveCategoryName(categories, rule.template?.categoryId) ?? 'Unassigned'}{' '}
-                        ·{' '}
-                        {accounts.find(
-                          (account) =>
-                            account.id === rule.template?.accountId ||
-                            account.cloudId === rule.template?.accountId,
-                        )?.name ?? 'Account unavailable'}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        numberOfLines={1}
-                        style={{ color: tokens.foregroundMuted }}
-                      >
-                        {rule.interval && rule.interval > 1 ? `Every ${rule.interval} ` : ''}
-                        {rule.frequency ?? 'Not set'} ·{' '}
+                        {formatFrequencyInterval(rule.frequency, rule.interval)} ·{' '}
                         {rule.enabled ? (at ? dateText(at) : 'Not set') : 'Paused'}
                       </Typography>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                      <Typography
-                        style={{
-                          color: income ? tokens.income : tokens.expense,
-                          fontFamily: 'SpaceGrotesk_600SemiBold',
-                          fontSize: 15,
-                          fontVariant: ['tabular-nums'],
-                        }}
-                      >
-                        {income ? '+' : '−'}
-                        {value ?? '—'}
-                      </Typography>
-                      <Pressable
-                        accessibilityRole="button"
+                      <RecurringAction
+                        variant={rule.enabled ? 'ghost' : 'secondary'}
+                        label={rule.enabled ? 'Pause' : 'Resume'}
                         accessibilityLabel={`${rule.enabled ? 'Pause' : 'Resume'} ${rule.name || 'reminder'}`}
                         disabled={pending}
                         onPress={() => onToggle(rule)}
-                        hitSlop={8}
-                        style={({ pressed }) => ({
-                          paddingHorizontal: 9,
-                          paddingVertical: 3,
-                          borderRadius: 999,
-                          backgroundColor: rule.enabled
-                            ? `${tokens.income}24`
-                            : `${tokens.warning}24`,
-                          opacity: pressed ? 0.2 : 1,
-                        })}
-                      >
-                        <Typography
-                          variant="caption"
-                          style={{ color: rule.enabled ? tokens.income : tokens.warning }}
-                        >
-                          {rule.enabled ? 'Active' : 'Paused'}
-                        </Typography>
-                      </Pressable>
+                        style={layout.toggle}
+                      />
                     </View>
-                    <ChevronRight size={17} color={tokens.foregroundSubtle} />
-                  </Pressable>
+                  </View>
                 );
               })}
             </View>
@@ -859,30 +991,8 @@ export function RecurringIndexView({
             />
           )}
         </View>
-      </ScrollView>
-      {!adding && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add recurring reminder"
-          disabled={loading || !!error || pending}
-          onPress={() => setAdding(true)}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            right: 20,
-            bottom: insets.bottom + 24,
-            width: 60,
-            height: 60,
-            borderRadius: 30,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: tokens.primary,
-            opacity: loading || !!error || pending ? 0.5 : pressed ? 0.8 : 1,
-          })}
-        >
-          <Plus size={30} color={tokens.primaryForeground} />
-        </Pressable>
-      )}
-    </View>
+      </View>
+    </RecurringPage>
   );
 }
 
@@ -907,7 +1017,6 @@ export function RecurringDetailView({
   onOpenTransaction,
 }: RecurringDetailViewProps) {
   const { tokens } = useTheme();
-  const insets = useSafeAreaInsets();
   const now = Date.now();
   const [editing, setEditing] = React.useState(false);
   const [recording, setRecording] = React.useState(false);
@@ -925,25 +1034,14 @@ export function RecurringDetailView({
   const [recordAmount, setRecordAmount] = React.useState('');
   const [recordDate, setRecordDate] = React.useState(() => toDateInputValue(Date.now()));
   const [recordNote, setRecordNote] = React.useState('');
-  const pagePadding = {
-    paddingHorizontal: 20,
-    paddingTop: insets.top + 12,
-    paddingBottom: insets.bottom + 36,
-    gap: 16,
-  };
+  const sectionStyle = [layout.section, { borderColor: tokens.borderSubtle }];
+  const lineStyle = [layout.ledgerRow, { borderColor: tokens.borderSubtle }];
   const backButton = (label: string) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onBack}
-      hitSlop={8}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        alignSelf: 'flex-start',
-        opacity: pressed ? 0.2 : 1,
-      })}
+      style={({ pressed }) => [layout.back, pressed && { opacity: 0.75 }]}
     >
       <ArrowLeft size={17} color={tokens.foregroundMuted} />
       <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
@@ -951,27 +1049,19 @@ export function RecurringDetailView({
       </Typography>
     </Pressable>
   );
-  const panelStyle = {
-    padding: 18,
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 14,
-    borderColor: tokens.borderSubtle,
-    backgroundColor: tokens.card,
-  } as const;
   if (loading)
     return (
-      <View style={[{ flex: 1, backgroundColor: tokens.background }, pagePadding]}>
+      <RecurringPage>
         <Typography variant="small" accessibilityRole="progressbar">
           Loading recurring schedule…
         </Typography>
-      </View>
+      </RecurringPage>
     );
   if (error || !rule)
     return (
-      <View style={[{ flex: 1, backgroundColor: tokens.background }, pagePadding]}>
+      <RecurringPage>
         {backButton('Back to recurring')}
-        <View style={[panelStyle, { gap: 12 }]}>
+        <View style={sectionStyle}>
           <Typography variant="heading">
             {error ? 'Schedule unavailable' : 'Schedule not found'}
           </Typography>
@@ -982,13 +1072,9 @@ export function RecurringDetailView({
           >
             {error || 'This reminder was removed or is not available to your account.'}
           </Typography>
-          {!!error && (
-            <Button variant="outline" onPress={onRetry}>
-              Retry
-            </Button>
-          )}
+          {!!error && <RecurringAction variant="outline" label="Retry" onPress={onRetry} />}
         </View>
-      </View>
+      </RecurringPage>
     );
   const amount = amountText(rule) ?? '—';
   const dates = rule.enabled ? upcoming(rule, now, 3) : [];
@@ -1112,13 +1198,13 @@ export function RecurringDetailView({
           }
         })()
       : '—';
-  const metrics = [
-    { label: `${normalized} amount`, value: amount, note: 'Per occurrence', icon: Wallet },
+  const metrics: RecurringMetric[] = [
     {
-      label: 'Yearly estimate',
-      value: annualText,
-      note: 'Based on reminder frequency',
-      icon: CalendarDays,
+      label: `${normalized} amount`,
+      value: amount,
+      note: 'Per occurrence',
+      icon: Wallet,
+      color: income ? tokens.income : tokens.expense,
     },
     {
       label: 'Next reminder',
@@ -1131,38 +1217,35 @@ export function RecurringDetailView({
       value: rule.enabled ? 'Active' : 'Paused',
       note: rule.autoCreate ? 'Automatic transaction' : 'Reminder only',
       icon: Repeat2,
+      color: rule.enabled ? tokens.income : undefined,
+    },
+    {
+      label: 'Yearly estimate',
+      value: annualText,
+      note: 'Based on reminder frequency',
+      icon: CalendarDays,
     },
   ];
   const heading = (title: string, subtitle: string) => (
-    <View style={{ gap: 4, marginBottom: 6 }}>
-      <Typography variant="heading">{title}</Typography>
+    <View style={layout.field}>
+      <Typography variant="heading" accessibilityRole="header" style={layout.sectionTitle}>
+        {title}
+      </Typography>
       <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
         {subtitle}
       </Typography>
     </View>
   );
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={pagePadding}
-    >
+    <RecurringPage>
       {backButton('Recurring')}
-      <View style={{ gap: 14 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: 16,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: `${tokens.primary}24`,
-            }}
-          >
-            <Repeat2 size={36} color={tokens.primary} />
+      <View style={layout.flow}>
+        <View style={layout.rowLine}>
+          <View style={[layout.tile, layout.heroTile, { backgroundColor: `${tokens.primary}24` }]}>
+            <Repeat2 size={22} color={tokens.primary} />
           </View>
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Typography variant="title" numberOfLines={2}>
+          <View style={layout.rowText}>
+            <Typography variant="title" accessibilityRole="header" style={layout.title}>
               {rule.name || 'Recurring reminder'}
             </Typography>
             <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
@@ -1171,20 +1254,31 @@ export function RecurringDetailView({
             </Typography>
           </View>
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View style={layout.actions}>
           {onRecord && (
-            <Button disabled={pending} onPress={openRecord}>
-              {income ? 'Record income' : 'Record payment'}
-            </Button>
+            <RecurringAction
+              label={income ? 'Record income' : 'Record payment'}
+              disabled={pending}
+              onPress={openRecord}
+              style={layout.primaryAction}
+            />
           )}
           {onUpdate && (
-            <Button variant="outline" disabled={pending} onPress={openEdit}>
-              Edit reminder
-            </Button>
+            <RecurringAction
+              label="Edit reminder"
+              variant="outline"
+              disabled={pending}
+              onPress={openEdit}
+              style={layout.detailAction}
+            />
           )}
-          <Button variant="outline" disabled={pending} onPress={() => onToggle(rule)}>
-            {rule.enabled ? 'Pause reminder' : 'Resume reminder'}
-          </Button>
+          <RecurringAction
+            label={rule.enabled ? 'Pause reminder' : 'Resume reminder'}
+            variant={rule.enabled ? 'outline' : 'secondary'}
+            disabled={pending}
+            onPress={() => onToggle(rule)}
+            style={layout.detailAction}
+          />
         </View>
       </View>
       {!!actionError && (
@@ -1193,278 +1287,182 @@ export function RecurringDetailView({
         </Typography>
       )}
       {recording && onRecord && (
-        <Card style={{ padding: 18, gap: 12 }}>
-          <View
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-          >
-            <Typography variant="heading">{income ? 'Record income' : 'Record payment'}</Typography>
-            <Button variant="ghost" size="sm" onPress={() => setRecording(false)}>
-              Cancel
-            </Button>
-          </View>
+        <RecurringForm
+          title={income ? 'Record income' : 'Record payment'}
+          onCancel={() => setRecording(false)}
+        >
           <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
             Creates a linked transaction and advances the next due date by one interval.
           </Typography>
-          <Typography variant="label">Amount</Typography>
-          <CurrencyInput
+          <RecurringAmountField
             currency={rule.template?.currency ?? accountCurrency ?? 'INR'}
             value={recordAmount}
             onChangeText={setRecordAmount}
           />
-          <Typography variant="label">Date (YYYY-MM-DD)</Typography>
-          <Input
-            accessibilityLabel="Transaction date"
-            placeholder="YYYY-MM-DD"
-            value={recordDate}
-            maxLength={10}
-            onChangeText={setRecordDate}
+          <View style={layout.field}>
+            <Typography variant="label">Date (YYYY-MM-DD)</Typography>
+            <Input
+              accessibilityLabel="Transaction date"
+              placeholder="YYYY-MM-DD"
+              value={recordDate}
+              maxLength={10}
+              onChangeText={setRecordDate}
+              style={layout.input}
+            />
+          </View>
+          <View style={layout.field}>
+            <Typography variant="label">Note (optional)</Typography>
+            <Input
+              accessibilityLabel="Transaction note"
+              placeholder="Optional note"
+              value={recordNote}
+              maxLength={500}
+              onChangeText={setRecordNote}
+              style={layout.input}
+            />
+          </View>
+          <RecurringAction
+            disabled={pending || !recordValid}
+            onPress={submitRecord}
+            label={pending ? 'Recording…' : income ? 'Confirm income' : 'Confirm payment'}
           />
-          <Typography variant="label">Note (optional)</Typography>
-          <Input
-            accessibilityLabel="Transaction note"
-            placeholder="Optional note"
-            value={recordNote}
-            maxLength={500}
-            onChangeText={setRecordNote}
-          />
-          <Button disabled={pending || !recordValid} onPress={submitRecord}>
-            {pending ? 'Recording…' : income ? 'Confirm income' : 'Confirm payment'}
-          </Button>
-        </Card>
+        </RecurringForm>
       )}
       {editing && onUpdate && (
-        <Card style={{ padding: 18, gap: 12 }}>
-          <View
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-          >
-            <Typography variant="heading">Edit reminder</Typography>
-            <Button variant="ghost" size="sm" onPress={() => setEditing(false)}>
-              Cancel
-            </Button>
+        <RecurringForm title="Edit reminder" onCancel={() => setEditing(false)}>
+          <View style={layout.field}>
+            <Typography variant="label">Name</Typography>
+            <Input
+              accessibilityLabel="Edit recurring name"
+              value={editName}
+              maxLength={80}
+              onChangeText={setEditName}
+              style={layout.input}
+            />
           </View>
-          <Typography variant="label">Name</Typography>
-          <Input
-            accessibilityLabel="Edit recurring name"
-            value={editName}
-            maxLength={80}
-            onChangeText={setEditName}
+          <NativeSelect
+            label="Type"
+            options={typeOptions}
+            value={editType}
+            onChange={(value) => {
+              const nextType = value as typeof editType;
+              setEditType(nextType);
+              if (editCategoryId) {
+                const valid = (categories ?? []).some(
+                  (c) =>
+                    (c.id === editCategoryId || c.cloudId === editCategoryId) &&
+                    c.archivedAt === undefined &&
+                    (!c.kind || c.kind === nextType),
+                );
+                if (!valid) setEditCategoryId('');
+              }
+            }}
           />
-          <Typography variant="label">Type</Typography>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-            {recurringTypes.map((option) => (
-              <Button
-                key={option}
-                size="sm"
-                variant={editType === option ? 'secondary' : 'outline'}
-                accessibilityState={{ selected: editType === option }}
-                onPress={() => {
-                  setEditType(option);
-                  if (editCategoryId) {
-                    const valid = (categories ?? []).some(
-                      (c) =>
-                        (c.id === editCategoryId || c.cloudId === editCategoryId) &&
-                        c.archivedAt === undefined &&
-                        (!c.kind || c.kind === option),
-                    );
-                    if (!valid) setEditCategoryId('');
-                  }
-                }}
-              >
-                {option === 'income' ? 'Income' : 'Expense'}
-              </Button>
-            ))}
-          </View>
-          <Typography variant="label">Amount</Typography>
-          <CurrencyInput
+          <RecurringAmountField
             currency={editAccount?.currency ?? rule.template?.currency ?? 'INR'}
             value={editAmount}
             onChangeText={setEditAmount}
           />
-          <Typography variant="label">Account</Typography>
-          {activeAccounts.map((acc) => (
-            <Button
-              key={acc.id}
-              size="sm"
-              variant={editAccount?.id === acc.id ? 'secondary' : 'outline'}
-              onPress={() => setEditAccountId(acc.id)}
-              style={{ justifyContent: 'flex-start' }}
-            >
-              {acc.name || 'Account'} · {acc.currency || 'INR'}
-            </Button>
-          ))}
-          <Typography variant="label">Category</Typography>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-            <Button
-              size="sm"
-              variant={editCategoryId === '' ? 'secondary' : 'outline'}
-              onPress={() => setEditCategoryId('')}
-            >
-              Unassigned
-            </Button>
-            {editCategories.map((cat) => (
-              <Button
-                key={cat.id}
-                size="sm"
-                variant={editCategoryId === cat.id ? 'secondary' : 'outline'}
-                onPress={() => setEditCategoryId(cat.id)}
-              >
-                {cat.name || 'Category'}
-              </Button>
-            ))}
+          <NativeSelect
+            label="Account"
+            options={activeAccounts.map((account) => ({
+              value: account.id,
+              label: `${account.name || 'Account'} · ${account.currency || 'INR'}`,
+            }))}
+            value={editAccount?.id ?? ''}
+            onChange={setEditAccountId}
+          />
+          <NativeSelect
+            label="Category"
+            options={[
+              unassignedOption,
+              ...editCategories.map((category) => ({
+                value: category.id,
+                label: category.name || 'Category',
+              })),
+            ]}
+            value={editCategoryId}
+            onChange={setEditCategoryId}
+          />
+          <ScheduleFieldsHeading />
+          <NativeSelect
+            label="Frequency"
+            options={frequencyOptions}
+            value={editFrequency}
+            onChange={(value) => setEditFrequency(value as typeof editFrequency)}
+          />
+          <View style={layout.field}>
+            <Typography variant="label">Interval</Typography>
+            <Input
+              accessibilityLabel="Edit recurring interval"
+              keyboardType="number-pad"
+              value={editInterval}
+              onChangeText={setEditInterval}
+              style={layout.input}
+            />
           </View>
-          <Typography variant="label">Frequency</Typography>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-            {frequencies.map((option) => (
-              <Button
-                key={option}
-                size="sm"
-                variant={editFrequency === option ? 'secondary' : 'outline'}
-                onPress={() => setEditFrequency(option)}
-              >
-                {option[0]!.toUpperCase() + option.slice(1)}
-              </Button>
-            ))}
+          <View style={layout.field}>
+            <Typography variant="label">Next due date (YYYY-MM-DD)</Typography>
+            <Input
+              accessibilityLabel="Edit next due date"
+              placeholder="YYYY-MM-DD"
+              value={editNextDue}
+              maxLength={10}
+              onChangeText={setEditNextDue}
+              style={layout.input}
+            />
           </View>
-          <Typography variant="label">Interval</Typography>
-          <Input
-            accessibilityLabel="Edit recurring interval"
-            keyboardType="number-pad"
-            value={editInterval}
-            onChangeText={setEditInterval}
+          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+            {parsedEditDue
+              ? `Next reminder on ${dateText(parsedEditDue)} · ${formatFrequencyInterval(editFrequency, parsedEditInterval)}`
+              : 'Enter a valid next due date (YYYY-MM-DD).'}
+          </Typography>
+          <View style={layout.field}>
+            <Typography variant="label">Note (optional)</Typography>
+            <Input
+              accessibilityLabel="Edit recurring note"
+              placeholder="Optional note"
+              value={editNote}
+              maxLength={500}
+              onChangeText={setEditNote}
+              style={layout.input}
+            />
+          </View>
+          <RecurringAction
+            disabled={pending || !editValid}
+            onPress={submitEdit}
+            label={pending ? 'Saving…' : 'Save changes'}
           />
-          <Typography variant="label">Next due date (YYYY-MM-DD)</Typography>
-          <Input
-            accessibilityLabel="Edit next due date"
-            placeholder="YYYY-MM-DD"
-            value={editNextDue}
-            maxLength={10}
-            onChangeText={setEditNextDue}
-          />
-          <Typography variant="label">Note (optional)</Typography>
-          <Input
-            accessibilityLabel="Edit recurring note"
-            placeholder="Optional note"
-            value={editNote}
-            maxLength={500}
-            onChangeText={setEditNote}
-          />
-          <Button disabled={pending || !editValid} onPress={submitEdit}>
-            {pending ? 'Saving…' : 'Save changes'}
-          </Button>
-        </Card>
+        </RecurringForm>
       )}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {metrics.map(({ label, value, note, icon: Icon }) => (
-          <View
-            key={label}
-            style={{
-              flexGrow: 1,
-              flexBasis: '45%',
-              flexDirection: 'row',
-              alignItems: 'flex-start',
-              gap: 10,
-              padding: 14,
-              borderWidth: 1,
-              borderRadius: 14,
-              borderColor: tokens.borderSubtle,
-              backgroundColor: tokens.card,
-            }}
-          >
-            <View
-              style={{
-                width: 42,
-                height: 42,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 11,
-                backgroundColor: `${tokens.primary}24`,
-              }}
-            >
-              <Icon size={24} color={tokens.primary} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Typography variant="caption">{label}</Typography>
-              <Typography
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                style={{ fontFamily: 'SpaceGrotesk_600SemiBold', fontSize: 20, lineHeight: 26 }}
-              >
-                {value}
-              </Typography>
-              <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                {note}
-              </Typography>
-            </View>
-          </View>
-        ))}
-      </View>
-      <View style={panelStyle}>
-        {heading('Recurring details', 'Information about this recurring transaction.')}
-        {[
-          ['Type', income ? 'Recurring income' : 'Recurring expense'],
-          ['Category', resolvedCategory || 'Unassigned'],
-          ['Amount', amount],
-          ['Account', accountName || 'Account unavailable'],
-          ['Frequency', formatFrequencyInterval(rule.frequency, rule.interval)],
-          ['Next due', rule.enabled ? (next ? dateText(next) : 'Not set') : 'Paused'],
-          ['Behavior', rule.autoCreate ? 'Automatic transaction' : 'Reminder only'],
-          ...(rule.template?.note || propNote
-            ? ([['Note', rule.template?.note || propNote || '']] as [string, string][])
-            : []),
-        ].map(([key, value]) => (
-          <View
-            key={key}
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              gap: 8,
-              paddingVertical: 9,
-              borderTopWidth: 1,
-              borderColor: tokens.borderSubtle,
-            }}
-          >
-            <Typography variant="small" style={{ color: tokens.foregroundMuted, flex: 1 }}>
-              {key}
-            </Typography>
-            <Typography variant="small" style={{ flex: 1, textAlign: 'right' }}>
-              {value}
-            </Typography>
-          </View>
-        ))}
-      </View>
-      <View style={panelStyle}>
-        {heading('Next reminders', 'Upcoming dates from this schedule, not confirmed payments.')}
+      <RecurringMetrics metrics={metrics} />
+      <View style={sectionStyle}>
+        {heading('Next reminders', 'Upcoming dates, not confirmed payments.')}
         {dates.length ? (
-          dates.map((at) => (
-            <View
-              key={at}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                paddingVertical: 11,
-                borderTopWidth: 1,
-                borderColor: tokens.borderSubtle,
-              }}
-            >
-              <CalendarDays size={22} color={tokens.primary} />
-              <View style={{ flex: 1, gap: 3 }}>
-                <Typography variant="small">{dateText(at)}</Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  In {Math.ceil((at - now) / 86_400_000)} days
-                </Typography>
+          <View style={[layout.timeline, { borderColor: `${tokens.primary}50` }]}>
+            {dates.map((at) => (
+              <View key={at} style={[layout.openRow, lineStyle]}>
+                <View style={layout.moneyLine}>
+                  <View style={[layout.rowLine, layout.moneyIdentity]}>
+                    <View style={[layout.tile, { backgroundColor: `${tokens.primary}24` }]}>
+                      <CalendarDays size={16} color={tokens.primary} />
+                    </View>
+                    <View style={layout.rowText}>
+                      <Typography style={layout.rowTitle}>{dateText(at)}</Typography>
+                      <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+                        In {Math.ceil((at - now) / 86_400_000)} days
+                      </Typography>
+                    </View>
+                  </View>
+                  <Typography
+                    style={[layout.money, { color: income ? tokens.income : tokens.expense }]}
+                  >
+                    {amount}
+                  </Typography>
+                </View>
               </View>
-              <Typography
-                style={{
-                  color: income ? tokens.income : tokens.expense,
-                  fontFamily: 'SpaceGrotesk_600SemiBold',
-                  fontSize: 15,
-                }}
-              >
-                {amount}
-              </Typography>
-            </View>
-          ))
+            ))}
+          </View>
         ) : (
           <FinanceEmptyState
             kind="recurring"
@@ -1478,7 +1476,31 @@ export function RecurringDetailView({
           />
         )}
       </View>
-      <View style={panelStyle}>
+      <View style={sectionStyle}>
+        {heading('Recurring details', 'Information about this recurring transaction.')}
+        {[
+          ['Type', income ? 'Recurring income' : 'Recurring expense'],
+          ['Category', resolvedCategory || 'Unassigned'],
+          ['Amount', amount],
+          ['Account', accountName || 'Account unavailable'],
+          ['Frequency', formatFrequencyInterval(rule.frequency, rule.interval)],
+          ['Next due', rule.enabled ? (next ? dateText(next) : 'Not set') : 'Paused'],
+          ['Behavior', rule.autoCreate ? 'Automatic transaction' : 'Reminder only'],
+          ...(rule.template?.note || propNote
+            ? ([['Note', rule.template?.note || propNote || '']] as [string, string][])
+            : []),
+        ].map(([key, value]) => (
+          <View key={key} style={[layout.rowLine, lineStyle, { paddingVertical: 6 }]}>
+            <Typography variant="small" style={{ color: tokens.foregroundMuted, flex: 1 }}>
+              {key}
+            </Typography>
+            <Typography variant="small" style={layout.detailValue}>
+              {value}
+            </Typography>
+          </View>
+        ))}
+      </View>
+      <View style={sectionStyle}>
         {heading('Transaction history', 'Recorded transactions linked to this reminder.')}
         {linkedTransactions.length ? (
           linkedTransactions.map((tx) => {
@@ -1489,43 +1511,38 @@ export function RecurringDetailView({
             return (
               <Pressable
                 key={tx.id}
+                accessibilityRole={onOpenTransaction ? 'button' : undefined}
+                accessibilityHint={onOpenTransaction ? 'Opens the linked transaction' : undefined}
                 disabled={!onOpenTransaction}
                 onPress={onOpenTransaction ? () => onOpenTransaction(tx.id) : undefined}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  paddingVertical: 11,
-                  borderTopWidth: 1,
-                  borderColor: tokens.borderSubtle,
-                  opacity: pressed && onOpenTransaction ? 0.72 : 1,
-                })}
+                style={({ pressed }) => [
+                  layout.openRow,
+                  layout.rowLine,
+                  lineStyle,
+                  pressed && { opacity: 0.72 },
+                ]}
               >
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Typography variant="small">
-                    {tx.occurredAt ? dateText(tx.occurredAt) : '—'}
-                  </Typography>
+                <View style={[layout.rowText, layout.moneyLine]}>
+                  <View style={[layout.field, layout.moneyIdentity]}>
+                    <Typography style={layout.rowTitle}>
+                      {tx.title || (txIncome ? 'Recorded income' : 'Recorded payment')}
+                    </Typography>
+                    <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+                      {tx.occurredAt ? dateText(tx.occurredAt) : '—'} · {statusLabel}
+                    </Typography>
+                    <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
+                      {tx.categoryName || resolvedCategory || 'Unassigned'} ·{' '}
+                      {tx.accountName || accountName || 'Account unavailable'}
+                    </Typography>
+                  </View>
                   <Typography
-                    variant="caption"
-                    numberOfLines={1}
-                    style={{ color: tokens.foregroundMuted }}
+                    style={[layout.money, { color: txIncome ? tokens.income : tokens.expense }]}
                   >
-                    {tx.categoryName || resolvedCategory || 'Unassigned'} ·{' '}
-                    {tx.accountName || accountName || 'Account unavailable'} · {statusLabel}
+                    {txIncome ? '+' : '−'}
+                    {txAmountText(tx)}
                   </Typography>
                 </View>
-                <Typography
-                  style={{
-                    color: txIncome ? tokens.income : tokens.expense,
-                    fontFamily: 'SpaceGrotesk_600SemiBold',
-                    fontSize: 15,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {txIncome ? '+' : '−'}
-                  {txAmountText(tx)}
-                </Typography>
+                {onOpenTransaction && <ChevronRight size={16} color={tokens.foregroundMuted} />}
               </Pressable>
             );
           })
@@ -1534,11 +1551,13 @@ export function RecurringDetailView({
             variant="small"
             style={{ color: tokens.foregroundMuted, paddingVertical: 14 }}
           >
-            No recorded transactions linked to this reminder yet. Use{' '}
-            {income ? 'Record income' : 'Record payment'} when you want to log a cycle.
+            No recorded transactions linked to this reminder yet.
+            {onRecord
+              ? ` Use ${income ? 'Record income' : 'Record payment'} when you want to log a cycle.`
+              : ''}
           </Typography>
         )}
       </View>
-    </ScrollView>
+    </RecurringPage>
   );
 }

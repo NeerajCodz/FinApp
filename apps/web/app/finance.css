@@ -4490,48 +4490,77 @@
   gap: 8px;
 }
 .me-workspace {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  min-width: 0;
+  container: profile-workspace / inline-size;
 }
-.me-tile {
+.me-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 20px;
+}
+.me-workspace-group h2 {
+  margin: 0 0 4px;
+  color: var(--finance-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.me-workspace-group ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.me-workspace-group li {
+  min-width: 0;
+  border-top: 1px solid var(--finance-line);
+}
+.me-workspace-link {
   display: flex;
-  min-height: 60px;
+  min-height: 44px;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--finance-line);
-  border-radius: 16px;
-  background: var(--finance-panel);
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
   color: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
   text-decoration: none;
 }
-.me-tile:hover {
-  border-color: var(--finance-lime);
+.me-workspace-link:hover {
+  background: var(--finapp-surface-subtle);
 }
-.me-tile:focus-visible {
+.me-workspace-link:focus-visible {
   outline: 2px solid var(--finapp-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
-.me-tile strong {
-  overflow: hidden;
-  font-size: 0.95rem;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.me-workspace-link span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.me-tile-icon {
-  display: grid;
-  width: 36px;
-  height: 36px;
+.me-workspace-icon,
+.me-workspace-chevron {
   flex: none;
-  place-items: center;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--finance-lime) 14%, transparent);
 }
-@media (max-width: 900px) {
-  .me-workspace {
+.me-workspace-icon {
+  color: var(--finance-lime);
+}
+.me-workspace-chevron {
+  color: var(--finance-muted);
+}
+@container profile-workspace (17rem <= width < 40rem) {
+  .me-workspace-group ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .me-workspace-group li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@container profile-workspace (min-width: 40rem) {
+  .me-workspace-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 560px) {
