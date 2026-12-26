@@ -1,28 +1,27 @@
-import React, { useMemo } from 'react';
-import { ScrollView, View } from 'react-native';
+import React, { useCallback, useMemo } from 'react';
+import { FlatList, View, type ListRenderItem } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from '@finapp/ui/icons/native';
+import { AnalyticsHeader } from '@finapp/ui/analytics';
 import {
   buildAliasMap,
+  formatCustomRangeTitle,
   normalizeAnalyticsAccounts,
   normalizeAnalyticsCategories,
   normalizeAnalyticsTransactions,
   parseBreakdownQuery,
+  type AnalyticsTransactionRecord,
 } from '@finapp/ui/analytics/model';
 import { useAnalyticsBreakdown } from '@finapp/ui/analytics/use-analytics';
-import {
-  CategoryIcon,
-  FinanceEmptyState,
-  TransactionRow,
-  formatTransactionDate,
-} from '@finapp/ui/finance';
-import { Button, Empty, IconButton, Typography, useTheme } from '@finapp/ui/native';
+import { CategoryIcon, TransactionRow, formatTransactionDate } from '@finapp/ui/finance';
+import { Button, Typography, useTheme } from '@finapp/ui/native';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
 import { displayAccountName } from '@/lib/ledger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { formatMinor } from '@/lib/money';
+
+const transactionKey = (record: AnalyticsTransactionRecord) => record.id;
 
 export default function AnalyticsBreakdownScreen() {
   const params = useLocalSearchParams<{
@@ -67,7 +66,11 @@ export default function AnalyticsBreakdownScreen() {
     [categoryState.data],
   );
   const normalizedAccounts = useMemo(
-    () => normalizeAnalyticsAccounts(accountState.data ?? [], { formatName: displayAccountName }),
+    () =>
+      normalizeAnalyticsAccounts(accountState.data ?? [], {
+        formatName: displayAccountName,
+        balanceFor: () => undefined,
+      }),
     [accountState.data],
   );
   const categoryById = useMemo(() => buildAliasMap(normalizedCategories), [normalizedCategories]);
@@ -80,138 +83,165 @@ export default function AnalyticsBreakdownScreen() {
     transactions: normalizedTransactions,
     categories: normalizedCategories,
     accounts: normalizedAccounts,
-    ready: Boolean(rangeState.data && accountState.data && categoryState.data),
+    ready: Boolean(profile && rangeState.data && accountState.data && categoryState.data),
   });
 
-  const error = profileState.error || categoryState.error || accountState.error || rangeState.error;
-  const recover = (
-    <View style={{ gap: 12 }}>
-      <Empty
-        title="Breakdown unavailable"
-        description="This selection or date range is no longer available."
-      />
-      <Button onPress={() => router.replace('/analytics')}>Back to analytics</Button>
-    </View>
+  const renderTransaction = useCallback<ListRenderItem<AnalyticsTransactionRecord>>(
+    ({ item: record }) => {
+      const category = categoryById.get(record.categoryId ?? '');
+      const account = accountById.get(record.accountId ?? '');
+      return (
+        <View style={{ borderTopWidth: 1, borderTopColor: tokens.borderSubtle }}>
+          <TransactionRow
+            title={record.title || record.merchant || 'Transaction'}
+            merchant={record.merchant}
+            category={category?.name}
+            categoryIcon={category?.icon}
+            account={account?.name}
+            date={formatTransactionDate(record.occurredAt, record.hasTime === true, timeZone)}
+            status={record.status}
+            amountMinor={record.amountMinor}
+            currency={record.currency}
+            type={record.type}
+            semanticType={record.groupId ? 'split' : undefined}
+            onPress={() =>
+              router.push({ pathname: '/transaction/[id]', params: { id: record.id } })
+            }
+          />
+        </View>
+      );
+    },
+    [accountById, categoryById, timeZone, tokens.borderSubtle],
   );
 
+  const error = profileState.error || categoryState.error || accountState.error || rangeState.error;
+  const unavailable =
+    !userId ||
+    !query.valid ||
+    (profileState.data && !profile) ||
+    (result && !result.item && rangeState.covered);
+  const visibleResult = unavailable ? null : result;
+  const item = visibleResult?.item;
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{
-        paddingHorizontal: 20,
-        paddingTop: insets.top + 12,
-        paddingBottom: insets.bottom + 48,
-        gap: 24,
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: tokens.background,
+        paddingTop: insets.top + 2,
+        paddingLeft: insets.left + 12,
+        paddingRight: insets.right + 12,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <IconButton
-          label="Go back"
-          variant="ghost"
-          onPress={() =>
-            router.canGoBack() ? router.back() : router.replace('/analytics' as never)
-          }
-        >
-          <ArrowLeft size={21} color={tokens.foreground} />
-        </IconButton>
-        <Typography variant="title">{query.dimensionTitle}</Typography>
-      </View>
-      {!query.valid ||
-      (profileState.data && !profile) ||
-      (result && !result.item && rangeState.covered) ? (
-        recover
-      ) : (
-        <>
-          {!!error && (
-            <View style={{ gap: 10 }} accessibilityRole="alert">
-              <Typography variant="small">
-                {result?.item
-                  ? 'Showing saved data. Refresh failed; share may be incomplete.'
-                  : 'Breakdown data is unavailable.'}
-              </Typography>
-              <Button
-                onPress={() => {
-                  profileState.retry();
-                  categoryState.retry();
-                  accountState.retry();
-                  rangeState.retry();
-                }}
-              >
-                Retry
-              </Button>
-            </View>
-          )}
-          {!!rangeState.refreshing && (
-            <Typography variant="caption">Refreshing transactions…</Typography>
-          )}
-          {(!result || (!result.item && !rangeState.covered)) && !error ? (
-            <Typography variant="heading">Loading breakdown…</Typography>
-          ) : (
-            result &&
-            result.item && (
+      <AnalyticsHeader
+        title={query.valid ? query.dimensionTitle : 'Breakdown'}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/analytics'))}
+      />
+      <FlatList
+        data={item ? visibleResult?.rows : null}
+        keyExtractor={transactionKey}
+        renderItem={renderTransaction}
+        contentContainerStyle={{ paddingTop: 8, paddingBottom: insets.bottom + 16 }}
+        contentInsetAdjustmentBehavior="never"
+        scrollIndicatorInsets={{ bottom: insets.bottom }}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        ListHeaderComponent={
+          <View style={{ gap: 8 }}>
+            {unavailable ? (
               <>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  {query.dimension === 'category' && (
-                    <CategoryIcon label={result.item.label} icon={result.categoryIcon} />
-                  )}
-                  <Typography variant="heading" style={{ flex: 1 }}>
-                    {result.item.label}
-                  </Typography>
-                </View>
-                <Typography variant="heading">
-                  {formatMinor(result.item.amountMinor, query.currency)}
+                <Typography variant="heading">Breakdown unavailable</Typography>
+                <Typography variant="small">
+                  This selection or date range is no longer available.
                 </Typography>
-                <Typography variant="caption">
-                  {result.sharePercent === null
-                    ? 'Net spending'
-                    : `${result.sharePercent}% of spending`}{' '}
-                  · {query.period}
-                </Typography>
-                {result.rows.length === 0 ? (
-                  <FinanceEmptyState
-                    kind="transaction"
-                    title="No matching transactions"
-                    description={
-                      rangeState.covered
-                        ? 'No posted expenses or refunds match this breakdown.'
-                        : 'No matching saved rows. Refresh to confirm the full period.'
-                    }
-                    compact
-                  />
-                ) : (
-                  result.rows.map((record) => {
-                    const category = categoryById.get(record.categoryId ?? '');
-                    const account = accountById.get(record.accountId ?? '');
-                    return (
-                      <TransactionRow
-                        key={record.id}
-                        title={record.title || record.merchant || 'Transaction'}
-                        merchant={record.merchant}
-                        category={category?.name}
-                        categoryIcon={category?.icon}
-                        account={account?.name}
-                        date={formatTransactionDate(
-                          record.occurredAt,
-                          record.hasTime === true,
-                          timeZone,
-                        )}
-                        status={record.status}
-                        amountMinor={record.amountMinor}
-                        currency={record.currency}
-                        type={record.type}
-                        semanticType={record.groupId ? 'split' : undefined}
-                        onPress={() =>
-                          router.push({ pathname: '/transaction/[id]', params: { id: record.id } })
-                        }
-                      />
-                    );
-                  })
-                )}
+                <Button
+                  onPress={() => router.replace('/analytics')}
+                  style={{ alignSelf: 'flex-start' }}
+                >
+                  Back to analytics
+                </Button>
               </>
-            )
-          )}
-        </>
-      )}
-    </ScrollView>
+            ) : (
+              <>
+                {error ? (
+                  <View
+                    style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+                  >
+                    <Typography
+                      variant="small"
+                      accessibilityRole="alert"
+                      style={{ flexGrow: 1, flexBasis: 160, color: tokens.destructive }}
+                    >
+                      {item
+                        ? 'Showing saved data. Refresh failed; share may be incomplete.'
+                        : 'Breakdown data is unavailable.'}
+                    </Typography>
+                    <Button
+                      variant="outline"
+                      onPress={() => {
+                        profileState.retry();
+                        categoryState.retry();
+                        accountState.retry();
+                        rangeState.retry();
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  </View>
+                ) : null}
+                {rangeState.refreshing ? (
+                  <Typography variant="caption" accessibilityLiveRegion="polite">
+                    {'Refreshing transactions\u2026'}
+                  </Typography>
+                ) : null}
+                {item ? (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      {query.dimension === 'category' ? (
+                        <CategoryIcon label={item.label} icon={visibleResult?.categoryIcon} />
+                      ) : null}
+                      <Typography
+                        variant="heading"
+                        accessibilityRole="header"
+                        style={{ flex: 1, minWidth: 0 }}
+                      >
+                        {item.label}
+                      </Typography>
+                    </View>
+                    <Typography variant="heading" style={{ fontVariant: ['tabular-nums'] }}>
+                      {formatMinor(item.amountMinor, query.currency)}
+                    </Typography>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10 }}>
+                      <Typography variant="caption">
+                        {visibleResult?.sharePercent == null
+                          ? 'Net spending'
+                          : `${visibleResult.sharePercent}% of spending`}
+                      </Typography>
+                      <Typography variant="caption" style={{ flexShrink: 1 }}>
+                        {formatCustomRangeTitle(query.startAt, query.endAt, timeZone)}
+                      </Typography>
+                    </View>
+                    <Typography variant="bodyLarge" accessibilityRole="header">
+                      Transactions
+                    </Typography>
+                    {visibleResult?.rows.length === 0 ? (
+                      <Typography variant="small">
+                        {rangeState.covered
+                          ? 'No posted expenses or refunds match this breakdown.'
+                          : 'No matching saved rows. Refresh to confirm the full period.'}
+                      </Typography>
+                    ) : null}
+                  </>
+                ) : !error ? (
+                  <Typography variant="small" accessibilityLiveRegion="polite">
+                    Loading breakdown…
+                  </Typography>
+                ) : null}
+              </>
+            )}
+          </View>
+        }
+      />
+    </View>
   );
 }

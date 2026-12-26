@@ -1,14 +1,14 @@
 'use client';
 import React from 'react';
-import { Plus, ChevronRight, Calendar, Trophy } from 'lucide-react';
+import { Plus, ChevronRight } from 'lucide-react';
 import { Button, CustomSelect } from '@finapp/ui/web';
-import { EntityIcon } from './EntityIconPicker';
-import { formatMinor } from '../money';
-import { formatGoalReminderLabel } from '../goalForm';
 import { formatTransactionDate } from '../datetime';
-import { Bar, Ring, Legend, Metrics, Panel } from './GoalsParts';
+import { formatGoalReminderLabel } from '../goalForm';
+import { formatMinor } from '../money';
+import { EntityIcon } from './EntityIconPicker';
+import { Bar, Panel } from './GoalsParts';
 import s from './Goals.module.css';
-import { FinanceEmptyState } from './FinanceEmptyState';
+
 export type GoalOverviewItem = {
   id: string;
   name: string;
@@ -41,252 +41,223 @@ export type GoalsOverviewScreenProps = {
   onSetCurrency: () => void;
   onAnalytics?: () => void;
 };
+function GoalRow({
+  goal,
+  onOpen,
+  now,
+}: {
+  goal: GoalOverviewItem;
+  onOpen: (id: string) => void;
+  now: number;
+}) {
+  const overdue = !goal.completed && goal.targetDate !== undefined && goal.targetDate < now;
+  const remaining = goal.target > goal.saved ? goal.target - goal.saved : 0n;
+
+  return (
+    <li>
+      <button type="button" className={s.goalRow} onClick={() => onOpen(goal.id)}>
+        <span
+          className={s.tile}
+          style={{ '--tile': goal.color } as React.CSSProperties}
+          aria-hidden="true"
+        >
+          <EntityIcon value={goal.icon ?? 'lucide:Target'} size={20} />
+        </span>
+        <span className={s.goalIdentity}>
+          <strong>{goal.name}</strong>
+          <span className={overdue ? s.warning : s.muted}>
+            {goal.completed ? 'Achieved' : overdue ? 'Past target date' : 'Active'}
+            {goal.targetDate ? ` · ${formatTransactionDate(goal.targetDate, false, 'UTC')}` : ''}
+          </span>
+          {(goal.notes || goal.goalType) && (
+            <span className={s.goalNote}>{goal.notes || goal.goalType}</span>
+          )}
+        </span>
+        <span className={s.goalBalance}>
+          <strong>{formatMinor(goal.saved, goal.currency)}</strong>
+          <span className={s.muted}>of {formatMinor(goal.target, goal.currency)}</span>
+        </span>
+        <ChevronRight aria-hidden="true" size={16} className={s.goalChevron} />
+        <span className={s.goalProgress}>
+          <span className={s.bar} aria-hidden="true">
+            <span
+              className={s.barFill}
+              style={{ width: `${Math.max(0, Math.min(100, goal.percent))}%` }}
+            />
+          </span>
+          <span className={s.muted}>{goal.percent}% saved</span>
+          {!goal.completed && (
+            <span className={s.goalRemaining}>{formatMinor(remaining, goal.currency)} left</span>
+          )}
+        </span>
+      </button>
+    </li>
+  );
+}
+
 export function GoalsOverviewScreen(p: GoalsOverviewScreenProps) {
   const [filter, setFilter] = React.useState('active');
   const [sort, setSort] = React.useState('progress');
   const currency = p.goals[0]?.currency ?? p.defaultCurrency ?? 'INR';
-  const same = p.currencyCount <= 1;
-  const targets = p.goals.reduce((n, g) => n + g.target, 0n);
+  const hasGoals = p.goals.length > 0;
+  const ready = !p.loading && !p.error;
+  const totalSaved = p.currencyCount <= 1 ? p.totalSaved : null;
+  const targets =
+    totalSaved !== null ? p.goals.reduce((total, goal) => total + goal.target, 0n) : 0n;
+  const totalPercent =
+    totalSaved !== null && targets > 0n ? Number((totalSaved * 100n) / targets) : 0;
+  const activeCount = p.goals.reduce((count, goal) => count + Number(!goal.completed), 0);
   const visible = p.goals
-    .filter((g) => filter === 'all' || (filter === 'completed' ? g.completed : !g.completed))
-    .slice()
+    .filter(
+      (goal) => filter === 'all' || (filter === 'completed' ? goal.completed : !goal.completed),
+    )
     .sort((a, b) =>
       sort === 'date'
         ? (a.targetDate ?? Infinity) - (b.targetDate ?? Infinity)
         : b.percent - a.percent,
     );
-  const upcoming = p.goals.filter((g) => !g.completed && (g.monthlyContributionMinor ?? 0n) > 0n);
+  const planned = p.goals.filter(
+    (goal) => !goal.completed && (goal.monthlyContributionMinor ?? 0n) > 0n,
+  );
+  const milestones = p.goals.filter((goal) => goal.percent >= 25);
+  const now = Date.now();
+  const addGoal = (
+    <Button onPress={p.defaultCurrency ? p.onAdd : p.onSetCurrency}>
+      {p.defaultCurrency ? <Plus size={16} aria-hidden="true" /> : null}
+      {p.defaultCurrency ? 'Add goal' : 'Set default currency'}
+    </Button>
+  );
+
   return (
     <div className={s.page}>
-      <header className={`${s.header} ${s.goalsHeader}`}>
-        <div>
-          <h1 className={s.heading}>Goals</h1>
-          <p className={s.subtitle}>Track savings, targets, and progress for every goal.</p>
-        </div>
-        <div className={s.actions + ' ' + s.goalsActions}>
+      <header className={s.header}>
+        <h1 className={s.heading}>Goals</h1>
+        <div className={s.actions}>
+          {(!ready || hasGoals) && addGoal}
           {p.onAnalytics && (
             <Button variant="outline" onPress={p.onAnalytics}>
               Goal analytics
             </Button>
           )}
-          <CustomSelect
-            aria-label="Goal status"
-            className={s.goalStatusSelect}
-            value={filter}
-            onChange={(event) => setFilter(event.currentTarget.value)}
-          >
-            <option value="active">Active goals</option>
-            <option value="all">All goals</option>
-            <option value="completed">Achieved goals</option>
-          </CustomSelect>
-          <Button onPress={p.defaultCurrency ? p.onAdd : p.onSetCurrency}>
-            <Plus size={16} /> {p.defaultCurrency ? 'Add goal' : 'Set default currency'}
-          </Button>
         </div>
       </header>
       {p.loading ? (
-        <Panel title="Your goals">
-          <p role="status">Loading saved goals…</p>
-        </Panel>
+        <p className={s.muted} role="status">
+          Loading saved goals…
+        </p>
       ) : p.error ? (
         <Panel title="Goals unavailable">
           <p role="alert">Saved goals could not be loaded.</p>
           <Button onPress={p.onRetry}>Retry</Button>
         </Panel>
-      ) : !p.goals.length ? (
-        <FinanceEmptyState
-          kind="goal"
-          title="No goals yet"
-          description="What are you looking forward to? Set a target and build progress one contribution at a time."
-          action={
-            <Button onPress={p.defaultCurrency ? p.onAdd : p.onSetCurrency}>
-              {p.defaultCurrency ? 'Create a goal' : 'Set default currency'}
-            </Button>
-          }
-        />
+      ) : !hasGoals ? (
+        <Panel title="No goals yet">
+          <p className={s.muted}>Set a savings target and track your contributions here.</p>
+          {addGoal}
+        </Panel>
       ) : (
         <>
-          <Metrics
-            items={[
-              {
-                label: 'Total saved',
-                value:
-                  p.totalSaved !== null
-                    ? formatMinor(p.totalSaved, currency)
-                    : `${p.currencyCount} currencies`,
-                detail: 'Recorded contributions',
-              },
-              {
-                label: 'Goal targets',
-                value: same ? formatMinor(targets, currency) : 'Multiple currencies',
-                detail: 'Across all saved goals',
-              },
-              {
-                label: 'Active goals',
-                value: p.goals.filter((g) => !g.completed).length,
-                detail: 'Savings in progress',
-              },
-              {
-                label: 'Achieved goals',
-                value: p.goals.filter((g) => g.completed).length,
-                detail: 'Targets reached',
-              },
-            ]}
-          />
-          <div className={s.overview}>
-            <Panel
-              title={`Your Goals (${visible.length})`}
-              action={
-                <CustomSelect
-                  aria-label="Sort goals"
-                  className={s.goalSortSelect}
-                  value={sort}
-                  onChange={(event) => setSort(event.currentTarget.value)}
-                >
-                  <option value="progress">Sort by: Progress</option>
-                  <option value="date">Sort by: Target date</option>
-                </CustomSelect>
-              }
-            >
-              <div className={s.list}>
-                {visible.map((g) => (
-                  <article key={g.id} className={s.goalCard}>
-                    <span
-                      className={`${s.tile} ${s.heroTile}`}
-                      style={{ '--tile': g.color } as React.CSSProperties}
-                    >
-                      <EntityIcon value={g.icon ?? 'lucide:Target'} size={30} />
-                    </span>
-                    <div>
-                      <div className={s.between}>
-                        <h3>{g.name}</h3>
-                        <span
-                          className={`${s.badge} ${g.completed ? s.positive : g.targetDate && g.targetDate < Date.now() ? s.warning : s.positive}`}
-                        >
-                          {g.completed
-                            ? 'Achieved'
-                            : g.targetDate && g.targetDate < Date.now()
-                              ? 'Past target date'
-                              : 'Active'}
-                        </span>
-                      </div>
-                      <span className={s.muted}>{g.notes ?? g.goalType ?? 'Savings goal'}</span>
-                      <div className={s.goalMeta}>
-                        <span>
-                          <Calendar size={14} />{' '}
-                          {formatMinor(g.target > g.saved ? g.target - g.saved : 0n, g.currency)}
-                          <br />
-                          <span className={s.muted}>Remaining</span>
-                        </span>
-                        {g.monthlyContributionMinor !== undefined && (
-                          <span>
-                            {formatMinor(g.monthlyContributionMinor, g.currency)}
-                            <br />
-                            <span className={s.muted}>Monthly contribution</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      <div className={`${s.between} ${s.muted}`}>
-                        <span>
-                          <strong>{formatMinor(g.saved, g.currency)}</strong> /{' '}
-                          {formatMinor(g.target, g.currency)}
-                        </span>
-                        <span>
-                          {g.targetDate
-                            ? `Due ${formatTransactionDate(g.targetDate, false, 'UTC')}`
-                            : 'No target date'}
-                        </span>
-                      </div>
-                      <Bar value={g.percent} label={`${g.name} progress`} />
-                      <div className={s.between}>
-                        <span className={s.muted}>{g.percent}%</span>
-                        <Button variant="outline" onPress={() => p.onOpen(g.id)}>
-                          View goal <ChevronRight size={14} />
-                        </Button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-                {!visible.length && (
-                  <FinanceEmptyState
-                    kind="search"
-                    compact
-                    title="No goals in this view"
-                    description="Choose a different goal status or search term to see goals."
-                  />
-                )}
+          <div className={s.overviewSummary}>
+            <div>
+              <span className={s.muted}>Total saved</span>
+              {totalSaved !== null ? (
+                <div className={s.balanceLine}>
+                  <strong className={s.balance}>{formatMinor(totalSaved, currency)}</strong>
+                  <span className={s.muted}>
+                    of {formatMinor(targets, currency)} in targets · {totalPercent}%
+                  </span>
+                </div>
+              ) : (
+                <p className={s.summaryNote}>
+                  {p.currencyCount} currencies · totals aren’t combined
+                </p>
+              )}
+            </div>
+            <p className={s.summaryNote}>
+              {activeCount} active · {p.goals.length - activeCount} achieved
+              {!p.connected && ' · Offline'}
+            </p>
+            {totalSaved !== null && targets > 0n && (
+              <div className={s.full}>
+                <Bar value={totalPercent} label="Progress across all goals" />
               </div>
-            </Panel>
-            <aside className={s.stack}>
-              <Panel title="Goal progress">
-                {same ? (
-                  <div className={s.ringLayout}>
-                    <Ring
-                      segments={p.goals.map((g) => ({
-                        amount: g.saved,
-                        color: g.color,
-                        name: g.name,
-                      }))}
-                      value={formatMinor(p.totalSaved ?? 0n, currency)}
-                      label="Total saved"
-                      detail={`${targets > 0n ? Number(((p.totalSaved ?? 0n) * 100n) / targets) : 0}% of target`}
-                    />
-                    <Legend
-                      rows={p.goals.map((g) => ({ name: g.name, amount: g.saved, color: g.color }))}
-                      currency={currency}
-                    />
-                  </div>
-                ) : (
-                  <p className={s.muted}>Totals stay separate across currencies.</p>
-                )}
-              </Panel>
-              <Panel
-                title="Planned contributions"
-                description="Monthly amounts you have chosen; transfers are not automatic."
+            )}
+          </div>
+          <section className={s.stack} aria-label="Goal directory">
+            <div className={s.toolbar}>
+              <CustomSelect
+                aria-label="Goal status"
+                value={filter}
+                onChange={(event) => setFilter(event.currentTarget.value)}
               >
-                {upcoming.length ? (
-                  upcoming.map((g) => (
-                    <div key={g.id} className={s.row}>
-                      <span className={s.tile}>
-                        <EntityIcon value={g.icon ?? 'lucide:Target'} size={20} />
-                      </span>
-                      <span className={s.grow}>
-                        {g.name}
-                        <br />
+                <option value="active">Active goals</option>
+                <option value="all">All goals</option>
+                <option value="completed">Achieved goals</option>
+              </CustomSelect>
+              <CustomSelect
+                aria-label="Sort goals"
+                value={sort}
+                onChange={(event) => setSort(event.currentTarget.value)}
+              >
+                <option value="progress">Progress</option>
+                <option value="date">Target date</option>
+              </CustomSelect>
+            </div>
+            {visible.length ? (
+              <ul className={s.goalList}>
+                {visible.map((goal) => (
+                  <GoalRow key={goal.id} goal={goal} onOpen={p.onOpen} now={now} />
+                ))}
+              </ul>
+            ) : (
+              <p className={s.muted} role="status">
+                No goals match this status.
+              </p>
+            )}
+          </section>
+          <div className={s.secondaryGrid}>
+            <Panel
+              title="Planned contributions"
+              description="Monthly savings you’ve planned; money isn’t moved automatically."
+            >
+              {planned.length ? (
+                <dl className={s.financialList}>
+                  {planned.map((goal) => (
+                    <div key={goal.id}>
+                      <dt>
+                        {goal.name}
                         <span className={s.muted}>
-                          {formatGoalReminderLabel(g.reminderFrequency)}
+                          {formatGoalReminderLabel(goal.reminderFrequency)}
                         </span>
-                      </span>
-                      <strong>{formatMinor(g.monthlyContributionMinor!, g.currency)}</strong>
-                    </div>
-                  ))
-                ) : (
-                  <p className={s.muted}>Set a monthly contribution when editing a goal.</p>
-                )}
-              </Panel>
-              <Panel title="Recent milestones">
-                {p.goals
-                  .filter((g) => g.percent >= 25)
-                  .map((g) => (
-                    <div key={g.id} className={s.row}>
-                      <Trophy size={23} className={s.warning} />
-                      <span className={s.grow}>
-                        Reached {Math.min(100, Math.floor(g.percent / 25) * 25)}% of {g.name}
-                      </span>
-                      <span className={s.positive}>{formatMinor(g.saved, g.currency)}</span>
+                      </dt>
+                      <dd>{formatMinor(goal.monthlyContributionMinor!, goal.currency)} / mo</dd>
                     </div>
                   ))}
-                {!p.goals.some((g) => g.percent >= 25) && (
-                  <p className={s.muted}>Your first milestone starts at 25%.</p>
-                )}
-              </Panel>
-            </aside>
+                </dl>
+              ) : (
+                <p className={s.muted}>No monthly contributions planned.</p>
+              )}
+            </Panel>
+            <Panel title="Milestones reached">
+              {milestones.length ? (
+                <dl className={s.financialList}>
+                  {milestones.map((goal) => (
+                    <div key={goal.id}>
+                      <dt>{goal.name}</dt>
+                      <dd>{Math.min(100, Math.floor(goal.percent / 25) * 25)}%</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className={s.muted}>Your first milestone starts at 25%.</p>
+              )}
+            </Panel>
           </div>
         </>
       )}
-      {!p.connected && <p className={s.muted}>Offline · showing saved goals</p>}
+      {!p.connected && (!ready || !hasGoals) && (
+        <p className={s.muted}>Offline · showing saved goals</p>
+      )}
     </div>
   );
 }

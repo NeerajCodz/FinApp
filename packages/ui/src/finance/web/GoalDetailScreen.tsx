@@ -1,14 +1,15 @@
 'use client';
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Plus, Pencil, Target, Lightbulb } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { Button, CustomSelect, Input } from '@finapp/ui/web';
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
+import { formatTransactionDate } from '../datetime';
 import { formatMinor } from '../money';
 import { formatGoalReminderLabel } from '../goalForm';
 import { buildGoalAnalyticsModel } from '../goalAnalytics';
 import type { GoalOverviewItem } from './GoalsOverviewScreen';
-import { Panel, Metrics, Bar, Trend, Milestones, ContributionTable } from './GoalsParts';
+import { Panel, Bar, Trend, Milestones, ContributionTable } from './GoalsParts';
 import s from './Goals.module.css';
 export type GoalHistoryItem = {
   id: string;
@@ -71,6 +72,8 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
   const [sourceAccountId, setSourceAccountId] = React.useState(defaultAccountId);
   const [showContribution, setShowContribution] = React.useState(false);
   const [feedback, setFeedback] = React.useState('');
+  const contributionFormId = React.useId();
+  const contributionTrigger = React.useRef<HTMLButtonElement>(null);
 
   React.useEffect(() => {
     if (!showContribution) {
@@ -88,6 +91,7 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
       setSourceAccountId(defaultAccountId);
       setShowContribution(false);
       setFeedback('Contribution recorded.');
+      contributionTrigger.current?.focus({ preventScroll: true });
     }
   }
 
@@ -116,65 +120,111 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
     return false;
   }
 
-  const m = buildGoalAnalyticsModel({
-    contributions: p.history,
-    accounts: p.accounts ?? [],
-    target: g.target,
-    targetDate: g.targetDate,
-    now: Date.now(),
-  });
+  const ready = !p.loading && !p.error && p.available;
+  const m = ready
+    ? buildGoalAnalyticsModel({
+        contributions: p.history,
+        accounts: p.accounts ?? [],
+        target: g.target,
+        targetDate: g.targetDate,
+        now: Date.now(),
+      })
+    : null;
+  const remaining = g.target > g.saved ? g.target - g.saved : 0n;
+  const targetDate = g.targetDate ? formatTransactionDate(g.targetDate, false, 'UTC') : undefined;
+  const goalStatus = g.completed
+    ? 'Achieved'
+    : g.targetDate && g.targetDate < Date.now()
+      ? 'Past target date'
+      : 'Active';
+
   return (
     <div className={s.page}>
-      <Link className={s.back} href="/goals">
-        <ArrowLeft size={16} /> Goals › {g.name}
-      </Link>
-      <header className={s.header}>
-        <div className={s.actions}>
-          <span
-            className={`${s.tile} ${s.heroTile}`}
-            style={{ '--tile': g.color } as React.CSSProperties}
-          >
-            <EntityIcon value={g.icon ?? 'lucide:Target'} size={33} />
-          </span>
+      <header className={s.routeHeader}>
+        <Link className={s.back} href="/goals">
+          <ArrowLeft size={16} aria-hidden="true" /> Goals
+        </Link>
+        <div className={s.titleRow}>
+          {ready && (
+            <span
+              className={s.tile}
+              style={{ '--tile': g.color } as React.CSSProperties}
+              aria-hidden="true"
+            >
+              <EntityIcon value={g.icon ?? 'lucide:Target'} size={22} />
+            </span>
+          )}
           <div>
             <h1 className={s.heading}>{g.name}</h1>
-            <p className={s.subtitle}>
-              {g.notes ?? 'Track every contribution toward your savings goal.'}
-            </p>
+            {ready && (
+              <p className={s.subtitle}>
+                {goalStatus} · {targetDate ? `Target date ${targetDate}` : 'No target date'}
+              </p>
+            )}
           </div>
         </div>
-        {p.available && (
-          <div className={s.actions}>
-            <Button variant="outline" onPress={p.onEdit}>
-              <Pencil size={16} /> Edit goal
-            </Button>
-            <Button
-              onPress={() => {
-                setFeedback('');
-                setShowContribution((v) => !v);
-              }}
-            >
-              <Plus size={16} /> Add contribution
-            </Button>
-            <Button variant="outline" onPress={p.onAnalytics}>
-              Analytics
-            </Button>
-          </div>
-        )}
       </header>
       {p.loading ? (
-        <p role="status">Loading goal…</p>
+        <p className={s.muted} role="status">
+          Loading goal…
+        </p>
       ) : p.error ? (
         <Panel title="Goal unavailable">
           <p role="alert">{p.error}</p>
           <Button onPress={p.onRetry}>Retry</Button>
         </Panel>
-      ) : !p.available ? (
+      ) : !m ? (
         <Panel title="Goal unavailable">
           <p className={s.muted}>It may have been archived or is not saved on this device.</p>
         </Panel>
       ) : (
         <>
+          <section className={s.progressSummary} aria-label="Savings progress">
+            <div className={s.progressHeader}>
+              <div>
+                <span className={s.muted}>Saved</span>
+                <div className={s.balanceLine}>
+                  <strong className={s.balance}>{formatMinor(g.saved, g.currency)}</strong>
+                  <span className={s.muted}>of {formatMinor(g.target, g.currency)}</span>
+                </div>
+              </div>
+              <strong>{g.percent}%</strong>
+            </div>
+            <Bar value={g.percent} label={`${g.name} progress`} />
+            <div className={s.progressHeader}>
+              <span className={s.muted}>{formatMinor(remaining, g.currency)} remaining</span>
+              {g.monthlyContributionMinor !== undefined && (
+                <span className={s.muted}>
+                  {formatMinor(g.monthlyContributionMinor, g.currency)} / mo planned
+                </span>
+              )}
+            </div>
+          </section>
+          <div className={s.actions}>
+            <Button
+              ref={contributionTrigger}
+              aria-expanded={showContribution}
+              aria-controls={showContribution ? contributionFormId : undefined}
+              onPress={() => {
+                setFeedback('');
+                setShowContribution((value) => !value);
+              }}
+            >
+              {showContribution ? (
+                'Close contribution form'
+              ) : (
+                <>
+                  <Plus size={16} aria-hidden="true" /> Add contribution
+                </>
+              )}
+            </Button>
+            <Button variant="outline" onPress={p.onEdit}>
+              Edit goal
+            </Button>
+            <Button variant="outline" onPress={p.onAnalytics}>
+              Analytics
+            </Button>
+          </div>
           {p.actionError && (
             <p className={s.error} role="alert">
               {p.actionError}
@@ -188,22 +238,26 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
           {showContribution && (
             <Panel
               title="Record a contribution"
-              description="This tracks progress; it does not move money between accounts."
+              description="This records savings progress without moving money."
             >
-              <form className={s.contributionForm} onSubmit={(e) => void handleContribute(e)}>
+              <form
+                id={contributionFormId}
+                className={s.contributionForm}
+                onSubmit={(event) => void handleContribute(event)}
+              >
                 <label className={s.field}>
-                  Amount
+                  Amount ({g.currency})
                   <Input
-                    aria-label={`Amount in ${g.currency}`}
-                    placeholder={`Amount · ${g.currency}`}
+                    name="amount"
+                    placeholder="0"
                     inputMode="decimal"
                     value={amount}
                     onChangeText={setAmount}
                     required
                   />
                 </label>
-                <label className={s.field}>
-                  Source account
+                <div className={s.field}>
+                  <span>Source account</span>
                   <CustomSelect
                     aria-label="Source account"
                     value={sourceAccountId}
@@ -216,83 +270,15 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                       </option>
                     ))}
                   </CustomSelect>
-                </label>
+                </div>
                 <Button type="submit" disabled={p.saving || !amount.trim()}>
                   {p.saving ? 'Saving…' : 'Add contribution'}
                 </Button>
               </form>
             </Panel>
           )}
-          <Metrics
-            items={[
-              {
-                label: 'Target amount',
-                value: formatMinor(g.target, g.currency),
-                detail: g.goalType ?? 'Savings goal',
-              },
-              {
-                label: 'Saved so far',
-                value: formatMinor(g.saved, g.currency),
-                detail: `${g.percent}% of target`,
-              },
-              {
-                label: 'Remaining',
-                value: formatMinor(g.target > g.saved ? g.target - g.saved : 0n, g.currency),
-                detail: `${Math.max(0, 100 - g.percent)}% left to go`,
-              },
-              {
-                label: 'Monthly contribution',
-                value:
-                  g.monthlyContributionMinor !== undefined
-                    ? formatMinor(g.monthlyContributionMinor, g.currency)
-                    : 'Not set',
-                detail: 'Planned, manual transfers',
-              },
-              {
-                label: 'Projected completion',
-                value: m.forecastDate
-                  ? new Date(m.forecastDate).toLocaleDateString(undefined, {
-                      month: 'short',
-                      year: 'numeric',
-                    })
-                  : 'Not enough history',
-                detail: 'At recorded savings pace',
-              },
-              {
-                label: 'Avg. monthly progress',
-                value:
-                  m.averageMonthly === null
-                    ? 'No history'
-                    : formatMinor(m.averageMonthly, g.currency),
-                detail: 'Last six calendar months',
-              },
-            ]}
-          />
-          <div className={s.two}>
+          <div className={s.detailGrid}>
             <div className={s.stack}>
-              <Panel title="Goal progress">
-                <Bar value={g.percent} large label={`${g.name} progress`} />
-                <div className={s.between}>
-                  <span>
-                    <strong>{formatMinor(g.saved, g.currency)}</strong>
-                    <br />
-                    <span className={s.muted}>Saved so far</span>
-                  </span>
-                  <span>
-                    <strong>{formatMinor(g.target, g.currency)}</strong>
-                    <br />
-                    <span className={s.muted}>Target amount · {g.percent}%</span>
-                  </span>
-                </div>
-              </Panel>
-              <Panel title="Milestones" description="Track your progress with key milestones.">
-                <Milestones
-                  saved={g.saved}
-                  target={g.target}
-                  currency={g.currency}
-                  rows={m.milestones}
-                />
-              </Panel>
               <Panel
                 title="Contribution history"
                 action={
@@ -317,22 +303,40 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                   }
                 />
               </Panel>
-            </div>
-            <aside className={s.stack}>
               <Panel
                 title="Savings trend"
                 description="Recorded contributions over the last six months."
               >
                 <Trend rows={m.months} currency={g.currency} />
-                <div className={`${s.between} ${s.divider}`}>
-                  <span className={s.muted}>Monthly average</span>
-                  <strong>
-                    {m.averageMonthly === null
-                      ? 'No history'
-                      : formatMinor(m.averageMonthly, g.currency)}
-                  </strong>
-                </div>
+                <dl className={s.financialList}>
+                  <div>
+                    <dt>Monthly average</dt>
+                    <dd>
+                      {m.averageMonthly === null
+                        ? 'No history'
+                        : formatMinor(m.averageMonthly, g.currency)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Projected completion</dt>
+                    <dd>
+                      {m.forecastDate
+                        ? new Date(m.forecastDate).toLocaleDateString(undefined, {
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : 'Not enough history'}
+                    </dd>
+                  </div>
+                </dl>
+                <p className={s.muted}>
+                  {m.requiredMonthly === null
+                    ? 'Set a target date and record contributions to estimate your pace.'
+                    : `${formatMinor(m.requiredMonthly, g.currency)} per month needed to meet your target date.`}
+                </p>
               </Panel>
+            </div>
+            <div className={s.stack}>
               <Panel
                 title="Goal details"
                 action={
@@ -344,60 +348,38 @@ export function GoalDetailScreen(p: GoalDetailScreenProps) {
                   />
                 }
               >
-                <div className={s.fields}>
-                  {[
-                    ['Goal type', g.goalType ?? 'Savings goal'],
-                    [
-                      'Linked account',
-                      p.accounts?.find((a) => a.id === g.accountId)?.name ?? 'No linked account',
-                    ],
-                    [
-                      'Target date',
-                      g.targetDate ? new Date(g.targetDate).toLocaleDateString() : 'Not set',
-                    ],
-                    ['Reminder preference', formatGoalReminderLabel(g.reminderFrequency)],
-                    ['Priority', g.priority ?? 'Not set'],
-                    ['Notes', g.notes ?? 'No notes'],
-                  ].map(([label, value]) => (
-                    <div key={label} className={s.row}>
-                      <Target size={19} className={s.positive} />
-                      <span>
-                        <span className={s.muted}>{label}</span>
-                        <br />
-                        {value}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                <dl className={s.financialList}>
+                  <div>
+                    <dt>Goal type</dt>
+                    <dd>{g.goalType ?? 'Savings goal'}</dd>
+                  </div>
+                  <div>
+                    <dt>Linked account</dt>
+                    <dd>
+                      {p.accounts?.find((account) => account.id === g.accountId)?.name ??
+                        'No linked account'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Reminder</dt>
+                    <dd>{formatGoalReminderLabel(g.reminderFrequency)}</dd>
+                  </div>
+                  <div>
+                    <dt>Priority</dt>
+                    <dd className={s.priority}>{g.priority ?? 'Not set'}</dd>
+                  </div>
+                </dl>
+                {g.notes && <p className={s.notes}>{g.notes}</p>}
               </Panel>
-              <Panel title="Insights & recommendations">
-                <div className={s.insight}>
-                  <Lightbulb size={23} className={s.warning} />
-                  <span>
-                    <strong>
-                      {m.onTrackScore === null
-                        ? 'Build your savings history'
-                        : m.onTrackScore >= 100
-                          ? 'On track'
-                          : 'Review your savings pace'}
-                    </strong>
-                    <br />
-                    <span className={s.muted}>
-                      {m.requiredMonthly === null
-                        ? 'Record contributions to see a pace and completion forecast.'
-                        : `${formatMinor(m.requiredMonthly, g.currency)} per month needed to meet your target date.`}
-                    </span>
-                  </span>
-                </div>
-                <div className={s.insight}>
-                  <Target size={23} className={s.positive} />
-                  <span>
-                    Contributions are separate from account balances. Record each saving after
-                    moving money yourself.
-                  </span>
-                </div>
+              <Panel title="Milestones">
+                <Milestones
+                  saved={g.saved}
+                  target={g.target}
+                  currency={g.currency}
+                  rows={m.milestones}
+                />
               </Panel>
-            </aside>
+            </div>
           </div>
         </>
       )}

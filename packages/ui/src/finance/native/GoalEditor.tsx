@@ -1,7 +1,7 @@
 import React from 'react';
-import { View } from 'react-native';
-import { Bell, Calendar, Lightbulb, Target, TrendingUp } from 'lucide-react-native';
-import { ArrowLeft, CaretRight } from '@finapp/ui/icons/native';
+import { StyleSheet, View } from 'react-native';
+import { Calendar } from 'lucide-react-native';
+import { ArrowLeft } from '@finapp/ui/icons/native';
 import {
   Button,
   Input,
@@ -23,9 +23,24 @@ import {
   type GoalEditorProps,
   type GoalEditorValues,
 } from '../useGoalEditorViewModel';
-import { Panel, Ring, Trend, ContributionTable } from './GoalsParts';
+import { Bar, Trend, ContributionTable } from './GoalsParts';
 
 export type { GoalEditorProps, GoalEditorValues } from '../useGoalEditorViewModel';
+
+const goalTypes = [
+  { value: '', label: 'Select goal type' },
+  ...GOAL_EDITOR_TYPES.map((type) => ({ value: type, label: type })),
+];
+const reminderOptions = [
+  { value: 'none', label: 'None' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+];
+const priorityOptions = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+];
 
 function formatLocalDateInput(timestamp: number): string {
   const date = new Date(timestamp);
@@ -61,7 +76,6 @@ function formatTargetDateLabel(timestamp: number): string {
   });
 }
 
-/** Native twin of the web goal editor: same panels, fields, hints and actions. */
 export function GoalEditor(p: GoalEditorProps) {
   const { tokens } = useTheme();
   const {
@@ -72,7 +86,6 @@ export function GoalEditor(p: GoalEditorProps) {
     editing,
     currency,
     history,
-    target,
     saved,
     model,
     remaining,
@@ -84,441 +97,315 @@ export function GoalEditor(p: GoalEditorProps) {
     resolvedStatusMessage,
   } = useGoalEditorViewModel(p);
   const [dateSheetOpen, setDateSheetOpen] = React.useState(false);
-  const parsedTargetDate = parseLocalDateInput(v.targetDate);
-  const pickerValue = parsedTargetDate ?? defaultTargetDateTimestamp();
-  const muted = { fontSize: 12, lineHeight: 17, color: tokens.foregroundMuted };
+  const [templatesOpen, setTemplatesOpen] = React.useState(false);
+  const targetDate = parseLocalDateInput(v.targetDate);
+  const dateLabel = targetDate === undefined ? 'Select date' : formatTargetDateLabel(targetDate);
+  const currencyLabel = p.currency ? ` (${p.currency})` : '';
+  const muted = [styles.caption, { color: tokens.foregroundMuted }];
+  const divider = { borderColor: tokens.borderSubtle };
 
   const field = (
     label: string,
     key: 'name' | 'target' | 'monthlyContribution' | 'initialSaved',
     hint?: string,
   ) => (
-    <View style={{ gap: 6 }}>
-      <Typography variant="label" style={{ marginBottom: 0, color: tokens.foreground }}>
-        {label}
-      </Typography>
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
       <Input
         accessibilityLabel={label}
-        keyboardType={
-          ['target', 'monthlyContribution', 'initialSaved'].includes(key)
-            ? 'decimal-pad'
-            : undefined
-        }
+        keyboardType={key === 'name' ? undefined : 'decimal-pad'}
         value={v[key] ?? ''}
         onChangeText={(text) => set(key, text)}
         maxLength={key === 'name' ? 80 : undefined}
-        placeholder={key === 'name' ? 'e.g. Europe Trip, Emergency Fund' : '0'}
+        placeholder={key === 'name' ? 'e.g. Emergency Fund' : '0'}
+        style={styles.input}
       />
-      {!!hint && <Text style={muted}>{hint}</Text>}
-    </View>
-  );
-  const selectField = (
-    label: string,
-    value: string,
-    onChange: (value: string) => void,
-    options: { value: string; label: string }[],
-    hint?: string,
-  ) => (
-    <View style={{ gap: 6 }}>
-      <NativeSelect label={label} value={value} onChange={onChange} options={options} />
-      {!!hint && <Text style={muted}>{hint}</Text>}
-    </View>
-  );
-  const goalTypeSelect = selectField(
-    'Goal type',
-    v.goalType ?? '',
-    (value) => set('goalType', value || undefined),
-    [
-      { value: '', label: 'Select goal type' },
-      ...GOAL_EDITOR_TYPES.map((t) => ({ value: t, label: t })),
-    ],
-  );
-  const settings = (
-    <View style={{ gap: 14 }}>
-      {selectField(
-        'Linked account',
-        v.accountId ?? '',
-        (value) => set('accountId', value || undefined),
-        [
-          { value: '', label: 'No linked account' },
-          ...(p.accounts ?? []).map((a) => ({ value: a.id, label: a.name })),
-        ],
-        'Used to label contributions; money is not moved automatically.',
-      )}
-      {selectField(
-        'Reminder frequency',
-        v.reminderFrequency ?? 'none',
-        (value) => set('reminderFrequency', value as GoalEditorValues['reminderFrequency']),
-        [
-          { value: 'none', label: 'None' },
-          { value: 'weekly', label: 'Weekly' },
-          { value: 'monthly', label: 'Monthly' },
-        ],
-        'Saved reminder preference. Automatic transfers are unavailable.',
-      )}
-      {selectField(
-        'Priority',
-        v.priority ?? 'low',
-        (value) => set('priority', value as GoalEditorValues['priority']),
-        [
-          { value: 'low', label: 'Low' },
-          { value: 'medium', label: 'Medium' },
-          { value: 'high', label: 'High' },
-        ],
-      )}
-      {editing && goalTypeSelect}
-      <View style={{ gap: 6 }}>
-        <Typography variant="label" style={{ marginBottom: 0, color: tokens.foreground }}>
-          Notes (optional)
-        </Typography>
-        <Input
-          accessibilityLabel="Notes (optional)"
-          multiline
-          maxLength={500}
-          placeholder="Add details, motivations, or notes for this goal."
-          value={v.notes ?? ''}
-          onChangeText={(notes) => set('notes', notes)}
-          style={{ minHeight: 72, textAlignVertical: 'top' }}
-        />
-        <Text style={muted}>{v.notes?.length ?? 0}/500</Text>
-      </View>
-    </View>
-  );
-  const tile = (children: React.ReactNode, size = 44, tone = tokens.primary) => (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: 10,
-        backgroundColor: `${tone}26`,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {children}
-    </View>
-  );
-  const between = (label: string, value: string | number) => (
-    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-      <Text style={{ fontSize: 13, color: tokens.foregroundMuted }}>{label}</Text>
-      <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{value}</Text>
+      {hint ? <Text style={muted}>{hint}</Text> : null}
     </View>
   );
 
   return (
-    <>
-      <View style={{ gap: 13 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back to goals"
-          onPress={p.onCancel}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}
-        >
-          <ArrowLeft size={16} color={tokens.foregroundMuted} />
-          <Text style={{ fontSize: 13, color: tokens.foregroundMuted }}>
-            {editing ? 'Goals › Edit' : 'Goals'}
+    <View style={styles.content}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back to goals"
+        onPress={p.onCancel}
+        style={({ pressed }) => [styles.back, pressed ? styles.pressed : null]}
+      >
+        <ArrowLeft size={18} color={tokens.foregroundMuted} />
+        <Text style={muted}>Goals</Text>
+      </Pressable>
+      <View style={styles.spread}>
+        <Typography variant="title" accessibilityRole="header" style={styles.heading}>
+          {p.screenTitle}
+        </Typography>
+        {!editing && !p.status ? (
+          <Button
+            variant="ghost"
+            accessibilityState={{ expanded: templatesOpen }}
+            onPress={() => setTemplatesOpen((open) => !open)}
+            style={styles.linkButton}
+          >
+            Templates
+          </Button>
+        ) : null}
+      </View>
+      {p.status ? (
+        <View style={styles.section}>
+          <Text
+            accessibilityRole={p.status === 'error' ? 'alert' : undefined}
+            accessibilityLiveRegion={p.status === 'loading' ? 'polite' : undefined}
+            style={p.status === 'error' ? { color: tokens.destructive } : muted}
+          >
+            {resolvedStatusMessage}
           </Text>
-        </Pressable>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          {editing &&
-            tile(
-              <EntityIcon
-                value={v.icon ?? 'lucide:Target'}
-                size={28}
-                color={v.color ?? tokens.primary}
-              />,
-              56,
-              v.color ?? tokens.primary,
-            )}
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Typography variant="title">
-              {editing ? v.name || p.screenTitle : p.screenTitle}
-            </Typography>
-            <Text style={{ color: tokens.foregroundMuted }}>{p.description}</Text>
-          </View>
+          {p.status === 'error' && p.onRetry ? (
+            <Button variant="outline" style={styles.start} onPress={p.onRetry}>
+              Retry
+            </Button>
+          ) : null}
         </View>
-        {p.status ? (
-          <Panel title={p.title}>
-            <Text
-              accessibilityRole={p.status === 'error' ? 'alert' : undefined}
-              style={{ color: p.status === 'error' ? tokens.destructive : tokens.foreground }}
-            >
-              {resolvedStatusMessage}
-            </Text>
-            {p.status === 'error' && p.onRetry && <Button onPress={p.onRetry}>Retry</Button>}
-          </Panel>
-        ) : (
-          <>
-            <Panel
-              title="Goal details"
-              description={
-                editing
-                  ? 'Update the basic information for your goal.'
-                  : 'Fill in the details below to create your savings goal.'
-              }
-              action={
-                <EntityIconPicker
-                  mode="all"
-                  value={v.icon}
-                  onChange={(icon) => set('icon', icon)}
-                  label={editing ? 'Change icon' : 'Choose icon'}
-                />
-              }
-            >
-              <View style={{ gap: 14 }}>
-                {field('Goal name', 'name', 'Give your goal a clear and motivating name.')}
-                {!editing && goalTypeSelect}
-                {field(`Target amount (${p.currency})`, 'target', 'How much do you want to save?')}
-                <View style={{ gap: 6 }}>
-                  <Typography variant="label" style={{ marginBottom: 0, color: tokens.foreground }}>
-                    Target date (optional)
-                  </Typography>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      parsedTargetDate !== undefined
-                        ? `Target date (optional): ${formatTargetDateLabel(parsedTargetDate)}`
-                        : 'Target date (optional): Select target date'
-                    }
-                    accessibilityHint="Opens calendar to pick a target date"
-                    onPress={() => setDateSheetOpen(true)}
-                    style={({ pressed }) => ({
-                      minHeight: 56,
-                      paddingHorizontal: 16,
-                      borderRadius: 14,
-                      borderWidth: 1,
-                      borderColor:
-                        dateSheetOpen || pressed
-                          ? tokens.ring
-                          : parsedTargetDate !== undefined
-                            ? tokens.primary
-                            : tokens.borderSubtle,
-                      backgroundColor: dateSheetOpen ? tokens.surfaceRaised : tokens.input,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10,
-                    })}
-                  >
-                    <Calendar
-                      size={18}
-                      color={
-                        parsedTargetDate !== undefined || dateSheetOpen
-                          ? tokens.primary
-                          : tokens.foregroundMuted
-                      }
-                    />
-                    <Text
-                      style={{
-                        flex: 1,
-                        fontSize: 15,
-                        lineHeight: 22,
-                        color:
-                          parsedTargetDate !== undefined
-                            ? tokens.foreground
-                            : tokens.foregroundDisabled,
-                      }}
-                    >
-                      {parsedTargetDate !== undefined
-                        ? formatTargetDateLabel(parsedTargetDate)
-                        : 'Select target date'}
-                    </Text>
-                  </Pressable>
-                  <Text style={muted}>When do you want to reach this goal?</Text>
-                </View>
-                {editing ? (
-                  <View style={{ gap: 6 }}>
-                    <Typography
-                      variant="label"
-                      style={{ marginBottom: 0, color: tokens.foreground }}
-                    >
-                      Current saved amount
-                    </Typography>
-                    <Input
-                      accessibilityLabel="Current saved amount"
-                      editable={false}
-                      value={formatMinor(saved, currency)}
-                    />
-                    <Text style={muted}>Change saved progress by recording contributions.</Text>
-                  </View>
-                ) : (
-                  field(
-                    `Current saved amount (${p.currency})`,
-                    'initialSaved',
-                    'Creates an actual opening contribution.',
-                  )
-                )}
-                {field(
-                  `Monthly contribution (${p.currency})`,
-                  'monthlyContribution',
-                  'Your planned savings amount; transfers are manual.',
-                )}
-                <EntityColorPicker
-                  value={v.color}
-                  onChange={(color) => set('color', color)}
-                  label="Goal color"
-                />
+      ) : (
+        <>
+          {!editing && templatesOpen ? (
+            <View style={styles.wrap}>
+              {GOAL_EDITOR_TEMPLATES.map(({ type, icon }) => (
+                <Pressable
+                  key={type}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use ${type} template`}
+                  onPress={() => {
+                    applyTemplate(type, icon);
+                    setTemplatesOpen(false);
+                  }}
+                  style={({ pressed }) => [
+                    styles.template,
+                    {
+                      borderColor: tokens.borderSubtle,
+                      backgroundColor: pressed ? tokens.surfaceRaised : tokens.surfaceSubtle,
+                    },
+                  ]}
+                >
+                  <EntityIcon value={icon} size={18} color={tokens.primary} />
+                  <Text style={styles.templateLabel}>{type}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          <View style={styles.section}>
+            {field('Goal name', 'name')}
+            {field(`Target amount${currencyLabel}`, 'target')}
+            <View style={styles.wrap}>
+              <NativeSelect
+                label="Goal type"
+                value={v.goalType ?? ''}
+                onChange={(value) => set('goalType', value || undefined)}
+                options={goalTypes}
+                style={styles.halfField}
+              />
+              <View style={[styles.field, styles.halfField]}>
+                <Text style={styles.label}>Target date (optional)</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Target date: ${dateLabel}`}
+                  accessibilityHint="Opens the calendar"
+                  accessibilityState={{ expanded: dateSheetOpen }}
+                  onPress={() => setDateSheetOpen(true)}
+                  style={({ pressed }) => [
+                    styles.dateInput,
+                    {
+                      borderColor: pressed || dateSheetOpen ? tokens.ring : tokens.borderSubtle,
+                      backgroundColor: tokens.input,
+                    },
+                  ]}
+                >
+                  <Calendar size={18} color={tokens.primary} />
+                  <Text style={styles.templateLabel}>{dateLabel}</Text>
+                </Pressable>
               </View>
-              {!editing && (
+            </View>
+            {!editing
+              ? field(
+                  `Starting savings${currencyLabel}`,
+                  'initialSaved',
+                  'Records an opening contribution.',
+                )
+              : null}
+            {field(
+              `Monthly contribution${currencyLabel}`,
+              'monthlyContribution',
+              'Planned amount; transfers are manual.',
+            )}
+          </View>
+
+          <View style={[styles.section, styles.ruledSection, divider]}>
+            <Typography variant="heading" accessibilityRole="header" style={styles.sectionTitle}>
+              Preferences
+            </Typography>
+            <NativeSelect
+              label="Linked account"
+              value={v.accountId ?? ''}
+              onChange={(value) => set('accountId', value || undefined)}
+              options={[
+                { value: '', label: 'No linked account' },
+                ...(p.accounts ?? []).map((account) => ({
+                  value: account.id,
+                  label: account.name,
+                })),
+              ]}
+            />
+            <View style={styles.wrap}>
+              <NativeSelect
+                label="Reminder frequency"
+                value={v.reminderFrequency ?? 'none'}
+                onChange={(value) =>
+                  set('reminderFrequency', value as GoalEditorValues['reminderFrequency'])
+                }
+                options={reminderOptions}
+                style={styles.halfField}
+              />
+              <NativeSelect
+                label="Priority"
+                value={v.priority ?? 'low'}
+                onChange={(value) => set('priority', value as GoalEditorValues['priority'])}
+                options={priorityOptions}
+                style={styles.halfField}
+              />
+            </View>
+            <View style={styles.field}>
+              <Text style={styles.label}>Notes (optional)</Text>
+              <Input
+                accessibilityLabel="Notes (optional)"
+                multiline
+                maxLength={500}
+                value={v.notes ?? ''}
+                onChangeText={(notes) => set('notes', notes)}
+                style={styles.notes}
+              />
+              {v.notes ? <Text style={muted}>{v.notes.length}/500</Text> : null}
+            </View>
+            <View style={styles.wrap}>
+              <EntityIconPicker
+                mode="all"
+                value={v.icon}
+                onChange={(icon) => set('icon', icon)}
+                label="Goal icon"
+              />
+              <EntityColorPicker
+                value={v.color}
+                onChange={(color) => set('color', color)}
+                label="Goal color"
+              />
+            </View>
+          </View>
+          {p.error ? (
+            <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
+              {p.error}
+            </Text>
+          ) : null}
+          <View style={styles.wrap}>
+            <Button style={styles.halfField} disabled={!canSave} onPress={submit}>
+              {submitLabel}
+            </Button>
+            <Button variant="outline" style={styles.halfField} onPress={p.onCancel}>
+              Cancel
+            </Button>
+          </View>
+
+          {editing ? (
+            <>
+              <View style={[styles.section, styles.ruledSection, divider]}>
+                <View style={styles.spread}>
+                  <Typography
+                    variant="heading"
+                    accessibilityRole="header"
+                    style={styles.sectionTitle}
+                  >
+                    Goal progress
+                  </Typography>
+                  {p.onAnalytics ? (
+                    <Button variant="ghost" onPress={p.onAnalytics} style={styles.linkButton}>
+                      Analytics
+                    </Button>
+                  ) : null}
+                </View>
                 <View
-                  style={{
-                    paddingTop: 14,
-                    marginTop: 4,
-                    borderTopWidth: 1,
-                    borderColor: tokens.borderSubtle,
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel="Goal progress"
+                  accessibilityValue={{
+                    min: 0,
+                    max: 100,
+                    now: Math.max(0, Math.min(100, progressPercent)),
                   }}
                 >
-                  {settings}
+                  <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                    <Bar value={progressPercent} tone={v.color} />
+                  </View>
                 </View>
-              )}
-            </Panel>
-            {editing && (
-              <Panel title="Additional settings" description="Configure preferences for this goal.">
-                {settings}
-              </Panel>
-            )}
-            {editing ? (
-              <>
-                <Panel
-                  title="Goal progress"
-                  action={
-                    p.onAnalytics ? (
-                      <Button size="sm" variant="outline" onPress={p.onAnalytics}>
-                        View analytics
-                      </Button>
-                    ) : undefined
-                  }
-                >
-                  <Ring
-                    segments={[
-                      { amount: saved },
-                      { amount: remaining, color: tokens.surfaceRaised },
-                    ]}
-                    value={`${progressPercent}%`}
-                    label={formatMinor(saved, currency)}
-                  />
-                  <View style={{ gap: 9 }}>
-                    {between('Target amount', formatMinor(target, currency))}
-                    {between('Target date', v.targetDate || 'Not set')}
-                    {between('Amount remaining', formatMinor(remaining, currency))}
-                    {between('Days left', daysLeft ?? '—')}
+                {[
+                  ['Saved', formatMinor(saved, currency)],
+                  ['Remaining', formatMinor(remaining, currency)],
+                  ['Days left', daysLeft ?? 'No target date'],
+                  [
+                    'Projected finish',
+                    forecast
+                      ? forecast.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+                      : 'Set a monthly contribution',
+                  ],
+                ].map(([label, value]) => (
+                  <View key={label} style={[styles.keyValue, divider]}>
+                    <Text style={[muted, styles.rowLabel]}>{label}</Text>
+                    <Text style={styles.amount}>{value}</Text>
                   </View>
-                </Panel>
-                <Panel
-                  title="Projected finish"
-                  description="Based on your planned monthly contribution."
+                ))}
+                <Text style={muted}>
+                  Record contributions from the goal to update saved progress.
+                </Text>
+              </View>
+              <View style={[styles.section, styles.ruledSection, divider]}>
+                <Typography
+                  variant="heading"
+                  accessibilityRole="header"
+                  style={styles.sectionTitle}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Calendar size={22} color={tokens.primary} />
-                    <View>
-                      <Text style={muted}>Estimated completion</Text>
-                      <Text style={{ fontSize: 14, fontFamily: 'Manrope_700Bold' }}>
-                        {forecast
-                          ? forecast.toLocaleDateString(undefined, {
-                              month: 'short',
-                              year: 'numeric',
-                            })
-                          : 'Set a monthly contribution'}
-                      </Text>
-                    </View>
-                  </View>
-                </Panel>
-                <Panel title="Savings trend" description="Actual recorded monthly contributions.">
-                  <Trend rows={model.months} currency={currency} />
-                </Panel>
-                <Panel
-                  title="Recent contributions"
-                  description="Your latest contributions to this goal."
+                  Savings trend
+                </Typography>
+                <Trend rows={model.months} currency={currency} />
+              </View>
+              <View style={[styles.section, styles.ruledSection, divider]}>
+                <Typography
+                  variant="heading"
+                  accessibilityRole="header"
+                  style={styles.sectionTitle}
                 >
-                  <ContributionTable history={history} currency={currency} accounts={p.accounts} />
-                </Panel>
-              </>
-            ) : (
-              <>
-                <Panel
-                  title="Goal creation tips"
-                  description="Set yourself up for success with these tips."
-                >
-                  {(
-                    [
-                      [Target, 'Be specific', 'A clear goal is easier to achieve.'],
-                      [TrendingUp, 'Set a realistic target', 'Consider your income and expenses.'],
-                      [
-                        Bell,
-                        'Make it consistent',
-                        'Choose a monthly amount and record each contribution.',
-                      ],
-                      [
-                        Lightbulb,
-                        'Track your progress',
-                        'Check in regularly and celebrate milestones.',
-                      ],
-                    ] as const
-                  ).map(([Icon, title, text]) => (
-                    <View
-                      key={title}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
-                    >
-                      {tile(<Icon size={22} color={tokens.primary} />)}
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{title}</Text>
-                        <Text style={muted}>{text}</Text>
-                      </View>
-                    </View>
-                  ))}
-                </Panel>
-                <Panel
-                  title="Popular goal templates"
-                  description="Get started quickly with these common goals."
-                >
-                  {GOAL_EDITOR_TEMPLATES.map(({ type, icon }) => (
-                    <Pressable
-                      key={type}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Use ${type} template`}
-                      onPress={() => applyTemplate(type, icon)}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 }}
-                    >
-                      {tile(<EntityIcon value={icon} size={21} color={tokens.primary} />)}
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ fontSize: 13, fontFamily: 'Manrope_700Bold' }}>{type}</Text>
-                        <Text style={muted}>Plan a savings target for {type.toLowerCase()}.</Text>
-                      </View>
-                      <CaretRight size={16} color={tokens.foregroundSubtle} />
-                    </Pressable>
-                  ))}
-                </Panel>
-              </>
-            )}
-            {!!p.error && (
-              <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-                {p.error}
-              </Text>
-            )}
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button style={{ flex: 1 }} disabled={!canSave} onPress={submit}>
-                {submitLabel}
-              </Button>
-              <Button variant="outline" style={{ flex: 1 }} onPress={p.onCancel}>
-                Cancel
-              </Button>
-            </View>
-            {!!p.onArchive && (
-              <Button variant="outline" disabled={p.saving} onPress={p.onArchive}>
-                Archive goal
-              </Button>
-            )}
-          </>
-        )}
-      </View>
+                  Recent contributions
+                </Typography>
+                <ContributionTable history={history} currency={currency} accounts={p.accounts} />
+              </View>
+            </>
+          ) : null}
+          {p.onArchive ? (
+            <Button
+              variant="outline"
+              style={styles.start}
+              disabled={p.saving}
+              onPress={p.onArchive}
+            >
+              Archive goal
+            </Button>
+          ) : null}
+        </>
+      )}
       <Sheet visible={dateSheetOpen} title="Target date" onClose={() => setDateSheetOpen(false)}>
         <DateTimePicker
-          value={pickerValue}
+          value={targetDate ?? defaultTargetDateTimestamp()}
           onChange={(timestamp) => set('targetDate', formatLocalDateInput(timestamp))}
         />
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        <View style={styles.wrap}>
           <Button
             variant="outline"
-            style={{ flex: 1 }}
+            style={styles.halfField}
             onPress={() => {
               set('targetDate', '');
               setDateSheetOpen(false);
@@ -526,11 +413,77 @@ export function GoalEditor(p: GoalEditorProps) {
           >
             Clear
           </Button>
-          <Button style={{ flex: 1 }} onPress={() => setDateSheetOpen(false)}>
+          <Button style={styles.halfField} onPress={() => setDateSheetOpen(false)}>
             Done
           </Button>
         </View>
       </Sheet>
-    </>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { width: '100%', maxWidth: 680, alignSelf: 'center', gap: 12 },
+  start: { alignSelf: 'flex-start' },
+  back: {
+    alignSelf: 'flex-start',
+    minHeight: 48,
+    minWidth: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  pressed: { opacity: 0.72 },
+  heading: { flexGrow: 1, flexShrink: 1, maxWidth: '100%' },
+  sectionTitle: { fontSize: 18, maxWidth: '100%' },
+  section: { gap: 10, minWidth: 0 },
+  ruledSection: { paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  caption: { fontSize: 13, lineHeight: 18 },
+  label: { fontSize: 13, fontWeight: '600' },
+  field: { gap: 4 },
+  input: { minHeight: 48, paddingHorizontal: 12 },
+  notes: { minHeight: 68, paddingHorizontal: 12, textAlignVertical: 'top' },
+  halfField: { flexGrow: 1, flexBasis: 152, maxWidth: '100%', minWidth: 0 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 },
+  spread: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  linkButton: { paddingHorizontal: 8 },
+  dateInput: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  template: {
+    minHeight: 48,
+    borderRadius: 10,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    maxWidth: '100%',
+    gap: 6,
+  },
+  templateLabel: { flexShrink: 1, minWidth: 0 },
+  keyValue: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    alignItems: 'baseline',
+    columnGap: 12,
+    paddingVertical: 5,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  rowLabel: { flexGrow: 1, flexShrink: 1, flexBasis: '45%', minWidth: 0 },
+  amount: { maxWidth: '100%', flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
+});

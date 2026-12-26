@@ -403,13 +403,12 @@ export default function PersonPage({ handle, profile, profileUnavailable }: Pers
       ) : (
         <>
           <section className="profile-card profile-hero">
-            <div className="profile-cover" aria-hidden />
             <div className="profile-hero-body">
               <span className="profile-avatar">
                 <Avatar
                   initials={(person.displayName || handle).slice(0, 2).toUpperCase()}
                   label={`@${person.username}`}
-                  size={104}
+                  size={64}
                   imageUrl={person.avatarUrl}
                   avatarId={person.avatarId}
                 />

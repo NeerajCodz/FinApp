@@ -813,8 +813,9 @@
 }
 
 .menuItem:focus-visible {
-  outline: 2px solid var(--list-accent);
-  outline-offset: -2px;
+  outline: var(--finapp-focus-ring-width, 2px) solid
+    var(--finapp-focus-ring-color, var(--finapp-ring));
+  outline-offset: calc(var(--finapp-focus-ring-width, 2px) * -1);
 }
 
 .danger,

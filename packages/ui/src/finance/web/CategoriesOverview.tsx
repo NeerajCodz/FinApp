@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowRight, BarChart3, Plus, Tag } from 'lucide-react';
+import { BarChart3, ChevronRight, Plus } from 'lucide-react';
 import { Button, Heading, PageHeader, SearchField } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
@@ -42,23 +42,11 @@ export function CategoriesOverview({
       <PageHeader
         className={styles.header}
         title="Categories"
-        subtitle={
-          <p className={styles.lede}>
-            Organize your spending and income, one clear view at a time.
-          </p>
-        }
+        subtitle="Manage income, spending, and monthly limits."
         actionsClassName={styles.actions}
         actions={
           <>
-            <SearchField
-              className={styles.search}
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search categories"
-              accessibilityLabel="Search categories"
-              iconSize={17}
-            />
-            <Button variant="outline" onPress={onOpenAnalytics} className={styles.analyticsAction}>
+            <Button variant="outline" onPress={onOpenAnalytics}>
               <BarChart3 size={16} aria-hidden="true" />
               Category analytics
             </Button>
@@ -76,36 +64,25 @@ export function CategoriesOverview({
         </p>
       )}
 
-      <section className={styles.summary} aria-label="Category totals">
-        <Summary label="Active categories" value={summary.total} hint="Available now" tone="lime" />
-        <Summary
-          label="Categories with limits"
-          value={summary.limited}
-          hint="Monthly limits set"
-          tone="warning"
-        />
-        <Summary
-          label="Spent in last 30 days"
-          value={recentSpendLabel}
-          hint={defaultCurrency}
-          tone="expense"
-        />
-        <Summary
-          label="No recent activity"
-          value={summary.inactive}
-          hint="In the last 30 days"
-          tone="income"
-        />
-      </section>
+      <dl className={styles.summary} aria-label="Category totals">
+        <Summary label="Active categories" value={summary.total} />
+        <Summary label="With monthly limits" value={summary.limited} />
+        <Summary label={`30-day spend (${defaultCurrency})`} value={recentSpendLabel} />
+        <Summary label="Inactive in last 30 days" value={summary.inactive} />
+      </dl>
 
       <section className={styles.panel}>
-        <div className={styles.panelHeading}>
-          <div>
-            <Heading level={2} variant="heading">
-              Your categories
-            </Heading>
-            <p>Track this month’s activity, set limits, and open a category for more detail.</p>
-          </div>
+        <Heading level={2} variant="heading" className={styles.ledgerTitle}>
+          Your categories
+        </Heading>
+        <div className={styles.toolbar}>
+          <SearchField
+            className={styles.search}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search categories"
+            accessibilityLabel="Search categories"
+          />
           <div className={styles.filters} role="group" aria-label="Filter categories">
             {categoryOverviewFilters.map((item) => (
               <button
@@ -145,113 +122,80 @@ export function CategoriesOverview({
           <div className={styles.tableWrap}>
             <div className={styles.tableHead} aria-hidden="true">
               <span>Category</span>
-              <span>Kind</span>
-              <span>This month</span>
+              <span className={styles.amount}>This month</span>
               <span>Limit</span>
               <span>Last activity</span>
               <span />
             </div>
-            <div className={styles.rows}>
-              {visible.map((item) => {
-                const activePercent = percent(item.monthSpentMinor, item.monthlyLimitMinor);
-                const isOver =
-                  item.monthlyLimitMinor !== undefined &&
-                  item.monthSpentMinor > item.monthlyLimitMinor;
-                return (
+            <ul className={styles.rows} role="list">
+              {visible.map((item) => (
+                <li key={item.id}>
                   <button
                     className={styles.row}
-                    key={item.id}
+                    data-kind={item.kind}
                     type="button"
                     onClick={() => onOpenCategory(item.id)}
                   >
                     <span className={styles.categoryName}>
-                      <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0 }}>
+                      <span className={styles.icon} aria-hidden="true">
                         <CategoryIcon label={item.name} icon={item.icon} />
                       </span>
-                      <span>
+                      <span className={styles.identity}>
                         <strong>{item.name}</strong>
                         <small>
+                          <span className={styles.kind}>{item.kind}</span>
+                          {' · '}
                           {item.transactionCount}{' '}
                           {item.transactionCount === 1 ? 'transaction' : 'transactions'} this month
                         </small>
                       </span>
                     </span>
-                    <span
-                      className={`${styles.kind} ${item.kind === 'income' ? styles.income : styles.expense}`}
-                    >
-                      {item.kind}
+                    <span className={styles.amount}>
+                      <span className={styles.cellLabel}>This month</span>
+                      <strong>
+                        {formatMinor(
+                          item.kind === 'income' ? item.monthReceivedMinor : item.monthSpentMinor,
+                          item.currency,
+                        )}
+                      </strong>
                     </span>
-                    <span
-                      className={`${styles.amount} ${item.kind === 'income' ? styles.incomeAmount : styles.expenseAmount}`}
-                    >
-                      {formatMinor(
-                        item.kind === 'income' ? item.monthReceivedMinor : item.monthSpentMinor,
-                        item.currency,
-                      )}
-                    </span>
-                    <span className={styles.limitCell}>
+                    <div className={styles.limitCell}>
                       {item.monthlyLimitMinor === undefined ? (
-                        <span className={styles.muted}>No limit</span>
+                        'No limit'
                       ) : (
                         <Meter
                           value={Number(item.monthSpentMinor)}
                           max={Number(item.monthlyLimitMinor)}
                           warnAt={(item.limitAlertPercent ?? 80) / 100}
-                          label={`${isOver ? 'Over · ' : ''}${activePercent}% of ${formatMinor(item.monthlyLimitMinor, item.currency)}`}
+                          label={`${item.monthSpentMinor > item.monthlyLimitMinor ? 'Over · ' : ''}${percent(item.monthSpentMinor, item.monthlyLimitMinor)}% of ${formatMinor(item.monthlyLimitMinor, item.currency)} limit`}
                           thin
                           decorative
                         />
                       )}
-                    </span>
+                    </div>
                     <span className={styles.activity}>
+                      {item.lastActivityAt !== undefined && (
+                        <span className={styles.cellLabel}>Last activity</span>
+                      )}
                       {categoryActivityDateLabel(item.lastActivityAt)}
                     </span>
-                    <ArrowRight size={17} className={styles.arrow} aria-hidden="true" />
+                    <ChevronRight size={16} className={styles.arrow} aria-hidden="true" />
                   </button>
-                );
-              })}
-            </div>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </section>
-
-      <aside className={styles.note}>
-        <span className={styles.noteIcon}>
-          <Tag size={17} aria-hidden="true" />
-        </span>
-        <div>
-          <strong>Keep limits close to your habits</strong>
-          <p>Category limits use the currency and monthly amount saved with each category.</p>
-        </div>
-        <button type="button" onClick={onOpenAnalytics}>
-          Explore activity <ArrowRight size={15} aria-hidden="true" />
-        </button>
-      </aside>
     </div>
   );
 }
 
-function Summary({
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  label: string;
-  value: string | number;
-  hint: string;
-  tone: string;
-}) {
+function Summary({ label, value }: { label: string; value: string | number }) {
   return (
-    <article className={styles.metric} data-tone={tone}>
-      <span className={styles.metricMark}>
-        <Tag size={17} aria-hidden="true" />
-      </span>
-      <div>
-        <span>{label}</span>
-        <strong>{value}</strong>
-        <small>{hint}</small>
-      </div>
-    </article>
+    <div className={styles.metric}>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
   );
 }

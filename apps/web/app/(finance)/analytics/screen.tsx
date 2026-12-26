@@ -1,14 +1,13 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight } from 'lucide-react';
-import { Card, CardListSkeleton, ListSkeleton, Typography, useTheme } from '@finapp/ui/web';
+import { ArrowRight, Download } from 'lucide-react';
+import { Button, CardListSkeleton, ListSkeleton, Typography, useTheme } from '@finapp/ui/web';
 import {
   AnalyticsChartPanel,
   AnalyticsFilters,
-  AnalyticsHeader,
   AnalyticsStatusNotice,
   AnalyticsSummary,
   BarChart,
@@ -30,15 +29,104 @@ import {
 } from '@finapp/ui/analytics/model';
 import { useAnalyticsDashboard } from '@finapp/ui/analytics/use-analytics';
 import { Meter } from '@finapp/ui/charts';
-import { FinanceEmptyState, TransactionRow, formatTransactionDate } from '@finapp/ui/finance';
+import {
+  accountBalanceUnavailable,
+  EntityIcon,
+  FinanceEmptyState,
+  formatTransactionDate,
+  projectAccountBalance,
+  projectAccountBalanceDeltas,
+  TransactionRow,
+} from '@finapp/ui/finance';
 import { formatMinor } from '@convex/shared/money';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
-import { routeIdFor } from '../_personal';
+import { idOf, routeIdFor } from '../_personal';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import styles from '../../../../../packages/ui/src/analytics/web/Dashboard.module.css';
 
 type Profile = LocalRecord & { defaultCurrency?: string; timezone?: string };
+
+function LedgerSection({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description: string;
+  action?: { href: string; label: string };
+  children: ReactNode;
+}) {
+  return (
+    <section className={styles.ledger}>
+      <header className={styles.ledgerHeading}>
+        <div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </div>
+        {action && (
+          <Link className={styles.textLink} href={action.href}>
+            {action.label} <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        )}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function LedgerRow({
+  label,
+  detail,
+  amount,
+  amountDetail,
+  amountPending,
+  mark,
+  href,
+}: {
+  label: string;
+  detail?: string;
+  amount: string;
+  amountDetail?: string;
+  amountPending?: boolean;
+  mark?: ReactNode;
+  href?: string;
+}) {
+  const content = (
+    <>
+      <span className={styles.rowName}>
+        {mark}
+        <span>
+          <strong>{label}</strong>
+          {detail && <small>{detail}</small>}
+        </span>
+      </span>
+      <span className={styles.rowAmount} data-pending={amountPending || undefined}>
+        <strong>{amount}</strong>
+        {amountDetail && <small>{amountDetail}</small>}
+      </span>
+    </>
+  );
+  return href ? (
+    <Link className={styles.ledgerRow} href={href}>
+      {content}
+    </Link>
+  ) : (
+    <div className={styles.ledgerRow}>{content}</div>
+  );
+}
+
+function EntityMark({ entity, fallback }: { entity?: LocalRecord; fallback: string }) {
+  const icon = typeof entity?.icon === 'string' && entity.icon ? entity.icon : fallback;
+  const color = typeof entity?.color === 'string' ? entity.color : undefined;
+  return (
+    <span className={styles.entityMark} style={{ color }} aria-hidden="true">
+      <EntityIcon value={icon} color="currentColor" size={18} />
+    </span>
+  );
+}
 
 export default function AnalyticsPage() {
   const { userId, isConnected, fetchTransactionRange, fetchGroupRange } = useBrowserSync();
@@ -60,17 +148,34 @@ export default function AnalyticsPage() {
   const timeZone = profile?.timezone ?? 'UTC';
   const defaultCurrency = profile?.defaultCurrency ?? 'INR';
 
+  const balanceDeltas = useMemo(
+    () => projectAccountBalanceDeltas(transactionState.records),
+    [transactionState.records],
+  );
+  const accounts = useMemo(
+    () =>
+      normalizeAnalyticsAccounts(accountState.records, {
+        balanceFor: (record) => projectAccountBalance(record, balanceDeltas) ?? undefined,
+      }),
+    [accountState.records, balanceDeltas],
+  );
+  const accountEntities = useMemo(
+    () => new Map(accountState.records.map((record) => [idOf(record), record])),
+    [accountState.records],
+  );
+  const groupEntities = useMemo(
+    () => new Map(groupState.records.map((record) => [idOf(record), record])),
+    [groupState.records],
+  );
   const normalized = useMemo(
     () => ({
       categories: normalizeAnalyticsCategories(categoryState.records),
-      accounts: normalizeAnalyticsAccounts(accountState.records),
       transactions: normalizeAnalyticsTransactions(transactionState.records, defaultCurrency),
       groups: normalizeAnalyticsGroups(groupState.records),
       settlements: normalizeAnalyticsSettlements(settlementState.records),
       recurringRules: normalizeAnalyticsRecurringRules(recurringState.records),
     }),
     [
-      accountState.records,
       categoryState.records,
       defaultCurrency,
       groupState.records,
@@ -84,6 +189,7 @@ export default function AnalyticsPage() {
     timeZone,
     defaultCurrency,
     ...normalized,
+    accounts,
     deferInitialTimestamp: true,
   });
 
@@ -154,7 +260,8 @@ export default function AnalyticsPage() {
 
   const breakdownHref = (dimension: 'category' | 'account' | 'merchant', key: string) => {
     if (!range) return '/analytics';
-    return `/analytics/breakdown/${dimension}?${new URLSearchParams({
+    // The underlying preset determines bucket size; the timestamps determine the selection.
+    const params = new URLSearchParams({
       key,
       period: dashboard.period,
       startAt: String(range.startAt),
@@ -163,7 +270,9 @@ export default function AnalyticsPage() {
       account: dashboard.accountFilter,
       category: dashboard.categoryFilter,
       type: dashboard.typeFilter,
-    }).toString()}`;
+    });
+    if (dashboard.customRange) params.set('range', 'custom');
+    return `/analytics/breakdown/${dimension}?${params}`;
   };
 
   const coreError =
@@ -203,11 +312,16 @@ export default function AnalyticsPage() {
     );
 
   return (
-    <div
-      className="finance-page finance-page--wide"
-      style={{ display: 'grid', gap: 14, paddingBottom: 88 }}
-    >
-      <AnalyticsHeader onExport={downloadCsv} />
+    <div className={`finance-page finance-page--wide ${styles.dashboard}`}>
+      <header className={styles.header}>
+        <div className={styles.headerCopy}>
+          <h1 className={styles.title}>Analytics</h1>
+          <p className={styles.description}>Cash flow, spending and account activity.</p>
+        </div>
+        <Button className={styles.export} variant="outline" onPress={downloadCsv}>
+          <Download size={16} aria-hidden="true" /> Export CSV
+        </Button>
+      </header>
 
       <AnalyticsFilters
         periods={ANALYTICS_PERIOD_OPTIONS}
@@ -289,17 +403,18 @@ export default function AnalyticsPage() {
           {dashboard.transactionCount === 0 && (
             <FinanceEmptyState
               kind="analytics"
+              compact
               title="No activity in this period"
               description="Record a transaction to start seeing trends from your local finance data."
               action={
-                <Link className="finance-inline-link" href="/transaction/new">
+                <Link className={styles.textLink} href="/transaction/new">
                   Add transaction
                 </Link>
               }
             />
           )}
 
-          <section className="analytics-primary-charts">
+          <div className={styles.chartGrid}>
             <AnalyticsChartPanel
               title="Cash flow"
               description="Select a period to inspect its activity"
@@ -330,20 +445,26 @@ export default function AnalyticsPage() {
               onChartTypeChange={dashboard.onCategoryChartTypeChange}
             >
               {categoryChart.hasNegativeCategory ? (
-                <div style={{ display: 'grid', gap: 8 }}>
-                  {analytics.categoryBreakdown.map((item) => (
-                    <Link
-                      key={item.id}
-                      className="finance-inline-link"
-                      href={breakdownHref('category', item.id)}
-                    >
-                      {item.label}: {formatMinor(item.amountMinor, currency)}
-                    </Link>
-                  ))}
-                  <Typography variant="caption">
+                <div>
+                  <p className={styles.muted}>
                     Negative amounts indicate refunds exceeded expenses in that category.
-                  </Typography>
+                  </p>
+                  {analytics.categoryBreakdown.map((item) => (
+                    <LedgerRow
+                      key={item.id}
+                      label={item.label}
+                      amount={formatMinor(item.amountMinor, currency)}
+                      href={breakdownHref('category', item.id)}
+                    />
+                  ))}
                 </div>
+              ) : !analytics.categoryBreakdown.length ? (
+                <FinanceEmptyState
+                  kind="analytics"
+                  compact
+                  title="No posted expenses"
+                  description="Posted expenses in this period will appear here."
+                />
               ) : dashboard.categoryChartType === 'donut' ? (
                 <BreakdownDonut
                   items={analytics.categoryBreakdown}
@@ -352,47 +473,39 @@ export default function AnalyticsPage() {
                   iconForCategory={(id) => dashboard.categoryById.get(id)?.icon}
                   onSelectItem={(item) => router.push(breakdownHref('category', item.id))}
                 />
-              ) : analytics.categoryBreakdown.length ? (
-                <BarChart
-                  values={categoryChart.values}
-                  labels={categoryChart.labels}
-                  details={categoryChart.details}
-                  amounts={categoryChart.amounts}
-                  orientation="horizontal"
-                />
               ) : (
-                <FinanceEmptyState
-                  kind="analytics"
-                  compact
-                  title="No posted expenses"
-                  description="Posted expenses in this period will appear here."
-                />
+                <div className={styles.rankedChart}>
+                  <BarChart
+                    values={categoryChart.values}
+                    labels={categoryChart.labels}
+                    details={categoryChart.details}
+                    amounts={categoryChart.amounts}
+                    orientation="horizontal"
+                  />
+                </div>
               )}
             </AnalyticsChartPanel>
-          </section>
-          <section className="analytics-secondary-grid">
+          </div>
+
+          <div className={styles.ledgerGrid}>
             <AnalyticsChartPanel
-              title="Daily spending"
-              description={`${dashboard.period === 'year' ? 'Monthly totals' : 'Posted expenses less refunds'} · ${currency}`}
+              title={dashboard.period === 'year' ? 'Monthly spending' : 'Daily spending'}
+              description={`Posted expenses less refunds · ${currency}`}
               chartType={dashboard.dailyChartType}
               chartTypes={ANALYTICS_DAILY_CHART_TYPES}
               onChartTypeChange={dashboard.onDailyChartTypeChange}
             >
               {dailyChart.hasNegativeBucket ? (
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <Typography variant="caption">
+                <div>
+                  <p className={styles.muted}>
                     Net spending includes refunds; negative periods are shown below.
-                  </Typography>
+                  </p>
                   {dailyChart.negativeFallbackBuckets.map((bucket) => (
-                    <div
+                    <LedgerRow
                       key={bucket.startAt}
-                      style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}
-                    >
-                      <Typography variant="small">{bucket.label}</Typography>
-                      <Typography variant="small">
-                        {formatMinor(bucket.amountMinor, currency)}
-                      </Typography>
-                    </div>
+                      label={bucket.label}
+                      amount={formatMinor(bucket.amountMinor, currency)}
+                    />
                   ))}
                 </div>
               ) : dailyChart.hasPositiveBucket ? (
@@ -417,48 +530,43 @@ export default function AnalyticsPage() {
                   />
                 )
               ) : (
-                <Typography variant="caption">No daily spending in this period.</Typography>
+                <p className={styles.muted}>No spending in this period.</p>
               )}
             </AnalyticsChartPanel>
 
-            <Card style={{ display: 'grid', alignContent: 'start', gap: 12, padding: 15 }}>
-              <div>
-                <Typography variant="bodyLarge">Accounts & balances</Typography>
-                <Typography variant="caption">
-                  Current balances and net spending · {currency}
-                </Typography>
-              </div>
+            <LedgerSection
+              title="Accounts & balances"
+              description={`Current balance · Net spending in this period · ${currency}`}
+              action={{ href: '/accounts', label: 'All accounts' }}
+            >
               {dashboard.activeAccounts.length ? (
-                dashboard.activeAccounts.map((entry) => (
-                  <Link
-                    key={entry.id}
-                    href={
-                      entry.balanceMinor === undefined
-                        ? breakdownHref('account', entry.id)
-                        : `/account/${encodeURIComponent(routeIdFor(entry.id))}`
-                    }
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr auto',
-                      gap: 3,
-                      color: 'inherit',
-                      textDecoration: 'none',
-                      padding: '7px 0',
-                      borderBottom: `1px solid ${tokens.borderSubtle}`,
-                    }}
-                  >
-                    <Typography variant="small">{entry.name}</Typography>
-                    <Typography variant="small">
-                      {formatMinor(entry.balanceMinor ?? entry.spentMinor, currency)}
-                    </Typography>
-                    <Typography variant="caption">
-                      {entry.balanceMinor === undefined ? 'Net spending' : 'Balance'}
-                    </Typography>
-                    <Typography variant="caption" style={{ textAlign: 'right' }}>
-                      {formatMinor(entry.spentMinor, currency)} spent
-                    </Typography>
-                  </Link>
-                ))
+                dashboard.activeAccounts.map((entry) => {
+                  const pending = entry.balanceMinor === undefined;
+                  return (
+                    <LedgerRow
+                      key={entry.id}
+                      label={entry.name}
+                      amount={
+                        entry.balanceMinor === undefined
+                          ? accountBalanceUnavailable
+                          : formatMinor(entry.balanceMinor, currency)
+                      }
+                      amountPending={pending}
+                      amountDetail={`${formatMinor(entry.spentMinor, currency)} spent`}
+                      mark={
+                        <EntityMark
+                          entity={accountEntities.get(entry.id)}
+                          fallback="lucide:Wallet"
+                        />
+                      }
+                      href={
+                        pending && entry.breakdown
+                          ? breakdownHref('account', entry.breakdown.id)
+                          : `/account/${encodeURIComponent(routeIdFor(entry.id))}`
+                      }
+                    />
+                  );
+                })
               ) : (
                 <FinanceEmptyState
                   kind="account"
@@ -467,31 +575,80 @@ export default function AnalyticsPage() {
                   description="Accounts in this currency will appear here."
                 />
               )}
-              <Link className="finance-inline-link" href="/accounts">
-                All accounts
-              </Link>
-            </Card>
-          </section>
+            </LedgerSection>
+          </div>
 
-          <section className="analytics-planning-grid">
-            <Card style={{ display: 'grid', alignContent: 'start', gap: 12, padding: 15 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <div>
-                  <Typography variant="bodyLarge">Category limits</Typography>
-                  <Typography variant="caption">Spent this month against each limit</Typography>
-                </div>
-                <Link className="finance-inline-link" href="/categories">
-                  View all
-                </Link>
-              </div>
-              {categoryState.loading ? (
-                <ListSkeleton rows={3} avatar={false} label="Loading categories" />
-              ) : dashboard.limitProgress.length ? (
+          <div className={styles.ledgerGrid}>
+            <LedgerSection
+              title="Category breakdown"
+              description="Counts and share of spending in this period"
+            >
+              {analytics.categoryBreakdown.length ? (
+                analytics.categoryBreakdown.map((item) => {
+                  const category = dashboard.categoryById.get(item.id);
+                  const count = dashboard.categoryCounts.get(item.id) ?? 0;
+                  const share =
+                    !categoryChart.hasNegativeCategory && analytics.spentMinor > 0n
+                      ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10
+                      : null;
+                  return (
+                    <LedgerRow
+                      key={item.id}
+                      label={item.label}
+                      detail={`${count} ${count === 1 ? 'transaction' : 'transactions'}${share === null ? '' : ` · ${share}%`}`}
+                      amount={formatMinor(item.amountMinor, currency)}
+                      mark={<EntityMark entity={category} fallback="lucide:Tag" />}
+                      href={breakdownHref('category', item.id)}
+                    />
+                  );
+                })
+              ) : (
+                <FinanceEmptyState
+                  kind="category"
+                  compact
+                  title="No category totals"
+                  description="Category totals will appear when categorized expenses are recorded."
+                />
+              )}
+            </LedgerSection>
+            <LedgerSection
+              title="Top merchants"
+              description={`Posted expenses less refunds · ${currency}`}
+            >
+              {analytics.merchantBreakdown.length ? (
+                analytics.merchantBreakdown
+                  .slice(0, 7)
+                  .map((item) => (
+                    <LedgerRow
+                      key={item.id}
+                      label={item.label}
+                      amount={formatMinor(item.amountMinor, currency)}
+                      href={breakdownHref('merchant', item.id)}
+                    />
+                  ))
+              ) : (
+                <FinanceEmptyState
+                  kind="transaction"
+                  compact
+                  title="No merchant totals"
+                  description="Merchant totals appear when expenses are recorded in this period."
+                />
+              )}
+            </LedgerSection>
+          </div>
+
+          <div className={styles.ledgerGrid}>
+            <LedgerSection
+              title="Category limits"
+              description="Spending this month against each limit"
+              action={{ href: '/categories', label: 'Categories' }}
+            >
+              {dashboard.limitProgress.length ? (
                 dashboard.limitProgress.slice(0, 4).map((item) => (
                   <Link
                     key={item.id}
+                    className={styles.meterLink}
                     href={`/category/${encodeURIComponent(routeIdFor(item.id))}`}
-                    style={{ color: 'inherit', textDecoration: 'none' }}
                   >
                     <Meter
                       value={Number(item.spentMinor)}
@@ -508,25 +665,20 @@ export default function AnalyticsPage() {
                   kind="budget"
                   compact
                   title="No category limits yet"
-                  description="Set a monthly limit on a category to keep an eye on your plan."
+                  description="Set a monthly limit to keep an eye on your plan."
                   action={
-                    <Link className="finance-inline-link" href="/categories">
+                    <Link className={styles.textLink} href="/categories">
                       Set a category limit
                     </Link>
                   }
                 />
               )}
-            </Card>
-            <Card style={{ display: 'grid', alignContent: 'start', gap: 12, padding: 15 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <div>
-                  <Typography variant="bodyLarge">Recurring & subscriptions</Typography>
-                  <Typography variant="caption">Saved recurring payments</Typography>
-                </div>
-                <Link className="finance-inline-link" href="/recurring">
-                  View all
-                </Link>
-              </div>
+            </LedgerSection>
+            <LedgerSection
+              title="Recurring & subscriptions"
+              description="Saved recurring payments"
+              action={{ href: '/recurring', label: 'View recurring' }}
+            >
               {recurringState.loading ? (
                 <ListSkeleton rows={3} avatar={false} label="Loading recurring payments" />
               ) : recurringState.error ? (
@@ -535,19 +687,17 @@ export default function AnalyticsPage() {
                 </Typography>
               ) : dashboard.recurringItems.length ? (
                 dashboard.recurringItems.map((rule) => (
-                  <div
+                  <LedgerRow
                     key={rule.id}
-                    style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 4 }}
-                  >
-                    <Typography variant="small">{rule.name}</Typography>
-                    <Typography variant="small">
-                      {rule.amountMinor === undefined
+                    label={rule.name}
+                    detail={rule.frequency}
+                    amount={
+                      rule.amountMinor === undefined
                         ? '—'
-                        : formatMinor(rule.amountMinor, rule.currency)}
-                    </Typography>
-                    <Typography variant="caption">{rule.frequency}</Typography>
-                    <Typography variant="caption">{rule.nextOccurrenceLabel}</Typography>
-                  </div>
+                        : formatMinor(rule.amountMinor, rule.currency)
+                    }
+                    amountDetail={rule.nextOccurrenceLabel}
+                  />
                 ))
               ) : (
                 <FinanceEmptyState
@@ -557,20 +707,15 @@ export default function AnalyticsPage() {
                   description="Enabled recurring records will be listed here."
                 />
               )}
-            </Card>
-          </section>
+            </LedgerSection>
+          </div>
 
-          <section className="analytics-shared-grid">
-            <Card style={{ display: 'grid', alignContent: 'start', gap: 12, padding: 15 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <div>
-                  <Typography variant="bodyLarge">Groups, splits & settlements</Typography>
-                  <Typography variant="caption">Shared records in this range</Typography>
-                </div>
-                <Link className="finance-inline-link" href="/groups">
-                  View groups
-                </Link>
-              </div>
+          <div className={styles.ledgerGrid}>
+            <LedgerSection
+              title="Groups, splits & settlements"
+              description="Shared records in this period"
+              action={{ href: '/groups', label: 'View groups' }}
+            >
               {groupState.loading ? (
                 <ListSkeleton rows={3} avatar={false} label="Loading groups" />
               ) : groupState.error ? (
@@ -578,185 +723,84 @@ export default function AnalyticsPage() {
                   Groups could not be loaded.
                 </Typography>
               ) : dashboard.groupSummaries.length ? (
-                dashboard.groupSummaries.map((entry) => (
-                  <Link
-                    key={entry.id}
-                    href={`/group/${encodeURIComponent(entry.id)}`}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr auto',
-                      gap: 4,
-                      color: 'inherit',
-                      textDecoration: 'none',
-                    }}
-                  >
-                    <Typography variant="small">{entry.name}</Typography>
-                    <Typography variant="small">
-                      {formatMinor(entry.spentMinor, currency)}
-                    </Typography>
-                    <Typography variant="caption">Net shared expenses</Typography>
-                    <Typography variant="caption" style={{ textAlign: 'right' }}>
-                      Settled {formatMinor(entry.settledMinor, currency)}
-                    </Typography>
-                  </Link>
-                ))
+                <>
+                  {dashboard.groupSummaries.map((entry) => (
+                    <LedgerRow
+                      key={entry.id}
+                      label={entry.name}
+                      detail="Net shared expenses"
+                      amount={formatMinor(entry.spentMinor, currency)}
+                      amountDetail={`${formatMinor(entry.settledMinor, currency)} settled`}
+                      mark={
+                        <EntityMark entity={groupEntities.get(entry.id)} fallback="lucide:Users" />
+                      }
+                      href={`/group/${encodeURIComponent(entry.id)}`}
+                    />
+                  ))}
+                  <p className={styles.ledgerFootnote}>
+                    Shared expenses {formatMinor(dashboard.sharedExpenseMinor, currency)} ·
+                    Settlements {formatMinor(dashboard.settlementsMinor, currency)}
+                  </p>
+                </>
               ) : (
                 <FinanceEmptyState
                   kind="group"
                   compact
                   title="No shared groups"
-                  description="Group activity will appear after you join or create a group."
+                  description="Group activity appears after you join or create a group."
                 />
               )}
-              <Typography variant="caption">
-                Net shared expenses {formatMinor(dashboard.sharedExpenseMinor, currency)} ·
-                settlements {formatMinor(dashboard.settlementsMinor, currency)}
-              </Typography>
-            </Card>
-            <Card style={{ display: 'grid', alignContent: 'start', gap: 10, padding: 15 }}>
-              <div>
-                <Typography variant="bodyLarge">
-                  {dashboard.typeFilter === 'income' ? 'Top income' : 'Top transactions'}
-                </Typography>
-                <Typography variant="caption">
-                  {dashboard.typeFilter === 'income'
-                    ? 'Highest posted income in this period'
-                    : 'Highest posted expenses in this period'}
-                </Typography>
-              </div>
+            </LedgerSection>
+            <LedgerSection
+              title={dashboard.typeFilter === 'income' ? 'Top income' : 'Top transactions'}
+              description="Highest posted amounts in this period"
+            >
               {dashboard.topTransactions.length ? (
-                dashboard.topTransactions.map((record) => {
-                  const category = dashboard.categoryById.get(record.categoryId ?? '');
-                  const account = dashboard.accountById.get(record.accountId ?? '');
-                  return (
-                    <TransactionRow
-                      key={record.id}
-                      title={record.title || record.merchant || 'Transaction'}
-                      merchant={record.merchant}
-                      category={category?.name}
-                      categoryIcon={category?.icon}
-                      account={account?.name}
-                      date={
-                        record.occurredAt
-                          ? formatTransactionDate(
-                              record.occurredAt,
-                              record.hasTime === true,
-                              timeZone,
-                            )
-                          : undefined
-                      }
-                      status={record.status}
-                      amountMinor={record.amountMinor}
-                      currency={record.currency}
-                      type={record.type}
-                      semanticType={record.groupId ? 'split' : undefined}
-                      onPress={
-                        record.id
-                          ? () => router.push(`/transaction/${encodeURIComponent(record.id)}`)
-                          : undefined
-                      }
-                    />
-                  );
-                })
-              ) : (
-                <FinanceEmptyState
-                  kind="transaction"
-                  compact
-                  title={dashboard.typeFilter === 'income' ? 'No income yet' : 'No expenses yet'}
-                  description={`Posted ${dashboard.typeFilter === 'income' ? 'income' : 'expenses'} in this period will appear here.`}
-                />
-              )}
-            </Card>
-          </section>
-          <section className="analytics-bottom-grid">
-            <Card style={{ display: 'grid', alignContent: 'start', gap: 10, padding: 15 }}>
-              <div>
-                <Typography variant="bodyLarge">Top merchants</Typography>
-                <Typography variant="caption">Posted expenses less refunds · {currency}</Typography>
-              </div>
-              {analytics.merchantBreakdown.length ? (
-                analytics.merchantBreakdown.slice(0, 7).map((item) => (
-                  <Link
-                    key={item.id}
-                    href={breakdownHref('merchant', item.id)}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      color: 'inherit',
-                      textDecoration: 'none',
-                    }}
-                  >
-                    <Typography variant="small">{item.label}</Typography>
-                    <Typography variant="small">
-                      {formatMinor(item.amountMinor, currency)}
-                    </Typography>
-                  </Link>
-                ))
-              ) : (
-                <FinanceEmptyState
-                  kind="transaction"
-                  compact
-                  title="No merchant totals"
-                  description="Merchant totals will appear when expenses are recorded in this range."
-                />
-              )}
-            </Card>
-            <Card style={{ display: 'grid', alignContent: 'start', gap: 10, padding: 15 }}>
-              <div>
-                <Typography variant="bodyLarge">Category breakdown</Typography>
-                <Typography variant="caption">Counts and share of selected-range spend</Typography>
-              </div>
-              {analytics.categoryBreakdown.length ? (
-                <div style={{ display: 'grid', gap: 7 }}>
-                  {analytics.categoryBreakdown.map((item, index) => {
-                    const count = dashboard.categoryCounts.get(item.id) ?? 0;
-                    const share =
-                      !categoryChart.hasNegativeCategory && analytics.spentMinor > 0n
-                        ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10
-                        : null;
+                <div className={styles.transactions}>
+                  {dashboard.topTransactions.map((record) => {
+                    const category = dashboard.categoryById.get(record.categoryId ?? '');
+                    const account = dashboard.accountById.get(record.accountId ?? '');
                     return (
-                      <Link
-                        key={item.id}
-                        href={breakdownHref('category', item.id)}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '24px 1fr auto',
-                          alignItems: 'center',
-                          gap: 8,
-                          color: 'inherit',
-                          textDecoration: 'none',
-                          padding: '5px 0',
-                          borderBottom: `1px solid ${tokens.borderSubtle}`,
-                        }}
-                      >
-                        <Typography variant="caption" style={{ color: tokens.primary }}>
-                          {String(index + 1).padStart(2, '0')}
-                        </Typography>
-                        <span>
-                          <Typography variant="small">{item.label}</Typography>
-                          <Typography variant="caption">
-                            {count} transactions
-                            {share !== null ? ` · ${share}%` : ''}
-                          </Typography>
-                        </span>
-                        <Typography variant="small">
-                          {formatMinor(item.amountMinor, currency)}
-                        </Typography>
-                      </Link>
+                      <TransactionRow
+                        key={record.id}
+                        title={record.title || record.merchant || 'Transaction'}
+                        merchant={record.merchant}
+                        category={category?.name}
+                        categoryIcon={category?.icon}
+                        account={account?.name}
+                        date={
+                          record.occurredAt
+                            ? formatTransactionDate(
+                                record.occurredAt,
+                                record.hasTime === true,
+                                timeZone,
+                              )
+                            : undefined
+                        }
+                        status={record.status}
+                        amountMinor={record.amountMinor}
+                        currency={record.currency}
+                        type={record.type}
+                        semanticType={record.groupId ? 'split' : undefined}
+                        onPress={
+                          record.id
+                            ? () => router.push(`/transaction/${encodeURIComponent(record.id)}`)
+                            : undefined
+                        }
+                      />
                     );
                   })}
                 </div>
               ) : (
                 <FinanceEmptyState
-                  kind="category"
+                  kind="transaction"
                   compact
-                  title="No category totals"
-                  description="Category totals will appear when categorized expenses are recorded."
+                  title="No matching transactions"
+                  description="Posted transactions matching these filters will appear here."
                 />
               )}
-            </Card>
-          </section>
+            </LedgerSection>
+          </div>
         </>
       ) : null}
     </div>

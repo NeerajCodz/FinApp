@@ -99,34 +99,36 @@ function DataTable({
   format: ChartFormat;
 }) {
   return (
-    <table className={styles.srOnly}>
-      <caption>{caption}</caption>
-      <thead>
-        <tr>
-          <th scope="col">{rowHeader}</th>
-          {series.map((s, seriesIndex) => (
-            <th key={`${s.label}-${seriesIndex}`} scope="col">
-              {s.label}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {labels.map((label, index) => (
-          <tr key={`${label}-${index}`}>
-            <th scope="row">{label}</th>
-            {series.map((s, seriesIndex) => {
-              const raw = s.values[index] ?? 0;
-              return (
-                <td key={`${s.label}-${seriesIndex}`}>
-                  {typeof raw === 'string' ? raw : format(raw, index)}
-                </td>
-              );
-            })}
+    <div className={styles.srOnly}>
+      <table>
+        <caption>{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{rowHeader}</th>
+            {series.map((s, seriesIndex) => (
+              <th key={`${s.label}-${seriesIndex}`} scope="col">
+                {s.label}
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {labels.map((label, index) => (
+            <tr key={`${label}-${index}`}>
+              <th scope="row">{label}</th>
+              {series.map((s, seriesIndex) => {
+                const raw = s.values[index] ?? 0;
+                return (
+                  <td key={`${s.label}-${seriesIndex}`}>
+                    {typeof raw === 'string' ? raw : format(raw, index)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

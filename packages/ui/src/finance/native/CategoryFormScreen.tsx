@@ -1,16 +1,18 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Switch, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from '@finapp/ui/icons/native';
-import { Button, Input, Label, Text, Typography, useTheme } from '@finapp/ui/native';
+import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight } from '@finapp/ui/icons/native';
+import { Button, IconButton, Input, Text, Typography, useTheme } from '@finapp/ui/native';
 import { CategoryEmojiPicker } from './CategoryEmojiPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { CategoryIcon } from './CategoryIcon';
-import { CurrencyInput } from './CurrencyInput';
 import { TransactionRow } from './TransactionRow';
+import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { Meter } from '../../charts/native';
+import { withAlpha } from '../../tokens';
+
 type EntityActivity = {
   id: string;
   title: string;
@@ -23,7 +25,7 @@ type EntityActivity = {
   currency: string;
   type: string;
 };
-import { FinanceEmptyState } from './FinanceEmptyState';
+
 export type CategoryFormScreenProps = {
   mode: 'create' | 'edit';
   name: string;
@@ -94,15 +96,7 @@ export function CategoryFormScreen({
     monthlyLimitMinor && monthlyLimitMinor > 0n
       ? Number((spentMinor * 100n) / monthlyLimitMinor)
       : 0;
-  const panel = {
-    gap: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: tokens.border,
-    borderRadius: 11,
-    backgroundColor: tokens.surfaceSubtle,
-  } as const;
-  const field = { gap: 7 } as const;
+  const section = [styles.section, { borderTopColor: tokens.borderSubtle }];
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: tokens.background }}
@@ -110,170 +104,205 @@ export function CategoryFormScreen({
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingHorizontal: 18,
-          paddingTop: insets.top + 10,
-          paddingBottom: insets.bottom + 28,
-          gap: 14,
-        }}
+        contentContainerStyle={[
+          styles.page,
+          { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
+        ]}
       >
-        <Button variant="ghost" onPress={onBack} style={{ alignSelf: 'flex-start' }}>
-          <ArrowLeft size={18} color={tokens.foreground} /> Back to categories
-        </Button>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          {!!edit && <CategoryIcon label={name} icon={icon} />}
-          <View style={{ flex: 1, gap: 5 }}>
-            <Typography variant="title" style={{ fontSize: 29 }}>
-              {edit ? 'Edit Category' : 'New category'}
-            </Typography>
-            <Typography variant="small">
-              {edit
-                ? 'Update details and preferences for this category.'
-                : 'Create a category to organize your transactions.'}
+        <View style={styles.header}>
+          <IconButton label="Back to categories" variant="ghost" onPress={onBack}>
+            <ArrowLeft size={20} color={tokens.foreground} />
+          </IconButton>
+          <View style={styles.identity}>
+            <Typography variant="title" accessibilityRole="header">
+              {edit ? 'Edit category' : 'New category'}
             </Typography>
           </View>
+          {edit ? <CategoryIcon label={name} icon={icon} /> : null}
         </View>
-        <View style={panel}>
-          {!!edit && <Typography variant="heading">Category details</Typography>}
-          <View style={field}>
-            <Label>Name</Label>
+        <View style={styles.fields}>
+          <View style={styles.field}>
+            <Typography variant="label">Name</Typography>
             <Input
               accessibilityLabel="Category name"
               value={name}
               onChangeText={onNameChange}
-              placeholder="Enter category name"
+              placeholder="Category name"
               maxLength={80}
+              style={styles.input}
             />
           </View>
-          <View style={field}>
-            <Label>Type</Label>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              {(['expense', 'income'] as const).map((type) => (
-                <Pressable
-                  key={type}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: kind === type }}
-                  onPress={() => onKindChange(type)}
-                  style={{
-                    flex: 1,
-                    minHeight: 55,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    paddingHorizontal: 14,
-                    borderWidth: 1,
-                    borderColor:
-                      kind === type
-                        ? type === 'expense'
-                          ? tokens.expense
-                          : tokens.income
-                        : tokens.border,
-                    borderRadius: 8,
-                    backgroundColor: kind === type ? tokens.surfaceRaised : 'transparent',
-                  }}
-                >
-                  <Text style={{ color: type === 'expense' ? tokens.expense : tokens.income }}>
-                    {type === 'expense' ? '↓' : '↗'}
-                  </Text>
-                  <Text>{type === 'expense' ? 'Expense' : 'Income'}</Text>
-                  <Text>{kind === type ? '◉' : '○'}</Text>
-                </Pressable>
-              ))}
+          <View style={styles.field}>
+            <Typography variant="label">Type</Typography>
+            <View style={styles.typeRow} accessibilityRole="radiogroup" accessibilityLabel="Type">
+              {(['expense', 'income'] as const).map((type) => {
+                const selected = kind === type;
+                const expense = type === 'expense';
+                const tone = expense ? tokens.expense : tokens.income;
+                const Icon = expense ? ArrowDownRight : ArrowUpRight;
+
+                return (
+                  <Pressable
+                    key={type}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => onKindChange(type)}
+                    style={({ pressed }) => [
+                      styles.typeOption,
+                      {
+                        borderColor: selected ? tokens.primary : tokens.borderSubtle,
+                        backgroundColor: selected ? withAlpha(tokens.primary, 0.12) : tokens.input,
+                        opacity: pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <Icon size={16} color={tone} />
+                    <Text style={styles.optionLabel}>{expense ? 'Expense' : 'Income'}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
-          {!!onLimitChange && (
-            <View style={field}>
-              <Label>Monthly limit (optional)</Label>
-              <CurrencyInput currency={currency} value={limitValue} onChangeText={onLimitChange} />
-              {!edit && (
-                <Typography variant="caption">A category’s monthly limit is its budget.</Typography>
-              )}
-            </View>
-          )}
-          {!!onAlertChange && !!onLimitChange && (
-            <View style={field}>
-              <Label>Alert at (% of the limit, default 80)</Label>
-              <Input
-                accessibilityLabel="Alert when this percent of the limit is spent"
-                keyboardType="number-pad"
-                value={alertValue}
-                onChangeText={onAlertChange}
-                placeholder="80"
-              />
-              <Typography variant="caption">
-                We notify you when spending reaches this share of the limit, and at 100%.
-              </Typography>
-            </View>
-          )}
-          {!edit && (
-            <>
-              <View style={field}>
-                <Label>Emoji / Icon</Label>
-                <CategoryEmojiPicker value={icon} onChange={onIconChange} />
-              </View>
-              <View style={field}>
-                <Label>Color (optional)</Label>
-                <EntityColorPicker value={color} onChange={onColorChange} />
-              </View>
-            </>
-          )}
-          {!!onNotesChange && (
-            <View style={field}>
-              <Label>Notes (optional)</Label>
-              <Input
-                accessibilityLabel="Category notes"
-                value={notes}
-                onChangeText={onNotesChange}
-                multiline
-                maxLength={200}
-                placeholder="Add a note about this category…"
-                style={{ minHeight: 85, textAlignVertical: 'top' }}
-              />
-              {!!edit && (
-                <Typography variant="caption" style={{ textAlign: 'right' }}>
-                  {notes.length}/200
-                </Typography>
-              )}
-            </View>
-          )}
-          {!!edit && (
-            <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+          <View style={styles.appearance}>
+            <View style={styles.field}>
+              <Typography variant="label">Emoji</Typography>
               <CategoryEmojiPicker value={icon} onChange={onIconChange} />
+            </View>
+            <View style={styles.field}>
+              <Typography variant="label">Color (optional)</Typography>
               <EntityColorPicker value={color} onChange={onColorChange} />
             </View>
-          )}
+          </View>
         </View>
-        {!!edit && (
+        {onLimitChange ? (
+          <View style={section}>
+            <Typography variant="heading" accessibilityRole="header">
+              Monthly limit
+            </Typography>
+            <View style={styles.limitFields}>
+              <View style={[styles.field, styles.amountField]}>
+                <Typography variant="label">Amount · {currency}</Typography>
+                <Input
+                  accessibilityLabel={`Monthly limit in ${currency}`}
+                  keyboardType="decimal-pad"
+                  value={limitValue}
+                  onChangeText={onLimitChange}
+                  placeholder="Optional"
+                  style={styles.input}
+                />
+              </View>
+              {onAlertChange ? (
+                <View style={[styles.field, styles.alertField]}>
+                  <Typography variant="label">Alert at (%)</Typography>
+                  <Input
+                    accessibilityLabel="Alert when this percent of the limit is spent"
+                    keyboardType="number-pad"
+                    value={alertValue}
+                    onChangeText={onAlertChange}
+                    placeholder="80"
+                    style={styles.input}
+                  />
+                </View>
+              ) : null}
+            </View>
+            {onAlertChange ? (
+              <Typography variant="small">
+                Get notified at the alert level (80% by default) and at 100%.
+              </Typography>
+            ) : null}
+          </View>
+        ) : null}
+        {onNotesChange ? (
+          <View style={styles.field}>
+            <Typography variant="label">Notes (optional)</Typography>
+            <Input
+              accessibilityLabel="Category notes"
+              value={notes}
+              onChangeText={onNotesChange}
+              multiline
+              maxLength={200}
+              placeholder="Add a note…"
+              style={[styles.input, styles.notes]}
+            />
+            {edit ? (
+              <Text style={[styles.noteCount, { color: tokens.foregroundMuted }]}>
+                {notes.length}/200
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {edit && onDefaultChange ? (
+          <View style={[styles.setting, { borderTopColor: tokens.borderSubtle }]}>
+            <View style={styles.identity}>
+              <Text style={styles.optionLabel}>Set as default category</Text>
+              <Typography variant="small">Pre-selected for new {kind} transactions.</Typography>
+            </View>
+            <Switch
+              accessibilityLabel="Set as default category"
+              value={isDefault}
+              onValueChange={onDefaultChange}
+              trackColor={{ true: tokens.primary, false: tokens.border }}
+              hitSlop={8}
+            />
+          </View>
+        ) : null}
+        {error ? (
+          <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
+            {error}
+          </Text>
+        ) : null}
+        <View style={styles.actions}>
+          <Button variant="outline" onPress={onBack} style={styles.button}>
+            Cancel
+          </Button>
+          <Button
+            style={[styles.button, styles.save]}
+            onPress={onSubmit}
+            disabled={pending || !name.trim()}
+          >
+            {pending ? 'Saving…' : edit ? 'Save changes' : 'Create category'}
+          </Button>
+        </View>
+        {edit ? (
           <>
-            <View style={panel}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Typography variant="heading">Limit usage</Typography>
-                <Typography variant="caption">
+            <View style={section}>
+              <View style={styles.header}>
+                <Typography variant="heading" accessibilityRole="header">
+                  Limit usage
+                </Typography>
+                <Typography variant="small">
                   {new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
                 </Typography>
               </View>
               {monthlyLimitMinor ? (
                 <>
-                  <Text>
-                    <Text style={{ fontSize: 22, fontWeight: '600' }}>{used}%</Text> of{' '}
-                    {formatMinor(monthlyLimitMinor, currency)}
+                  <Text style={styles.optionLabel}>
+                    {used}% of {formatMinor(monthlyLimitMinor, currency)}
                   </Text>
                   <Meter
                     value={Number(spentMinor)}
                     max={Number(monthlyLimitMinor)}
                     warnAt={(limitAlertPercent ?? 80) / 100}
                     label={`Alert at ${limitAlertPercent ?? 80}%`}
+                    thin
                   />
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <View>
-                      <Text style={{ fontWeight: '600' }}>{formatMinor(spentMinor, currency)}</Text>
-                      <Typography variant="caption">Spent</Typography>
+                  <View style={styles.limitFields}>
+                    <View style={styles.amountField}>
+                      <Typography variant="small">Spent</Typography>
+                      <Text style={styles.optionLabel}>{formatMinor(spentMinor, currency)}</Text>
                     </View>
-                    <View>
-                      <Text style={{ fontWeight: '600' }}>
-                        {formatMinor(monthlyLimitMinor - spentMinor, currency)}
+                    <View style={styles.amountField}>
+                      <Typography variant="small">
+                        {spentMinor > monthlyLimitMinor ? 'Over limit' : 'Remaining'}
+                      </Typography>
+                      <Text style={styles.optionLabel}>
+                        {formatMinor(
+                          spentMinor > monthlyLimitMinor
+                            ? spentMinor - monthlyLimitMinor
+                            : monthlyLimitMinor - spentMinor,
+                          currency,
+                        )}
                       </Text>
-                      <Typography variant="caption">Remaining</Typography>
                     </View>
                   </View>
                 </>
@@ -281,44 +310,30 @@ export function CategoryFormScreen({
                 <Typography variant="small">No monthly limit set.</Typography>
               )}
             </View>
-            {!!onOpenAnalytics && (
-              <View style={panel}>
-                <Typography variant="heading">Category analytics</Typography>
-                <Typography variant="small">
-                  View detailed spending trends, charts, and insights for this category.
-                </Typography>
-                <Button variant="outline" onPress={onOpenAnalytics}>
-                  Open analytics ↗
-                </Button>
-              </View>
-            )}
-            <View style={panel}>
-              <Typography variant="heading">Category settings</Typography>
-              {!!onDefaultChange && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text>Set as default category</Text>
-                    <Typography variant="caption">
-                      Pre-selected for new {kind} transactions.
-                    </Typography>
-                  </View>
-                  <Switch
-                    accessibilityLabel="Set as default category"
-                    value={isDefault}
-                    onValueChange={onDefaultChange}
-                    trackColor={{ true: tokens.primary, false: tokens.border }}
-                  />
-                </View>
-              )}
-            </View>
-            <View style={panel}>
-              <Typography variant="heading">Recent transactions</Typography>
+            {onOpenAnalytics ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenAnalytics}
+                style={({ pressed }) => [
+                  styles.ledgerAction,
+                  { borderTopColor: tokens.borderSubtle, opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <Text style={styles.ledgerLabel}>Category analytics</Text>
+                <ArrowRight size={16} color={tokens.primary} />
+              </Pressable>
+            ) : null}
+            <View style={section}>
+              <Typography variant="heading" accessibilityRole="header">
+                Recent transactions
+              </Typography>
               {activity.length ? (
-                activity
-                  .slice(0, 5)
-                  .map((row) => (
+                activity.slice(0, 5).map((row) => (
+                  <View
+                    key={row.id}
+                    style={[styles.transaction, { borderBottomColor: tokens.borderSubtle }]}
+                  >
                     <TransactionRow
-                      key={row.id}
                       title={row.title}
                       category={row.category}
                       categoryIcon={row.categoryIcon}
@@ -329,7 +344,8 @@ export function CategoryFormScreen({
                       type={row.type as 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment'}
                       onPress={onOpenTransaction ? () => onOpenTransaction(row.id) : undefined}
                     />
-                  ))
+                  </View>
+                ))
               ) : (
                 <FinanceEmptyState
                   kind="activity"
@@ -338,24 +354,71 @@ export function CategoryFormScreen({
                   compact
                 />
               )}
-              {!!onViewTransactions && (
-                <Button variant="ghost" onPress={onViewTransactions}>
-                  View all transactions ›
+              {onViewTransactions ? (
+                <Button variant="ghost" onPress={onViewTransactions} style={styles.button}>
+                  View all transactions
                 </Button>
-              )}
+              ) : null}
             </View>
           </>
-        )}
-        {!!error && <Text style={{ color: tokens.destructive }}>{error}</Text>}
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button variant="outline" onPress={onBack}>
-            Cancel
-          </Button>
-          <Button style={{ flex: 1 }} onPress={onSubmit} disabled={pending || !name.trim()}>
-            {pending ? 'Saving…' : edit ? 'Save changes' : 'Create category'}
-          </Button>
-        </View>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
+
+const styles = StyleSheet.create({
+  page: { paddingHorizontal: 14, gap: 12 },
+  header: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 8,
+  },
+  identity: { flex: 1, minWidth: 0 },
+  fields: { gap: 10 },
+  field: { gap: 4 },
+  input: { minHeight: 44, paddingHorizontal: 12 },
+  typeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  typeOption: {
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  optionLabel: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  appearance: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  section: { paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
+  limitFields: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  amountField: { flexGrow: 1, flexBasis: 132, minWidth: 0 },
+  alertField: { flexGrow: 1, flexBasis: 102, minWidth: 0 },
+  notes: { minHeight: 62, paddingVertical: 8, textAlignVertical: 'top' },
+  noteCount: { fontSize: 12, lineHeight: 17, textAlign: 'right' },
+  setting: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  button: { height: 'auto', minHeight: 44, paddingHorizontal: 12, paddingVertical: 7 },
+  save: { flexGrow: 1 },
+  ledgerAction: {
+    minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ledgerLabel: { flex: 1, fontWeight: '700' },
+  transaction: { borderBottomWidth: StyleSheet.hairlineWidth },
+});

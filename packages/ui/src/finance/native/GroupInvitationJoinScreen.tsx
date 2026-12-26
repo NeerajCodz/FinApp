@@ -1,7 +1,7 @@
 import React from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Typography, useTheme } from '@finapp/ui/native';
-import { GroupPanel } from './GroupPrimitives';
 import { groupInvitationState } from '../groupInvitationState';
 export type GroupInvitationPreview = { groupId: string; groupName: string; currency: string };
 export type GroupInvitationJoinScreenProps = {
@@ -18,14 +18,21 @@ export type GroupInvitationJoinScreenProps = {
 };
 export function GroupInvitationJoinScreen(p: GroupInvitationJoinScreenProps) {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const state = groupInvitationState({ ...p, preview: p.preview });
   return (
-    <View
-      style={{ flex: 1, justifyContent: 'center', padding: 20, backgroundColor: tokens.background }}
+    <ScrollView
+      style={{ flex: 1, backgroundColor: tokens.background }}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 12,
+        paddingBottom: insets.bottom + 16,
+      }}
     >
-      <GroupPanel>
-        <Typography variant="caption">GROUP INVITATION</Typography>
-        <Typography variant="heading">Join a group</Typography>
+      <View style={{ width: '100%', maxWidth: 460, alignSelf: 'center', gap: 10 }}>
+        <Typography variant="title" accessibilityRole="header">
+          Group invitation
+        </Typography>
         {state === 'auth-loading' || state === 'preview-loading' ? (
           <Typography accessibilityLiveRegion="polite">
             {state === 'auth-loading' ? 'Checking your account…' : 'Checking invitation…'}
@@ -62,7 +69,7 @@ export function GroupInvitationJoinScreen(p: GroupInvitationJoinScreenProps) {
             {p.error}
           </Typography>
         ) : null}
-      </GroupPanel>
-    </View>
+      </View>
+    </ScrollView>
   );
 }

@@ -1,15 +1,7 @@
 'use client';
 import React from 'react';
-import { Button, ListSkeleton, StatTile, useTheme } from '@finapp/ui/web';
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  ChartBar,
-  ChatCircle,
-  Gear,
-  Plus,
-  Wallet,
-} from '@phosphor-icons/react';
+import { Button, ListSkeleton, useTheme } from '@finapp/ui/web';
+import { ChartBar, ChatCircle, Gear, Plus } from '@phosphor-icons/react';
 import { formatMinor } from '@convex/shared/money';
 import type { GroupChatScreenProps } from './GroupChatScreen';
 import { GroupPage, Crumb, Tile, PersonAvatar, s } from './GroupUI';
@@ -23,12 +15,9 @@ import {
 } from '../useGroupDetailViewModel';
 import {
   GroupExpenseTimeline,
-  IllustratedState,
   LateJoinerBanner,
   MemberBalanceBars,
-  NetPositionHero,
   SectionTitle,
-  SettleCard,
   SettlementHistoryRow,
   SuggestedTransfers,
   settleStyles,
@@ -112,85 +101,103 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
     return `${colors[index % colors.length]} ${start}% ${angle}%`;
   });
   const messages = p.chat.items.filter((item) => item.kind === 'message').slice(-4);
+  const name = p.group.name.trim() || 'Group';
   return (
     <GroupPage>
-      <Crumb onBack={p.onBack} current={p.group.name} />
-      <header className={settleStyles.heading}>
-        <Tile icon={p.group.icon} color={p.group.color} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h1>{p.group.name}</h1>
-          <p className={settleStyles.muted}>
-            {p.members.length} member{p.members.length === 1 ? '' : 's'} · {currency}
-          </p>
+      <Crumb onBack={p.onBack} current="Overview" />
+      <header className={s.workspaceHeader}>
+        <div className={s.groupHeading}>
+          <Tile icon={p.group.icon} color={p.group.color} size={48} />
+          <div>
+            <h1>{name}</h1>
+            <p className={s.muted}>
+              {p.members.length} {p.members.length === 1 ? 'member' : 'members'} · {currency}
+            </p>
+          </div>
         </div>
-        <div className={settleStyles.actions}>
-          <Button variant="outline" size="sm" onPress={p.onOpenChat}>
-            <ChatCircle size={16} /> Chat
+        <div className={s.actions}>
+          <Button variant="outline" onPress={p.onOpenChat}>
+            <ChatCircle size={16} aria-hidden="true" /> Chat
           </Button>
-          <Button variant="outline" size="sm" onPress={p.onOpenSettings}>
-            <Gear size={16} /> Settings
+          <Button variant="outline" onPress={p.onOpenSettings}>
+            <Gear size={16} aria-hidden="true" /> Settings
           </Button>
         </div>
       </header>
-      <div className={settleStyles.grid}>
-        <div className={settleStyles.stack}>
-          {ready ? (
-            <NetPositionHero
-              balanceMinor={p.balanceMinor}
-              currency={currency}
-              title={p.balanceMeaning}
-              people={p.members}
-            >
-              {p.canSettle ? <Button onPress={p.onSettle}>Settle up</Button> : null}
-              <Button variant={p.canSettle ? 'outline' : 'primary'} onPress={p.onAddExpense}>
-                <Plus size={16} /> Add expense
-              </Button>
-            </NetPositionHero>
-          ) : (
-            <SettleCard>
-              {p.balanceStatus === 'loading' ? (
-                <ListSkeleton rows={2} avatar={false} />
-              ) : (
-                <IllustratedState
-                  scene="offline"
-                  title="Balances unavailable"
-                  description={`Complete group balances could not be loaded, so no partial value is shown.${p.balanceError ? ` ${p.balanceError}` : ''}`}
-                  action={
-                    p.onRetry ? (
-                      <Button variant="outline" onPress={p.onRetry}>
-                        Retry
-                      </Button>
-                    ) : undefined
+      <section className={s.position} aria-label="Your group balance">
+        <div className={s.positionHead}>
+          <div className={s.stack}>
+            {ready ? (
+              <div className={s.ledgerCopy}>
+                <span className={s.muted}>{p.balanceMeaning}</span>
+                <strong
+                  className={
+                    p.balanceMinor < 0n ? s.negative : p.balanceMinor > 0n ? s.positive : undefined
                   }
-                />
-              )}
-              <div className={settleStyles.actions}>
-                <Button variant="outline" onPress={p.onAddExpense}>
-                  <Plus size={16} /> Add expense
-                </Button>
+                >
+                  {formatMinor(p.balanceMinor < 0n ? -p.balanceMinor : p.balanceMinor, currency)}
+                </strong>
               </div>
-            </SettleCard>
-          )}
-          <section className={settleStyles.stats}>
-            <StatTile
-              label="Total spend"
-              value={ready ? (p.totalSpend ?? '—') : pending}
-              icon={<Wallet size={16} />}
-              tone="accent"
-            />
-            <StatTile
-              label="You owe"
-              value={ready ? (p.owing ?? '—') : pending}
-              icon={<ArrowUpRight size={16} />}
-              tone="expense"
-            />
-            <StatTile
-              label="Owed to you"
-              value={ready ? (p.owed ?? '—') : pending}
-              icon={<ArrowDownLeft size={16} />}
-              tone="income"
-            />
-          </section>
+            ) : (
+              <div
+                className={s.ledgerCopy}
+                role={p.balanceStatus === 'loading' ? 'status' : 'alert'}
+              >
+                <b>
+                  {p.balanceStatus === 'loading' ? 'Loading balances…' : 'Balances unavailable'}
+                </b>
+                {p.balanceError && <small>{p.balanceError}</small>}
+              </div>
+            )}
+            {p.members.length > 0 && (
+              <div className={s.avatars}>
+                {p.members.slice(0, 6).map((member) => (
+                  <PersonAvatar
+                    key={member.id}
+                    name={member.name}
+                    url={member.avatarUrl}
+                    avatarId={member.avatarId}
+                    size={28}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          <div className={s.actions}>
+            {ready && p.canSettle && (
+              <Button variant="outline" onPress={p.onSettle}>
+                Settle up
+              </Button>
+            )}
+            {!ready && p.balanceStatus !== 'loading' && p.onRetry && (
+              <Button variant="outline" onPress={p.onRetry}>
+                Retry
+              </Button>
+            )}
+            <Button onPress={p.onAddExpense}>
+              <Plus size={16} aria-hidden="true" /> Add expense
+            </Button>
+          </div>
+        </div>
+        {ready && (
+          <dl className={s.positionTotals}>
+            <div>
+              <dt>Total spend</dt>
+              <dd>{p.totalSpend ?? '—'}</dd>
+            </div>
+            <div>
+              <dt>You owe</dt>
+              <dd className={s.negative}>{p.owing ?? '—'}</dd>
+            </div>
+            <div>
+              <dt>Owed to you</dt>
+              <dd className={s.positive}>{p.owed ?? '—'}</dd>
+            </div>
+          </dl>
+        )}
+      </section>
+      <div className={s.detailLayout}>
+        <div className={s.workspaceStack}>
           {p.lateJoiners?.map((joiner) => (
             <LateJoinerBanner
               key={joiner.userId}
@@ -202,7 +209,7 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
               }
             />
           ))}
-          <SettleCard>
+          <section className={s.ledgerSection}>
             <SectionTitle
               title="Recent expenses"
               action={
@@ -216,33 +223,25 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
             {p.activitiesLoading ? (
               <ListSkeleton rows={4} />
             ) : p.activities.length ? (
-              <GroupExpenseTimeline
-                expenses={p.activities.map((activity) => ({
-                  ...activity,
-                  occurredAt: activity.occurredAt ?? 0,
-                  detail: [activity.category, activity.account].filter(Boolean).join(' · '),
-                }))}
-                joins={p.joins}
-                onOpen={p.onOpenActivity}
-              />
+              <div className={s.expenseRows}>
+                <GroupExpenseTimeline
+                  expenses={p.activities.map((activity) => ({
+                    ...activity,
+                    occurredAt: activity.occurredAt ?? 0,
+                    detail: [activity.category, activity.account].filter(Boolean).join(' · '),
+                  }))}
+                  joins={p.joins}
+                  onOpen={p.onOpenActivity}
+                />
+              </div>
             ) : (
-              <IllustratedState
-                scene="splitBill"
-                title="Your group history starts with an expense"
-                description="Add a shared expense and choose who was part of it."
-                action={
-                  <Button variant="outline" onPress={p.onAddExpense}>
-                    Add expense
-                  </Button>
-                }
-              />
+              <p className={s.muted}>No shared expenses yet. Add an expense to start the ledger.</p>
             )}
-          </SettleCard>
+          </section>
         </div>
-        <aside className={settleStyles.stack}>
-          <SettleCard>
+        <aside className={s.workspaceStack}>
+          <section className={s.ledgerSection}>
             <SectionTitle
-              level={3}
               title="Balances"
               action={
                 <Button size="sm" variant="ghost" onPress={p.onOpenBalances}>
@@ -251,25 +250,25 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
               }
             />
             {!ready ? (
-              <ListSkeleton rows={3} />
+              <p className={s.muted}>
+                {p.balanceStatus === 'loading' ? pending : 'Complete balances unavailable.'}
+              </p>
             ) : allSettled ? (
-              <IllustratedState
-                scene="allSettled"
-                title="Everyone is settled up"
-                description="New shared expenses will show up here."
-              />
+              <p className={s.muted}>Everyone is settled up.</p>
             ) : p.balances ? (
               <>
-                <MemberBalanceBars
-                  balances={p.balances}
-                  currency={currency}
-                  people={people}
-                  meId={p.meId}
-                  onPressMember={p.onSettleWith}
-                />
+                <div className={s.detailBalances}>
+                  <MemberBalanceBars
+                    balances={p.balances}
+                    currency={currency}
+                    people={people}
+                    meId={p.meId}
+                    onPressMember={p.onSettleWith}
+                  />
+                </div>
                 {transfers.length > 0 && (
-                  <>
-                    <strong style={{ fontSize: 13 }}>Suggested transfers</strong>
+                  <div className={s.transferList}>
+                    <h3>Suggested transfers</h3>
                     <SuggestedTransfers
                       transfers={transfers}
                       currency={currency}
@@ -290,41 +289,38 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                           : undefined
                       }
                     />
-                  </>
+                  </div>
                 )}
               </>
             ) : null}
-          </SettleCard>
-          <SettleCard>
-            <SectionTitle level={3} title="Recent settlements" />
+          </section>
+          <section className={s.ledgerSection}>
+            <SectionTitle title="Recent settlements" />
             {p.settlements.length ? (
-              p.settlements.map((settlement) => (
-                <SettlementHistoryRow
-                  key={settlement.id}
-                  description={settlement.description}
-                  amountMinor={settlement.amountMinor}
-                  currency={settlement.currency}
-                  date={settlement.date}
-                  note={settlement.note}
-                />
-              ))
+              <div className={s.settlementRows}>
+                {p.settlements.map((settlement) => (
+                  <SettlementHistoryRow
+                    key={settlement.id}
+                    description={settlement.description}
+                    amountMinor={settlement.amountMinor}
+                    currency={settlement.currency}
+                    date={settlement.date}
+                    note={settlement.note}
+                  />
+                ))}
+              </div>
             ) : (
-              <IllustratedState
-                scene="history"
-                title="No payments yet"
-                description="Payments between group members will appear here."
-              />
+              <p className={s.muted}>No payments recorded yet.</p>
             )}
-          </SettleCard>
+          </section>
           {shownTotal > 0n && (
-            <SettleCard>
+            <section className={s.ledgerSection}>
               <SectionTitle
-                level={3}
                 title="Where it goes"
                 caption="By category · recent expenses"
                 action={
                   <Button size="sm" variant="ghost" onPress={p.onOpenAnalytics}>
-                    <ChartBar size={16} />
+                    <ChartBar size={16} aria-hidden="true" /> Analytics
                   </Button>
                 }
               />
@@ -352,11 +348,10 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                   ))}
                 </div>
               </div>
-            </SettleCard>
+            </section>
           )}
-          <SettleCard>
+          <section className={s.ledgerSection}>
             <SectionTitle
-              level={3}
               title="Recent messages"
               action={
                 <Button variant="ghost" size="sm" onPress={p.onOpenChat}>
@@ -365,14 +360,14 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
               }
             />
             {messages.map((item) => (
-              <div className={s.activity} key={item.id}>
+              <div className={s.ledgerEntry} key={item.id}>
                 <PersonAvatar
                   name={item.ownMessage ? 'You' : (item.sender ?? 'Member')}
                   url={item.senderAvatarUrl}
                   avatarId={item.senderAvatarId}
                   size={28}
                 />
-                <div className={s.activityCopy}>
+                <div className={s.ledgerCopy}>
                   <strong>{item.sender ?? 'You'}</strong>
                   <small>
                     {item.text ??
@@ -381,7 +376,7 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                         : 'Bill image no longer available')}
                   </small>
                 </div>
-                <small className={s.muted}>{item.date}</small>
+                <small className={`${s.ledgerAmount} ${s.muted}`}>{item.date}</small>
               </div>
             ))}
             {!messages.length &&
@@ -392,20 +387,16 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                   {p.chat.error}
                 </p>
               ) : (
-                <IllustratedState
-                  scene={p.chat.canSend ? 'group' : 'offline'}
-                  title={p.chat.canSend ? 'No messages yet' : 'Chat is offline'}
-                  description={
-                    p.chat.canSend
-                      ? 'Start the conversation with your group.'
-                      : 'Connect and sync the group to load messages.'
-                  }
-                />
+                <p className={s.muted}>
+                  {p.chat.canSend
+                    ? 'No messages yet.'
+                    : 'Connect and sync the group to load messages.'}
+                </p>
               ))}
-          </SettleCard>
+          </section>
           {p.members.some((member) => member.username) && (
-            <SettleCard>
-              <SectionTitle level={3} title="People" />
+            <section className={s.ledgerSection}>
+              <SectionTitle title="People" />
               <div className={settleStyles.chips}>
                 {p.members
                   .filter((member) => member.username)
@@ -422,11 +413,11 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                         avatarId={member.avatarId}
                         size={26}
                       />
-                      {member.name}
+                      <span>{member.name || member.username}</span>
                     </button>
                   ))}
               </div>
-            </SettleCard>
+            </section>
           )}
         </aside>
       </div>

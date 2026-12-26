@@ -111,7 +111,6 @@
 .page .filterRail {
   min-width: 0;
   padding: 6px 4px 8px;
-  margin-inline: -4px;
   scroll-padding-inline: 4px;
   scrollbar-width: thin;
 }

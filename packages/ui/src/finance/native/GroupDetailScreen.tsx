@@ -1,28 +1,12 @@
-import React from 'react';
-import { ScrollView, View } from 'react-native';
-import { Pressable } from '../../native/Pressable';
-import {
-  Button,
-  IconButton,
-  ListSkeleton,
-  StatTile,
-  Typography,
-  useTheme,
-} from '@finapp/ui/native';
-import {
-  ArrowDownRight,
-  ArrowLeft,
-  ArrowUpRight,
-  ChartLineUp,
-  ChatCircle,
-  Gear,
-  Plus,
-  Wallet,
-} from '@finapp/ui/icons/native';
+import React, { useMemo } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Button, IconButton, ListSkeleton, Typography, useTheme } from '@finapp/ui/native';
+import { ArrowLeft, ChatCircle, Gear } from '@finapp/ui/icons/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatMinor } from '@convex/shared/money';
-import { layoutTokens, space } from '../../tokens';
-import type { BalanceMap, TimelineJoin } from '../groupSettle';
+import { Pressable } from '../../native/Pressable';
+import { space } from '../../tokens';
+import { buildExpenseTimeline, dayLabel, type BalanceMap, type TimelineJoin } from '../groupSettle';
 import type { GroupChatItem } from './GroupChatScreen';
 import {
   useGroupDetailViewModel,
@@ -33,13 +17,8 @@ import {
 } from '../useGroupDetailViewModel';
 import { GroupAvatar, GroupTile, type GroupMetadata } from './GroupPrimitives';
 import {
-  GroupExpenseTimeline,
-  IllustratedState,
-  LateJoinerBanner,
+  JoinedMarker,
   MemberBalanceBars,
-  NetPositionHero,
-  SectionTitle,
-  SettleCard,
   SettlementHistoryRow,
   SuggestedTransfers,
 } from './GroupSettleParts';
@@ -106,14 +85,7 @@ export type GroupDetailScreenProps = {
 export function GroupDetailScreen(p: GroupDetailScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
-  const {
-    ready,
-    pendingLabel: pending,
-    people,
-    transfers,
-    allSettled,
-    insights,
-  } = useGroupDetailViewModel({
+  const { ready, people, transfers, allSettled, insights } = useGroupDetailViewModel({
     balanceStatus: p.balanceStatus,
     balanceError: p.balanceError,
     balances: p.balances,
@@ -124,201 +96,161 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
   });
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: tokens.background }}
+      style={[styles.screen, { backgroundColor: tokens.background }]}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{
-        paddingHorizontal: layoutTokens.screenX,
-        paddingTop: insets.top + 12,
-        paddingBottom: insets.bottom + 28,
-        gap: space.xl,
-      }}
+      contentContainerStyle={[
+        styles.container,
+        {
+          paddingTop: insets.top + space.sm,
+          paddingBottom: insets.bottom + space.xxl,
+          paddingLeft: insets.left + space.md,
+          paddingRight: insets.right + space.md,
+        },
+      ]}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <IconButton label="Go back" variant="ghost" onPress={p.onBack}>
+      <View style={styles.row}>
+        <IconButton label="Go back" variant="ghost" onPress={p.onBack} style={styles.iconTarget}>
           <ArrowLeft size={20} color={tokens.foreground} />
         </IconButton>
         {p.group ? <GroupTile icon={p.group.icon} color={p.group.color} size={36} /> : null}
-        <View style={{ flex: 1 }}>
-          <Typography variant="heading" numberOfLines={1}>
+        <View style={styles.identity}>
+          <Typography variant="heading" numberOfLines={2} accessibilityRole="header">
             {p.group?.name ?? 'Group'}
           </Typography>
           {p.group ? (
-            <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
+            <Typography variant="caption">
               {p.members.length} member{p.members.length === 1 ? '' : 's'} · {p.group.currency}
             </Typography>
           ) : null}
         </View>
         {p.group ? (
-          <IconButton label="Open group chat" variant="ghost" onPress={p.onOpenChat}>
-            <ChatCircle size={20} color={tokens.foreground} />
-          </IconButton>
-        ) : null}
-        {p.group ? (
-          <IconButton label="Group settings" variant="ghost" onPress={p.onOpenSettings}>
+          <IconButton
+            label="Group settings"
+            variant="ghost"
+            onPress={p.onOpenSettings}
+            style={styles.iconTarget}
+          >
             <Gear size={20} color={tokens.foreground} />
           </IconButton>
         ) : null}
       </View>
       {p.loading ? (
-        <SettleCard>
-          <ListSkeleton rows={4} />
-        </SettleCard>
+        <ListSkeleton rows={4} />
       ) : !p.group ? (
-        <IllustratedState
-          scene="error"
-          title="Group unavailable"
-          description="This group is not saved on this device."
-          action={
-            <Button variant="outline" onPress={p.onRetry}>
-              Retry
-            </Button>
-          }
-        />
+        <DashboardSection title="Group unavailable">
+          <Typography variant="small">This group is not saved on this device.</Typography>
+          <Button variant="outline" onPress={p.onRetry} style={styles.start}>
+            Retry
+          </Button>
+        </DashboardSection>
       ) : (
         <>
-          {ready ? (
-            <NetPositionHero
-              balanceMinor={p.balanceMinor}
-              currency={p.balanceCurrency}
-              title={p.balanceMeaning}
-              people={p.members}
+          <View style={[styles.summary, { borderColor: tokens.borderSubtle }]}>
+            {ready ? (
+              <BalanceSummary
+                amount={p.balanceMinor}
+                currency={p.balanceCurrency}
+                meaning={p.balanceMeaning}
+                totalSpend={p.totalSpend}
+                owed={p.owed}
+                owing={p.owing}
+              />
+            ) : p.balanceStatus === 'loading' ? (
+              <Typography variant="small" accessibilityLiveRegion="polite">
+                {'Loading balances…'}
+              </Typography>
+            ) : (
+              <View style={styles.row}>
+                <View style={styles.identity}>
+                  <Typography variant="label">Balances unavailable</Typography>
+                  <Typography variant="caption" accessibilityRole="alert">
+                    {p.balanceError ?? 'Complete group balances could not be loaded.'}
+                  </Typography>
+                </View>
+                <SectionAction onPress={p.onRetry}>Retry</SectionAction>
+              </View>
+            )}
+            <View style={styles.actions}>
+              <Button onPress={p.onAddExpense} style={styles.action}>
+                Add expense
+              </Button>
+              {ready && p.canSettle ? (
+                <Button variant="outline" onPress={p.onSettle} style={styles.action}>
+                  Settle up
+                </Button>
+              ) : null}
+              <IconButton
+                label="Open group chat"
+                variant="outline"
+                onPress={p.onOpenChat}
+                style={styles.iconTarget}
+              >
+                <ChatCircle size={20} color={tokens.primary} />
+              </IconButton>
+            </View>
+          </View>
+
+          {p.lateJoiners?.map((joiner) => (
+            <View
+              key={joiner.userId}
+              style={[styles.section, { borderColor: tokens.borderSubtle }]}
             >
-              <View style={{ flexDirection: 'row', gap: space.sm }}>
-                {p.canSettle ? (
-                  <Button style={{ flex: 1 }} onPress={p.onSettle}>
-                    Settle up
+              <Typography variant="label">
+                {joiner.name} joined after {joiner.missedCount} expense
+                {joiner.missedCount === 1 ? '' : 's'}
+              </Typography>
+              <Typography variant="caption">
+                They are not included in those expenses unless you add them.
+              </Typography>
+              <View style={styles.actions}>
+                {p.onIncludeLateJoiner ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    style={styles.target}
+                    onPress={() => p.onIncludeLateJoiner?.(joiner.userId)}
+                  >
+                    Include in past expenses
                   </Button>
                 ) : null}
-                <Button
-                  style={{ flex: 1 }}
-                  variant={p.canSettle ? 'outline' : 'primary'}
-                  onPress={p.onAddExpense}
-                >
-                  <Plus
-                    size={16}
-                    color={p.canSettle ? tokens.foreground : tokens.primaryForeground}
-                  />{' '}
-                  Add expense
-                </Button>
+                {p.onDismissLateJoiner ? (
+                  <SectionAction onPress={() => p.onDismissLateJoiner?.(joiner.userId)}>
+                    Not now
+                  </SectionAction>
+                ) : null}
               </View>
-            </NetPositionHero>
-          ) : (
-            <SettleCard>
-              {p.balanceStatus === 'loading' ? (
-                <ListSkeleton rows={2} avatar={false} />
-              ) : (
-                <IllustratedState
-                  scene="offline"
-                  title="Balances unavailable"
-                  description={`Complete group balances could not be loaded, so no partial value is shown.${p.balanceError ? ` ${p.balanceError}` : ''}`}
-                  action={
-                    <Button variant="outline" onPress={p.onRetry}>
-                      Retry
-                    </Button>
-                  }
-                />
-              )}
-              <Button variant="outline" onPress={p.onAddExpense}>
-                + Add expense
-              </Button>
-            </SettleCard>
-          )}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-            <StatTile
-              label="Total spend"
-              value={ready ? (p.totalSpend ?? '—') : pending}
-              icon={<Wallet size={16} color={tokens.primary} />}
-              tone="accent"
-              style={{ minWidth: '100%' }}
-            />
-            <StatTile
-              label="You owe"
-              value={
-                ready
-                  ? (p.owing ??
-                    formatMinor(p.balanceMinor < 0n ? -p.balanceMinor : 0n, p.balanceCurrency))
-                  : pending
-              }
-              icon={<ArrowUpRight size={16} color={tokens.expense} />}
-              tone="expense"
-              style={{ minWidth: 140 }}
-            />
-            <StatTile
-              label="Owed to you"
-              value={
-                ready
-                  ? (p.owed ??
-                    formatMinor(p.balanceMinor > 0n ? p.balanceMinor : 0n, p.balanceCurrency))
-                  : pending
-              }
-              icon={<ArrowDownRight size={16} color={tokens.income} />}
-              tone="income"
-              style={{ minWidth: 140 }}
-            />
-          </View>
-          {p.lateJoiners?.map((joiner) => (
-            <LateJoinerBanner
-              key={joiner.userId}
-              name={joiner.name}
-              missedCount={joiner.missedCount}
-              onInclude={() => p.onIncludeLateJoiner?.(joiner.userId)}
-              onDismiss={
-                p.onDismissLateJoiner ? () => p.onDismissLateJoiner?.(joiner.userId) : undefined
-              }
-            />
+            </View>
           ))}
-          <SettleCard>
-            <SectionTitle
-              title="Recent expenses"
-              action={
-                p.onOpenExpenses ? (
-                  <Button size="sm" variant="ghost" onPress={p.onOpenExpenses}>
-                    See all →
-                  </Button>
-                ) : undefined
-              }
-            />
+
+          <DashboardSection
+            title="Recent expenses"
+            action={
+              p.onOpenExpenses ? (
+                <SectionAction onPress={p.onOpenExpenses}>All expenses</SectionAction>
+              ) : undefined
+            }
+          >
             {p.activities.length ? (
-              <GroupExpenseTimeline
-                expenses={p.activities.map((activity) => ({
-                  ...activity,
-                  occurredAt: activity.occurredAt ?? 0,
-                  detail: [activity.category, activity.account].filter(Boolean).join(' · '),
-                }))}
-                joins={p.joins}
-                onOpen={p.onOpenActivity}
-              />
+              <RecentExpenses activities={p.activities} joins={p.joins} onOpen={p.onOpenActivity} />
             ) : (
-              <IllustratedState
-                scene="splitBill"
-                title="Your group history starts with an expense"
-                description="Add a shared expense and choose who was part of it."
-                action={
-                  <Button variant="outline" onPress={p.onAddExpense}>
-                    Add expense
-                  </Button>
-                }
-              />
+              <Typography variant="small">No expenses recorded yet.</Typography>
             )}
-          </SettleCard>
-          <SettleCard>
-            <SectionTitle
-              title="Balances"
-              caption="Who gets back and who owes, across all time."
-              action={
-                <Button size="sm" variant="ghost" onPress={p.onOpenBalances}>
-                  View all →
-                </Button>
-              }
-            />
+          </DashboardSection>
+
+          <RecentMessages chat={p.chat} onOpenChat={p.onOpenChat} />
+
+          <DashboardSection
+            title="Member balances"
+            action={<SectionAction onPress={p.onOpenBalances}>All balances</SectionAction>}
+          >
             {!ready ? (
-              <ListSkeleton rows={3} />
+              <Typography variant="small">
+                {p.balanceStatus === 'loading'
+                  ? 'Loading balances…'
+                  : 'Complete balances unavailable.'}
+              </Typography>
             ) : allSettled ? (
-              <IllustratedState
-                scene="allSettled"
-                title="Everyone is settled up"
-                description="New shared expenses will show up here."
-              />
+              <Typography variant="small">Everyone is settled up.</Typography>
             ) : p.balances ? (
               <>
                 <MemberBalanceBars
@@ -328,8 +260,8 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                   meId={p.meId}
                   onPressMember={p.onSettleWith}
                 />
-                {transfers.length > 0 && (
-                  <View style={{ gap: space.sm }}>
+                {transfers.length ? (
+                  <View style={styles.stack}>
                     <Typography variant="label">Suggested transfers</Typography>
                     <SuggestedTransfers
                       transfers={transfers}
@@ -352,124 +284,267 @@ export function GroupDetailScreen(p: GroupDetailScreenProps) {
                       }
                     />
                   </View>
-                )}
+                ) : null}
               </>
             ) : null}
-          </SettleCard>
-          <SettleCard>
-            <SectionTitle title="Recent settlements" />
+          </DashboardSection>
+
+          <DashboardSection title="Recent settlements">
             {p.settlementsError ? (
               <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
                 {p.settlementsError}
               </Typography>
             ) : p.settlementsLoading ? (
-              <ListSkeleton rows={2} />
+              <Typography variant="small" accessibilityLiveRegion="polite">
+                Loading settlements…
+              </Typography>
             ) : p.settlements.length ? (
               p.settlements.map((settlement) => (
-                <SettlementHistoryRow
+                <View
                   key={settlement.id}
-                  description={settlement.description}
-                  amountMinor={settlement.amountMinor}
-                  currency={settlement.currency}
-                  date={settlement.date}
-                  note={settlement.note}
-                />
+                  style={[styles.historyRow, { borderColor: tokens.borderSubtle }]}
+                >
+                  <SettlementHistoryRow
+                    description={settlement.description}
+                    amountMinor={settlement.amountMinor}
+                    currency={settlement.currency}
+                    date={settlement.date}
+                    note={settlement.note}
+                  />
+                </View>
               ))
             ) : (
-              <IllustratedState
-                scene="history"
-                title="No payments yet"
-                description="Payments you record between members will appear here."
-              />
+              <Typography variant="small">No payments recorded yet.</Typography>
             )}
-          </SettleCard>
-          {insights.length > 0 && (
-            <SettleCard>
-              <SectionTitle
-                title="Where it goes"
-                caption="By category · recent expenses"
-                action={
-                  <Button size="sm" variant="ghost" onPress={p.onOpenAnalytics}>
-                    <ChartLineUp size={16} color={tokens.foreground} />
-                  </Button>
-                }
-              />
+          </DashboardSection>
+
+          {insights.length ? (
+            <DashboardSection
+              title="Recent spend by category"
+              action={<SectionAction onPress={p.onOpenAnalytics}>Analytics</SectionAction>}
+            >
               {insights.map((insight) => (
-                <View key={`${insight.currency}:${insight.category}`} style={{ gap: 6 }}>
-                  <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
-                    <GroupTile
-                      icon={insight.icon ?? 'phosphor:ChartPie'}
-                      color={insight.color ?? tokens.split}
-                      size={26}
-                    />
-                    <Typography variant="small" style={{ flex: 1 }}>
-                      {insight.category}
+                <View key={`${insight.currency}:${insight.category}`} style={styles.row}>
+                  <GroupTile
+                    icon={insight.icon ?? 'phosphor:ChartPie'}
+                    color={insight.color ?? tokens.split}
+                    size={30}
+                  />
+                  <Typography variant="small" style={styles.identity}>
+                    {insight.category}
+                  </Typography>
+                  <View style={styles.trailing}>
+                    <Typography variant="label" style={styles.amount}>
+                      {formatMinor(insight.amount, insight.currency)}
                     </Typography>
-                    <Typography variant="caption">
-                      {formatMinor(insight.amount, insight.currency)} · {insight.percentage}%
+                    <Typography variant="caption" style={styles.amount}>
+                      {insight.percentage}%
                     </Typography>
-                  </View>
-                  <View
-                    style={{
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: tokens.surfaceRaised,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: `${insight.percentage}%`,
-                        height: 6,
-                        backgroundColor: insight.color ?? tokens.primary,
-                      }}
-                    />
                   </View>
                 </View>
               ))}
-            </SettleCard>
-          )}
-          <RecentMessages chat={p.chat} onOpenChat={p.onOpenChat} />
+            </DashboardSection>
+          ) : null}
+
           {p.onOpenPerson && p.members.some((member) => member.username) ? (
-            <SettleCard>
-              <SectionTitle title="People" />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-                {p.members
-                  .filter((member) => member.username)
-                  .map((member) => (
+            <DashboardSection title="People">
+              <View style={styles.actions}>
+                {p.members.map((member) => {
+                  const username = member.username;
+                  return username ? (
                     <Pressable
                       key={member.id}
                       accessibilityRole="button"
                       accessibilityLabel={`Open ${member.name}'s profile`}
-                      onPress={() => p.onOpenPerson?.(member.username!)}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 8,
-                        borderRadius: 999,
-                        borderWidth: 1,
-                        borderColor: tokens.borderSubtle,
-                        paddingVertical: 4,
-                        paddingLeft: 4,
-                        paddingRight: 12,
-                        backgroundColor: tokens.surfaceSubtle,
-                      }}
+                      onPress={() => p.onOpenPerson?.(username)}
+                      style={({ pressed }) => [
+                        styles.person,
+                        { borderColor: tokens.borderSubtle },
+                        pressed && styles.pressed,
+                      ]}
                     >
                       <GroupAvatar
                         name={member.name}
                         avatarUrl={member.avatarUrl}
                         avatarId={member.avatarId}
-                        size={26}
+                        size={28}
                       />
-                      <Typography variant="small">{member.name}</Typography>
+                      <Typography variant="small" style={styles.personName}>
+                        {member.name}
+                      </Typography>
                     </Pressable>
-                  ))}
+                  ) : null;
+                })}
               </View>
-            </SettleCard>
+            </DashboardSection>
           ) : null}
         </>
       )}
     </ScrollView>
+  );
+}
+
+function DashboardSection({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View style={[styles.section, { borderColor: tokens.borderSubtle }]}>
+      <View style={styles.row}>
+        <Typography variant="heading" accessibilityRole="header" style={styles.identity}>
+          {title}
+        </Typography>
+        {action}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+function SectionAction({ children, onPress }: { children: string; onPress: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" style={styles.target} onPress={onPress}>
+      {children}
+    </Button>
+  );
+}
+
+function BalanceSummary({
+  amount,
+  currency,
+  meaning,
+  totalSpend,
+  owed,
+  owing,
+}: {
+  amount: bigint;
+  currency: string;
+  meaning: string;
+  totalSpend?: string;
+  owed?: string;
+  owing?: string;
+}) {
+  const { tokens } = useTheme();
+  const formatted = formatMinor(amount < 0n ? -amount : amount, currency);
+  const zero = amount === 0n ? formatted : formatMinor(0n, currency);
+  const color = amount < 0n ? tokens.expense : amount > 0n ? tokens.income : tokens.foreground;
+  return (
+    <>
+      <View style={styles.row}>
+        <Typography variant="label" style={styles.identity}>
+          {meaning}
+        </Typography>
+        <Typography variant="title" style={[styles.trailing, styles.amount, { color }]}>
+          {formatted}
+        </Typography>
+      </View>
+      {totalSpend ? <SummaryRow label="Total group spend" value={totalSpend} /> : null}
+      {owed && owed !== (amount > 0n ? formatted : zero) ? (
+        <SummaryRow label="Owed to you" value={owed} />
+      ) : null}
+      {owing && owing !== (amount < 0n ? formatted : zero) ? (
+        <SummaryRow label="You owe" value={owing} />
+      ) : null}
+    </>
+  );
+}
+
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.row}>
+      <Typography variant="small" style={styles.identity}>
+        {label}
+      </Typography>
+      <Typography variant="label" style={[styles.trailing, styles.amount]}>
+        {value}
+      </Typography>
+    </View>
+  );
+}
+
+function RecentExpenses({
+  activities,
+  joins,
+  onOpen,
+}: {
+  activities: readonly GroupDetailActivity[];
+  joins?: readonly TimelineJoin[];
+  onOpen: (id: string) => void;
+}) {
+  const { tokens } = useTheme();
+  const rows = useMemo(
+    () =>
+      buildExpenseTimeline(
+        activities.map((activity) => ({
+          ...activity,
+          occurredAt: activity.occurredAt ?? 0,
+        })),
+        joins ?? [],
+      ),
+    [activities, joins],
+  );
+  return (
+    <View>
+      {rows.map((row) => {
+        if (row.kind === 'joined') return <JoinedMarker key={row.key} members={row.members} />;
+        if (row.kind === 'day') {
+          return (
+            <Typography
+              key={row.key}
+              variant="caption"
+              accessibilityRole="header"
+              style={styles.day}
+            >
+              {row.at ? dayLabel(row.at) : 'Date unavailable'}
+            </Typography>
+          );
+        }
+        const expense = row.expense;
+        const amount = formatMinor(expense.amountMinor, expense.currency);
+        const detail = [expense.category, expense.account].filter(Boolean).join(' · ');
+        return (
+          <Pressable
+            key={row.key}
+            accessibilityRole="button"
+            accessibilityLabel={[expense.title, detail, expense.date, amount]
+              .filter(Boolean)
+              .join(', ')}
+            onPress={() => onOpen(expense.id)}
+            style={({ pressed }) => [
+              styles.row,
+              styles.historyRow,
+              { borderColor: tokens.borderSubtle },
+              pressed && styles.pressed,
+            ]}
+          >
+            <GroupTile
+              icon={expense.icon ?? 'phosphor:Receipt'}
+              color={expense.color ?? tokens.split}
+              size={32}
+            />
+            <View style={styles.identity}>
+              <Typography variant="label" numberOfLines={1}>
+                {expense.title}
+              </Typography>
+              {detail ? (
+                <Typography variant="caption" numberOfLines={1}>
+                  {detail}
+                </Typography>
+              ) : null}
+            </View>
+            <Typography variant="label" style={[styles.trailing, styles.amount]}>
+              {amount}
+            </Typography>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -481,88 +556,112 @@ function groupChatPreviewText(item: GroupChatItem): string {
   return item.attachmentUrl ? 'Shared a bill image' : 'Bill image no longer available';
 }
 
-/** The latest few messages with a way into the full chat screen (like the web group page). */
+/** Preview only the messages provided for this group. Chat remains on its own route. */
 function RecentMessages({ chat, onOpenChat }: { chat: GroupChatPreview; onOpenChat: () => void }) {
   const { tokens } = useTheme();
-  const messages = (chat.items ?? []).filter((item) => item.kind === 'message').slice(-4);
+  const messages = chat.items.filter((item) => item.kind === 'message').slice(-4);
   return (
-    <SettleCard>
-      <SectionTitle
-        title="Recent messages"
-        action={
-          <Button size="sm" variant="ghost" onPress={onOpenChat}>
-            Open chat →
-          </Button>
-        }
-      />
-      {messages.map((item) => {
-        const name = item.ownMessage ? 'You' : (item.sender ?? (item.ai ? 'FinAI' : 'Member'));
-        return (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${name}: ${groupChatPreviewText(item)}. Open chat`}
-            onPress={onOpenChat}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.sm,
-              paddingVertical: 6,
-              borderRadius: 12,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <GroupAvatar
-              name={name}
-              avatarUrl={item.senderAvatarUrl}
-              avatarId={item.senderAvatarId}
-              size={32}
-            />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Typography variant="label" numberOfLines={1}>
-                {name}
-              </Typography>
-              <Typography
-                variant="caption"
-                numberOfLines={1}
-                style={{ color: tokens.foregroundMuted }}
+    <DashboardSection
+      title="Group chat"
+      action={<SectionAction onPress={onOpenChat}>Open chat</SectionAction>}
+    >
+      {messages.length ? (
+        <View>
+          {messages.map((item) => {
+            const name = item.ownMessage ? 'You' : (item.sender ?? (item.ai ? 'FinAI' : 'Member'));
+            const preview = groupChatPreviewText(item);
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${name}: ${preview}. Open chat`}
+                onPress={onOpenChat}
+                style={({ pressed }) => [
+                  styles.row,
+                  styles.historyRow,
+                  { borderColor: tokens.borderSubtle },
+                  pressed && styles.pressed,
+                ]}
               >
-                {groupChatPreviewText(item)}
-              </Typography>
-            </View>
-            <Typography variant="caption" style={{ color: tokens.foregroundSubtle }}>
-              {item.date}
-            </Typography>
-          </Pressable>
-        );
-      })}
-      {!messages.length &&
-        (chat.loading ? (
-          <ListSkeleton rows={2} />
-        ) : chat.error ? (
-          <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
-            {chat.error}
-          </Typography>
-        ) : (
-          <IllustratedState
-            scene={chat.canSend ? 'group' : 'offline'}
-            title={chat.canSend ? 'No messages yet' : 'Chat is offline'}
-            description={
-              chat.canSend
-                ? 'Start the conversation with your group.'
-                : chat.connected
-                  ? 'Sync the group to load its messages.'
-                  : 'Connect and sync the group to load messages.'
-            }
-            action={
-              chat.canSend ? (
-                <Button variant="outline" onPress={onOpenChat}>
-                  <ChatCircle size={16} color={tokens.foreground} /> Open chat
-                </Button>
-              ) : undefined
-            }
-          />
-        ))}
-    </SettleCard>
+                <GroupAvatar
+                  name={name}
+                  avatarUrl={item.senderAvatarUrl}
+                  avatarId={item.senderAvatarId}
+                  size={30}
+                />
+                <View style={styles.identity}>
+                  <Typography variant="label" numberOfLines={1}>
+                    {name}
+                  </Typography>
+                  <Typography variant="caption" numberOfLines={1}>
+                    {preview}
+                  </Typography>
+                </View>
+                <Typography variant="caption" style={styles.trailing}>
+                  {item.date}
+                </Typography>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : chat.loading ? (
+        <Typography variant="small" accessibilityLiveRegion="polite">
+          Loading messages…
+        </Typography>
+      ) : chat.error ? (
+        <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
+          {chat.error}
+        </Typography>
+      ) : (
+        <Typography variant="small">
+          {chat.canSend
+            ? 'No messages yet.'
+            : chat.connected
+              ? 'Sync the group to load its messages.'
+              : 'Connect and sync the group to load messages.'}
+        </Typography>
+      )}
+    </DashboardSection>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  container: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: space.lg },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  identity: { flex: 1, minWidth: 0, gap: space.xxs },
+  target: { minHeight: 48, minWidth: 48 },
+  iconTarget: { minWidth: 48, minHeight: 48 },
+  start: { alignSelf: 'flex-start' },
+  summary: {
+    gap: space.sm,
+    paddingVertical: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  stack: { gap: space.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  action: { flexGrow: 1, flexBasis: 106 },
+  section: { gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.sm },
+  trailing: { maxWidth: '58%', textAlign: 'right' },
+  amount: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  day: { paddingTop: space.sm, paddingBottom: space.xs },
+  historyRow: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingVertical: space.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  person: {
+    minHeight: 48,
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: space.sm,
+  },
+  personName: { flexShrink: 1 },
+  pressed: { opacity: 0.7 },
+});

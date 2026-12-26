@@ -1,5 +1,6 @@
-import React from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import React, { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ArrowLeft, MoreHorizontal } from '@finapp/ui/icons/native';
 import {
   INVITATION_LINK_DEFAULT_EXPIRY_MS,
   INVITATION_LINK_EXPIRY_OPTIONS,
@@ -8,27 +9,22 @@ import {
 import {
   AlertDialog,
   Button,
-  Empty,
+  IconButton,
   Input,
   Label,
-  StatusPill,
   Typography,
   useTheme,
 } from '@finapp/ui/native';
 import { formatMinor } from '../money';
 import { shortDate, type BalanceMap, type OutstandingBalance } from '../groupSettle';
 import { OutstandingBalanceDialog } from './GroupSettleParts';
-import { FinanceEmptyState } from './FinanceEmptyState';
-import { withAlpha } from '../../tokens';
+import { space } from '../../tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EntityColorPicker } from './EntityColorPicker';
 import { EntityIconPicker } from './EntityIconPicker';
 import {
   GroupAvatar,
-  GroupHeading,
   GroupMetadataFields,
-  GroupNote,
-  GroupPanel,
   GroupTile,
   type GroupMetadataFieldsProps,
 } from './GroupPrimitives';
@@ -113,6 +109,7 @@ export type GroupEditScreenProps = GroupMetadataFieldsProps & {
 export function GroupEditScreen(p: GroupEditScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
+  const [openMember, setOpenMember] = useState<string | null>(null);
   const {
     search,
     setSearch,
@@ -128,435 +125,385 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
     balances: p.balances,
     saving: p.saving,
   });
-  const retentionOptions = GROUP_RETENTION_OPTIONS;
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1, backgroundColor: tokens.background }}
+      style={[styles.screen, { backgroundColor: tokens.background }]}
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: insets.top + 12,
-          paddingBottom: insets.bottom + 28,
-          gap: 16,
-        }}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + space.sm,
+            paddingBottom: insets.bottom + space.xxl,
+            paddingLeft: insets.left + space.md,
+            paddingRight: insets.right + space.md,
+          },
+        ]}
       >
-        <GroupHeading
-          title="Edit group"
-          subtitle="Update group details, manage members, and configure settings."
-          onBack={p.onBack}
-        />
-        {!!p.error && (
-          <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
+        <View style={styles.row}>
+          <IconButton
+            label="Return to group"
+            variant="ghost"
+            onPress={p.onBack}
+            style={styles.iconTarget}
+          >
+            <ArrowLeft size={20} color={tokens.foreground} />
+          </IconButton>
+          {p.group ? (
+            <GroupTile icon={p.icon ?? p.group.icon} color={p.color ?? p.group.color} size={36} />
+          ) : null}
+          <View style={styles.identity}>
+            <Typography variant="heading" accessibilityRole="header" numberOfLines={2}>
+              {p.group?.name ?? 'Group settings'}
+            </Typography>
+            {p.group ? (
+              <Typography variant="caption">
+                {p.group.archived ? 'Archived · ' : ''}
+                {p.group.currency} · {p.currentRole}
+              </Typography>
+            ) : null}
+          </View>
+        </View>
+        {p.error ? (
+          <Typography
+            accessibilityRole="alert"
+            variant="small"
+            style={{ color: tokens.destructive }}
+          >
             {p.error}
           </Typography>
-        )}
-        {!!p.successMessage && (
+        ) : null}
+        {p.successMessage ? (
           <Typography
             accessibilityLiveRegion="polite"
-            variant="caption"
+            variant="small"
             style={{ color: tokens.primary }}
           >
             {p.successMessage}
           </Typography>
-        )}
+        ) : null}
         {p.loadError ? (
-          <Empty
-            title="Group details unavailable"
-            description={p.loadError}
-            action={
-              <Button variant="outline" onPress={p.onRetry}>
-                Retry
-              </Button>
-            }
-          />
+          <SettingsSection title="Group details unavailable">
+            <Typography variant="small" accessibilityRole="alert">
+              {p.loadError}
+            </Typography>
+            <Button variant="outline" onPress={p.onRetry} style={styles.start}>
+              Retry
+            </Button>
+          </SettingsSection>
         ) : p.loading ? (
-          <Typography>Loading group details…</Typography>
+          <Typography variant="small" accessibilityLiveRegion="polite">
+            {'Loading group details…'}
+          </Typography>
         ) : !p.group ? (
-          <Empty title="Group unavailable" description="This group is not saved on this device." />
+          <SettingsSection title="Group unavailable">
+            <Typography variant="small">This group is not saved on this device.</Typography>
+          </SettingsSection>
         ) : (
           <>
-            <GroupPanel>
-              <Typography variant="heading">Group details</Typography>
-              <Typography variant="caption">Basic information about your group.</Typography>
-              <View style={{ alignSelf: 'center', paddingVertical: 8 }}>
-                <GroupTile
-                  icon={p.icon ?? p.group.icon}
-                  color={p.color ?? p.group.color}
-                  size={108}
-                />
-              </View>
-              <Label>Group name *</Label>
-              <Input
-                accessibilityLabel="Group name"
-                value={p.name}
-                onChangeText={p.onNameChange}
-                maxLength={80}
-                editable={p.canManage && !busy}
-              />
-              <GroupMetadataFields {...p} disabled={!p.canManage || busy} />
-              <Typography variant="caption">
-                Currency · {p.group.currency}. Fixed for existing split amounts.
-              </Typography>
-              {!!p.canManage && (
-                <Button disabled={busy || !p.name.trim()} onPress={p.onSaveDetails ?? p.onSaveName}>
-                  {p.saving === 'name' || p.saving === 'details'
-                    ? 'Saving…'
-                    : p.onSaveDetails
-                      ? 'Save details'
-                      : 'Save name'}
-                </Button>
-              )}
-              {!p.canManage && (
-                <Typography variant="caption">
-                  Only owners and admins can change group details.
-                </Typography>
-              )}
-            </GroupPanel>
-            <GroupPanel>
-              <Typography variant="heading">Appearance</Typography>
+            <SettingsSection title={`Members${p.membersLoading ? '' : ` (${p.members.length})`}`}>
               {p.canManage ? (
-                <>
-                  <EntityIconPicker
-                    mode="phosphor"
-                    value={p.icon}
-                    onChange={p.onIconChange}
-                    label="Change group icon"
-                    compact
-                  />
-                  <EntityColorPicker
-                    value={p.color}
-                    onChange={p.onColorChange}
-                    label="Group color"
-                  />
-                  <Typography variant="caption">
-                    Appearance changes require a connected cloud group.
-                  </Typography>
-                  <Button
-                    variant="outline"
-                    disabled={busy || !p.cloudGroupId || !p.color}
-                    onPress={p.onSaveAppearance}
-                  >
-                    {p.saving === 'appearance' ? 'Saving…' : 'Save appearance'}
-                  </Button>
-                </>
-              ) : (
-                <Typography variant="caption">
-                  Your group’s icon and color are managed by owners and admins.
-                </Typography>
-              )}
-            </GroupPanel>
-            {!!p.canManage && (
-              <GroupPanel>
-                <Typography variant="caption">
-                  Anyone with this link can join the group. Choose how long new links stay active.
-                  Generating or rotating a link invalidates any previous active link; reset revokes
-                  it. Only admins can manage links.
-                </Typography>
-                <Typography variant="caption">Link lifetime</Typography>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {INVITATION_LINK_EXPIRY_OPTIONS.map(({ value, label }) => (
-                    <Button
-                      key={value}
-                      size="sm"
-                      variant={
-                        (p.invitationExpiryMs ?? INVITATION_LINK_DEFAULT_EXPIRY_MS) === value
-                          ? 'secondary'
-                          : 'outline'
-                      }
-                      disabled={p.invitationBusy}
-                      onPress={() => p.onInvitationExpiryChange?.(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </View>
-                {!!p.invitationUrl && (
-                  <>
-                    <Label>
-                      Invitation link
-                      {p.invitationExpiresAt
-                        ? ` · Expires ${new Date(p.invitationExpiresAt).toLocaleString()}`
-                        : ''}
-                    </Label>
-                    <Input
-                      accessibilityLabel="Invitation link"
-                      value={p.invitationUrl}
-                      editable={false}
-                      selectTextOnFocus
-                    />
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                      <Button
-                        variant="outline"
-                        disabled={p.invitationBusy}
-                        onPress={p.onShareInvitation}
-                      >
-                        Share link
-                      </Button>
-                    </View>
-                  </>
-                )}
-                {!!p.invitationStatus && (
-                  <Typography accessibilityLiveRegion="polite" variant="caption">
-                    {p.invitationStatus}
-                  </Typography>
-                )}
-                {!!p.invitationError && (
-                  <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
-                    {p.invitationError}
-                  </Typography>
-                )}
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  <Button
-                    variant="outline"
-                    disabled={p.invitationBusy || !p.cloudGroupId}
-                    onPress={p.onRevokeInvitation}
-                  >
-                    Reset link
-                  </Button>
-                  <Button
-                    disabled={p.invitationBusy || !p.cloudGroupId}
-                    onPress={p.onCreateInvitation}
-                  >
-                    {p.invitationBusy
-                      ? 'Working…'
-                      : p.invitationUrl
-                        ? 'Rotate link'
-                        : 'Generate new link'}
-                  </Button>
-                </View>
-              </GroupPanel>
-            )}
-            <GroupPanel>
-              <Typography variant="heading">Members ({p.members.length})</Typography>
-              <Typography variant="caption">Manage your group’s members and roles.</Typography>
-              <Input
-                accessibilityLabel="Search members"
-                placeholder="Search members…"
-                value={search}
-                onChangeText={setSearch}
-              />
-              {!!p.canManage && (
-                <View style={{ gap: 8 }}>
+                <View style={styles.row}>
                   <Input
-                    accessibilityLabel="Add member username"
+                    accessibilityLabel="Invite by username"
                     value={p.memberInput}
                     onChangeText={p.onMemberInputChange}
                     placeholder="Invite @username"
                     autoCapitalize="none"
                     autoCorrect={false}
                     editable={!busy}
+                    style={styles.input}
                   />
-                  <Button disabled={busy || !p.memberInput.trim()} onPress={p.onAddMember}>
-                    {p.saving === 'member-add' ? 'Adding…' : '+ Invite member'}
+                  <Button
+                    size="sm"
+                    style={styles.target}
+                    disabled={busy || !p.memberInput.trim()}
+                    onPress={p.onAddMember}
+                  >
+                    {p.saving === 'member-add' ? 'Inviting…' : 'Invite'}
                   </Button>
                 </View>
-              )}
+              ) : null}
+              {p.members.length > 1 || search ? (
+                <Input
+                  accessibilityLabel="Search members"
+                  placeholder="Search members"
+                  value={search}
+                  onChangeText={setSearch}
+                  style={styles.compactInput}
+                />
+              ) : null}
               {p.membersLoading ? (
-                <Typography variant="small">Loading saved membership…</Typography>
+                <Typography variant="small" accessibilityLiveRegion="polite">
+                  {'Loading membership…'}
+                </Typography>
               ) : filteredMembers.length ? (
-                filteredMembers.map((member) => {
-                  const owner =
-                    member.role === 'owner' ||
-                    p.group?.ownerId === String(member.userId ?? member.memberId ?? member.id);
-                  return (
-                    <View
-                      key={member.id}
-                      style={{
-                        gap: 10,
-                        paddingVertical: 10,
-                        borderBottomWidth: 1,
-                        borderColor: tokens.borderSubtle,
-                      }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <GroupAvatar
-                          name={member.name}
-                          avatarId={member.avatarId}
-                          avatarUrl={member.avatarUrl}
-                          size={36}
-                        />
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Typography variant="label">{member.name}</Typography>
-                          {!!member.username && (
-                            <Typography variant="caption">
-                              @{member.username.replace(/^@+/, '')}
-                            </Typography>
-                          )}
-                        </View>
-                        <Typography
-                          variant="caption"
-                          style={{
-                            color:
-                              owner || member.role === 'admin'
-                                ? tokens.primary
-                                : tokens.foregroundMuted,
-                          }}
-                        >
-                          {owner ? 'Owner' : member.role === 'admin' ? 'Admin' : 'Member'}
-                        </Typography>
-                      </View>
-                      {(() => {
-                        const balance = balanceOf(member);
-                        if (balance === undefined || !p.balanceCurrency) return null;
-                        return balance === 0n ? (
-                          <StatusPill tone="settlement" label="Settled up" />
-                        ) : (
-                          <StatusPill
-                            tone={balance > 0n ? 'income' : 'expense'}
-                            label={`${balance > 0n ? 'Gets back' : 'Owes'} ${formatMinor(balance < 0n ? -balance : balance, p.balanceCurrency)}`}
+                <View>
+                  {filteredMembers.map((member) => {
+                    const owner =
+                      member.role === 'owner' ||
+                      p.group?.ownerId === String(member.userId ?? member.memberId ?? member.id);
+                    const admin = member.role === 'admin';
+                    const balance = balanceOf(member);
+                    const canChangeMember = p.canManage && !owner;
+                    const expanded = canChangeMember && openMember === member.id;
+                    return (
+                      <View
+                        key={member.id}
+                        style={[styles.member, { borderColor: tokens.borderSubtle }]}
+                      >
+                        <View style={styles.row}>
+                          <GroupAvatar
+                            name={member.name}
+                            avatarId={member.avatarId}
+                            avatarUrl={member.avatarUrl}
+                            size={34}
                           />
-                        );
-                      })()}
-                      {p.canManage && !owner && (
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onPress={() => p.onChangeRole(member, member.role !== 'admin')}
-                          >
-                            {member.role === 'admin' ? 'Demote to member' : 'Promote to admin'}
-                          </Button>
-                          {p.onMakeOwner && (
+                          <View style={styles.identity}>
+                            <Typography variant="label">{member.name}</Typography>
+                            {member.username ? (
+                              <Typography variant="caption" numberOfLines={1}>
+                                @{member.username.replace(/^@+/, '')}
+                              </Typography>
+                            ) : null}
+                            <Typography
+                              variant="caption"
+                              style={owner || admin ? { color: tokens.primary } : undefined}
+                            >
+                              {owner ? 'Owner' : admin ? 'Admin' : 'Member'}
+                            </Typography>
+                          </View>
+                          <View style={styles.memberStatus}>
+                            {balance !== undefined && p.balanceCurrency ? (
+                              <MemberBalance amount={balance} currency={p.balanceCurrency} />
+                            ) : null}
+                            {p.saving === member.id ? (
+                              <Typography
+                                variant="caption"
+                                accessibilityLiveRegion="polite"
+                                style={styles.amount}
+                              >
+                                {'Updating…'}
+                              </Typography>
+                            ) : null}
+                          </View>
+                          {canChangeMember ? (
+                            <IconButton
+                              label={`Manage ${member.name}`}
+                              variant="ghost"
+                              accessibilityState={{ expanded }}
+                              onPress={() =>
+                                setOpenMember((current) =>
+                                  current === member.id ? null : member.id,
+                                )
+                              }
+                              style={styles.iconTarget}
+                            >
+                              <MoreHorizontal
+                                size={20}
+                                color={expanded ? tokens.primary : tokens.foreground}
+                              />
+                            </IconButton>
+                          ) : p.canManage ? (
+                            <View style={styles.iconTarget} />
+                          ) : null}
+                        </View>
+                        {expanded ? (
+                          <View style={styles.wrap}>
                             <Button
                               size="sm"
                               variant="outline"
                               disabled={busy}
-                              onPress={() => p.onMakeOwner?.(member)}
+                              style={styles.target}
+                              onPress={() => p.onChangeRole(member, !admin)}
                             >
-                              Make owner
+                              {admin ? 'Demote to member' : 'Promote to admin'}
                             </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onPress={() =>
-                              balanceOf(member)
-                                ? p.onRemoveMember(member)
-                                : setConfirmRemove(member)
-                            }
-                          >
-                            Remove
-                          </Button>
-                        </View>
-                      )}
-                    </View>
-                  );
-                })
-              ) : search ? (
-                <FinanceEmptyState
-                  kind="search"
-                  title="No matching members."
-                  description="Try another name or username."
-                  compact
-                />
+                            {p.onMakeOwner ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                style={styles.target}
+                                onPress={() => p.onMakeOwner?.(member)}
+                              >
+                                Make owner
+                              </Button>
+                            ) : null}
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              disabled={busy}
+                              style={styles.target}
+                              onPress={() =>
+                                balance ? p.onRemoveMember(member) : setConfirmRemove(member)
+                              }
+                            >
+                              Remove
+                            </Button>
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
               ) : (
                 <Typography variant="small">
-                  Membership is not cached yet. Details appear after sync completes.
+                  {search.trim()
+                    ? 'No matching members. Try another name or username.'
+                    : 'Membership details appear after sync completes.'}
                 </Typography>
               )}
-              {!!p.formerMembers?.length && (
-                <View style={{ gap: 8, paddingTop: 4 }}>
-                  <Typography variant="label">Former members</Typography>
+              {p.formerMembers?.length ? (
+                <View style={styles.stack}>
+                  <Typography variant="label" accessibilityRole="header">
+                    Former members
+                  </Typography>
                   {p.formerMembers.map((former) => (
                     <View
                       key={former.id}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, opacity: 0.8 }}
+                      style={[styles.row, styles.formerRow, { borderColor: tokens.borderSubtle }]}
                     >
                       <GroupAvatar name={former.name} avatarId={former.avatarId} size={30} />
-                      <Typography variant="small" style={{ flex: 1 }}>
+                      <Typography variant="small" style={styles.identity}>
                         {former.name}
                       </Typography>
-                      <StatusPill tone="neutral" label={`Left ${shortDate(former.leftAt)}`} />
+                      <Typography variant="caption">Left {shortDate(former.leftAt)}</Typography>
                     </View>
                   ))}
                 </View>
-              )}
-            </GroupPanel>
-            <GroupPanel>
-              <Typography variant="heading">Chat retention</Typography>
-              <GroupNote
-                title="Disappearing messages"
-                text="Existing and new messages, including bill images, are deleted on expiry. Ledger expenses are not chat messages."
-                icon="phosphor:Clock"
-                color={tokens.warning}
-              />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {retentionOptions.map((option) => (
+              ) : null}
+            </SettingsSection>
+
+            {p.canManage ? <InvitationSettings {...p} /> : null}
+
+            <SettingsSection title="Group details">
+              {p.canManage ? (
+                <View>
+                  <Label style={styles.fieldLabel}>Group name *</Label>
+                  <Input
+                    accessibilityLabel="Group name"
+                    value={p.name}
+                    onChangeText={p.onNameChange}
+                    maxLength={80}
+                    editable={!busy}
+                  />
+                </View>
+              ) : null}
+              <GroupMetadataFields {...p} disabled={!p.canManage || busy} />
+              <Typography variant="caption">
+                {p.canManage
+                  ? 'The currency is fixed for existing split amounts.'
+                  : 'Only owners and admins can change group details.'}
+              </Typography>
+              {p.canManage ? (
+                <Button
+                  disabled={busy || !p.name.trim()}
+                  style={styles.start}
+                  onPress={p.onSaveDetails ?? p.onSaveName}
+                >
+                  {p.saving === 'name' || p.saving === 'details'
+                    ? 'Saving…'
+                    : p.onSaveDetails
+                      ? 'Save details'
+                      : 'Save name'}
+                </Button>
+              ) : null}
+            </SettingsSection>
+
+            {p.canManage ? (
+              <SettingsSection title="Appearance">
+                <View style={styles.wrap}>
+                  <EntityIconPicker
+                    mode="phosphor"
+                    value={p.icon}
+                    onChange={p.onIconChange}
+                    label="Group icon"
+                  />
+                  <EntityColorPicker
+                    value={p.color}
+                    onChange={p.onColorChange}
+                    label="Group color"
+                    disabled={busy}
+                  />
+                </View>
+                {!p.cloudGroupId ? (
+                  <Typography variant="caption">
+                    Appearance changes require a connected cloud group.
+                  </Typography>
+                ) : null}
+                <Button
+                  variant="outline"
+                  disabled={busy || !p.cloudGroupId || !p.color}
+                  style={styles.start}
+                  onPress={p.onSaveAppearance}
+                >
+                  {p.saving === 'appearance' ? 'Saving…' : 'Save appearance'}
+                </Button>
+              </SettingsSection>
+            ) : null}
+
+            <SettingsSection title="Chat retention">
+              <Typography variant="caption">
+                Expiry deletes existing and new chat messages, including bill images. It does not
+                delete ledger expenses.
+              </Typography>
+              <View style={styles.wrap}>
+                {GROUP_RETENTION_OPTIONS.map((option) => (
                   <Button
                     key={option.label}
                     size="sm"
                     variant={p.retention === option.value ? 'secondary' : 'outline'}
+                    accessibilityState={{
+                      selected: p.retention === option.value,
+                      disabled: !p.canManage || busy,
+                    }}
                     disabled={!p.canManage || busy}
+                    style={styles.target}
                     onPress={() => p.onRetentionChange(option.value)}
                   >
                     {option.label}
                   </Button>
                 ))}
               </View>
-              {!!p.canManage && (
-                <Button disabled={busy || !p.cloudGroupId} onPress={p.onSaveRetention}>
-                  {p.saving === 'retention' ? 'Saving…' : 'Save retention'}
-                </Button>
-              )}
-              <Typography variant="caption">Changes require an internet connection.</Typography>
-            </GroupPanel>
-            <GroupPanel>
-              <Typography variant="heading">Group overview</Typography>
-              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-                <GroupTile icon={p.group.icon} color={p.group.color} size={64} />
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Typography variant="heading">{p.group.name}</Typography>
-                  <Typography variant="caption">
-                    {p.group.archived ? 'Archived group' : 'Active group'} · {p.group.currency}
-                  </Typography>
-                </View>
-              </View>
-              <Typography variant="small">Your access · {p.currentRole}</Typography>
-              <Typography variant="small">
-                {p.membersLoading ? 'Loading membership…' : `${p.members.length} saved members`}
-              </Typography>
-              <Typography variant="caption">
-                Choose a split method per expense. Settlements are recorded manually; approval rules
-                and scheduled payments are not available.
-              </Typography>
-            </GroupPanel>
-            <GroupPanel>
-              <Typography variant="heading">Actions</Typography>
-              <Button variant="outline" onPress={p.onOpenAnalytics}>
-                View group analytics
-              </Button>
-              <Button variant="outline" onPress={p.onBack}>
-                Return to group
-              </Button>
-            </GroupPanel>
-            {!!p.canLeave && !!p.onLeave && (
-              <GroupPanel
-                style={{
-                  borderColor: withAlpha(tokens.destructive, 0.3),
-                  backgroundColor: withAlpha(tokens.destructive, 0.05),
-                }}
-              >
-                <Typography variant="heading">Leave group</Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  You can leave once your balance in this group is zero. Your past expenses stay in
-                  the history.
+              {p.canManage ? (
+                <>
+                  <Typography variant="caption">Changes require an internet connection.</Typography>
+                  <Button
+                    disabled={busy || !p.cloudGroupId}
+                    style={styles.start}
+                    onPress={p.onSaveRetention}
+                  >
+                    {p.saving === 'retention' ? 'Saving…' : 'Save retention'}
+                  </Button>
+                </>
+              ) : null}
+            </SettingsSection>
+
+            <Button variant="outline" onPress={p.onOpenAnalytics} style={styles.start}>
+              View group analytics
+            </Button>
+
+            {p.canLeave && p.onLeave ? (
+              <SettingsSection title="Leave group">
+                <Typography variant="caption">
+                  You can leave once your balance is zero. Your past expenses stay in the history.
                 </Typography>
                 <Button
                   variant="destructive"
                   disabled={busy}
+                  style={styles.start}
                   onPress={() =>
                     p.meId && p.balances?.[p.meId] ? p.onLeave?.() : setConfirmLeave(true)
                   }
                 >
                   {p.saving === 'leave' ? 'Leaving…' : 'Leave group'}
                 </Button>
-              </GroupPanel>
-            )}
+              </SettingsSection>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -591,3 +538,146 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
     </KeyboardAvoidingView>
   );
 }
+
+function SettingsSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const { tokens } = useTheme();
+  return (
+    <View style={[styles.section, { borderColor: tokens.borderSubtle }]}>
+      <Typography variant="heading" accessibilityRole="header">
+        {title}
+      </Typography>
+      {children}
+    </View>
+  );
+}
+
+function MemberBalance({ amount, currency }: { amount: bigint; currency: string }) {
+  const { tokens } = useTheme();
+  if (amount === 0n)
+    return (
+      <Typography variant="caption" style={styles.amount}>
+        Settled up
+      </Typography>
+    );
+  return (
+    <>
+      <Typography variant="caption" style={styles.amount}>
+        {amount < 0n ? 'Owes' : 'Gets back'}
+      </Typography>
+      <Typography
+        variant="label"
+        style={[styles.amount, { color: amount < 0n ? tokens.expense : tokens.income }]}
+      >
+        {formatMinor(amount < 0n ? -amount : amount, currency)}
+      </Typography>
+    </>
+  );
+}
+
+function InvitationSettings(p: GroupEditScreenProps) {
+  const { tokens } = useTheme();
+  const expiry = p.invitationExpiryMs ?? INVITATION_LINK_DEFAULT_EXPIRY_MS;
+  const cannotManageLink = p.invitationBusy || !p.cloudGroupId;
+  return (
+    <SettingsSection title="Invitation link">
+      <Typography variant="caption">
+        Anyone with the link can join. Rotating or resetting it invalidates the old link.
+      </Typography>
+      <Label style={styles.fieldLabel}>New link lifetime</Label>
+      <View style={styles.wrap}>
+        {INVITATION_LINK_EXPIRY_OPTIONS.map(({ value, label }) => (
+          <Button
+            key={value}
+            size="sm"
+            variant={expiry === value ? 'secondary' : 'outline'}
+            disabled={p.invitationBusy}
+            accessibilityState={{ selected: expiry === value, disabled: p.invitationBusy }}
+            onPress={() => p.onInvitationExpiryChange?.(value)}
+            style={styles.target}
+          >
+            {label}
+          </Button>
+        ))}
+      </View>
+      {p.invitationUrl ? (
+        <View style={styles.stack}>
+          <Input
+            accessibilityLabel="Invitation link"
+            value={p.invitationUrl}
+            editable={false}
+            selectTextOnFocus
+          />
+          {p.invitationExpiresAt ? (
+            <Typography variant="caption">
+              Expires {new Date(p.invitationExpiresAt).toLocaleString()}
+            </Typography>
+          ) : null}
+        </View>
+      ) : null}
+      {p.invitationStatus ? (
+        <Typography accessibilityLiveRegion="polite" variant="caption">
+          {p.invitationStatus}
+        </Typography>
+      ) : null}
+      {p.invitationError ? (
+        <Typography accessibilityRole="alert" variant="small" style={{ color: tokens.destructive }}>
+          {p.invitationError}
+        </Typography>
+      ) : null}
+      <View style={styles.wrap}>
+        {p.invitationUrl ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={p.invitationBusy}
+            onPress={p.onShareInvitation}
+            style={styles.target}
+          >
+            Share link
+          </Button>
+        ) : null}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={cannotManageLink}
+          onPress={p.onRevokeInvitation}
+          style={styles.target}
+        >
+          Reset link
+        </Button>
+        <Button
+          size="sm"
+          disabled={cannotManageLink}
+          onPress={p.onCreateInvitation}
+          style={styles.target}
+        >
+          {p.invitationBusy ? 'Working…' : p.invitationUrl ? 'Rotate link' : 'Generate link'}
+        </Button>
+      </View>
+    </SettingsSection>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { width: '100%', maxWidth: 620, alignSelf: 'center', gap: space.lg },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  stack: { gap: space.xs },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  identity: { flex: 1, minWidth: 0, gap: space.xxs },
+  input: { flex: 1, minWidth: 0, minHeight: 48 },
+  compactInput: { minHeight: 48 },
+  start: { alignSelf: 'flex-start' },
+  target: { minHeight: 48, minWidth: 48 },
+  iconTarget: { minHeight: 48, minWidth: 48 },
+  fieldLabel: { marginBottom: space.xs },
+  section: { gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md },
+  member: { gap: space.xs, paddingVertical: space.xs, borderBottomWidth: StyleSheet.hairlineWidth },
+  memberStatus: { maxWidth: '45%', alignItems: 'flex-end', gap: space.xxs },
+  amount: { textAlign: 'right', fontVariant: ['tabular-nums'] },
+  formerRow: {
+    minHeight: 44,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: space.xs,
+  },
+});

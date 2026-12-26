@@ -1,9 +1,8 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Empty, Input, useTheme } from '@finapp/ui/web';
-import { Plus, UsersThree, ShieldCheck } from '@phosphor-icons/react';
-import { GroupCard } from './GroupCard';
-import { GroupPage, Metric, s, Tile } from './GroupUI';
+import { Button, Input, useTheme } from '@finapp/ui/web';
+import { ArrowDownLeft, ArrowUpRight, CaretRight, ChatCircle, Plus } from '@phosphor-icons/react';
+import { GroupPage, PersonAvatar, s, Tile } from './GroupUI';
 import {
   InvitationInbox,
   type IncomingInvitation,
@@ -61,190 +60,235 @@ export function GroupsOverviewScreen(p: GroupsOverviewScreenProps) {
     if (p.showInvitations) setInvitationsOpen(true);
   }, [p.showInvitations]);
   const filtered = useMemo(() => {
-    const result = p.groups.filter((g) => g.name.toLowerCase().includes(query.toLowerCase()));
-    return sort === 'name' ? result.sort((a, b) => a.name.localeCompare(b.name)) : result;
+    const term = query.trim().toLowerCase();
+    const result = term
+      ? p.groups.filter((group) => group.name.toLowerCase().includes(term))
+      : p.groups;
+    return sort === 'name' ? result.toSorted((a, b) => a.name.localeCompare(b.name)) : result;
   }, [p.groups, query, sort]);
   if (!p.signedIn)
     return (
       <GroupPage>
-        <h1>Groups</h1>
-        <p className={s.subtitle}>Sign in to view your saved groups and shared expenses.</p>
-        <Button onPress={p.onSignIn}>Sign in</Button>
+        <header className={s.workspaceHeader}>
+          <div>
+            <h1>Groups</h1>
+            <p className={s.muted}>Sign in to view your saved groups and shared expenses.</p>
+          </div>
+          <Button onPress={p.onSignIn}>Sign in</Button>
+        </header>
       </GroupPage>
     );
-  const balanceValue = (key: 'owed' | 'owing') =>
-    p.summaries.length
-      ? p.summaries.map((x) => x[key]).join(' · ')
-      : p.balancesLoading
-        ? 'Loading…'
-        : p.groups.length
-          ? 'Unavailable'
-          : '—';
+  const searching = query.trim().length > 0;
+  const settlementCount = p.activities.reduce(
+    (count, activity) => count + Number(activity.kind === 'settlement'),
+    0,
+  );
+  const balanceStatus = p.balancesLoading
+    ? 'Loading complete balances…'
+    : p.groups.length
+      ? 'Complete balances unavailable'
+      : 'No group balances yet';
   return (
     <>
       <GroupPage>
-        <header className={s.heading}>
+        <header className={s.workspaceHeader}>
           <div>
             <h1>Groups</h1>
-            <p className={s.subtitle}>
-              Share expenses, settle up, and keep the conversation going.
-            </p>
+            <p className={s.muted}>Shared expenses, balances, and conversations.</p>
           </div>
           <div className={s.actions}>
-            <Input
-              className={s.search}
-              aria-label="Search groups"
-              placeholder="Search groups…"
-              value={query}
-              onChangeText={setQuery}
-            />
             <Button variant="outline" onPress={() => setInvitationsOpen(true)}>
               Invitations{p.invitations?.length ? ` (${p.invitations.length})` : ''}
             </Button>
             <Button onPress={p.onCreate}>
-              <Plus size={18} /> New group
+              <Plus size={18} aria-hidden="true" /> New group
             </Button>
           </div>
         </header>
-        <section className={s.metrics}>
-          <Metric
-            label="You are owed"
-            value={balanceValue('owed')}
-            note={p.summaries.length ? 'Complete group balances' : 'Full history required'}
-            icon="phosphor:ArrowDownLeft"
-            color={tokens.positive}
-          />
-          <Metric
-            label="You owe"
-            value={balanceValue('owing')}
-            note={p.summaries.length ? 'Across loaded groups' : 'No partial balance shown'}
-            icon="phosphor:ArrowUpRight"
-            color={tokens.expense}
-          />
-          <Metric
-            label="Active groups"
-            value={p.loading ? '…' : String(p.groups.length)}
-            note="Saved on this device"
-            icon="phosphor:UsersThree"
-            color={tokens.chart.violet}
-          />
-          <Metric
-            label="Recorded settlements"
-            value={String(p.activities.filter((a) => a.kind === 'settlement').length)}
-            note="In recent activity"
-            icon="phosphor:Receipt"
-            color={tokens.warning}
-          />
+        <section className={s.balanceStrip} aria-label="Your group balances">
+          <div className={s.balanceHead} aria-hidden="true">
+            <span>Currency</span>
+            <span>
+              <ArrowDownLeft size={14} /> You are owed
+            </span>
+            <span>
+              <ArrowUpRight size={14} /> You owe
+            </span>
+          </div>
+          {p.summaries.length ? (
+            p.summaries.map(({ currency, owed, owing }) => (
+              <dl className={s.balanceLine} key={currency}>
+                <div>
+                  <dt className="finapp-sr-only">Currency</dt>
+                  <dd>{currency}</dd>
+                </div>
+                <div className={s.positive}>
+                  <dt className="finapp-sr-only">You are owed</dt>
+                  <dd>{owed}</dd>
+                </div>
+                <div className={s.negative}>
+                  <dt className="finapp-sr-only">You owe</dt>
+                  <dd>{owing}</dd>
+                </div>
+              </dl>
+            ))
+          ) : (
+            <p className={s.balanceStatus} role="status">
+              {balanceStatus}
+            </p>
+          )}
         </section>
-        {p.error && (
-          <p className={s.error} role="alert">
-            Saved groups could not be read: {p.error}
-          </p>
-        )}
-        <div className={s.columns}>
-          <section className={s.stack}>
-            <div className={s.panelHead}>
+        <div className={s.directoryLayout}>
+          <section className={s.ledgerSection}>
+            <div className={s.sectionHead}>
               <h2>Your groups</h2>
-              <label className={s.actions}>
-                <span className={s.muted}>Sort by</span>
-                <select
-                  aria-label="Sort groups"
-                  value={sort}
-                  onChange={(e) => setSort(e.currentTarget.value)}
-                >
-                  <option value="recent">Saved order</option>
-                  <option value="name">Name</option>
-                </select>
-              </label>
+              {!p.loading && !p.error && (
+                <span className={s.muted}>
+                  {searching
+                    ? `${filtered.length} of ${p.groups.length}`
+                    : `${p.groups.length} saved`}
+                </span>
+              )}
+            </div>
+            <div className={s.directoryToolbar}>
+              <Input
+                type="search"
+                aria-label="Search groups"
+                placeholder="Search groups…"
+                value={query}
+                onChangeText={setQuery}
+              />
+              <select
+                aria-label="Sort groups"
+                value={sort}
+                onChange={(e) => setSort(e.currentTarget.value)}
+              >
+                <option value="recent">Saved order</option>
+                <option value="name">Name A–Z</option>
+              </select>
             </div>
             {p.loading ? (
-              <section className={s.panel} role="status">
+              <p className={s.muted} role="status">
                 Loading groups…
-              </section>
+              </p>
             ) : p.error ? (
-              <Empty
-                title="Groups unavailable"
-                description="Your saved groups could not be loaded."
-                icon={<UsersThree size={25} />}
-              />
+              <p className={s.error} role="alert">
+                Saved groups could not be read: {p.error}
+              </p>
             ) : !filtered.length ? (
               <FinanceEmptyState
-                kind={query ? 'search' : 'group'}
-                title={query ? 'No matching groups' : 'No groups yet'}
+                kind={searching ? 'search' : 'group'}
+                compact
+                title={searching ? 'No matching groups' : 'No groups yet'}
                 description={
-                  query
+                  searching
                     ? 'Try another group name.'
                     : 'Create a group for expenses you share with people.'
                 }
-                action={!query ? <Button onPress={p.onCreate}>Create group</Button> : undefined}
               />
             ) : (
-              filtered.map((g) => (
-                <GroupCard
-                  key={g.id}
-                  {...g}
-                  meta={`${g.memberCount} members · ${g.currency}`}
-                  meaning={g.balanceMeaning}
-                  onPress={() => p.onOpenGroup(g.id)}
-                  onOpenChat={() => p.onOpenChat(g.id)}
-                />
-              ))
+              <ul className={s.ledgerList}>
+                {filtered.map((group) => {
+                  const name = group.name.trim() || 'Group';
+                  const meaning = group.balanceMeaning.toLowerCase();
+                  const tone = meaning.includes('you owe')
+                    ? s.negative
+                    : meaning.includes('owed')
+                      ? s.positive
+                      : '';
+                  return (
+                    <li key={group.id} className={s.directoryRow}>
+                      <button
+                        type="button"
+                        className={s.groupLink}
+                        onClick={() => p.onOpenGroup(group.id)}
+                      >
+                        <Tile icon={group.icon} color={group.color} size={40} />
+                        <span className={s.ledgerCopy}>
+                          <strong>{name}</strong>
+                          {group.description && <small>{group.description}</small>}
+                          <small>
+                            {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'} ·{' '}
+                            {group.currency}
+                            {group.role &&
+                              ` · ${group.role === 'owner' ? 'Owner' : group.role === 'admin' ? 'Admin' : 'Member'}`}
+                          </small>
+                          {group.members?.length ? (
+                            <span className={s.avatars} aria-hidden="true">
+                              {group.members.slice(0, 4).map((member, index) => (
+                                <PersonAvatar
+                                  key={index}
+                                  name={member.name}
+                                  url={member.avatarUrl}
+                                  avatarId={member.avatarId}
+                                  size={22}
+                                />
+                              ))}
+                            </span>
+                          ) : null}
+                        </span>
+                        <CaretRight size={16} aria-hidden="true" />
+                      </button>
+                      <div className={s.ledgerAmount}>
+                        <strong className={tone}>{group.balance || '—'}</strong>
+                        <small>{group.balanceMeaning}</small>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Chat in ${name}`}
+                        onPress={() => p.onOpenChat(group.id)}
+                      >
+                        <ChatCircle size={16} aria-hidden="true" /> Chat
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </section>
-          <aside className={s.stack}>
-            <section className={s.panel}>
-              <h3>Settlements</h3>
-              <div className={s.tip}>
-                <Tile icon="phosphor:ArrowsLeftRight" color={tokens.chart.violet} />
-                <p className={s.muted}>
-                  Open a group to see complete member balances and record a settlement.
-                </p>
-              </div>
-              <p className={s.muted}>No scheduled settlement data is available.</p>
-            </section>
-            <section className={s.panel}>
-              <h3>Recent group activity</h3>
-              {p.activities.length ? (
-                <ul className={s.list}>
-                  {p.activities.slice(0, 7).map((a) => (
-                    <li key={a.id} className={s.activity}>
-                      <Tile
-                        icon={
-                          a.kind === 'expense' ? 'phosphor:Receipt' : 'phosphor:ArrowsLeftRight'
-                        }
-                        color={a.kind === 'expense' ? tokens.warning : tokens.positive}
-                      />
-                      <div className={s.activityCopy}>
-                        <strong>{a.title}</strong>
-                        <small>
-                          {a.groupName} · {a.date}
-                        </small>
-                      </div>
-                      <strong>{a.amount}</strong>
-                    </li>
-                  ))}
-                </ul>
-              ) : p.balancesLoading ? (
-                <p className={s.muted}>Loading recent activity…</p>
-              ) : (
-                <FinanceEmptyState
-                  kind="activity"
-                  compact
-                  title="No recent group activity"
-                  description="Activity appears here after expenses and settlements are recorded."
-                />
+          <section className={s.ledgerSection}>
+            <div className={s.sectionHead}>
+              <h2>Recent activity</h2>
+              {p.activities.length > 0 && (
+                <span className={s.muted}>
+                  {settlementCount} {settlementCount === 1 ? 'settlement' : 'settlements'}
+                </span>
               )}
-            </section>
-            <section className={s.panel}>
-              <div className={s.tip}>
-                <ShieldCheck size={30} />
-                <div>
-                  <h3>Roles & permissions</h3>
-                  <p>Owners and admins manage members, appearance and chat retention.</p>
-                </div>
-              </div>
-            </section>
-          </aside>
+            </div>
+            {p.activities.length ? (
+              <ul className={s.ledgerList}>
+                {p.activities.slice(0, 7).map((activity) => (
+                  <li key={activity.id} className={s.ledgerEntry}>
+                    <Tile
+                      icon={
+                        activity.kind === 'expense'
+                          ? 'phosphor:Receipt'
+                          : 'phosphor:ArrowsLeftRight'
+                      }
+                      color={activity.kind === 'expense' ? tokens.warning : tokens.positive}
+                      size={32}
+                    />
+                    <div className={s.ledgerCopy}>
+                      <strong>
+                        {activity.title || (activity.kind === 'expense' ? 'Expense' : 'Settlement')}
+                      </strong>
+                      <small>
+                        {activity.groupName} · {activity.date}
+                      </small>
+                    </div>
+                    <strong className={s.ledgerAmount}>{activity.amount}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : p.balancesLoading ? (
+              <p className={s.muted} role="status">
+                Loading recent activity…
+              </p>
+            ) : (
+              <p className={s.muted}>Expenses and settlements will appear here.</p>
+            )}
+          </section>
         </div>
       </GroupPage>
       <InvitationInbox
