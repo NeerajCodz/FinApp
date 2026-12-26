@@ -1,5 +1,10 @@
 # UI library (@finapp/ui)
 
+## 1.14.1
+
+- Use the same balance calculation on Home, Accounts, and account details. Account edits and pending transactions no longer count the original amount twice.
+- Show when an included account or a currency total is still updating.
+
 ## 1.14.0
 
 - Share Activity ledger rows, filtering, and period comparisons across web and mobile.

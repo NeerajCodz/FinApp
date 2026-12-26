@@ -53,9 +53,11 @@ export function LocalSyncSheet({
         ? 'offline'
         : isSyncing
           ? 'syncing'
-          : status.pending > 0
-            ? 'pending'
-            : 'synced';
+          : status.accountBalancesPending
+            ? 'balances'
+            : status.pending > 0
+              ? 'pending'
+              : 'synced';
   const attentionCount = Math.max(issueCount, status.failed + status.conflicts);
   const copy = {
     'sign-in': {
@@ -77,6 +79,10 @@ export function LocalSyncSheet({
     syncing: {
       title: 'Syncing now',
       description: 'Your latest changes are moving to your cloud account.',
+    },
+    balances: {
+      title: 'Account balances are updating',
+      description: 'Run Sync now to retry refreshing account balances.',
     },
     pending: {
       title: 'Changes waiting',

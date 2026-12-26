@@ -2,6 +2,10 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.14.1
+
+- Refresh synced account balances when background reconciliation completes without changing account metadata or creating an edit conflict.
+
 ## 1.14.0
 
 - Supply the signed-in user's accent and authorized visual details to connector widgets.

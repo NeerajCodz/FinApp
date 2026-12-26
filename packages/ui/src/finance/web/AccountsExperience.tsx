@@ -22,6 +22,7 @@ import { Button, Heading, Input, Label, SearchField, Sheet, Typography } from '@
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { Money } from './Money';
+import { accountBalanceUnavailable } from '../accountBalances';
 import { TransactionRow } from './TransactionRow';
 import type { SemanticType, TransactionType } from '../types';
 import styles from './AccountsExperience.module.css';
@@ -32,13 +33,13 @@ export type AccountListEntry = {
   type: string;
   customType?: string;
   currency: string;
-  balanceMinor: bigint;
+  balanceMinor: bigint | null;
   icon?: string;
   color?: string;
   isIncludedInTotal: boolean;
 };
 
-export type AccountCurrencyTotal = { currency: string; amountMinor: bigint };
+export type AccountCurrencyTotal = { currency: string; amountMinor: bigint | null };
 
 export type AccountActivityEntry = {
   id: string;
@@ -161,14 +162,20 @@ export function AccountsIndexView({
                 <Typography variant="small">Included balance</Typography>
                 {totals.length ? (
                   <div className={styles.totalValues}>
-                    {totals.map(({ currency, amountMinor }) => (
-                      <Money
-                        key={currency}
-                        amountMinor={amountMinor}
-                        currency={currency}
-                        size="display"
-                      />
-                    ))}
+                    {totals.map(({ currency, amountMinor }) =>
+                      amountMinor === null ? (
+                        <Typography variant="small" key={currency}>
+                          {currency} · {accountBalanceUnavailable}
+                        </Typography>
+                      ) : (
+                        <Money
+                          key={currency}
+                          amountMinor={amountMinor}
+                          currency={currency}
+                          size="display"
+                        />
+                      ),
+                    )}
                   </div>
                 ) : (
                   <Typography variant="title" as="p">
@@ -312,7 +319,11 @@ export function AccountsIndexView({
                           </span>
                         </span>
                         <span className={styles.accountBalance}>
-                          <Money amountMinor={account.balanceMinor} currency={account.currency} />
+                          {account.balanceMinor === null ? (
+                            <Typography variant="small">{accountBalanceUnavailable}</Typography>
+                          ) : (
+                            <Money amountMinor={account.balanceMinor} currency={account.currency} />
+                          )}
                         </span>
                         <span
                           className={`${styles.inclusion} ${account.isIncludedInTotal ? styles.included : ''}`}
@@ -341,7 +352,13 @@ export function AccountsIndexView({
               {totals.length ? (
                 totals.map(({ currency, amountMinor }) => (
                   <span key={currency} className={styles.noteTotal}>
-                    <Money amountMinor={amountMinor} currency={currency} size="body" />
+                    {amountMinor === null ? (
+                      <Typography variant="small">
+                        {currency} · {accountBalanceUnavailable}
+                      </Typography>
+                    ) : (
+                      <Money amountMinor={amountMinor} currency={currency} size="body" />
+                    )}
                   </span>
                 ))
               ) : (
@@ -519,7 +536,11 @@ export function AccountDetailView({
       <section className={styles.balanceAndFlow}>
         <div className={styles.balancePanel}>
           <Typography variant="small">Current balance</Typography>
-          <Money amountMinor={account.balanceMinor} currency={account.currency} size="hero" />
+          {account.balanceMinor === null ? (
+            <Typography variant="title">{accountBalanceUnavailable}</Typography>
+          ) : (
+            <Money amountMinor={account.balanceMinor} currency={account.currency} size="hero" />
+          )}
           <div
             className={styles.flowCards}
             role="region"

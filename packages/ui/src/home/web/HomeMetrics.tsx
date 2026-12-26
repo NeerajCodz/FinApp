@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowDownRight, ArrowUpRight, Wallet } from 'lucide-react';
 import { formatMinor } from '@convex/shared/money';
+import { accountBalanceUnavailable } from '../../finance/accountBalances';
 import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
 
@@ -10,7 +11,10 @@ export function HomeMetrics({ data, currency }: { data: HomeDashboardData; curre
   const items = [
     {
       ...copy.balance,
-      value: formatMinor(data.balanceMinor, currency),
+      value:
+        data.balanceMinor === null
+          ? accountBalanceUnavailable
+          : formatMinor(data.balanceMinor, currency),
       icon: Wallet,
       kind: 'balance',
     },

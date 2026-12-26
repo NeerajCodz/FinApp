@@ -1,5 +1,11 @@
 # Web app (@finapp/web)
 
+## 1.14.1
+
+- Recover stale account balances on Home, Accounts, and account details after an interrupted sync.
+- Refresh balances with **Sync now** even when there are no new transactions, without clearing local data or unsynced edits.
+- Improve connector widget compatibility, connect more live views, and add read-only sample previews.
+
 ## 1.14.0
 
 - Show Activity as a transaction ledger with date filters and period comparisons.

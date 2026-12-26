@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { AccountDetailView } from '@finapp/ui/finance';
+import {
+  AccountDetailView,
+  projectAccountBalance,
+  projectAccountBalanceDeltas,
+} from '@finapp/ui/finance';
 import type { AccountActivityEntry } from '@finapp/ui/finance';
 import { formatTransactionDate } from '@finapp/ui/finance';
 import type { TransactionType } from '@finapp/ui/finance';
@@ -22,8 +26,6 @@ type AccountRecord = LocalRecord & {
   type: string;
   customType?: string;
   currency: string;
-  balanceMinor?: bigint;
-  openingBalanceMinor?: bigint;
   archivedAt?: number;
   createdAt?: number;
   updatedAt?: number;
@@ -47,7 +49,6 @@ type TransactionRecord = LocalRecord & {
   hasTime?: boolean;
   status: string;
   deletedAt?: number;
-  clientUpdatedAt?: number;
 };
 
 export default function AccountDetailScreen() {
@@ -120,31 +121,6 @@ export default function AccountDetailScreen() {
             : transaction.amountMinor,
     };
   });
-  const balanceMinor =
-    (account?.balanceMinor ?? account?.openingBalanceMinor ?? 0n) +
-    (localTransactions.data ?? []).reduce((delta, transaction) => {
-      if (
-        typeof transaction.clientUpdatedAt !== 'number' ||
-        transaction.status !== 'posted' ||
-        transaction.deletedAt !== undefined
-      )
-        return delta;
-      const sourceDelta =
-        typeof transaction.accountId === 'string' && accountIds.has(transaction.accountId)
-          ? transaction.type === 'expense' || transaction.type === 'transfer'
-            ? -BigInt(
-                (transaction.accountAmountMinor as bigint | undefined) ?? transaction.amountMinor,
-              )
-            : transaction.amountMinor
-          : 0n;
-      const destinationDelta =
-        transaction.type === 'transfer' &&
-        transaction.transferAccountId &&
-        accountIds.has(transaction.transferAccountId)
-          ? transaction.amountMinor
-          : 0n;
-      return delta + sourceDelta + destinationDelta;
-    }, 0n);
   const activity: AccountActivityEntry[] = accountTransactions.slice(0, 50).map((transaction) => {
     const isTransfer = transaction.type === 'transfer';
     const isOutgoing =
@@ -281,7 +257,10 @@ export default function AccountDetailScreen() {
         type: account.type,
         customType: account.customType,
         currency: account.currency,
-        balanceMinor,
+        balanceMinor: projectAccountBalance(
+          account,
+          projectAccountBalanceDeltas(localTransactions.data ?? []),
+        ),
         icon: account.icon,
         color: account.color,
         isIncludedInTotal: account.isIncludedInTotal === true,

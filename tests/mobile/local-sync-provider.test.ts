@@ -14,6 +14,12 @@ const { useConvex, useConvexAuth, useConvexConnectionState, useQuery, repoMocks 
     const coverageCalls: { userId: string; scope: string; startAt: number; endAt: number }[] = [];
     const applyChangesCalls: { userId: string; cursor: string }[] = [];
     const markBootstrapCalls: string[] = [];
+    const pendingSnapshots = new Set<string>();
+    const publishedSnapshots: {
+      userId: string;
+      revision: bigint;
+      pages: readonly { page: readonly unknown[]; related: readonly unknown[] }[];
+    }[] = [];
     const upsertBatches: {
       userId: string;
       pages: readonly { entityType: string; records: readonly Record<string, unknown>[] }[];
@@ -32,6 +38,8 @@ const { useConvex, useConvexAuth, useConvexConnectionState, useQuery, repoMocks 
         coverageCalls,
         applyChangesCalls,
         markBootstrapCalls,
+        pendingSnapshots,
+        publishedSnapshots,
         upsertBatches,
         reset() {
           groupsByUser.clear();
@@ -41,6 +49,8 @@ const { useConvex, useConvexAuth, useConvexConnectionState, useQuery, repoMocks 
           coverageCalls.length = 0;
           applyChangesCalls.length = 0;
           markBootstrapCalls.length = 0;
+          pendingSnapshots.clear();
+          publishedSnapshots.length = 0;
           upsertBatches.length = 0;
         },
       },
@@ -101,11 +111,6 @@ vi.mock('@/local/sync/engine', () => ({
   ),
 }));
 
-vi.mock('@/local/sync/accounts', () => ({
-  refreshAccountSnapshots: vi.fn(async () => {}),
-  repairAccountSnapshots: vi.fn(async () => {}),
-}));
-
 vi.mock('@/local/groupExpenseActions', () => ({
   deleteGroupExpense: vi.fn(),
   removeSettlement: vi.fn(),
@@ -119,18 +124,36 @@ vi.mock('@/local/repository', () => ({
   }),
   discardFailedEntry: vi.fn(async () => {}),
   getLocalRecord: vi.fn(async () => null),
-  getLocalSyncStatus: vi.fn(async () => ({
+  getLocalSyncStatus: vi.fn(async (userId: string) => ({
     pending: 0,
     syncing: 0,
     failed: 0,
     conflicts: 0,
     lastSyncedAt: null,
+    accountBalancesPending: repoMocks.pendingSnapshots.has(userId),
   })),
+  getAccountSnapshotTarget: vi.fn(async (userId: string) => ({
+    revision: BigInt(repoMocks.syncCursor.get(userId)?.split(':')[1] ?? '0'),
+    invalidation: null,
+  })),
+  publishAccountSnapshots: vi.fn(
+    async (
+      userId: string,
+      target: { revision: bigint },
+      pages: readonly { page: readonly unknown[]; related: readonly unknown[] }[],
+    ) => {
+      repoMocks.pendingSnapshots.delete(userId);
+      repoMocks.publishedSnapshots.push({ userId, revision: target.revision, pages });
+      return true;
+    },
+  ),
   getMappedCloudId: vi.fn(async () => null),
   getSyncCursor: vi.fn(async (userId: string) => repoMocks.syncCursor.get(userId) ?? null),
   getSyncRevision: vi.fn(async () => '0'),
   getSyncWindow: vi.fn(async (userId: string) => repoMocks.syncWindow.get(userId) ?? 30),
-  hasCompletedAccountSnapshotRepair: vi.fn(async () => true),
+  hasCompletedAccountSnapshotRepair: vi.fn(
+    async (userId: string) => !repoMocks.pendingSnapshots.has(userId),
+  ),
   hasCompletedBootstrap: vi.fn(
     async (userId: string) => repoMocks.bootstrapDone.get(userId) ?? false,
   ),
@@ -151,6 +174,9 @@ vi.mock('@/local/repository', () => ({
     repoMocks.coverageCalls.push({ userId, scope, startAt, endAt });
   }),
   recoverInterruptedSync: vi.fn(async () => {}),
+  requestAccountSnapshotRepair: vi.fn(async (userId: string) => {
+    repoMocks.pendingSnapshots.add(userId);
+  }),
   resolveConflict: vi.fn(async () => {}),
   retryFailed: vi.fn(async () => {}),
   retryFailedEntry: vi.fn(async () => {}),
@@ -268,6 +294,9 @@ describe('LocalSyncProvider bounded parallel sync', () => {
     const sync = renderMobileSync(userId, async (name, args) => {
       if (name === 'sync/queries:changes') {
         return { page: [], isDone: true, continueCursor: '', latestRevision: 0n };
+      }
+      if (name === 'sync/queries:bootstrapSection' && args.section === 'accounts') {
+        return { page: [], related: [], isDone: true, continueCursor: '', latestRevision: 0n };
       }
       inFlight += 1;
       peakInFlight = Math.max(peakInFlight, inFlight);
@@ -401,9 +430,8 @@ describe('LocalSyncProvider bounded parallel sync', () => {
     expect(repoMocks.markBootstrapCalls).toEqual([]);
   });
 
-  it('overlaps snapshot, transactions, and parallel group ranges during legacy cursor resnapshot', async () => {
+  it('recovers a legacy cursor left by an interrupted bootstrap and refreshes account snapshots', async () => {
     const userId = 'mobile-user-legacy';
-    repoMocks.bootstrapDone.set(userId, true);
     repoMocks.syncCursor.set(userId, '_legacy_cursor');
 
     const groups = Array.from({ length: 4 }, (_, index) => ({
@@ -430,7 +458,8 @@ describe('LocalSyncProvider bounded parallel sync', () => {
       if (name === 'sync/queries:bootstrapSection') {
         return {
           section: args.section,
-          page: [],
+          page: args.section === 'accounts' ? [{ _id: 'legacy-account' }] : [],
+          ...(args.section === 'accounts' ? { latestRevision: 9n } : {}),
           related:
             args.section === 'groupMemberships'
               ? { groups, members: [], invites: [], expenses: [], settlements: [] }
@@ -465,6 +494,10 @@ describe('LocalSyncProvider bounded parallel sync', () => {
     expect(peakInFlight).toBeGreaterThan(1);
     expect(peakInFlight).toBeLessThanOrEqual(6);
     expect(repoMocks.applyChangesCalls[0]).toEqual({ userId, cursor: revisionCursor(9n) });
+    expect(repoMocks.bootstrapDone.get(userId)).toBe(true);
+    expect(repoMocks.publishedSnapshots).toMatchObject([
+      { userId, revision: 9n, pages: [{ page: [{ _id: 'legacy-account' }] }] },
+    ]);
   });
 
   it('runs personal transactions and group ranges concurrently during bootstrapRange (sync-window change)', async () => {
@@ -498,9 +531,19 @@ describe('LocalSyncProvider bounded parallel sync', () => {
     let groupInFlight = 0;
     let sawPersonalOverlapWithGroup = false;
 
-    const sync = renderMobileSync(userId, async (name) => {
+    const sync = renderMobileSync(userId, async (name, args) => {
       if (name === 'sync/queries:changes') {
-        return { page: [], isDone: true, continueCursor: '', latestRevision: 5n };
+        return { page: [], isDone: true, continueCursor: '', latestRevision: 0n };
+      }
+      if (name === 'sync/queries:bootstrapSection' && args.section === 'accounts') {
+        return {
+          section: 'accounts',
+          latestRevision: 0n,
+          page: [],
+          related: [],
+          isDone: true,
+          continueCursor: '',
+        };
       }
       inFlight += 1;
       peakInFlight = Math.max(peakInFlight, inFlight);
@@ -554,6 +597,48 @@ describe('LocalSyncProvider bounded parallel sync', () => {
     expect(repoMocks.coverageCalls.map((call) => call.scope)).toContain('group:win-group-4');
   });
 
+  it('manually repairs a current cursor even with no new changes, discarding any mixed-revision pages', async () => {
+    const userId = 'mobile-manual-account-snapshot';
+    repoMocks.bootstrapDone.set(userId, true);
+    repoMocks.syncCursor.set(userId, revisionCursor(5n));
+    const fetchedCursors: (string | null)[] = [];
+    let lastPageRevision = 6n;
+    const sync = renderMobileSync(userId, (name, args) => {
+      if (name === 'sync/queries:changes') {
+        expect(args.afterRevision).toBe(5n);
+        return { page: [], isDone: true, continueCursor: '', latestRevision: 5n };
+      }
+      if (name === 'sync/queries:bootstrapSection' && args.section === 'accounts') {
+        const { cursor } = args.paginationOpts as { cursor: string | null };
+        fetchedCursors.push(cursor);
+        return {
+          latestRevision: cursor ? lastPageRevision : 5n,
+          page: [{ _id: cursor ? 'second-account' : 'first-account' }],
+          related: [],
+          isDone: cursor !== null,
+          continueCursor: cursor === null ? 'next' : '',
+        };
+      }
+      throw new Error(`UNEXPECTED_QUERY:${name}`);
+    });
+
+    await sync.retryNow();
+    expect(repoMocks.pendingSnapshots.has(userId)).toBe(true);
+    expect(repoMocks.publishedSnapshots).toEqual([]);
+
+    lastPageRevision = 5n;
+    await sync.retryNow();
+    expect(fetchedCursors).toEqual([null, 'next', null, 'next']);
+    expect(repoMocks.pendingSnapshots.has(userId)).toBe(false);
+    expect(repoMocks.publishedSnapshots).toMatchObject([
+      {
+        userId,
+        revision: 5n,
+        pages: [{ page: [{ _id: 'first-account' }] }, { page: [{ _id: 'second-account' }] }],
+      },
+    ]);
+  });
+
   it('batches multi-entity bootstrap, transaction, and group range pages into one upsertCloudPages call per page', async () => {
     const userId = 'mobile-user-batch-verify';
     const { upsertCloudPage } = await import('@/local/repository');
@@ -581,6 +666,7 @@ describe('LocalSyncProvider bounded parallel sync', () => {
         if (args.section === 'accounts') {
           return {
             section: 'accounts',
+            latestRevision: 0n,
             page: [{ _id: 'acc-1', ownerId: userId, name: 'Checking', updatedAt: 10 }],
             related: [{ accountId: 'acc-1', memberId: userId, role: 'owner' }],
             isDone: true,
@@ -651,7 +737,7 @@ describe('LocalSyncProvider bounded parallel sync', () => {
         };
       }
       if (name === 'sync/queries:changes') {
-        return { page: [], isDone: true, continueCursor: '', latestRevision: 1n };
+        return { page: [], isDone: true, continueCursor: '', latestRevision: 0n };
       }
       throw new Error(`UNEXPECTED_QUERY:${name}`);
     });
@@ -664,7 +750,17 @@ describe('LocalSyncProvider bounded parallel sync', () => {
       call.pages.filter((page) => page.records.length > 0).map((page) => page.entityType),
     );
     expect(batchSlices).toContainEqual(['profile', 'settings']);
-    expect(batchSlices).toContainEqual(['account', 'accountMember']);
+    expect(repoMocks.publishedSnapshots).toMatchObject([
+      {
+        userId,
+        pages: [
+          {
+            page: [{ _id: 'acc-1' }],
+            related: [{ accountId: 'acc-1', memberId: userId }],
+          },
+        ],
+      },
+    ]);
     expect(batchSlices).toContainEqual([
       'group',
       'groupMember',

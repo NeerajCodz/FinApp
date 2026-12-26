@@ -12,6 +12,11 @@ export {
 export type { SocialProfileSummary, SocialRelationshipStatus } from './social';
 export { resolveDefaultCurrency, type CurrencyPreferenceRecord } from './defaultCurrency';
 export {
+  aggregateLocalAccountBalances,
+  projectAccountBalance,
+  projectAccountBalanceDeltas,
+} from './accountBalances';
+export {
   DEFAULT_TRASH_RETENTION_DAYS,
   formatTrashRetentionDuration,
   resolveListTrashRetentionDays,

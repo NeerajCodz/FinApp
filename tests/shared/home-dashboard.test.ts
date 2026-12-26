@@ -91,7 +91,7 @@ describe('home refund analytics', () => {
       ...base,
       transactions: [
         { ...transaction, id: 'expense', type: 'expense', amountMinor: 100n },
-        { ...transaction, id: 'refund', type: 'refund', amountMinor: 30n, clientUpdatedAt: now },
+        { ...transaction, id: 'refund', type: 'refund', amountMinor: 30n, balanceBaseline: null },
         { ...transaction, id: 'income', type: 'income', amountMinor: 50n },
         { ...transaction, id: 'transfer', type: 'transfer', amountMinor: 500n },
         { ...transaction, id: 'hidden', accountId: 'hidden', type: 'refund', amountMinor: 99n },
@@ -196,7 +196,7 @@ describe('home analytics account exclusions', () => {
           currency: 'INR',
           occurredAt: now,
           amountMinor: 100n,
-          clientUpdatedAt: now,
+          balanceBaseline: null,
         },
         {
           id: 'visible',
@@ -250,7 +250,7 @@ describe('home analytics account exclusions', () => {
           currency: 'INR',
           occurredAt: now,
           amountMinor: 300n,
-          clientUpdatedAt: now,
+          balanceBaseline: null,
         },
       ],
       categories: [{ id: 'food', monthlyLimitMinor: 1000n, limitCurrency: 'INR' }],

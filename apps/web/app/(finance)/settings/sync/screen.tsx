@@ -32,6 +32,7 @@ export default function SyncSettingsPage() {
     setSyncWindow,
     isConnected,
     isSyncing,
+    status,
     syncError,
     failedEntries,
     conflicts,
@@ -131,6 +132,7 @@ export default function SyncSettingsPage() {
     ? describeSyncError(syncError, describeSyncError('SYNC_FAILED'))
     : null;
   const needsAttention = problems > 0 || Boolean(readableSyncError);
+  const balancesPending = status?.accountBalancesPending;
   return (
     <SettingsShell
       title="Sync"
@@ -156,13 +158,17 @@ export default function SyncSettingsPage() {
                 ? problems
                   ? `${problems} change${problems === 1 ? '' : 's'} need attention`
                   : 'Sync needs attention'
-                : 'Everything is synced'
+                : balancesPending
+                  ? 'Account balances are updating'
+                  : 'Everything is synced'
         }
         description={
           readableSyncError ??
           (!isConnected
             ? 'Changes save in this browser and sync when you reconnect.'
-            : 'Finapp keeps a copy in this browser so it opens fast and works offline.')
+            : balancesPending
+              ? 'Run Sync now to retry refreshing account balances.'
+              : 'Finapp keeps a copy in this browser so it opens fast and works offline.')
         }
         action={
           <Button

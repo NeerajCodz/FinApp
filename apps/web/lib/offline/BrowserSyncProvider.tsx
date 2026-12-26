@@ -25,8 +25,9 @@ import {
   hasPendingSyncWindowBackfill,
   isGroupRangeCovered,
   isRangeCovered,
-  markAccountSnapshotRefreshed,
   needsAccountSnapshotRefresh,
+  publishAccountSnapshot,
+  requestAccountSnapshotRefresh,
   markSyncWindowBackfillCompleted,
   setSyncWindow as persistSyncWindow,
   hasCompletedBootstrap,
@@ -97,7 +98,6 @@ const cloudEntity: Record<string, LocalEntity> = {
   receipts: 'receiptMetadata',
 };
 const bootstrapSections = [
-  'accounts',
   'categories',
   'goals',
   'goalContributions',
@@ -111,6 +111,7 @@ const emptyStatus: LocalSyncStatus = {
   failed: 0,
   conflicts: 0,
   lastSyncedAt: null,
+  accountBalancesPending: false,
 };
 
 function syncWindowRange(days: LocalSyncWindow, now = Date.now()) {
@@ -125,7 +126,7 @@ export type RangeFetchOptions = {
   force?: boolean;
 };
 
-type BrowserSyncContextValue = {
+export type BrowserSyncContextValue = {
   userId: string | null;
   identityReady: boolean;
   isConnected: boolean;
@@ -164,10 +165,7 @@ type BrowserSyncContextValue = {
 const BrowserSyncContext = React.createContext<BrowserSyncContextValue | null>(null);
 
 function upsertOptionsFor(entityType: LocalEntity) {
-  return {
-    preserveLocalWrites: entityType === 'account',
-    skipLocalWrites: entityType === 'transaction',
-  };
+  return entityType === 'transaction' ? { skipLocalWrites: true } : undefined;
 }
 
 async function upsert(
@@ -238,6 +236,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   const signingOut = React.useRef(false);
   const activeSync = React.useRef<Promise<void> | null>(null);
   const syncWindowChangeDuringFlush = React.useRef(false);
+  const remoteChangeDuringFlush = React.useRef(false);
   const lastPullFailed = React.useRef(false);
   const rangeFetches = React.useRef(new Map<string, Promise<void>>());
   const isConnected = online && connection.isWebSocketConnected;
@@ -322,23 +321,28 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   }, [auth.isAuthenticated, auth.isLoading, isConnected]);
 
   const readAccountSnapshot = React.useCallback(
-    async (targetUserId: string) => {
+    async (targetUserId: string, revision: bigint) => {
       let cursor: string | null = null;
-      let complete = true;
+      const accounts: LocalRecord[] = [];
+      const members: LocalRecord[] = [];
       while (true) {
+        if (signingOut.current) throw new Error(SYNC_ABORTED_ERROR);
         const page: SectionBootstrapPage = await convex.query(api.sync.queries.bootstrapSection, {
           section: 'accounts',
           paginationOpts: { numItems: 100, cursor },
         });
         if (page.section !== 'accounts') throw new Error('INVALID_ACCOUNT_SNAPSHOT');
-        if (!(await upsert(targetUserId, 'account', page.page as LocalRecord[]))) complete = false;
-        await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
+        // An older backend may not yet return the watermark. Never publish an unverified snapshot.
+        if (!('latestRevision' in page) || page.latestRevision !== revision) return;
+        accounts.push(...(page.page as LocalRecord[]));
+        members.push(...(page.related as LocalRecord[]));
         if (page.isDone) break;
         if (!page.continueCursor || page.continueCursor === cursor)
           throw new Error('INVALID_SYNC_CURSOR');
         cursor = page.continueCursor;
       }
-      return complete;
+      if (signingOut.current) throw new Error(SYNC_ABORTED_ERROR);
+      await publishAccountSnapshot(targetUserId, revision, accounts, members);
     },
     [convex],
   );
@@ -349,17 +353,14 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       // flush() re-reads the snapshot before pulling when an older version left a cursor behind.
       if (start.kind === 'legacy') throw new Error('SYNC_SNAPSHOT_REQUIRED');
       let afterRevision = start.afterRevision;
-      let accountSnapshotsStale = false;
       try {
         while (true) {
+          if (signingOut.current) throw new Error(SYNC_ABORTED_ERROR);
           // Resume by revision: a finished page's continueCursor never sees later changes.
           const page: ChangesPage = await convex.query(api.sync.queries.changes, {
             afterRevision,
             paginationOpts: { numItems: 100, cursor: null },
           });
-          accountSnapshotsStale ||= page.page.some(
-            (change) => change.entityType === 'transactions',
-          );
           const changes = page.page.map((change) => {
             const entityType = cloudEntity[change.entityType];
             if (!entityType) throw new Error(`UNSUPPORTED_SYNC_ENTITY:${change.entityType}`);
@@ -370,6 +371,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
               updatedAt: change.updatedAt,
               deletedAt: change.deletedAt,
               document: change.document as LocalRecord | undefined,
+              clientMutationId: change.clientMutationId,
             };
           });
           const pulledThrough = page.page[page.page.length - 1]?.revision ?? afterRevision;
@@ -386,14 +388,13 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
           if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
           afterRevision = pulledThrough;
         }
-        if (accountSnapshotsStale) await readAccountSnapshot(targetUserId);
         lastPullFailed.current = false;
       } catch (error) {
         lastPullFailed.current = true;
         throw error;
       }
     },
-    [convex, readAccountSnapshot],
+    [convex],
   );
 
   const fetchTransactionRange = React.useCallback(
@@ -643,10 +644,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
                 paginationOpts: { numItems: 100, cursor },
               },
             );
-            if (page.section === 'accounts') {
-              await upsert(targetUserId, 'account', page.page as LocalRecord[]);
-              await upsert(targetUserId, 'accountMember', page.related as LocalRecord[]);
-            } else if (page.section === 'groupMemberships') {
+            if (page.section === 'groupMemberships') {
               await upsertBatch(targetUserId, [
                 ['group', page.related.groups as LocalRecord[]],
                 ['groupMember', page.related.members as LocalRecord[]],
@@ -707,6 +705,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       const syncWindow = await getSyncWindow(targetUserId);
       await readSnapshot(targetUserId, syncWindow, { force: true });
       await markSyncWindowBackfillCompleted(targetUserId, syncWindow);
+      await requestAccountSnapshotRefresh(targetUserId);
       await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision), {
         pullCompleted: false,
       });
@@ -753,10 +752,7 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       try {
         await recoverInterruptedSync(userId);
         if (!(await hasCompletedBootstrap(userId))) await bootstrap(userId);
-        else await resnapshotLegacyCursor(userId);
-        if (await needsAccountSnapshotRefresh(userId)) {
-          if (await readAccountSnapshot(userId)) await markAccountSnapshotRefreshed(userId);
-        }
+        await resnapshotLegacyCursor(userId);
         if (await hasPendingSyncWindowBackfill(userId)) {
           const days = await getSyncWindow(userId);
           const { startAt, endAt } = syncWindowRange(days);
@@ -789,17 +785,23 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
         });
         await pullChanges(userId);
         await pruneSyncedOutbox(userId);
+        const { accountSnapshotRevision } = await getSyncState(userId);
+        if (accountSnapshotRevision !== null) {
+          await readAccountSnapshot(userId, accountSnapshotRevision);
+        }
       } catch (error) {
         if (!signingOut.current) {
           console.warn('[sync] flush failed', error);
           setSyncError(describeSyncError(error, describeSyncError('SYNC_FAILED')));
         }
       } finally {
-        const shouldRefetchWindow = syncWindowChangeDuringFlush.current;
+        const shouldSyncAgain =
+          syncWindowChangeDuringFlush.current || remoteChangeDuringFlush.current;
         syncWindowChangeDuringFlush.current = false;
+        remoteChangeDuringFlush.current = false;
         running.current = false;
         setIsSyncing(false);
-        if (shouldRefetchWindow && validatedOnline && !signingOut.current)
+        if (shouldSyncAgain && validatedOnline && !signingOut.current)
           queueMicrotask(() => void flush());
       }
     })();
@@ -868,7 +870,13 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       ])
         .then(([cursorState, nextWindow, entries, nextConflicts]) => {
           if (active) {
-            setStatus(summarizeLocalSyncStatus(entries, cursorState.lastSyncedAt));
+            setStatus(
+              summarizeLocalSyncStatus(
+                entries,
+                cursorState.lastSyncedAt,
+                cursorState.accountBalancesPending,
+              ),
+            );
             setFailedEntries(entries.filter((entry) => entry.status === 'failed'));
             setConflicts(nextConflicts);
             const retryTimes = entries
@@ -909,13 +917,16 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
       .then(async (complete) => {
         const needsRefresh = complete && (await needsAccountSnapshotRefresh(userId));
         if (!active) return;
-        if (!complete || needsRefresh) {
+        const start = pullStart(await getSyncCursor(userId));
+        if (!active) return;
+        const newRevision =
+          remoteRevision !== undefined &&
+          (start.kind === 'legacy' || BigInt(remoteRevision) > start.afterRevision);
+        if (running.current) {
+          remoteChangeDuringFlush.current ||= newRevision;
+        } else if (!complete || needsRefresh || newRevision) {
           void flush();
-          return;
         }
-        if (!remoteRevision) return;
-        const { revision } = await getSyncState(userId);
-        if (active && BigInt(remoteRevision) > BigInt(revision)) void flush();
       })
       .catch((error: unknown) => {
         console.warn('[sync] revision check failed', error);
@@ -928,7 +939,10 @@ export function BrowserSyncProvider({ children }: { children: React.ReactNode })
   }, [flush, remoteRevision, userId, validatedOnline]);
 
   const retryNow = React.useCallback(async () => {
-    if (!userId) return;
+    if (!userId || signingOut.current) return;
+    await activeSync.current;
+    if (signingOut.current) return;
+    await requestAccountSnapshotRefresh(userId);
     await retryFailed(userId);
     await flush();
   }, [flush, userId]);

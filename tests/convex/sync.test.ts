@@ -6,6 +6,11 @@ import { convexTest } from 'convex-test';
 import { api, internal } from '../../convex/_generated/api';
 import { financeTools } from '@finapp/mcp/tools/finance';
 import {
+  aggregateLocalAccountBalances,
+  projectAccountBalance,
+} from '../../packages/ui/src/finance/accountBalances';
+import { buildHomeDashboard } from '../../packages/ui/src/home/model';
+import {
   ACCOUNT_BALANCE_VERSION,
   INLINE_RECONCILIATION_TX_LIMIT,
   QUERY_INLINE_RECONCILIATION_BUDGET,
@@ -1099,9 +1104,70 @@ describe('authenticated local-first sync contract', () => {
     // Both transfers purged -> Checking returns to 18650, Savings returns to 4000
     expect(balances.get(checkingId)).toBe(18_650n);
     expect(balances.get(savingsId)).toBe(4_000n);
+
+    // Excluding the wallet removes it from total but leaves its individual balance available.
+    await authenticated.mutation(api.accounts.mutations.updateDetails, {
+      accountId: walletId,
+      name: 'Wallet',
+      type: 'wallet',
+      currency: 'INR',
+      openingBalanceMinor: 2_000n,
+      isIncludedInTotal: false,
+    });
+    const first = await authenticated.query(api.sync.queries.bootstrapSection, {
+      section: 'accounts',
+      paginationOpts: { numItems: 2, cursor: null },
+    });
+    const last = await authenticated.query(api.sync.queries.bootstrapSection, {
+      section: 'accounts',
+      paginationOpts: { numItems: 2, cursor: first.continueCursor },
+    });
+    assert(first.section === 'accounts' && last.section === 'accounts');
+    expect(last.latestRevision).toBe(first.latestRevision);
+    const accounts = [...first.page, ...last.page];
+    const projected = accounts.map((account) => ({
+      ...account,
+      balanceMinor: projectAccountBalance(account, new Map()),
+    }));
+    const totals = aggregateLocalAccountBalances(projected);
+    expect(totals).toEqual([{ currency: 'INR', amountMinor: 22_650n }]);
+    expect(projected.find(({ _id }) => _id === walletId)?.balanceMinor).toBe(2_200n);
+    const now = Date.now();
+    expect(
+      buildHomeDashboard({
+        now,
+        startAt: now - 1,
+        endAt: now + 1,
+        currency: 'INR',
+        accounts,
+        transactions: [],
+        categories: [],
+        groups: [],
+        groupMembers: [],
+        recurringRules: [],
+        goals: [],
+        goalContributions: [],
+      }).balanceMinor,
+    ).toBe(22_650n);
+
+    const client = Object.assign(new ConvexHttpClient('https://test.convex.cloud'), {
+      query: authenticated.query,
+    });
+    const tools = financeTools(client);
+    const overview = tools.find(({ name }) => name === 'finapp.finance.overview');
+    const list = tools.find(({ name }) => name === 'finapp.finance.accounts.list');
+    assert(overview && list);
+    expect(await overview.run({})).toHaveProperty('totals', [
+      { currency: 'INR', balanceMinor: 22_650n },
+    ]);
+    expect(await list.run({})).toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ id: walletId, balanceMinor: 2_200n, isIncludedInTotal: false }),
+      ]),
+    });
   });
 
-  it('backfills balanceMinor idempotently without bumping updatedAt or syncChanges', async () => {
+  it('backfills balanceMinor idempotently and only publishes balance invalidations', async () => {
     const { t, userId, authenticated } = await makeAuthenticatedUser();
     const { accA, accB } = await t.run(async (ctx) => {
       const a = await ctx.db.insert('accounts', {
@@ -1231,10 +1297,25 @@ describe('authenticated local-first sync contract', () => {
     expect(docB?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
     expect(docA?.updatedAt).toBe(100);
     expect(docB?.updatedAt).toBe(100);
-    expect(syncChanges).toHaveLength(0);
+    expect(
+      syncChanges.map(({ entityType, documentId, document, deletedAt }) => ({
+        entityType,
+        documentId,
+        document,
+        deletedAt,
+      })),
+    ).toEqual(
+      [accA, accB].map((documentId) => ({
+        entityType: 'accounts',
+        documentId,
+        document: undefined,
+        deletedAt: undefined,
+      })),
+    );
     if (synced.section !== 'accounts') {
       throw new Error(`Expected accounts section, got ${synced.section}`);
     }
+    expect(synced.latestRevision).toBe(2n);
     expect(new Map(synced.page.map((a) => [a._id, a.balanceMinor]))).toEqual(
       new Map([
         [accA, 6_000n],
@@ -1247,6 +1328,7 @@ describe('authenticated local-first sync contract', () => {
     expect(rerun.updated).toBe(0);
     expect(rerun.skipped).toBe(2);
     expect(rerun.done).toBe(true);
+    expect(await t.run((ctx) => ctx.db.query('syncChanges').collect())).toHaveLength(2);
   });
 
   it('preserves historical balances when unbackfilled legacy accounts are read or mutated before backfill', async () => {
@@ -2328,7 +2410,7 @@ describe('authenticated local-first sync contract', () => {
     expect(rolloutSummary.updated).toBe(3);
     expect(rolloutSummary.skipped).toBe(1);
 
-    // 3. Verify exact reconciled balances, untouched updatedAt/syncChanges, and O(1) post-migration reads
+    // 3. Verify exact balances, metadata unchanged, and constant-cost post-migration balance reads.
     const [largeStaleDoc, largeUnsetDoc, smallDoc, syncChanges] = await Promise.all([
       t.run((ctx) => ctx.db.get(accLargeStale)),
       t.run((ctx) => ctx.db.get(accLargeUnset)),
@@ -2347,7 +2429,12 @@ describe('authenticated local-first sync contract', () => {
     expect(largeUnsetDoc?.updatedAt).toBe(101);
     expect(smallDoc?.balanceMinor).toBe(8_000n);
     expect(smallDoc?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
-    expect(syncChanges).toHaveLength(0);
+    expect(new Set(syncChanges.map((change) => change.documentId))).toEqual(
+      new Set([accLargeStale, accLargeUnset, accSmall]),
+    );
+    expect(
+      syncChanges.every((change) => change.entityType === 'accounts' && !change.document),
+    ).toBe(true);
 
     const postList = await measure((c) => listHandler(c, {}));
     expect(postList.readsByTable.get('transactions') ?? 0).toBe(0);
@@ -2619,6 +2706,12 @@ describe('authenticated local-first sync contract', () => {
     const afterOpeningEdit = await t.run((ctx) => ctx.db.get(accLarge));
     expect(afterOpeningEdit?.balanceVersion).toBeUndefined();
     expect(afterOpeningEdit?.balanceReconcileGeneration).toBe(2);
+    const pending = await authenticated.query(api.sync.queries.bootstrapSection, {
+      section: 'accounts',
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    assert(pending.section === 'accounts');
+    expect(pending.page[0]?.balanceStatus).toBe('pending_migration');
 
     // 3. Scheduled bounded reconciliation finishes and converges to exact ground truth:
     // 250_000 - 600*100 - 1_000 = 189_000
@@ -2632,6 +2725,21 @@ describe('authenticated local-first sync contract', () => {
     expect(afterReconcile?.balanceMinor).toBe(groundTruth);
     expect(afterReconcile?.balanceVersion).toBe(ACCOUNT_BALANCE_VERSION);
     expect(afterReconcile?.balanceReconcileGeneration).toBeUndefined();
+    expect(afterReconcile?.updatedAt).toBe(afterOpeningEdit?.updatedAt);
+    const refreshed = await authenticated.query(api.sync.queries.bootstrapSection, {
+      section: 'accounts',
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    assert(refreshed.section === 'accounts');
+    expect(refreshed.page[0]).toMatchObject({ balanceStatus: 'ready', balanceMinor: 189_000n });
+    const changes = await authenticated.query(api.sync.queries.changes, {
+      afterRevision: pending.latestRevision,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(changes.page).toHaveLength(1);
+    expect(changes.page[0]).toMatchObject({ entityType: 'accounts', documentId: accLarge });
+    expect(changes.page[0]?.document).toBeUndefined();
+    expect(refreshed.latestRevision).toBe(changes.latestRevision);
 
     // 4. Subsequent writes now apply O(1) incremental deltas on the reconciled balance
     await authenticated.mutation(api.transactions.mutations.create, {

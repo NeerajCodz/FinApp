@@ -32,6 +32,7 @@ import {
   getSyncRevision,
   recordCoverage,
   recoverInterruptedSync,
+  requestAccountSnapshotRepair,
   retryFailed,
   readConflicts,
   setSyncWindow as persistSyncWindow,
@@ -52,7 +53,7 @@ import {
 import { normalizeNotificationPreferences } from '@convex/notifications/domain';
 import { syncOutbox } from '@/local/sync/engine';
 import { pullStart, revisionCursor } from '@/local/sync/pull';
-import { refreshAccountSnapshots, repairAccountSnapshots } from '@/local/sync/accounts';
+import { repairAccountSnapshots } from '@/local/sync/accounts';
 import { transactionRelatedRecords } from '@/local/sync/transaction-page';
 import { nextPushReadRetryDelay, retryPushRead } from '@/local/push-read-retry';
 import { createSyncStatusRefreshCoalescer } from '@finapp/ui/finance/sync-refresh-coalescer';
@@ -112,9 +113,9 @@ const emptyStatus: LocalSyncStatus = {
   failed: 0,
   conflicts: 0,
   lastSyncedAt: null,
+  accountBalancesPending: false,
 };
 const sectionEntity: Record<string, LocalEntity> = {
-  accounts: 'account',
   categories: 'category',
   budgets: 'budget',
   goals: 'goal',
@@ -144,7 +145,6 @@ const cloudEntity: Record<string, LocalEntity> = {
   receipts: 'receiptMetadata',
 };
 const bootstrapSections = [
-  'accounts',
   'categories',
   'goals',
   'goalContributions',
@@ -226,8 +226,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
   const [isSyncing, setIsSyncing] = React.useState(false);
   const [syncError, setSyncError] = React.useState<string | null>(null);
   const [nextRetryAt, setNextRetryAt] = React.useState<number | null>(null);
-  const accountSnapshotsStale = React.useRef(false);
-  const running = React.useRef(false);
+  const running = React.useRef<Promise<void> | null>(null);
   const previousReminderUserId = React.useRef<string | null>(null);
   const isConnected = connection.isWebSocketConnected;
   const authenticatedUserId = typeof currentProfile?._id === 'string' ? currentProfile._id : null;
@@ -357,15 +356,11 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       // flush() re-reads the snapshot before pulling when an older version left a cursor behind.
       if (start.kind === 'legacy') throw new Error('SYNC_SNAPSHOT_REQUIRED');
       let afterRevision = start.afterRevision;
-      let accountsChanged = false;
       while (true) {
         const page: ChangesPage = await convex.query(api.sync.queries.changes, {
           afterRevision,
           paginationOpts: { numItems: 100, cursor: null },
         });
-        accountsChanged ||= page.page.some(
-          (change) => change.entityType === 'transactions' || change.entityType === 'accounts',
-        );
         const changes = page.page.map((change) => {
           const entityType = cloudEntity[change.entityType];
           if (!entityType) throw new Error(`UNSUPPORTED_SYNC_ENTITY:${change.entityType}`);
@@ -380,17 +375,13 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
           };
         });
         const pulledThrough = page.page[page.page.length - 1]?.revision ?? afterRevision;
+        if (!page.isDone && pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
         await applyCloudChanges(targetUserId, changes, revisionCursor(pulledThrough));
         if (page.isDone) break;
-        if (pulledThrough <= afterRevision) throw new Error('INVALID_SYNC_CURSOR');
         afterRevision = pulledThrough;
       }
-      if (accountsChanged) accountSnapshotsStale.current = true;
-      if (!accountSnapshotsStale.current) return;
-      await refreshAccountSnapshots(targetUserId, fetchAccountPage);
-      accountSnapshotsStale.current = false;
     },
-    [convex, fetchAccountPage],
+    [convex],
   );
 
   const fetchBootstrapTransactions = React.useCallback(
@@ -554,9 +545,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
             if (primaryType) {
               batch.push({ entityType: primaryType, records: page.page as LocalRecord[] });
             }
-            if (page.section === 'accounts') {
-              batch.push({ entityType: 'accountMember', records: page.related as LocalRecord[] });
-            } else if (page.section === 'groupMemberships') {
+            if (page.section === 'groupMemberships') {
               const related = page.related as {
                 groups: LocalRecord[];
                 members: LocalRecord[];
@@ -617,7 +606,7 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
    */
   const resnapshotLegacyCursor = React.useCallback(
     async (targetUserId: string) => {
-      if (pullStart(await getSyncCursor(targetUserId)).kind !== 'legacy') return;
+      if (pullStart(await getSyncCursor(targetUserId)).kind !== 'legacy') return false;
       const head: ChangesPage = await convex.query(api.sync.queries.changes, {
         paginationOpts: { numItems: 1, cursor: null },
       });
@@ -628,7 +617,9 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
         () => fetchBootstrapTransactions(targetUserId, days, startAt, endAt),
       ]);
       await fetchGroupBootstrapRanges(targetUserId, startAt, endAt);
+      await requestAccountSnapshotRepair(targetUserId);
       await applyCloudChanges(targetUserId, [], revisionCursor(head.latestRevision));
+      return true;
     },
     [bootstrapSnapshot, convex, fetchBootstrapTransactions, fetchGroupBootstrapRanges],
   );
@@ -678,16 +669,19 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
     [pullChanges],
   );
 
-  const flush = React.useCallback(async () => {
-    if (!userId || !validatedOnline || running.current) return;
-    running.current = true;
+  const flush = React.useCallback(() => {
+    if (!userId || !validatedOnline) return;
+    if (running.current) return running.current;
     setIsSyncing(true);
     setSyncError(null);
-    try {
+    const task = (async () => {
       await recoverInterruptedSync(userId);
-      if (!(await hasCompletedBootstrap(userId)))
+      const bootstrapComplete = await hasCompletedBootstrap(userId);
+      if (await resnapshotLegacyCursor(userId)) {
+        if (!bootstrapComplete) await markBootstrapCompleted(userId);
+      } else if (!bootstrapComplete) {
         await bootstrap(userId, await getSyncWindow(userId));
-      else await resnapshotLegacyCursor(userId);
+      }
       await pullChanges(userId);
       await syncOutbox(
         userId,
@@ -700,13 +694,17 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
       await pullChanges(userId);
       await pruneSyncedOutbox(userId);
       await repairAccountSnapshots(userId, fetchAccountPage);
-    } catch (error) {
-      console.warn('[sync] flush failed', error);
-      setSyncError(describeSyncError(error, describeSyncError('SYNC_FAILED')));
-    } finally {
-      running.current = false;
-      setIsSyncing(false);
-    }
+    })()
+      .catch((error: unknown) => {
+        console.warn('[sync] flush failed', error);
+        setSyncError(describeSyncError(error, describeSyncError('SYNC_FAILED')));
+      })
+      .finally(() => {
+        running.current = null;
+        setIsSyncing(false);
+      });
+    running.current = task;
+    return task;
   }, [
     bootstrap,
     fetchAccountPage,
@@ -720,7 +718,9 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
 
   const retryNow = React.useCallback(async () => {
     if (!userId) return;
+    await requestAccountSnapshotRepair(userId);
     await retryFailed(userId);
+    if (running.current) await running.current;
     await flush();
   }, [flush, userId]);
 
@@ -836,6 +836,14 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
   }, [flush, nextRetryAt, userId, validatedOnline]);
 
   React.useEffect(() => {
+    if (!validatedOnline || !scopedStatus.accountBalancesPending || isSyncing) return;
+    // A lagging page, transport/storage failure, or newer in-flight revision leaves a durable
+    // invalidation, even if the reactive head has already been observed.
+    const timer = setTimeout(() => void flush(), 5_000);
+    return () => clearTimeout(timer);
+  }, [flush, isSyncing, scopedStatus.accountBalancesPending, validatedOnline]);
+
+  React.useEffect(() => {
     if (!userId || !validatedOnline || scopedStatus.pending === 0) return;
     let active = true;
     void hasCompletedBootstrap(userId)
@@ -854,26 +862,26 @@ export function LocalSyncProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!userId || !validatedOnline) return;
     let active = true;
-    void hasCompletedBootstrap(userId)
-      .then(async (complete) => {
-        if (!active) return;
-        if (!complete) {
-          void flush();
-          return;
-        }
-        if (!(await hasCompletedAccountSnapshotRepair(userId))) {
-          if (active) void flush();
-          return;
-        }
-        if (!remoteRevision) return;
-        const revision = await getSyncRevision(userId);
-        if (active && BigInt(remoteRevision) > BigInt(revision)) void flush();
-      })
-      .catch((error: unknown) => {
-        console.warn('[sync] revision check failed', error);
-        if (active)
-          setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
-      });
+    void (async () => {
+      // A head change during an account fetch may have arrived after its final page.
+      // Compare against the completed pass rather than dropping that reactive wakeup.
+      if (running.current) await running.current;
+      if (!active) return;
+      if (
+        !(await hasCompletedBootstrap(userId)) ||
+        !(await hasCompletedAccountSnapshotRepair(userId))
+      ) {
+        if (active) void flush();
+        return;
+      }
+      if (!remoteRevision) return;
+      const start = pullStart(await getSyncCursor(userId));
+      if (active && (start.kind === 'legacy' || BigInt(remoteRevision) > start.afterRevision))
+        void flush();
+    })().catch((error: unknown) => {
+      console.warn('[sync] revision check failed', error);
+      if (active) setSyncError(describeSyncError(error, describeSyncError('LOCAL_STORAGE_FAILED')));
+    });
     return () => {
       active = false;
     };
