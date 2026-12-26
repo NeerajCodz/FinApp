@@ -111,7 +111,7 @@ export const authorize = internalMutation({
       userId = grant.userId;
       scopes = grant.scopes;
       bucketKey = `grant:${grant._id}`;
-      principal = { userId, appId: app._id, key: bucketKey };
+      principal = { userId, appId: app._id, scopes, key: bucketKey };
       audit = { actorType: 'app', grantId: grant._id, appId: app._id, label: app.name };
       touch = async () => {
         if (
@@ -474,11 +474,20 @@ export const handle = httpAction(async (ctx, request) => {
       }),
     );
   } catch (error) {
-    const data =
+    const data: ApiErrorData =
       error instanceof ConvexError
         ? toApiError(error)
         : { code: 'internal_error', status: 500, message: 'Something went wrong.' };
-    return finish(errorResponse(requestId, data, limits));
+    return finish(
+      errorResponse(requestId, data, {
+        ...limits,
+        ...(data.requiredScope
+          ? {
+              'WWW-Authenticate': `Bearer realm="finapp", error="insufficient_scope", scope="${data.requiredScope}"`,
+            }
+          : {}),
+      }),
+    );
   }
 });
 

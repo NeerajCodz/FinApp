@@ -13,6 +13,27 @@ export { isAppClientId };
 
 const noStore = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
 
+/** OAuth endpoints use client credentials/PKCE, not ambient browser cookies. */
+export function browserOAuthResponse(response: Response) {
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('Access-Control-Expose-Headers', 'WWW-Authenticate');
+  for (const [name, value] of Object.entries(noStore)) headers.set(name, value);
+  return new Response(response.body, { status: response.status, headers });
+}
+
+export function browserOAuthPreflight() {
+  return browserOAuthResponse(
+    new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      },
+    }),
+  );
+}
+
 export async function developerAuthorize(request: Request, params: URLSearchParams) {
   const clientId = params.get('client_id') ?? '';
   const redirectUri = params.get('redirect_uri') ?? '';
@@ -109,6 +130,7 @@ export async function developerToken(form: URLSearchParams, credentials: Credent
       const tokens = await client.mutation(internal.publicApi.oauthApps.refresh, {
         clientId: credentials.clientId,
         refreshToken,
+        scope: form.get('scope') ?? undefined,
         ...secret,
       });
       if ('error' in tokens) return Response.json({ error: 'invalid_grant' }, { status: 400 });
@@ -118,11 +140,17 @@ export async function developerToken(form: URLSearchParams, credentials: Credent
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : '';
     if (message.includes('INVALID_CLIENT')) return invalidClient();
-    return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    if (message.includes('INVALID_SCOPE'))
+      return Response.json({ error: 'invalid_scope' }, { status: 400 });
+    if (message.includes('INVALID_GRANT'))
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    return Response.json({ error: 'server_error' }, { status: 503 });
   }
 }
 
 export async function developerRevoke(form: URLSearchParams, credentials: Credentials) {
+  if (credentials.clientAssertion)
+    return Response.json({ error: 'invalid_client' }, { status: 401 });
   const token = form.get('token');
   if (!token) return Response.json({ error: 'invalid_request' }, { status: 400 });
   try {

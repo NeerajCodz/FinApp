@@ -19,7 +19,7 @@ In **Settings → API & developer → Your OAuth apps**, choose **Register an ap
 | Logo URL, website | Optional, HTTPS only.                                                                                                                                        |
 | Redirect URIs     | One per line, up to 12. HTTPS, or `http://localhost` / `127.0.0.1` for development. No fragments. The `redirect_uri` in each request must match one exactly. |
 | Client type       | **Confidential** for server-side apps (gets a client secret) or **Public** for mobile and single-page apps (PKCE only, no secret).                           |
-| Maximum scopes    | The most your app may ever request. Narrowing this later also narrows every existing authorization.                                                          |
+| Maximum scopes    | The most your app may request. Users can grant a smaller subset.                                                                                             |
 
 You get a **client ID** (`fa_app_` + 24 hex characters) and, for confidential apps, a **client secret** (`fa_cs_…`) shown once. You can rotate the secret (the old one stops working immediately) or delete the app (every user's connection ends). Each account can register up to 10 apps.
 
@@ -32,6 +32,8 @@ These live on the FinApp **web app's** domain (the same authorization server tha
 | `GET /oauth/authorize` | Starts authorization; redirects the user to the consent screen. |
 | `POST /oauth/token`    | Exchanges a code, or refreshes tokens.                          |
 | `POST /oauth/revoke`   | Revokes a token (RFC 7009).                                     |
+
+Clients can discover these endpoints and the supported scopes at `/.well-known/oauth-authorization-server`. For a browser-based public client, use `fetch` without cookies and never embed a client secret in the app.
 
 ## Walkthrough
 
@@ -77,7 +79,7 @@ https://<your-finapp-web>/oauth/authorize
 - `scope` is space-separated and must be within your app's maximum scopes. Omit it to request all of them.
 - `state` is required (up to 1024 characters).
 
-The user signs in if needed and sees your app's name, logo, description, developer, redirect address and each requested scope. **Read scopes start selected, write scopes start off**, and the user may grant fewer than you asked for.
+The user signs in if needed and sees your app's name, description, developer, redirect address and each requested scope. Write, webhook management, chat history, receipt files and bulk export start off. The user may grant fewer permissions than you asked for.
 
 ### 3. Handle the callback
 
@@ -162,10 +164,10 @@ curl -X POST https://<your-finapp-web>/oauth/token \
   -d refresh_token="$REFRESH_TOKEN"
 ```
 
-Each refresh returns a **new** access token and a **new** refresh token, and the previous access token stops working. Store the new refresh token every time.
+Each refresh returns a **new** access token and a **new** refresh token, and the previous access token stops working. Store the new refresh token every time. To permanently reduce that authorization's permissions, send `scope` containing a subset of its current scopes. A refresh cannot add permissions.
 
 :::warning
-Refresh tokens are single-use. If an old refresh token is presented again, FinApp treats it as a sign the token leaked and **revokes the whole authorization**. The user must approve your app again. Make sure only one process refreshes at a time.
+Refresh tokens are single-use. Reusing the immediately previous refresh token **revokes the whole authorization**. The user must approve your app again. Make sure only one process refreshes at a time.
 :::
 
 ### 7. Revoke
@@ -185,7 +187,7 @@ The token endpoint uses standard OAuth error codes: `invalid_request`, `invalid_
 ## What users see
 
 - A notification "New app connected" when they approve an app.
-- **Settings → API & developer → Connected apps** lists each app with its scopes, when it was connected and last used, and a **Disconnect** button.
+- **Settings → API & developer → Connected apps** lists each app once, with the permissions across its current authorizations. **Disconnect** ends every authorization that app has for the user's account.
 - Their activity log records the connection and every request your app makes (method, route, status).
 
 ## MCP clients

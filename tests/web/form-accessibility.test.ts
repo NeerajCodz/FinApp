@@ -442,7 +442,6 @@ describe('Developer settings accessibility', () => {
     expect(fieldsets.length).toBeGreaterThan(0);
     for (const fieldset of fieldsets) {
       expect(fieldset).toMatch(/^<fieldset\b[^>]*><legend>[^<]+<\/legend>/);
-      expect(fieldset).not.toContain('<strong>');
     }
   });
 

@@ -1,4 +1,5 @@
 import { TOKEN_ENDPOINT_AUTH_METHODS } from '../../../convex/shared/mcpClients';
+import { API_SCOPES } from '../../../convex/publicApi/scopes';
 import { mcpIssuer, mcpResourceUrl } from './oauth';
 
 export const MCP_SCOPES = [
@@ -25,6 +26,7 @@ export function authorizationServerMetadata() {
     issuer,
     authorization_endpoint: at('/oauth/authorize'),
     token_endpoint: at('/oauth/token'),
+    revocation_endpoint: at('/oauth/revoke'),
     registration_endpoint: at('/oauth/register'),
     jwks_uri: at('/.well-known/jwks.json'),
     response_types_supported: ['code'],
@@ -33,7 +35,7 @@ export function authorizationServerMetadata() {
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: [...TOKEN_ENDPOINT_AUTH_METHODS],
     token_endpoint_auth_signing_alg_values_supported: ['RS256', 'ES256', 'PS256', 'EdDSA'],
-    scopes_supported: [...MCP_SCOPES],
+    scopes_supported: [...MCP_SCOPES, ...API_SCOPES],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
     service_documentation: at('/mcp/dashboard'),

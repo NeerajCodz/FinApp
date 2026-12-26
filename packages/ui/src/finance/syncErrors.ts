@@ -177,6 +177,7 @@ const messages = {
   SCOPE_UNAVAILABLE: 'That permission scope is not available.',
   TOKEN_NOT_FOUND: 'That API token could not be found.',
   TOKEN_REVOKED: 'That API token has already been revoked.',
+  TOKEN_NOT_ACTIVE: 'This API key is expired or revoked.',
   TOO_MANY_APPS: 'You have reached the maximum number of apps. Remove one first.',
   TOO_MANY_CLIENTS: 'You have reached the maximum number of clients. Remove one first.',
   TOO_MANY_TOKENS: 'You have reached the maximum number of API tokens. Revoke one first.',

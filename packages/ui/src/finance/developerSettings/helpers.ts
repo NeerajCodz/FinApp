@@ -1,4 +1,4 @@
-import { SCOPE_GROUPS, type ApiScope } from '@convex/publicApi/scopes';
+import { hasScope, SCOPE_GROUPS, type ApiScope } from '@convex/publicApi/scopes';
 import { describeSyncError } from '../syncErrors';
 
 export type TokenExpiryPreset = 'never' | '7d' | '30d' | '90d';
@@ -24,9 +24,10 @@ export const CLIENT_TYPES: readonly { value: OAuthClientType; label: string }[] 
 export const AUDIT_KIND_LABELS: Readonly<Record<string, string>> = {
   'api.request': 'API request',
   'api.rate_limited': 'Rate limited',
-  'token.created': 'Token created',
-  'token.regenerated': 'Token regenerated',
-  'token.revoked': 'Token revoked',
+  'token.created': 'API key created',
+  'token.regenerated': 'API key rotated',
+  'token.revoked': 'API key revoked',
+  'token.scopes_restricted': 'API key permissions reduced',
   'app.created': 'App registered',
   'app.deleted': 'App deleted',
   'app.secret_rotated': 'App secret rotated',
@@ -120,6 +121,16 @@ export type AuditActorSource = {
   label?: string | null;
   actorType: string;
 };
+
+export const DEVELOPER_SECTIONS = [
+  { value: 'keys', label: 'API keys' },
+  { value: 'apps', label: 'OAuth apps' },
+  { value: 'connections', label: 'Connected apps' },
+  { value: 'webhooks', label: 'Webhooks' },
+  { value: 'activity', label: 'Activity' },
+] as const;
+
+export type DeveloperSection = (typeof DEVELOPER_SECTIONS)[number]['value'];
 
 export const DEFAULT_DEVELOPER_SCOPES: readonly ApiScope[] = ['profile:read'];
 export const DEFAULT_WEBHOOK_EVENTS: readonly string[] = ['transaction.created'];
@@ -220,10 +231,9 @@ export function filterScopeGroups(allowed?: readonly string[]): ScopeGroup[] {
   if (!allowed) {
     return SCOPE_GROUPS.map((group) => ({ ...group, scopes: [...group.scopes] }));
   }
-  const allowedSet = new Set(allowed);
   return SCOPE_GROUPS.map((group) => ({
     ...group,
-    scopes: group.scopes.filter((scope) => allowedSet.has(scope)),
+    scopes: group.scopes.filter((scope) => hasScope(allowed, scope)),
   })).filter((group) => group.scopes.length > 0);
 }
 

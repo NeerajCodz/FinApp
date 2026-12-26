@@ -237,6 +237,7 @@ export const listTransactions = query({
     search: v.optional(v.string()),
     minAmountMinor: v.optional(v.int64()),
     maxAmountMinor: v.optional(v.int64()),
+    personalOnly: v.optional(v.literal(true)),
     includeVisuals,
     paginationOpts: paginationOptsValidator,
   },
@@ -265,6 +266,7 @@ export const listTransactions = query({
       (transaction) =>
         transaction.deletedAt === undefined &&
         transaction.status !== 'voided' &&
+        (!args.personalOnly || transaction.groupId === undefined) &&
         (!args.accountId || String(transaction.accountId) === args.accountId) &&
         (!args.categoryId || transaction.categoryId === args.categoryId) &&
         (!args.type || transaction.type === args.type) &&

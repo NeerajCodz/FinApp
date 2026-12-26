@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import {
   CLIENT_TYPES,
+  formatDeveloperError,
   formatDeveloperTimestamp,
   SettingsGroup,
   SettingsLink,
@@ -22,6 +23,7 @@ export function AppsSection({ live }: { live: boolean }) {
   const createApp = useMutation(api.publicApi.oauthApps.createApp);
   const rotate = useMutation(api.publicApi.oauthApps.rotateAppSecret);
   const remove = useMutation(api.publicApi.oauthApps.deleteApp);
+  const [copyStatus, setCopyStatus] = React.useState('');
 
   const controller = useDeveloperAppsController({
     apps,
@@ -162,9 +164,32 @@ export function AppsSection({ live }: { live: boolean }) {
               ) : null}{' '}
               · created {formatDeveloperTimestamp(app.createdAt)}
             </p>
-            <p className={styles.meta}>Redirects: {app.redirectUris.join(', ')}</p>
-            <ScopeChips scopes={app.scopes} />
+            <details className={styles.appDetails}>
+              <summary>Redirect URLs and permissions</summary>
+              <ul>
+                {app.redirectUris.map((uri) => (
+                  <li key={uri}>
+                    <code>{uri}</code>
+                  </li>
+                ))}
+              </ul>
+              <ScopeChips scopes={app.scopes} />
+            </details>
             <div className={styles.row}>
+              <button
+                type="button"
+                className={styles.ghost}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(app.clientId);
+                    setCopyStatus(`Copied client ID for ${app.name}.`);
+                  } catch {
+                    setCopyStatus('Clipboard unavailable. Select and copy the client ID.');
+                  }
+                }}
+              >
+                Copy client ID
+              </button>
               {app.clientType === 'confidential' ? (
                 <button
                   type="button"
@@ -207,8 +232,14 @@ export function AppsSection({ live }: { live: boolean }) {
           </div>
         ))
       ) : (
-        <SettingsLink title="No apps registered" />
+        <SettingsLink
+          title="No apps registered"
+          description="Register a client so other FinApp users can approve access from your app."
+        />
       )}
+      <span role="status" className={styles.note}>
+        {copyStatus}
+      </span>
     </SettingsGroup>
   );
 }
@@ -218,11 +249,15 @@ export function ConnectedAppsSection({ live }: { live: boolean }) {
   const confirm = useConfirm();
   const connected = useQuery(api.publicApi.oauthApps.listConnectedApps, live ? {} : 'skip');
   const revoke = useMutation(api.publicApi.oauthApps.revokeConnectedApp);
+  const [message, setMessage] = React.useState('');
   return (
     <SettingsGroup
       title="Connected apps"
-      description="Third-party apps you allowed to use your FinApp through the API"
+      description="Review the permissions you granted. Disconnecting an app ends all of its authorizations for your account."
     >
+      <FormMessage variant="error" className={styles.message}>
+        {message}
+      </FormMessage>
       {connected === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to see apps'} />
       ) : connected.length ? (
@@ -240,7 +275,13 @@ export function ConnectedAppsSection({ live }: { live: boolean }) {
                     confirmLabel: 'Disconnect',
                     destructive: true,
                   });
-                  if (confirmed) void revoke({ grantId: grant.grantId });
+                  if (!confirmed) return;
+                  setMessage('');
+                  try {
+                    await revoke({ grantId: grant.grantId });
+                  } catch (cause) {
+                    setMessage(formatDeveloperError(cause, 'Could not disconnect the app'));
+                  }
                 }}
               >
                 Disconnect

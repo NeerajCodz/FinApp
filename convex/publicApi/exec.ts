@@ -25,7 +25,12 @@ const inputValidator = v.object({
   body: v.any(),
 });
 
-export type ApiErrorData = { code: string; status: number; message: string };
+export type ApiErrorData = {
+  code: string;
+  status: number;
+  message: string;
+  requiredScope?: string;
+};
 
 const FORBIDDEN = new Set([
   'INSUFFICIENT_PERMISSION',
@@ -35,6 +40,7 @@ const FORBIDDEN = new Set([
   'FORBIDDEN',
   'AUTH_REQUIRED',
   'GROUP_ARCHIVED',
+  'LIST_NOT_FOUND_OR_ACCESS_DENIED',
 ]);
 const CONFLICT = new Set(['DUPLICATE_MUTATION', 'TRANSACTION_CHANGED', 'VERSION_CONFLICT']);
 
@@ -47,6 +53,7 @@ export function toApiError(error: unknown): ApiErrorData {
         code: data.code,
         status: typeof data.status === 'number' ? data.status : 422,
         message: typeof data.message === 'string' ? data.message : data.code,
+        ...(typeof data.requiredScope === 'string' ? { requiredScope: data.requiredScope } : {}),
       };
   }
   if (error instanceof CursorError)
@@ -58,7 +65,11 @@ export function toApiError(error: unknown): ApiErrorData {
   const message = error instanceof Error ? error.message : '';
   const code = /\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]{4,})\b/.exec(message)?.[1];
   if (!code) return { code: 'internal_error', status: 500, message: 'Something went wrong.' };
-  if (code.endsWith('NOT_FOUND') || code === 'NOT_FOUND')
+  if (
+    code.endsWith('NOT_FOUND') ||
+    code === 'CONVERSATION_UNAVAILABLE' ||
+    code === 'TRANSACTION_UNAVAILABLE'
+  )
     return { code: 'not_found', status: 404, message: 'Resource not found.' };
   if (FORBIDDEN.has(code))
     return {
