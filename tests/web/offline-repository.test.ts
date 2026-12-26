@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { openWebDatabase, WEB_DATABASE_NAME } from '../../apps/web/lib/offline/database';
 import * as repository from '../../apps/web/lib/offline/repository';
 import type { OutboxEntry } from '../../apps/web/lib/offline/repository';
+import { projectAccountBalanceDeltas } from '../../packages/ui/src/finance/accountBalances';
 import { MAX_TRANSIENT_RETRIES, syncOutbox } from '../../apps/web/lib/offline/sync';
 import { projectGroupBalances } from '../../convex/splits/domain';
 import {
@@ -142,33 +143,72 @@ describe('browser offline repository', () => {
       await repository.getLocalRecord(userA, 'account', 'ffffffff-ffff-4fff-8fff-ffffffffffff'),
     ).toBeNull();
   });
-  it('reports skipped account snapshots and keeps newer cloud pages from replacing pending activity', async () => {
-    const userId = 'user-skipped-snapshot';
-    await repository.upsertCloudPage(userId, 'account', [
-      { _id: 'account', isIncludedInTotal: true, updatedAt: 1 },
-    ]);
+  it('publishes an independent balance without mistaking pending account metadata for a conflict', async () => {
+    const userId = 'user-account-metadata-and-balance';
+    const account = {
+      _id: 'account',
+      name: 'Checking',
+      includeInNetWorth: true,
+      openingBalanceMinor: 100n,
+      balanceMinor: 125n,
+      balanceStatus: 'ready',
+      updatedAt: 1,
+    };
+    await repository.applyCloudChanges(userId, [], 'revision:1');
+    await repository.publishAccountSnapshot(userId, 1n, [account]);
     await repository.commitLocalWrite(
       userId,
       'account',
       'account.update',
-      { id: 'account', isIncludedInTotal: false },
-      {},
+      { ...account, name: 'Local name', openingBalanceMinor: 110n },
+      { name: 'Local name', openingBalanceMinor: 110n },
       { recordId: 'account', clientMutationId: 'pending-account-snapshot' },
     );
-    expect(
-      await repository.upsertCloudPage(
-        userId,
-        'account',
-        [{ _id: 'account', isIncludedInTotal: true, updatedAt: Date.now() + 60_000 }],
-        { preserveLocalWrites: true },
-      ),
-    ).toBe(false);
-    await repository.markAccountSnapshotRefreshed(userId);
-    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(true);
-    expect(await repository.getLocalRecord(userId, 'account', 'account')).toMatchObject({
-      isIncludedInTotal: false,
-    });
+    await repository.applyCloudChanges(
+      userId,
+      [{ entityType: 'account', documentId: 'account', revision: 2n, updatedAt: 2 }],
+      'revision:2',
+    );
+    expect(await repository.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Local name', balanceStatus: 'pending_sync' },
+    ]);
+    expect(await repository.getSyncState(userId)).toMatchObject({ accountSnapshotRevision: 2n });
+    expect(await repository.publishAccountSnapshot(userId, 1n, [account])).toBe(false);
+    await repository.publishAccountSnapshot(userId, 2n, [{ ...account, balanceMinor: 150n }]);
+    expect(await repository.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Local name', openingBalanceMinor: 110n, balanceMinor: 160n, balanceStatus: 'ready' },
+    ]);
+    expect(await repository.readConflicts(userId)).toEqual([]);
 
+    const edited = { ...account, name: 'Remote name', balanceMinor: 180n, updatedAt: 3 };
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'account',
+          documentId: 'account',
+          revision: 3n,
+          updatedAt: 3,
+          document: edited,
+        },
+      ],
+      'revision:3',
+    );
+    await repository.publishAccountSnapshot(userId, 3n, [edited]);
+    const conflicts = await repository.readConflicts(userId);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({ cloudRecord: { name: 'Remote name' } });
+    expect(await repository.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Local name', balanceMinor: 190n, balanceStatus: 'ready' },
+    ]);
+    await repository.resolveConflict(userId, conflicts[0]!.id, 'cloud');
+    expect(await repository.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Remote name', balanceMinor: 180n, balanceStatus: 'ready' },
+    ]);
+  });
+
+  it('keeps newer range pages from replacing pending transactions', async () => {
+    const userId = 'user-skipped-transaction-range';
     await repository.upsertCloudPage(userId, 'transaction', [
       { _id: 'transaction', accountId: 'visible', updatedAt: 1 },
     ]);
@@ -191,6 +231,186 @@ describe('browser offline repository', () => {
     expect(await repository.getLocalRecord(userId, 'transaction', 'transaction')).toMatchObject({
       accountId: 'excluded',
     });
+  });
+
+  it('keeps the latest transaction projection and settles only the matching queued edit', async () => {
+    const userId = 'user-multiple-tx-edits';
+    const transaction = {
+      _id: 'transaction',
+      accountId: 'checking',
+      status: 'posted',
+      type: 'expense',
+      amountMinor: 10n,
+      updatedAt: 1,
+    };
+    await repository.upsertCloudPage(userId, 'transaction', [transaction]);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10);
+    try {
+      for (const [clientMutationId, amountMinor] of [
+        ['first', 20n],
+        ['second', 30n],
+      ] as const) {
+        await repository.commitLocalWrite(
+          userId,
+          'transaction',
+          'transaction.update',
+          { ...transaction, amountMinor },
+          { amountMinor },
+          { recordId: 'transaction', clientMutationId },
+        );
+      }
+    } finally {
+      now.mockRestore();
+    }
+    expect(
+      (await repository.listActiveOutbox(userId)).map((entry) => entry.clientMutationId),
+    ).toEqual(['first', 'second']);
+    const deltas = async () =>
+      projectAccountBalanceDeltas(await repository.readLocal(userId, 'transaction'));
+    expect(await deltas()).toEqual(new Map([['checking', -20n]]));
+
+    await repository.markSynced(
+      userId,
+      await outboxIdFor(userId, 'first'),
+      'transaction',
+      'transaction',
+      { serverId: 'transaction', revision: '2', updatedAt: 2 },
+    );
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'transaction',
+          revision: 2n,
+          updatedAt: 2,
+          clientMutationId: 'first',
+          document: { ...transaction, amountMinor: 20n, updatedAt: 2 },
+        },
+      ],
+      'revision:2',
+    );
+    expect(await deltas()).toEqual(new Map([['checking', -10n]]));
+    expect(await repository.listActiveOutbox(userId)).toMatchObject([
+      { clientMutationId: 'second' },
+    ]);
+    const [optimistic] = await repository.readLocal(userId, 'transaction');
+    expect(optimistic).toMatchObject({ amountMinor: 30n, balanceBaseline: { amountMinor: 20n } });
+
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'transaction',
+          revision: 3n,
+          updatedAt: 3,
+          clientMutationId: 'second',
+          document: { ...transaction, amountMinor: 30n, updatedAt: 3 },
+        },
+      ],
+      'revision:3',
+    );
+    expect(await repository.listActiveOutbox(userId)).toEqual([]);
+    expect(await repository.readConflicts(userId)).toEqual([]);
+    expect(await deltas()).toEqual(new Map());
+  });
+
+  it('rolls back an archived category’s transaction side write without losing a pending edit', async () => {
+    const userId = 'user-category-archive-rollback';
+    const category = { _id: 'category', name: 'Food', updatedAt: 1 };
+    const transaction = {
+      _id: 'transaction',
+      accountId: 'checking',
+      categoryId: 'category',
+      status: 'posted',
+      type: 'expense',
+      amountMinor: 10n,
+      updatedAt: 1,
+    };
+    await repository.upsertCloudPage(userId, 'category', [category]);
+    await repository.upsertCloudPage(userId, 'transaction', [transaction]);
+    await repository.commitLocalWrite(
+      userId,
+      'transaction',
+      'transaction.update',
+      { ...transaction, amountMinor: 20n },
+      {},
+      { recordId: 'transaction', clientMutationId: 'edit' },
+    );
+    const archive = (clientMutationId: string) =>
+      repository.commitLocalWrite(
+        userId,
+        'category',
+        'category.archive',
+        { ...category, archivedAt: 2 },
+        { categoryId: 'category', deleteTransactions: true },
+        {
+          recordId: 'category',
+          clientMutationId,
+          relatedRecords: [
+            {
+              entityType: 'transaction',
+              record: { ...transaction, amountMinor: 20n, deletedAt: 2 },
+            },
+          ],
+        },
+      );
+    const deltas = async () =>
+      projectAccountBalanceDeltas(await repository.readLocal(userId, 'transaction'));
+
+    await archive('failed-archive');
+    expect(await deltas()).toEqual(new Map([['checking', 10n]]));
+    const failed = await outboxIdFor(userId, 'failed-archive');
+    await repository.updateOutboxStatus(userId, failed, 'failed', 1);
+    await repository.discardFailedEntry(userId, failed);
+    expect(await deltas()).toEqual(new Map([['checking', -10n]]));
+    expect(await repository.getLocalRecord(userId, 'category', 'category')).not.toHaveProperty(
+      'archivedAt',
+    );
+
+    await archive('successful-archive');
+    await repository.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'transaction',
+          revision: 2n,
+          updatedAt: 2,
+          clientMutationId: 'edit',
+          document: { ...transaction, amountMinor: 20n, updatedAt: 2 },
+        },
+        {
+          entityType: 'transaction',
+          documentId: 'transaction',
+          revision: 3n,
+          updatedAt: 3,
+          document: {
+            ...transaction,
+            amountMinor: 20n,
+            deletedAt: 3,
+            trashedWith: 'category:category',
+            updatedAt: 3,
+          },
+        },
+        {
+          entityType: 'category',
+          documentId: 'category',
+          revision: 4n,
+          updatedAt: 3,
+          clientMutationId: 'successful-archive',
+          document: { ...category, archivedAt: 3, updatedAt: 3 },
+        },
+      ],
+      'revision:4',
+    );
+    expect(await repository.getLocalRecord(userId, 'transaction', 'transaction')).toMatchObject({
+      deletedAt: 3,
+    });
+    expect(await repository.listActiveOutbox(userId)).toEqual([]);
+    expect(await repository.readConflicts(userId)).toEqual([]);
+    expect(await deltas()).toEqual(new Map());
   });
 
   it('reconciles confirmed group splits with optimistic rows when the range is fetched again', async () => {
@@ -866,11 +1086,23 @@ describe('browser offline repository', () => {
 
       // 1. Receipt-only progress via markOperationSynced advances lastSyncedAt, NOT pull watermark.
       now = baseTime + 60_000;
-      await repository.markOperationSynced(userA, 'op-1', {
-        serverId: 'srv-1',
-        revision: '1',
-        updatedAt: now,
-      });
+      await repository.commitLocalWrite(
+        userA,
+        'category',
+        'category.archive',
+        { id: 'category-1', isArchived: true },
+        { categoryId: 'category-1' },
+        { clientMutationId: 'coverage-receipt-only' },
+      );
+      await repository.markOperationSynced(
+        userA,
+        await outboxIdFor(userA, 'coverage-receipt-only'),
+        {
+          serverId: 'srv-1',
+          revision: '1',
+          updatedAt: now,
+        },
+      );
       await expect(
         repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
           allowLiveTail: true,
@@ -905,11 +1137,21 @@ describe('browser offline repository', () => {
 
       // 5. Subsequent receipt-only progress via markSynced invalidates live-tail until next pull.
       now = baseTime + 240_000;
-      await repository.markSynced(userA, 'op-2', 'transaction', 'tx-local-1', {
-        serverId: 'tx-srv-1',
-        revision: '3',
-        updatedAt: now,
-      });
+      const recordId = await repository.commitLocalWrite(
+        userA,
+        'transaction',
+        'transaction.create',
+        { amountMinor: 100n },
+        {},
+        { clientMutationId: 'coverage-record-receipt' },
+      );
+      await repository.markSynced(
+        userA,
+        await outboxIdFor(userA, 'coverage-record-receipt'),
+        'transaction',
+        recordId,
+        { serverId: 'tx-srv-1', revision: '3', updatedAt: now },
+      );
       await expect(
         repository.isRangeCovered(userA, 'transactions', startAt + 1_000, now + 5_000, {
           allowLiveTail: true,
@@ -1818,7 +2060,7 @@ describe('browser offline repository', () => {
       getAllSpy.mockClear();
       countSpy.mockClear();
       const status = await repository.getLocalSyncStatus(userA);
-      expect(status).toEqual({
+      expect(status).toMatchObject({
         pending: 1,
         syncing: 0,
         failed: 0,
@@ -2065,7 +2307,11 @@ describe('browser offline repository', () => {
 
     const latestEntries = await repository.listOutbox(userId);
     const syncState = await repository.getSyncState(userId);
-    const derived = repository.summarizeLocalSyncStatus(latestEntries, syncState.lastSyncedAt);
+    const derived = repository.summarizeLocalSyncStatus(
+      latestEntries,
+      syncState.lastSyncedAt,
+      syncState.accountBalancesPending,
+    );
     const fromRepo = await repository.getLocalSyncStatus(userId);
 
     expect(derived).toEqual(fromRepo);
@@ -2075,6 +2321,7 @@ describe('browser offline repository', () => {
       failed: 1,
       conflicts: 0,
       lastSyncedAt: null,
+      accountBalancesPending: true,
     });
   });
 

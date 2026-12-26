@@ -37,6 +37,7 @@ export const widgetCss = `
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; }
 #app { padding: clamp(10px, 3vw, 20px); overflow-wrap: anywhere; }
+.widget-preview { border: 0; margin: 0; min-width: 0; padding: 0; }
 .w { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(14px, 3vw, 22px); }
 .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin: 0; }
 h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.02em; }

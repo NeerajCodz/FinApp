@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getFunctionName } from 'convex/server';
 import { describe, expect, it, vi } from 'vitest';
 import { revisionCursor } from '@finapp/ui/finance/sync-cursor';
-import { openWebDatabase } from '../../apps/web/lib/offline/database';
+import { openWebDatabase, transactionComplete } from '../../apps/web/lib/offline/database';
 import * as repository from '../../apps/web/lib/offline/repository';
 import { signOutAndClearLocalData } from '../../apps/web/lib/offline/signOut';
 
@@ -23,6 +23,7 @@ vi.mock('convex/react', () => ({
 
 import {
   BrowserSyncProvider,
+  type BrowserSyncContextValue,
   useBrowserSync,
 } from '../../apps/web/lib/offline/BrowserSyncProvider';
 
@@ -115,6 +116,46 @@ describe('BrowserSyncProvider sign-out coordination', () => {
   });
 });
 
+const accountPage = (
+  latestRevision: bigint,
+  page: readonly repository.LocalRecord[] = [],
+  continueCursor = '',
+  related: readonly repository.LocalRecord[] = [],
+) => ({
+  section: 'accounts',
+  page,
+  latestRevision,
+  related,
+  isDone: !continueCursor,
+  continueCursor,
+});
+
+async function settleOperation(
+  userId: string,
+  operation: string,
+  revision: string,
+  updatedAt: number,
+) {
+  await repository.commitLocalWrite(
+    userId,
+    'notification',
+    operation,
+    { id: operation },
+    {},
+    {
+      clientMutationId: operation,
+    },
+  );
+  const entry = (await repository.listActiveOutbox(userId)).find(
+    (item) => item.operation === operation,
+  );
+  await repository.markOperationSynced(userId, entry!.localId, {
+    serverId: operation,
+    revision,
+    updatedAt,
+  });
+}
+
 describe('BrowserSyncProvider incremental pulls', () => {
   const userId = 'user-pull';
   const emptyRelated = {
@@ -135,7 +176,10 @@ describe('BrowserSyncProvider incremental pulls', () => {
   });
 
   /** Renders the provider online for `userId` and hands back its sync context. */
-  function renderOnline(query: (name: string, args: Record<string, unknown>) => unknown) {
+  function renderOnline(
+    query: (name: string, args: Record<string, unknown>) => unknown,
+    startupRevision?: bigint,
+  ) {
     useConvex.mockReturnValue({
       query: vi.fn((reference: never, args: Record<string, unknown>) =>
         Promise.resolve(query(getFunctionName(reference), args)),
@@ -144,24 +188,19 @@ describe('BrowserSyncProvider incremental pulls', () => {
     useConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false });
     useConvexConnectionState.mockReturnValue({ isWebSocketConnected: true });
     useQuery.mockReset();
-    useQuery.mockReturnValueOnce({ _id: userId }).mockReturnValueOnce(undefined);
-    let sync:
-      | {
-          retryNow: () => Promise<void>;
-          syncError: string | null;
-          fetchTransactionRange: (
-            startAt: number,
-            endAt: number,
-            options?: { force?: boolean },
-          ) => Promise<void>;
-          fetchGroupRange: (
-            groupId: string,
-            startAt: number,
-            endAt: number,
-            options?: { force?: boolean },
-          ) => Promise<void>;
-        }
-      | undefined;
+    useQuery
+      .mockReturnValueOnce({ _id: userId })
+      .mockReturnValueOnce(
+        startupRevision === undefined ? undefined : { latestRevision: startupRevision },
+      );
+    let sync: BrowserSyncContextValue | undefined;
+    let startup: React.EffectCallback | undefined;
+    const effectSpy =
+      startupRevision !== undefined
+        ? vi.spyOn(React, 'useEffect').mockImplementation((effect, deps) => {
+            if (deps?.[1] === startupRevision.toString() && deps[2] === userId) startup = effect;
+          })
+        : undefined;
     function CaptureSync() {
       sync = useBrowserSync();
       return null;
@@ -178,22 +217,35 @@ describe('BrowserSyncProvider incremental pulls', () => {
       );
     } finally {
       useStateSpy.mockRestore();
+      effectSpy?.mockRestore();
+    }
+    if (startupRevision !== undefined) {
+      expect(startup).toBeDefined();
+      startup!();
     }
     return sync!;
   }
 
   it('keeps pulling changes made elsewhere after it has caught up', async () => {
     await repository.markBootstrapCompleted(userId);
-    await repository.markAccountSnapshotRefreshed(userId);
     await repository.applyCloudChanges(userId, [], revisionCursor(3n));
+    await repository.publishAccountSnapshot(userId, 3n, []);
     const pulls: unknown[] = [];
     let remote = [accountChange(4n, 'Archived on the web')];
     const sync = renderOnline((name, args) => {
+      const current = remote.at(-1)!;
+      if (name === 'sync/queries:bootstrapSection')
+        return accountPage(current.revision, [current.document]);
       if (name !== 'sync/queries:changes') throw new Error(`UNEXPECTED_QUERY:${name}`);
       pulls.push(args.afterRevision);
       const after = args.afterRevision as bigint;
       const page = remote.filter((change) => change.revision > after);
-      return { page, isDone: true, continueCursor: '_end_cursor', latestRevision: 4n };
+      return {
+        page,
+        isDone: true,
+        continueCursor: '_end_cursor',
+        latestRevision: current.revision,
+      };
     });
 
     await sync.retryNow();
@@ -235,17 +287,19 @@ describe('BrowserSyncProvider incremental pulls', () => {
               args.afterRevision === 7n ? [accountChange(8n, 'Changed after the snapshot')] : [],
             isDone: true,
             continueCursor: '_end_cursor',
-            latestRevision: 7n,
+            latestRevision: args.afterRevision === undefined ? 7n : 8n,
           };
         case 'sync/queries:bootstrapIdentity':
           return { profile: { _id: userId }, settings: null };
         case 'sync/queries:bootstrapSection':
+          if (args.section === 'accounts') {
+            return accountPage(8n, [
+              { _id: 'account-1', name: 'Changed after the snapshot', archivedAt: 5, updatedAt: 8 },
+            ]);
+          }
           return {
             section: args.section,
-            page:
-              args.section === 'accounts'
-                ? [{ _id: 'account-1', name: 'Archived', archivedAt: 5, updatedAt: 5 }]
-                : [],
+            page: [],
             related:
               args.section === 'groupMemberships'
                 ? { groups: [], members: [], invites: [], expenses: [], settlements: [] }
@@ -265,21 +319,30 @@ describe('BrowserSyncProvider incremental pulls', () => {
     expect(calls[0]).toBe('changes:head');
     expect(calls).toContain('section:accounts');
     expect(calls).toContain('sync/queries:bootstrapTransactions');
-    expect(calls.slice(-2)).toEqual(['changes:7', 'changes:8']);
+    expect(calls.slice(-3)).toEqual(['changes:7', 'changes:8', 'section:accounts']);
     expect(await repository.getSyncCursor(userId)).toBe('revision:8');
     expect(await repository.getLocalRecord(userId, 'account', 'account-1')).toMatchObject({
       name: 'Changed after the snapshot',
     });
 
-    // The snapshot is read once: the next sync only pulls by revision.
+    // Manual sync can re-read the accounts, but never re-runs the legacy full bootstrap.
     calls.length = 0;
     await sync.retryNow();
-    expect(calls).toEqual(['changes:8', 'changes:8']);
+    expect(calls).toEqual(['changes:8', 'changes:8', 'section:accounts']);
   });
 
-  it('repairs a previously corrupted account snapshot once, preserving local edits and retrying failures', async () => {
-    await repository.markBootstrapCompleted(userId);
-    await repository.applyCloudChanges(userId, [], revisionCursor(3n));
+  it('repairs a version-3 account snapshot, preserving local edits and retrying failed pages', async () => {
+    const db = await openWebDatabase();
+    const transaction = db.transaction('syncState', 'readwrite');
+    const done = transactionComplete(transaction);
+    transaction.objectStore('syncState').put({
+      userId,
+      cursor: revisionCursor(3n),
+      revision: '3',
+      bootstrapComplete: true,
+      accountSnapshotVersion: 3,
+    });
+    await done;
     await repository.upsertCloudPage(userId, 'account', [
       { _id: 'account-1', ownerId: userId, name: 'Corrupted' },
       { _id: 'account-2', ownerId: userId, name: 'Pending' },
@@ -307,6 +370,7 @@ describe('BrowserSyncProvider incremental pulls', () => {
       if (cursor && failSecondPage) throw new Error('NETWORK_ERROR');
       return {
         section: 'accounts',
+        latestRevision: 3n,
         page: cursor
           ? [
               {
@@ -330,14 +394,23 @@ describe('BrowserSyncProvider incremental pulls', () => {
         isDone: !!cursor,
         continueCursor: cursor ? '' : 'next',
       };
-    });
+    }, 3n);
 
-    await sync.retryNow();
+    await vi.waitFor(() => expect(accountCalls).toEqual([null, 'next']));
+    await sync.stopSyncBeforeSignOut();
     expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(true);
+    expect(
+      (await sync.read('account')).find((account) => account.id === 'account-1'),
+    ).toMatchObject({
+      name: 'Corrupted',
+      balanceStatus: 'pending_sync',
+    });
     failSecondPage = false;
-    await sync.retryNow();
+    sync.resumeSyncAfterSignOutFailure();
+    await vi.waitFor(async () =>
+      expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false),
+    );
     expect(accountCalls).toEqual([null, 'next', null, 'next']);
-    expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(true);
     expect(await repository.getLocalRecord(userId, 'account', 'account-1')).toMatchObject({
       name: 'Restored',
       includeInNetWorth: false,
@@ -361,9 +434,137 @@ describe('BrowserSyncProvider incremental pulls', () => {
     );
     expect(conflict).toBeDefined();
     await repository.resolveConflict(userId, conflict!.id, 'cloud');
-    await sync.retryNow();
-    expect(accountCalls).toEqual([null, 'next', null, 'next', null, 'next']);
+    expect(
+      (await sync.read('account')).find((account) => account.id === 'account-2'),
+    ).toMatchObject({
+      name: 'Cloud edit',
+    });
     expect(await repository.needsAccountSnapshotRefresh(userId)).toBe(false);
+  });
+
+  it('keeps balances pending after a failed multi-page pull and repairs automatically on restart', async () => {
+    const account = { _id: 'account-1', balanceMinor: 100n, balanceStatus: 'ready' };
+    await repository.markBootstrapCompleted(userId);
+    await repository.applyCloudChanges(userId, [], revisionCursor(3n));
+    await repository.publishAccountSnapshot(userId, 3n, [account]);
+
+    let failPage = true;
+    let snapshotReads = 0;
+    const pulls: unknown[] = [];
+    const handler = (name: string, args: Record<string, unknown>) => {
+      if (name === 'sync/queries:bootstrapSection') {
+        snapshotReads++;
+        return accountPage(5n, [{ ...account, balanceMinor: 160n }]);
+      }
+      if (name !== 'sync/queries:changes') throw new Error(`UNEXPECTED_QUERY:${name}`);
+      pulls.push(args.afterRevision);
+      if (args.afterRevision === 3n) {
+        return {
+          page: [
+            {
+              entityType: 'transactions',
+              documentId: 'bulk-created',
+              revision: 4n,
+              updatedAt: 4,
+              document: { amountMinor: 60n },
+            },
+          ],
+          isDone: false,
+          latestRevision: 5n,
+        };
+      }
+      if (failPage) throw new Error('NETWORK_ERROR');
+      return {
+        page:
+          args.afterRevision === 4n
+            ? [{ entityType: 'accounts', documentId: 'account-1', revision: 5n, updatedAt: 5 }]
+            : [],
+        isDone: true,
+        latestRevision: 5n,
+      };
+    };
+
+    const first = renderOnline(handler, 5n);
+    await vi.waitFor(() => expect(pulls).toEqual([3n, 4n]));
+    await first.stopSyncBeforeSignOut();
+    expect(snapshotReads).toBe(0);
+    expect(await first.read('account')).toMatchObject([{ balanceStatus: 'pending_sync' }]);
+    expect(await repository.getLocalSyncStatus(userId)).toMatchObject({
+      accountBalancesPending: true,
+    });
+
+    failPage = false;
+    const restarted = renderOnline(handler, 5n);
+    await vi.waitFor(async () =>
+      expect(await restarted.read('account')).toMatchObject([
+        { balanceMinor: 160n, balanceStatus: 'ready' },
+      ]),
+    );
+    await restarted.stopSyncBeforeSignOut();
+    expect(pulls).toEqual([3n, 4n, 4n, 5n]);
+    expect(snapshotReads).toBe(1);
+    expect(await repository.getLocalSyncStatus(userId)).toMatchObject({
+      accountBalancesPending: false,
+    });
+  });
+
+  it('does not publish mixed-revision or unversioned pages and repairs on a no-change manual sync', async () => {
+    await repository.markBootstrapCompleted(userId);
+    await repository.applyCloudChanges(userId, [], revisionCursor(7n));
+    const oldAccount = {
+      _id: 'account-1',
+      balanceMinor: 10n,
+      balanceStatus: 'ready',
+      updatedAt: 1,
+    };
+    const oldMember = { _id: 'removed-member', accountId: 'account-1', updatedAt: 1 };
+    const newMember = { _id: 'added-member', accountId: 'account-1', updatedAt: 2 };
+    await repository.publishAccountSnapshot(userId, 7n, [oldAccount], [oldMember]);
+
+    let latestRevision = 7n;
+    let oldBackend = false;
+    const sync = renderOnline((name, args) => {
+      if (name === 'sync/queries:changes') return { page: [], isDone: true, latestRevision };
+      if (name !== 'sync/queries:bootstrapSection') throw new Error(`UNEXPECTED_QUERY:${name}`);
+      const cursor = (args.paginationOpts as { cursor: string | null }).cursor;
+      if (oldBackend) return { section: 'accounts', page: [], related: [], isDone: true };
+      return cursor
+        ? accountPage(8n, [
+            {
+              _id: 'account-2',
+              balanceMinor: 20n,
+              balanceStatus: 'pending_migration',
+              updatedAt: 2,
+            },
+          ])
+        : accountPage(latestRevision, [{ ...oldAccount, balanceMinor: 11n }], 'second', [
+            newMember,
+          ]);
+    });
+    await sync.retryNow();
+    expect(await sync.read('account')).toMatchObject([
+      { balanceMinor: 10n, balanceStatus: 'pending_sync' },
+    ]);
+    expect(await repository.getLocalRecord(userId, 'account', 'account-2')).toBeNull();
+    expect(await sync.read('accountMember')).toMatchObject([oldMember]);
+
+    oldBackend = true;
+    await sync.retryNow();
+    expect(await repository.getLocalSyncStatus(userId)).toMatchObject({
+      accountBalancesPending: true,
+    });
+
+    oldBackend = false;
+    latestRevision = 8n;
+    await sync.retryNow();
+    expect(await sync.read('account')).toMatchObject([
+      { balanceMinor: 11n, balanceStatus: 'ready' },
+      { balanceMinor: 20n, balanceStatus: 'pending_migration' },
+    ]);
+    expect(await sync.read('accountMember')).toMatchObject([newMember]);
+    expect(await repository.getLocalSyncStatus(userId)).toMatchObject({
+      accountBalancesPending: false,
+    });
   });
 
   it('never replaces complete accounts with partial transaction bootstrap or range data', async () => {
@@ -390,9 +591,10 @@ describe('BrowserSyncProvider incremental pulls', () => {
         case 'sync/queries:bootstrapIdentity':
           return { profile: { _id: userId }, settings: null };
         case 'sync/queries:bootstrapSection':
+          if (args.section === 'accounts') return accountPage(0n, [complete]);
           return {
             section: args.section,
-            page: args.section === 'accounts' ? [complete] : [],
+            page: [],
             related:
               args.section === 'groupMemberships'
                 ? { groups: [], members: [], invites: [], expenses: [], settlements: [] }
@@ -427,8 +629,8 @@ describe('BrowserSyncProvider incremental pulls', () => {
 
   it('recovers interrupted syncing outbox entries when flush starts', async () => {
     await repository.markBootstrapCompleted(userId);
-    await repository.markAccountSnapshotRefreshed(userId);
     await repository.applyCloudChanges(userId, [], revisionCursor(3n));
+    await repository.publishAccountSnapshot(userId, 3n, []);
     await repository.commitLocalWrite(
       userId,
       'transaction',
@@ -454,11 +656,25 @@ describe('BrowserSyncProvider incremental pulls', () => {
         if (getFunctionName(reference) === 'sync/queries:mutationReceipt') {
           return Promise.resolve({ serverId: 'cloud-tx-1', revision: '4', updatedAt: 20 });
         }
+        const sent = mutation.mock.calls.length > 0;
+        if (getFunctionName(reference) === 'sync/queries:bootstrapSection')
+          return Promise.resolve(accountPage(sent ? 4n : 3n));
         return Promise.resolve({
-          page: [],
+          page: sent
+            ? [
+                {
+                  entityType: 'transactions',
+                  documentId: 'cloud-tx-1',
+                  revision: 4n,
+                  updatedAt: 20,
+                  clientMutationId: 'mut-interrupted',
+                  document: { _id: 'cloud-tx-1', title: 'Interrupted taxi', amountMinor: 1500n },
+                },
+              ]
+            : [],
           isDone: true,
           continueCursor: '_end_cursor',
-          latestRevision: 3n,
+          latestRevision: sent ? 4n : 3n,
         });
       }),
       mutation,
@@ -603,8 +819,8 @@ describe('BrowserSyncProvider incremental pulls', () => {
   it('prunes historical synced outbox rows after post-sync pullChanges finishes', async () => {
     const pruneUserId = 'user-provider-prune';
     await repository.markBootstrapCompleted(pruneUserId);
-    await repository.markAccountSnapshotRefreshed(pruneUserId);
     await repository.applyCloudChanges(pruneUserId, [], revisionCursor(1n));
+    await repository.publishAccountSnapshot(pruneUserId, 1n, []);
 
     const db = await openWebDatabase();
     const tx = db.transaction('outbox', 'readwrite');
@@ -639,6 +855,8 @@ describe('BrowserSyncProvider incremental pulls', () => {
 
     useConvex.mockReturnValue({
       query: vi.fn((reference: never) => {
+        if (getFunctionName(reference) === 'sync/queries:bootstrapSection')
+          return Promise.resolve(accountPage(1n));
         if (getFunctionName(reference) !== 'sync/queries:changes')
           throw new Error(`UNEXPECTED_QUERY:${getFunctionName(reference)}`);
         return Promise.resolve({
@@ -737,6 +955,7 @@ describe('BrowserSyncProvider incremental pulls', () => {
         case 'sync/queries:bootstrapIdentity':
           return { profile: { _id: parallelUserId }, settings: null };
         case 'sync/queries:bootstrapSection':
+          if (args.section === 'accounts') return accountPage(0n);
           return {
             section: args.section,
             page: [],
@@ -807,8 +1026,8 @@ describe('BrowserSyncProvider incremental pulls', () => {
   it('runs personal and group range fetches concurrently during sync-window backfill within cap 6', async () => {
     const backfillUserId = 'user-parallel-backfill';
     await repository.markBootstrapCompleted(backfillUserId);
-    await repository.markAccountSnapshotRefreshed(backfillUserId);
     await repository.applyCloudChanges(backfillUserId, [], revisionCursor(2n));
+    await repository.publishAccountSnapshot(backfillUserId, 2n, []);
     await repository.upsertCloudPage(
       backfillUserId,
       'group',
@@ -833,6 +1052,7 @@ describe('BrowserSyncProvider incremental pulls', () => {
         if (name === 'sync/queries:changes') {
           return { page: [], isDone: true, continueCursor: '', latestRevision: 2n };
         }
+        if (name === 'sync/queries:bootstrapSection') return accountPage(2n);
         inFlight += 1;
         peakInFlight = Math.max(peakInFlight, inFlight);
         if (name === 'sync/queries:transactionRange') {
@@ -1077,6 +1297,7 @@ describe('BrowserSyncProvider range coverage cache', () => {
         case 'sync/queries:bootstrapIdentity':
           return { profile: { _id: userId }, settings: null };
         case 'sync/queries:bootstrapSection':
+          if (args.section === 'accounts') return accountPage(1n);
           return {
             section: args.section,
             page: [],
@@ -1228,6 +1449,8 @@ describe('BrowserSyncProvider range coverage cache', () => {
           if (failChangesPull) throw new Error('PULL_NETWORK_FAILED');
           return { page: [], isDone: true, continueCursor: '', latestRevision: serverRevision };
         }
+        if (name === 'sync/queries:bootstrapSection' && args.section === 'accounts')
+          return accountPage(serverRevision);
         return baseHandler(name, args);
       };
 
@@ -1238,11 +1461,7 @@ describe('BrowserSyncProvider range coverage cache', () => {
       // 1. Receipt-only progress advances lastSyncedAt & revision while the next pull fails.
       now += 60_000;
       serverRevision = 2n;
-      await repository.markOperationSynced(userId, 'receipt-only-op', {
-        serverId: 'srv-tx-1',
-        revision: '2',
-        updatedAt: now,
-      });
+      await settleOperation(userId, 'notification.markAllRead', '2', now);
       failChangesPull = true;
       await sync.retryNow();
       queries.length = 0;
@@ -1264,7 +1483,17 @@ describe('BrowserSyncProvider range coverage cache', () => {
 
       now += 60_000;
       serverRevision = 3n;
-      await repository.markSynced(userId, 'receipt-only-op-2', 'transaction', 'tx-local-2', {
+      const recordId = await repository.commitLocalWrite(
+        userId,
+        'transaction',
+        'transaction.create',
+        { title: 'Acknowledged transaction' },
+        {},
+      );
+      const queued = (await repository.listActiveOutbox(userId)).find(
+        (entry) => entry.recordId === recordId,
+      );
+      await repository.markSynced(userId, queued!.localId, 'transaction', recordId, {
         serverId: 'srv-tx-2',
         revision: '3',
         updatedAt: now,
@@ -1424,7 +1653,6 @@ describe('BrowserSyncProvider range coverage cache', () => {
     const day = 86_400_000;
     const now = Date.now();
     await repository.markBootstrapCompleted(userId);
-    await repository.markAccountSnapshotRefreshed(userId);
     await repository.applyCloudChanges(userId, [], '_legacy_cursor');
     await repository.recordRangeCoverage(userId, 'transactions', 0, now + 1);
     await repository.recordGroupRangeCoverage(userId, 'group-1', 0, now + 1);

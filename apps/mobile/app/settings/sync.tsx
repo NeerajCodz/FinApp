@@ -49,6 +49,7 @@ export default function SyncSettingsScreen() {
     setSyncWindow,
     isConnected,
     isSyncing,
+    status,
     syncError,
     failedEntries,
     conflicts,
@@ -128,6 +129,7 @@ export default function SyncSettingsScreen() {
     ? describeSyncError(syncError, describeSyncError('SYNC_FAILED'))
     : null;
   const needsAttention = problems > 0 || Boolean(readableSyncError);
+  const balancesPending = status?.accountBalancesPending;
   const back = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
   return (
     <SettingsScreen title="Sync" subtitle="Offline copy and syncing" onBack={back}>
@@ -150,13 +152,17 @@ export default function SyncSettingsScreen() {
                 : `${problems} change${problems === 1 ? '' : 's'} need attention`
               : isSyncing
                 ? 'Syncing…'
-                : 'Everything is synced'
+                : balancesPending
+                  ? 'Account balances are updating'
+                  : 'Everything is synced'
         }
         description={
           !isConnected
             ? 'Changes save on this phone and sync when you reconnect.'
             : (readableSyncError ??
-              'Finapp keeps a copy on this phone so it opens fast and works offline.')
+              (balancesPending
+                ? 'Run Sync now to retry refreshing account balances.'
+                : 'Finapp keeps a copy on this phone so it opens fast and works offline.'))
         }
         action={
           <Button

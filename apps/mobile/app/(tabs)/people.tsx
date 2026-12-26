@@ -1,18 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
-import { ArrowRight, Bell, MessageCircle, Search, UserPlus, UsersRound } from 'lucide-react-native';
+import { ArrowRight, Bell, MessageCircle, Search, UserPlus } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button, NativeSelect, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
-import { withAlpha } from '@finapp/ui/tokens';
+import { Avatar, Button, Pressable, Text, useTheme } from '@finapp/ui/native';
 import {
-  FinanceEmptyState,
-  OfflineStateNotice,
   SocialPersonRow,
-  SocialSection,
-  SocialStat,
   resolveOnlineQueryState,
   type IncomingInvitation,
   type SocialProfileSummary,
@@ -39,7 +34,7 @@ type PeopleFilter = 'all' | 'friends' | 'requests' | 'messages';
 type SuggestionSort = 'mutuals' | 'name';
 
 const filters: { id: PeopleFilter; label: string }[] = [
-  { id: 'all', label: 'All people' },
+  { id: 'all', label: 'All' },
   { id: 'friends', label: 'Friends' },
   { id: 'requests', label: 'Requests' },
   { id: 'messages', label: 'Messages' },
@@ -53,7 +48,94 @@ const timeAgo = (timestamp: number) => {
   return `${Math.floor(elapsed / 86_400_000)}d ago`;
 };
 
-/** People: the web People page at phone width (friends, suggestions, chats, network overview). */
+const pageWidth = { width: '100%', maxWidth: 680, alignSelf: 'center' } as const;
+const touchSize = { minWidth: 48, minHeight: 48 } as const;
+const FRIENDS_PREVIEW = 3;
+
+function PeopleSection({
+  title,
+  count,
+  action,
+  children,
+}: {
+  title: string;
+  count?: number;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          columnGap: 8,
+          minHeight: 36,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text accessibilityRole="header" style={{ fontSize: 17, fontWeight: '700' }}>
+            {title}
+          </Text>
+          {count !== undefined ? (
+            <Text style={{ color: tokens.foregroundMuted, fontVariant: ['tabular-nums'] }}>
+              {count}
+            </Text>
+          ) : null}
+        </View>
+        {action}
+      </View>
+      <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle }}>{children}</View>
+    </View>
+  );
+}
+
+function PeopleNote({ children }: { children: React.ReactNode }) {
+  const { tokens } = useTheme();
+  return (
+    <Text
+      accessibilityLiveRegion="polite"
+      style={{ color: tokens.foregroundMuted, fontSize: 14, paddingVertical: 10 }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+function PeopleAction({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...touchSize,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 6,
+        gap: 6,
+        borderRadius: 8,
+        backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+      })}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 export default function PeopleScreen() {
   const params = useLocalSearchParams<{ invitations?: string | string[] }>();
   const showInvitations = Array.isArray(params.invitations)
@@ -66,6 +148,7 @@ export default function PeopleScreen() {
   const [filter, setFilter] = useState<PeopleFilter>('all');
   const [suggestionSort, setSuggestionSort] = useState<SuggestionSort>('mutuals');
   const [inboxOpen, setInboxOpen] = useState(showInvitations);
+  const [retrying, setRetrying] = useState(false);
   useEffect(() => {
     if (showInvitations) setInboxOpen(true);
   }, [showInvitations]);
@@ -99,6 +182,10 @@ export default function PeopleScreen() {
     () => new Set((friends ?? []).map((person) => String(person.id))),
     [friends],
   );
+  const incomingIds = useMemo(
+    () => new Set(requests?.incoming.map(({ user }) => user.id)),
+    [requests?.incoming],
+  );
   const outgoingIds = useMemo(
     () => new Set((requests?.outgoing ?? []).map((row) => String(row.user.id))),
     [requests],
@@ -112,76 +199,159 @@ export default function PeopleScreen() {
     }
   }
 
+  function openInbox() {
+    searchRef.current?.blur();
+    setInboxOpen(true);
+  }
+
   function openChat(conversationId: Id<'directConversations'>) {
+    searchRef.current?.blur();
     router.push(`/messages/${encodeURIComponent(String(conversationId))}` as never);
   }
 
   function openProfile(profile: Pick<Profile, 'username'>) {
-    if (profile.username)
-      router.push(`/@${encodeURIComponent(profile.username.replace(/^@+/, ''))}` as never);
+    if (!profile.username) return;
+    searchRef.current?.blur();
+    router.push(`/@${encodeURIComponent(profile.username.replace(/^@+/, ''))}` as never);
   }
 
   async function openConversation(personId: Id<'users'>) {
     await runAction(async () => {
       const conversationId = await startConversation({ userId: personId });
-      router.push(`/messages/${encodeURIComponent(String(conversationId))}` as never);
+      openChat(conversationId);
     });
   }
 
+  async function retryConnection() {
+    setRetrying(true);
+    try {
+      await retryNow();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  const divider = { borderBottomWidth: 1, borderColor: tokens.borderSubtle };
+  const actionText = { color: tokens.primary, fontSize: 13, fontWeight: '600' } as const;
+
   function personRow(profile: Profile, detail?: string) {
     const isFriend = friendIds.has(String(profile.id));
-    const hasIncoming = requests?.incoming.some((row) => row.user.id === profile.id);
+    const hasIncoming = incomingIds.has(profile.id);
     const hasOutgoing = outgoingIds.has(String(profile.id));
+    const action = isFriend ? 'Message' : hasIncoming ? 'Respond' : hasOutgoing ? 'Pending' : 'Add';
+
     return (
-      <SocialPersonRow
+      <View
         key={String(profile.id)}
-        profile={profile}
-        detail={detail}
-        onPress={() => openProfile(profile)}
-        action={
-          <Button
-            size="sm"
-            variant="outline"
-            style={{ borderRadius: 999 }}
-            accessibilityLabel={
-              isFriend
-                ? `Message ${profile.displayName}`
-                : hasIncoming
-                  ? 'Respond'
-                  : hasOutgoing
-                    ? 'Pending'
-                    : `Add ${profile.displayName} as a friend`
-            }
-            onPress={() => {
-              if (isFriend) void openConversation(profile.id);
-              else if (hasIncoming || hasOutgoing) setInboxOpen(true);
-              else void runAction(() => sendRequest({ recipientId: profile.id }));
-            }}
+        style={[divider, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
+      >
+        {profile.username ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={[`Open ${profile.displayName}'s profile`, detail]
+              .filter(Boolean)
+              .join(', ')}
+            onPress={() => openProfile(profile)}
+            style={({ pressed }) => ({
+              flex: 1,
+              minWidth: 0,
+              backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+            })}
           >
-            {isFriend ? (
-              <MessageCircle size={15} color={tokens.foreground} />
-            ) : !hasIncoming && !hasOutgoing ? (
-              <UserPlus size={15} color={tokens.foreground} />
-            ) : null}
-            <Text
-              style={{
-                color: tokens.foreground,
-                fontFamily: 'SpaceGrotesk_600SemiBold',
-                fontSize: 13,
-                marginLeft: isFriend || (!hasIncoming && !hasOutgoing) ? 6 : 0,
-              }}
-            >
-              {isFriend
-                ? 'Message'
-                : hasIncoming
-                  ? 'Respond'
-                  : hasOutgoing
-                    ? 'Pending'
-                    : 'Add friend'}
+            <SocialPersonRow compact profile={profile} detail={detail} />
+          </Pressable>
+        ) : (
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <SocialPersonRow compact profile={profile} detail={detail} />
+          </View>
+        )}
+        <PeopleAction
+          label={
+            action === 'Add'
+              ? `Add ${profile.displayName} as a friend`
+              : `${action}: ${profile.displayName}`
+          }
+          onPress={() => {
+            if (isFriend) void openConversation(profile.id);
+            else if (hasIncoming || hasOutgoing) openInbox();
+            else void runAction(() => sendRequest({ recipientId: profile.id }));
+          }}
+        >
+          {isFriend ? (
+            <MessageCircle size={18} color={tokens.primary} />
+          ) : (
+            <>
+              {action === 'Add' ? <UserPlus size={15} color={tokens.primary} /> : null}
+              <Text style={actionText}>{action}</Text>
+            </>
+          )}
+        </PeopleAction>
+      </View>
+    );
+  }
+
+  function conversationRow(conversation: Conversation) {
+    const name = conversation.displayName ?? 'Finapp user';
+    const unread = conversation.unreadCount;
+    const unreadLabel = unread
+      ? `${unread}${conversation.unreadCapped || unread >= 99 ? '+' : ''} new`
+      : '';
+    const time = timeAgo(conversation.lastMessage?.createdAt ?? conversation.updatedAt);
+    const preview = conversation.lastMessage
+      ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text ?? ''}`
+      : 'Start the conversation';
+
+    return (
+      <View
+        key={String(conversation.id)}
+        style={[divider, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[`Open chat with ${name}`, preview, unreadLabel, time]
+            .filter(Boolean)
+            .join(', ')}
+          onPress={() => openChat(conversation.id)}
+          style={({ pressed }) => ({
+            flex: 1,
+            minWidth: 0,
+            minHeight: 56,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingVertical: 6,
+            backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+          })}
+        >
+          <Avatar
+            size={36}
+            initials={name.trim().slice(0, 2).toLocaleUpperCase() || 'F'}
+            avatarId={conversation.avatarId}
+            imageUrl={conversation.avatarUrl ?? undefined}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '600' }}>
+              {name}
             </Text>
-          </Button>
-        }
-      />
+            <Text numberOfLines={1} style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
+              {preview}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text
+              style={{ color: tokens.foregroundMuted, fontSize: 12, fontVariant: ['tabular-nums'] }}
+            >
+              {time}
+            </Text>
+            {unreadLabel ? <Text style={actionText}>{unreadLabel}</Text> : null}
+          </View>
+        </Pressable>
+        {conversation.username ? (
+          <PeopleAction label={`Open ${name}'s profile`} onPress={() => openProfile(conversation)}>
+            <Text style={actionText}>Profile</Text>
+          </PeopleAction>
+        ) : null}
+      </View>
     );
   }
 
@@ -222,7 +392,7 @@ export default function PeopleScreen() {
   const searchState = resolveOnlineQueryState({
     isConnected,
     data: results,
-    isEmpty: (rows) => rows.filter((profile) => String(profile.id) !== userId).length === 0,
+    isEmpty: (rows) => !rows.some((profile) => String(profile.id) !== userId),
   });
   const friendsState = resolveOnlineQueryState({ isConnected, data: friends });
   const suggestionsState = resolveOnlineQueryState({ isConnected, data: suggestions });
@@ -242,48 +412,37 @@ export default function PeopleScreen() {
     ...(requests?.outgoing ?? []).map((row) => String(row.user.id)),
   ]).size;
   const focusSearch = () => searchRef.current?.focus();
-  const eyebrow = {
-    color: tokens.primary,
-    fontSize: 11,
-    lineHeight: 14,
-    fontFamily: 'Manrope_700Bold',
-    letterSpacing: 1.4,
-  } as const;
+  const pageContent = {
+    ...pageWidth,
+    paddingTop: insets.top + 4,
+    paddingLeft: Math.max(12, insets.left),
+    paddingRight: Math.max(12, insets.right),
+    paddingBottom: insets.bottom + 24,
+    gap: 12,
+  };
   const title = {
-    color: tokens.foreground,
-    fontSize: 34,
-    lineHeight: 40,
     fontFamily: 'SpaceGrotesk_600SemiBold',
-    letterSpacing: -1.6,
+    fontSize: 26,
+    lineHeight: 32,
+    color: tokens.foreground,
   } as const;
-  const panel = {
-    gap: 15,
-    borderWidth: 1,
-    borderColor: tokens.borderSubtle,
-    borderRadius: 16,
-    padding: 18,
-    backgroundColor: tokens.card,
-  } as const;
-  const linkText = { color: tokens.primary, fontSize: 13, fontWeight: '600' } as const;
 
   if (!userId)
     return (
       <ScrollView
         style={{ flex: 1, backgroundColor: tokens.background }}
-        contentContainerStyle={{ padding: 16, paddingTop: insets.top + 14, gap: 16 }}
+        contentContainerStyle={pageContent}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={eyebrow}>YOUR NETWORK</Text>
-          <Text accessibilityRole="header" style={title}>
-            People
-          </Text>
-        </View>
-        <FinanceEmptyState
-          kind="people"
-          title="Your circle starts here."
-          description="Sign in to find friends, share expenses, and keep conversations together."
-          action={<Button onPress={() => router.push('/(auth)/sign-in' as never)}>Sign in</Button>}
-        />
+        <Text accessibilityRole="header" style={title}>
+          Friends
+        </Text>
+        <PeopleNote>Sign in to find friends, share expenses, and send messages.</PeopleNote>
+        <Button
+          style={{ alignSelf: 'flex-start' }}
+          onPress={() => router.push('/(auth)/sign-in' as never)}
+        >
+          Sign in
+        </Button>
       </ScrollView>
     );
 
@@ -291,151 +450,102 @@ export default function PeopleScreen() {
     <>
       <ScrollView
         style={{ flex: 1, backgroundColor: tokens.background }}
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingTop: insets.top + 14,
-          paddingBottom: insets.bottom + 32,
-          gap: 14,
-        }}
+        contentContainerStyle={pageContent}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={eyebrow}>YOUR NETWORK</Text>
-            <Text accessibilityRole="header" style={title}>
-              People
-            </Text>
-            <Text style={{ color: tokens.foregroundMuted, fontSize: 14, lineHeight: 20 }}>
-              Find friends, settle balances, and manage your network.
-            </Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Button
-              variant="outline"
-              accessibilityLabel={pendingCount ? `Requests, ${pendingCount} pending` : 'Requests'}
-              onPress={() => setInboxOpen(true)}
-            >
-              <Text
-                style={{
-                  color: tokens.foreground,
-                  fontFamily: 'SpaceGrotesk_600SemiBold',
-                  fontSize: 15,
-                }}
-              >
-                Requests
-              </Text>
-              {pendingCount > 0 ? (
-                <View
-                  style={{
-                    minWidth: 20,
-                    height: 20,
-                    marginLeft: 6,
-                    paddingHorizontal: 5,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: tokens.primary,
-                  }}
-                >
-                  <Text style={{ color: tokens.primaryForeground, fontSize: 11, lineHeight: 14 }}>
-                    {pendingCount}
-                  </Text>
-                </View>
-              ) : null}
-            </Button>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Notifications"
-              onPress={() => router.push('/notifications' as never)}
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 13,
-                borderWidth: 1,
-                borderColor: tokens.borderSubtle,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Bell size={18} color={tokens.foregroundMuted} />
-            </Pressable>
-          </View>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 6,
+          }}
+        >
+          <Text accessibilityRole="header" style={[title, { flex: 1 }]}>
+            Friends
+          </Text>
+          <PeopleAction
+            label={
+              pendingCount
+                ? `Requests and invitations, ${pendingCount} pending`
+                : 'Requests and invitations'
+            }
+            onPress={openInbox}
+          >
+            <Text style={actionText}>Inbox{pendingCount ? ` (${pendingCount})` : ''}</Text>
+          </PeopleAction>
+          <PeopleAction
+            label="Notifications"
+            onPress={() => router.push('/notifications' as never)}
+          >
+            <Bell size={18} color={tokens.primary} />
+          </PeopleAction>
         </View>
 
         <View
           style={{
-            minHeight: 50,
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 10,
+            gap: 8,
             borderWidth: 1,
             borderColor: tokens.borderSubtle,
-            borderRadius: 13,
-            paddingHorizontal: 13,
-            backgroundColor: tokens.surfaceSubtle,
+            borderRadius: 10,
+            paddingLeft: 10,
+            paddingRight: search ? 0 : 10,
+            backgroundColor: tokens.input,
           }}
         >
-          <Search size={19} color={tokens.foregroundMuted} />
+          <Search size={18} color={tokens.foregroundMuted} />
           <TextInput
             ref={searchRef}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search by username…"
-            placeholderTextColor={tokens.foregroundSubtle}
+            placeholder="Search by username"
+            placeholderTextColor={tokens.foregroundMuted}
             selectionColor={tokens.primary}
             editable={isConnected}
             accessibilityLabel="Search people by username"
             autoCapitalize="none"
             autoCorrect={false}
-            style={{
-              flex: 1,
-              minHeight: 46,
-              color: tokens.foreground,
-              fontFamily: 'Manrope_400Regular',
-              fontSize: 15,
-            }}
+            returnKeyType="search"
+            style={{ flex: 1, minHeight: 48, color: tokens.foreground, fontSize: 15 }}
           />
+          {search ? (
+            <PeopleAction label="Clear search" onPress={() => setSearch('')}>
+              <Text style={actionText}>Clear</Text>
+            </PeopleAction>
+          ) : null}
         </View>
 
         <View
-          accessibilityLabel="Filter people"
-          style={{
-            flexDirection: 'row',
-            gap: 4,
-            borderWidth: 1,
-            borderColor: tokens.borderSubtle,
-            borderRadius: 12,
-            padding: 4,
-            backgroundColor: tokens.card,
-          }}
+          accessibilityRole="tablist"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}
         >
           {filters.map((item) => {
             const active = filter === item.id;
             return (
               <Pressable
                 key={item.id}
-                accessibilityRole="button"
+                accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
                 onPress={() => setFilter(item.id)}
-                style={{
-                  flex: 1,
-                  minHeight: 38,
-                  borderRadius: 9,
+                style={({ pressed }) => ({
+                  flexGrow: 1,
+                  ...touchSize,
+                  paddingHorizontal: 8,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  paddingHorizontal: 4,
-                  backgroundColor: active ? tokens.surfaceRaised : 'transparent',
-                  borderWidth: active ? 1 : 0,
-                  borderColor: tokens.borderSubtle,
-                }}
+                  borderBottomWidth: 2,
+                  borderColor: active ? tokens.primary : tokens.borderSubtle,
+                  backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+                })}
               >
                 <Text
-                  numberOfLines={1}
                   style={{
                     color: active ? tokens.primary : tokens.foregroundMuted,
                     fontSize: 13,
-                    fontWeight: '600',
+                    fontWeight: active ? '700' : '600',
                   }}
                 >
                   {item.label}
@@ -445,266 +555,193 @@ export default function PeopleScreen() {
           })}
         </View>
 
-        <NativeSelect
-          label="Sort people you may know"
-          options={[
-            { value: 'mutuals', label: 'Sort: Mutual friends' },
-            { value: 'name', label: 'Sort: Name' },
-          ]}
-          value={suggestionSort}
-          onChange={(value) => setSuggestionSort(value as SuggestionSort)}
-          style={{ width: '60%' }}
-        />
-        <Button onPress={focusSearch} accessibilityLabel="Find people">
-          <UserPlus size={17} color={tokens.primaryForeground} />
-          <Text
-            style={{
-              color: tokens.primaryForeground,
-              fontFamily: 'SpaceGrotesk_600SemiBold',
-              fontSize: 15,
-              marginLeft: 8,
-            }}
-          >
-            Find people
-          </Text>
-        </Button>
-
         {!isConnected ? (
-          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-            You’re offline. Reconnect to find people and send messages.
-          </Typography>
-        ) : null}
-
-        <View style={{ gap: 24, marginTop: 8 }}>
-          {search.trim().length >= 2 ? (
-            <SocialSection
-              title="Search results"
-              count={isConnected && results ? searchResults.length : undefined}
+          <View
+            style={[
+              divider,
+              { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+            ]}
+          >
+            <View style={{ flexGrow: 1, flexBasis: 180 }}>
+              <PeopleNote>You’re offline. Reconnect to find people and send messages.</PeopleNote>
+            </View>
+            <Button
+              variant="outline"
+              disabled={retrying}
+              accessibilityState={{ disabled: retrying, busy: retrying }}
+              onPress={() => void retryConnection()}
             >
-              {searchState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to search for people by username."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : searchState === 'loading' ? (
-                <Text style={{ color: tokens.foregroundMuted }}>Searching people…</Text>
-              ) : searchState === 'ready' ? (
-                searchResults.map((profile) => personRow(profile))
-              ) : (
-                <FinanceEmptyState
-                  kind="search"
-                  title="No matching people."
-                  description="Try another username. We only show public profile details."
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
+              {retrying ? 'Checking…' : 'Retry'}
+            </Button>
+          </View>
+        ) : (
+          <>
+            {search.trim().length >= 2 ? (
+              <PeopleSection
+                title="Search results"
+                count={results ? searchResults.length : undefined}
+              >
+                {searchState === 'loading' ? (
+                  <PeopleNote>Searching people…</PeopleNote>
+                ) : searchState === 'ready' ? (
+                  searchResults.map((profile) => personRow(profile))
+                ) : (
+                  <PeopleNote>No matching people. Try another username.</PeopleNote>
+                )}
+              </PeopleSection>
+            ) : null}
 
-          {visibleFriends ? (
-            <SocialSection
-              title="Friends"
-              count={isConnected && friends ? friends.length : undefined}
-            >
-              {friendsState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to load your friends list."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : friendsState === 'loading' ? (
-                <Text style={{ color: tokens.foregroundMuted }}>Loading friends…</Text>
-              ) : friendsState === 'ready' && filteredFriends.length ? (
-                filteredFriends
-                  .slice(0, filter === 'all' ? 6 : undefined)
-                  .map((profile) => personRow(profile, 'Friend'))
-              ) : friendsState === 'ready' ? (
-                <FinanceEmptyState
-                  kind="search"
-                  title="No friends match that search."
-                  description="Clear the search to see your full network."
-                  compact
-                />
-              ) : (
-                <FinanceEmptyState
-                  kind="people"
-                  title="Your circle starts here."
-                  description="Find someone you know and send a friend request. Accepted friends can message and split expenses with you."
-                  action={
-                    <Button variant="outline" onPress={focusSearch}>
-                      Find a friend
-                    </Button>
-                  }
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
+            {visibleFriends ? (
+              <PeopleSection
+                title="Friends"
+                count={friends ? filteredFriends.length : undefined}
+                action={
+                  filter === 'all' && filteredFriends.length > FRIENDS_PREVIEW ? (
+                    <PeopleAction
+                      label="View all matching friends"
+                      onPress={() => setFilter('friends')}
+                    >
+                      <Text style={actionText}>View all</Text>
+                    </PeopleAction>
+                  ) : undefined
+                }
+              >
+                {friendsState === 'loading' ? (
+                  <PeopleNote>Loading friends…</PeopleNote>
+                ) : friendsState === 'ready' && filteredFriends.length ? (
+                  filteredFriends
+                    .slice(0, filter === 'all' ? FRIENDS_PREVIEW : undefined)
+                    .map((profile) => personRow(profile))
+                ) : friendsState === 'ready' ? (
+                  <PeopleNote>No friends match that search.</PeopleNote>
+                ) : (
+                  <>
+                    <PeopleNote>Send a request to add someone as a friend.</PeopleNote>
+                    <View style={{ alignSelf: 'flex-start' }}>
+                      <PeopleAction label="Find a friend" onPress={focusSearch}>
+                        <Text style={actionText}>Find a friend</Text>
+                      </PeopleAction>
+                    </View>
+                  </>
+                )}
+              </PeopleSection>
+            ) : null}
 
-          {visibleFriends ? (
-            <SocialSection
-              title="People you may know"
-              count={isConnected && suggestions ? suggestions.length : undefined}
-              action={
-                <Pressable accessibilityRole="button" onPress={focusSearch} hitSlop={8}>
-                  <Text style={linkText}>Search by username</Text>
-                </Pressable>
-              }
-            >
-              {suggestionsState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to see people you may know."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : suggestionsState === 'loading' ? (
-                <Text style={{ color: tokens.foregroundMuted }}>
-                  Finding people from your mutual connections…
-                </Text>
-              ) : suggestionsState === 'ready' ? (
-                sortedSuggestions.map((profile) =>
-                  personRow(
-                    profile,
-                    `${profile.mutualFriendCount} mutual ${profile.mutualFriendCount === 1 ? 'friend' : 'friends'}`,
-                  ),
-                )
-              ) : (
-                <FinanceEmptyState
-                  kind="people"
-                  title="No suggestions yet."
-                  description="Add friends to build your network. We’ll suggest verified people connected to your circle."
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
+            {visibleConversations ? (
+              <PeopleSection
+                title="Messages"
+                count={conversations?.length}
+                action={
+                  filter === 'all' && (conversations?.length ?? 0) > 4 ? (
+                    <PeopleAction label="View all messages" onPress={() => setFilter('messages')}>
+                      <Text style={actionText}>View all</Text>
+                    </PeopleAction>
+                  ) : undefined
+                }
+              >
+                {conversationsState === 'loading' ? (
+                  <PeopleNote>Loading conversations…</PeopleNote>
+                ) : conversationsState === 'ready' ? (
+                  (conversations ?? [])
+                    .slice(0, filter === 'all' ? 4 : undefined)
+                    .map(conversationRow)
+                ) : (
+                  <PeopleNote>No conversations yet. Message a friend to start one.</PeopleNote>
+                )}
+              </PeopleSection>
+            ) : null}
 
-          {visibleRequests ? (
-            <SocialSection
-              title="Friend requests"
-              count={
-                isConnected && requests
-                  ? requests.incoming.length + requests.outgoing.length
-                  : undefined
-              }
-              action={
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setInboxOpen(true)}
-                  hitSlop={8}
-                >
-                  <Text style={linkText}>Manage</Text>
-                </Pressable>
-              }
-            >
-              {requestsState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to view friend requests."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : requestsState === 'loading' ? (
-                <Text style={{ color: tokens.foregroundMuted }}>Loading requests…</Text>
-              ) : requestsState === 'ready' && requests ? (
-                <>
-                  {requests.incoming.map((row) =>
-                    personRow(row.user, `Requested ${timeAgo(row.createdAt)}`),
-                  )}
-                  {requests.outgoing.map((row) =>
-                    personRow(row.user, `Sent ${timeAgo(row.createdAt)}`),
-                  )}
-                </>
-              ) : (
-                <FinanceEmptyState
-                  kind="people"
-                  title="No friend requests."
-                  description="Incoming and sent friend requests will appear here."
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
+            {visibleRequests ? (
+              <PeopleSection
+                title="Friend requests"
+                action={
+                  <PeopleAction label="Manage requests and invitations" onPress={openInbox}>
+                    <Text style={actionText}>Manage</Text>
+                  </PeopleAction>
+                }
+              >
+                {requestsState === 'loading' ? (
+                  <PeopleNote>Loading requests…</PeopleNote>
+                ) : requestsState === 'ready' && requests ? (
+                  <>
+                    {requests.incoming.map((row) =>
+                      personRow(row.user, `Received ${timeAgo(row.createdAt)}`),
+                    )}
+                    {requests.outgoing.map((row) =>
+                      personRow(row.user, `Sent ${timeAgo(row.createdAt)}`),
+                    )}
+                  </>
+                ) : (
+                  <PeopleNote>No incoming or sent requests.</PeopleNote>
+                )}
+              </PeopleSection>
+            ) : null}
 
-          {visibleConversations ? (
-            <SocialSection
-              title="Recent conversations"
-              count={isConnected && conversations ? conversations.length : undefined}
-            >
-              {conversationsState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to load recent conversations."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : conversationsState === 'loading' ? (
-                <Text style={{ color: tokens.foregroundMuted }}>Loading conversations…</Text>
-              ) : conversationsState === 'ready' ? (
-                (conversations ?? [])
-                  .slice(0, filter === 'all' ? 4 : undefined)
-                  .map((conversation) => (
-                    <SocialPersonRow
-                      key={String(conversation.id)}
-                      profile={{
-                        id: conversation.userId,
-                        username: conversation.username,
-                        displayName: conversation.displayName ?? 'Finapp user',
-                        avatarId: conversation.avatarId,
-                        avatarUrl: conversation.avatarUrl,
-                      }}
-                      detail={
-                        conversation.lastMessage
-                          ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text ?? ''}`
-                          : 'Start the conversation'
-                      }
-                      onPress={() => openProfile(conversation)}
-                      action={
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          style={{ borderRadius: 999 }}
-                          accessibilityLabel={
-                            conversation.unreadCount
-                              ? `Open chat, ${conversation.unreadCount} new`
-                              : 'Open chat'
-                          }
-                          onPress={() => openChat(conversation.id)}
+            {visibleFriends ? (
+              <PeopleSection title="Suggestions" count={suggestions?.length}>
+                {suggestionsState === 'loading' ? (
+                  <PeopleNote>Finding people from your mutual connections…</PeopleNote>
+                ) : suggestionsState === 'ready' ? (
+                  <>
+                    <View
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel="Sort suggestions"
+                      style={[
+                        divider,
+                        { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+                      ]}
+                    >
+                      <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>Sort:</Text>
+                      {(
+                        [
+                          ['mutuals', 'Mutual friends'],
+                          ['name', 'Name'],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <Pressable
+                          key={value}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: suggestionSort === value }}
+                          onPress={() => setSuggestionSort(value)}
+                          style={({ pressed }) => ({
+                            ...touchSize,
+                            justifyContent: 'center',
+                            paddingHorizontal: 8,
+                            backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+                          })}
                         >
                           <Text
                             style={{
-                              color: tokens.foreground,
-                              fontFamily: 'SpaceGrotesk_600SemiBold',
+                              color:
+                                suggestionSort === value ? tokens.primary : tokens.foregroundMuted,
+                              fontWeight: suggestionSort === value ? '700' : '500',
                               fontSize: 13,
-                              marginRight: 6,
                             }}
                           >
-                            {conversation.unreadCount
-                              ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
-                              : 'Open'}
+                            {label}
                           </Text>
-                          <ArrowRight size={15} color={tokens.foreground} />
-                        </Button>
-                      }
-                    />
-                  ))
-              ) : (
-                <FinanceEmptyState
-                  kind="message"
-                  title="No conversations yet."
-                  description="Open a friend’s profile and send a message to start a private conversation."
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
-        </View>
+                        </Pressable>
+                      ))}
+                    </View>
+                    {sortedSuggestions.map((profile) =>
+                      personRow(
+                        profile,
+                        `${profile.mutualFriendCount} mutual ${profile.mutualFriendCount === 1 ? 'friend' : 'friends'}`,
+                      ),
+                    )}
+                  </>
+                ) : (
+                  <PeopleNote>
+                    No suggestions yet. We’ll suggest people with mutual friends.
+                  </PeopleNote>
+                )}
+              </PeopleSection>
+            ) : null}
+          </>
+        )}
 
-        <View style={[panel, { marginTop: 8 }]} accessibilityLabel="Network overview">
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-            <UsersRound size={18} color={tokens.primary} />
-            <Text style={{ fontSize: 16, fontWeight: '700' }}>Network overview</Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 7 }}>
+        <PeopleSection title="Network overview">
+          <View style={[divider, { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }]}>
             {(
               [
                 ['Friends', isConnected && friends ? friends.length : '—'],
@@ -712,126 +749,30 @@ export default function PeopleScreen() {
                 ['People', isConnected && friends && requests ? peopleCount : '—'],
               ] as const
             ).map(([label, value]) => (
-              <SocialStat
-                key={label}
-                label={label}
-                value={value}
-                style={{
-                  flex: 1,
-                  minHeight: 76,
-                  padding: 10,
-                  borderWidth: 0,
-                  borderRadius: 11,
-                  backgroundColor: tokens.surfaceRaised,
-                }}
-              />
+              <View key={label} style={{ flexGrow: 1, minWidth: 68, paddingVertical: 8 }}>
+                <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{label}</Text>
+                <Text style={{ fontSize: 19, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+                  {value}
+                </Text>
+              </View>
             ))}
           </View>
-        </View>
-
-        <View style={panel}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-            <MessageCircle size={18} color={tokens.primary} />
-            <Text style={{ flex: 1, fontSize: 16, fontWeight: '700' }}>Recent messages</Text>
-            {conversationsState === 'ready' && conversations && conversations.length > 3 ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setFilter('messages')}
-                hitSlop={8}
-              >
-                <Text style={linkText}>View all</Text>
-              </Pressable>
-            ) : null}
-          </View>
-          {conversationsState === 'offline' ? (
-            <OfflineStateNotice
-              description="Connect to the internet to load recent messages."
-              onRetry={retryNow}
-              compact
-            />
-          ) : conversationsState === 'loading' ? (
-            <Text style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
-              Loading conversations…
-            </Text>
-          ) : conversationsState === 'ready' ? (
-            (conversations ?? []).slice(0, 3).map((conversation) => (
-              <Pressable
-                key={String(conversation.id)}
-                accessibilityRole="button"
-                onPress={() => openChat(conversation.id)}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  paddingVertical: 9,
-                  paddingHorizontal: 5,
-                }}
-              >
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '700' }}>
-                    {conversation.displayName ?? 'Finapp user'}
-                    {conversation.unreadCount
-                      ? ` · ${conversation.unreadCount}${conversation.unreadCapped ? '+' : ''} new`
-                      : ''}
-                  </Text>
-                  <Text numberOfLines={1} style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
-                    {conversation.lastMessage?.text ?? 'Start the conversation'}
-                  </Text>
-                </View>
-                <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
-                  {timeAgo(conversation.lastMessage?.createdAt ?? conversation.updatedAt)}
-                </Text>
-              </Pressable>
-            ))
-          ) : (
-            <FinanceEmptyState
-              kind="message"
-              title="Say hello."
-              description="Your conversations will appear here."
-              compact
-            />
-          )}
-        </View>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-            gap: 12,
-            borderWidth: 1,
-            borderColor: withAlpha(tokens.primary, 0.3),
-            borderRadius: 16,
-            padding: 18,
-            backgroundColor: withAlpha(tokens.primary, 0.06),
-          }}
-        >
-          <View
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: 12,
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push('/groups/new' as never)}
+            style={({ pressed }) => ({
+              ...touchSize,
+              flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: withAlpha(tokens.primary, 0.14),
-            }}
+              justifyContent: 'space-between',
+              gap: 8,
+              backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+            })}
           >
-            <UsersRound size={21} color={tokens.primary} />
-          </View>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={{ fontSize: 15, fontWeight: '700' }}>Split expenses together</Text>
-            <Text style={{ color: tokens.foregroundMuted, fontSize: 13, lineHeight: 19 }}>
-              Create a group to split bills with friends or family.
-            </Text>
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => router.push('/groups/new' as never)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}
-            >
-              <Text style={linkText}>Create a group</Text>
-              <ArrowRight size={15} color={tokens.primary} />
-            </Pressable>
-          </View>
-        </View>
+            <Text style={actionText}>Create a group</Text>
+            <ArrowRight size={16} color={tokens.primary} />
+          </Pressable>
+        </PeopleSection>
       </ScrollView>
 
       <RequestsSheet

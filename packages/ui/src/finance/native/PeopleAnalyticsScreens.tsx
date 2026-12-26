@@ -1,9 +1,9 @@
 import React from 'react';
 import { ScrollView, View } from 'react-native';
-import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, ChatCircle } from '@finapp/ui/icons/native';
+import { ArrowLeft, CaretRight, ChatCircle } from '@finapp/ui/icons/native';
 import { Avatar, Text, useTheme } from '@finapp/ui/native';
+import { Pressable } from '../../native/Pressable';
 import { GroupTile } from './GroupPrimitives';
 import { formatLowerBound, personStatus, type HubGroup, type HubPerson } from '../peopleHub';
 
@@ -18,17 +18,6 @@ const initialsOf = (name: string) =>
 const shortDate = (at: number) =>
   new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
-function useCard() {
-  const { tokens } = useTheme();
-  return {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: tokens.borderSubtle,
-    borderRadius: 18,
-    backgroundColor: tokens.card,
-  } as const;
-}
-
 function Screen({ children }: { children: React.ReactNode }) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
@@ -36,10 +25,14 @@ function Screen({ children }: { children: React.ReactNode }) {
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        paddingTop: insets.top + 12,
-        paddingHorizontal: 16,
-        paddingBottom: insets.bottom + 32,
-        gap: 16,
+        alignSelf: 'center',
+        width: '100%',
+        maxWidth: 680,
+        paddingTop: insets.top + 4,
+        paddingLeft: Math.max(12, insets.left),
+        paddingRight: Math.max(12, insets.right),
+        paddingBottom: insets.bottom + 24,
+        gap: 12,
       }}
     >
       {children}
@@ -60,58 +53,67 @@ function Header({
 }) {
   const { tokens } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back"
         onPress={onBack}
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: tokens.borderSubtle,
-          backgroundColor: tokens.surfaceSubtle,
+        style={({ pressed }) => ({
+          width: 48,
+          minHeight: 48,
+          borderRadius: 10,
           alignItems: 'center',
           justifyContent: 'center',
-        }}
+          backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+        })}
       >
-        <ArrowLeft size={18} color={tokens.foreground} />
+        <ArrowLeft size={20} color={tokens.foreground} />
       </Pressable>
       {leading}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
           accessibilityRole="header"
-          numberOfLines={1}
-          style={{ color: tokens.foreground, fontSize: 22, fontFamily: 'SpaceGrotesk_600SemiBold' }}
+          style={{ fontSize: 23, fontFamily: 'SpaceGrotesk_600SemiBold' }}
         >
           {title}
         </Text>
         {subtitle ? (
-          <Text numberOfLines={2} style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
-            {subtitle}
-          </Text>
+          <Text style={{ color: tokens.foregroundMuted, fontSize: 13 }}>{subtitle}</Text>
         ) : null}
       </View>
     </View>
   );
 }
 
-function Kpis({ items }: { items: readonly { label: string; value: string; note?: string }[] }) {
+function Metrics({
+  items,
+}: {
+  items: readonly { label: string; value: string; note?: string; indicator?: string }[];
+}) {
   const { tokens } = useTheme();
-  const card = useCard();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-      {items.map((item) => (
-        <View key={item.label} style={[card, { width: '48%', flexGrow: 0, gap: 4 }]}>
-          <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{item.label}</Text>
-          <Text
-            style={{ color: tokens.foreground, fontSize: 22, lineHeight: 30, fontWeight: '700' }}
-          >
-            {item.value}
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        columnGap: 12,
+        borderBottomWidth: 1,
+        borderColor: tokens.borderSubtle,
+      }}
+    >
+      {items.map(({ label, value, note, indicator }) => (
+        <View key={label} style={{ flexGrow: 1, minWidth: 66, paddingVertical: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            {indicator ? (
+              <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: indicator }} />
+            ) : null}
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{label}</Text>
+          </View>
+          <Text style={{ fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+            {value}
           </Text>
-          {item.note ? (
-            <Text style={{ color: tokens.foregroundMuted, fontSize: 11 }}>{item.note}</Text>
+          {note ? (
+            <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{note}</Text>
           ) : null}
         </View>
       ))}
@@ -119,13 +121,74 @@ function Kpis({ items }: { items: readonly { label: string; value: string; note?
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   const { tokens } = useTheme();
-  const card = useCard();
   return (
-    <View style={[card, { gap: 12 }]}>
-      <Text style={{ color: tokens.foreground, fontSize: 16, fontWeight: '700' }}>{title}</Text>
+    <View>
+      <Text
+        accessibilityRole="header"
+        style={{ fontSize: 17, fontWeight: '700', paddingBottom: 6 }}
+      >
+        {title}
+      </Text>
+      <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle }}>{children}</View>
+    </View>
+  );
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+  const { tokens } = useTheme();
+  return (
+    <Text
+      accessibilityLiveRegion="polite"
+      style={{ color: tokens.foregroundMuted, fontSize: 13, paddingVertical: 8 }}
+    >
       {children}
+    </Text>
+  );
+}
+
+function LedgerLine({
+  label,
+  note,
+  value,
+  tone,
+}: {
+  label: string;
+  note?: string;
+  value: string;
+  tone?: HubGroup['balanceTone'];
+}) {
+  const { tokens } = useTheme();
+  const valueColor =
+    tone === 'positive' ? tokens.income : tone === 'negative' ? tokens.expense : tokens.foreground;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 8,
+        borderBottomWidth: 1,
+        borderColor: tokens.borderSubtle,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 14, fontWeight: '600' }}>{label}</Text>
+        {note ? <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{note}</Text> : null}
+      </View>
+      <Text
+        style={{
+          color: valueColor,
+          maxWidth: '58%',
+          fontSize: tone ? 17 : 14,
+          fontWeight: '700',
+          textAlign: 'right',
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {value}
+      </Text>
     </View>
   );
 }
@@ -149,13 +212,22 @@ function Row({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={[title, subtitle, trailing].filter(Boolean).join(', ')}
       onPress={onPress}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 }}
+      style={({ pressed }) => ({
+        minHeight: 52,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 5,
+        borderBottomWidth: 1,
+        borderColor: tokens.borderSubtle,
+        backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+      })}
     >
       {leading}
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ color: tokens.foreground, fontWeight: '600' }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '600' }}>
           {title}
         </Text>
         {subtitle ? (
@@ -167,7 +239,11 @@ function Row({
       {trailing ? (
         <Text
           style={{
-            fontSize: 12,
+            maxWidth: '45%',
+            fontSize: 13,
+            fontWeight: '600',
+            textAlign: 'right',
+            fontVariant: ['tabular-nums'],
             color:
               trailingTone === 'positive'
                 ? tokens.income
@@ -179,7 +255,48 @@ function Row({
           {trailing}
         </Text>
       ) : null}
+      <CaretRight size={15} color={tokens.foregroundMuted} />
     </Pressable>
+  );
+}
+
+function ScaleRow({ label, share, value }: { label: string; share: number; value: string }) {
+  const { tokens } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        minHeight: 36,
+        gap: 8,
+        paddingVertical: 4,
+      }}
+    >
+      <Text numberOfLines={2} style={{ width: '38%', fontSize: 13 }}>
+        {label}
+      </Text>
+      <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: tokens.surfaceRaised }}>
+        <View
+          style={{
+            width: `${Math.max(0, Math.min(1, share)) * 100}%`,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: tokens.primary,
+          }}
+        />
+      </View>
+      <Text
+        style={{
+          minWidth: 40,
+          color: tokens.foregroundMuted,
+          fontSize: 12,
+          textAlign: 'right',
+          fontVariant: ['tabular-nums'],
+        }}
+      >
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -197,7 +314,6 @@ export type PeopleAnalyticsScreenProps = {
 
 /** Analytics across your network: people, groups, unread and balances. */
 export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
-  const { tokens } = useTheme();
   const people = p.people ?? [];
   const unreadCapped =
     Boolean(p.peopleTruncated) ||
@@ -206,34 +322,35 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
   const unread =
     people.reduce((sum, person) => sum + person.unreadCount, 0) +
     p.groups.reduce((sum, group) => sum + (group.unreadCount ?? 0), 0);
-  const maxMembers = Math.max(1, ...p.groups.map((group) => group.memberCount));
+  const activePeople = people.reduce((count, person) => count + (person.active ? 1 : 0), 0);
+  const largestGroups = [...p.groups].sort((a, b) => b.memberCount - a.memberCount).slice(0, 8);
+  const maxMembers = Math.max(1, largestGroups[0]?.memberCount ?? 0);
   const owedGroups = p.groups.filter((group) => group.balanceTone === 'positive');
   const owingGroups = p.groups.filter((group) => group.balanceTone === 'negative');
+
   return (
     <Screen>
-      <Header
-        title="People analytics"
-        subtitle="Your conversations, groups and shared balances."
-        onBack={p.onBack}
-      />
-      <Kpis
-        items={[
-          {
-            label: 'People',
-            value: formatLowerBound(people.length, p.peopleTruncated),
-            note: `${people.filter((person) => person.active).length} active now`,
-          },
-          { label: 'Groups', value: String(p.groups.length), note: 'You belong to' },
-          { label: 'Unread', value: formatLowerBound(unread, unreadCapped), note: 'Across chats' },
-          { label: 'You are owed', value: p.owed, note: `${owedGroups.length} groups` },
-          { label: 'You owe', value: p.owing, note: `${owingGroups.length} groups` },
-        ]}
-      />
-      <Panel title="Group balances">
+      <Header title="People analytics" onBack={p.onBack} />
+      <View>
+        <LedgerLine label="You are owed" value={p.owed} tone="positive" />
+        <LedgerLine label="You owe" value={p.owing} tone="negative" />
+        <Metrics
+          items={[
+            {
+              label: 'People',
+              value: p.people ? formatLowerBound(people.length, p.peopleTruncated) : '…',
+              note: p.people ? `${activePeople} active now` : undefined,
+            },
+            { label: 'Groups', value: String(p.groups.length) },
+            { label: 'Unread', value: p.people ? formatLowerBound(unread, unreadCapped) : '…' },
+          ]}
+        />
+      </View>
+      <Section title="Group balances">
         {[...owedGroups, ...owingGroups].map((group) => (
           <Row
             key={group.id}
-            leading={<GroupTile icon={group.icon} color={group.color} size={36} />}
+            leading={<GroupTile icon={group.icon} color={group.color} size={34} />}
             title={group.name}
             trailing={group.balanceLabel}
             trailingTone={group.balanceTone}
@@ -241,51 +358,10 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
           />
         ))}
         {!owedGroups.length && !owingGroups.length ? (
-          <Text style={{ color: tokens.foregroundMuted }}>
-            {p.balancesLoading ? 'Balances are still loading…' : "You're settled up everywhere."}
-          </Text>
+          <Note>{p.balancesLoading ? 'Loading balances…' : 'You’re settled up.'}</Note>
         ) : null}
-      </Panel>
-      <Panel title="Group sizes">
-        {p.groups.length ? (
-          [...p.groups]
-            .sort((a, b) => b.memberCount - a.memberCount)
-            .slice(0, 8)
-            .map((group) => (
-              <View key={group.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Text
-                  numberOfLines={1}
-                  style={{ width: '32%', color: tokens.foreground, fontSize: 13 }}
-                >
-                  {group.name}
-                </Text>
-                <View
-                  style={{
-                    flex: 1,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: tokens.surfaceSubtle,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: `${Math.max(4, (group.memberCount / maxMembers) * 100)}%`,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: tokens.primary,
-                    }}
-                  />
-                </View>
-                <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
-                  {group.memberCount}
-                </Text>
-              </View>
-            ))
-        ) : (
-          <Text style={{ color: tokens.foregroundMuted }}>No groups yet.</Text>
-        )}
-      </Panel>
-      <Panel title="People">
+      </Section>
+      <Section title="People">
         {people.length ? (
           people.map((person) => (
             <Row
@@ -293,7 +369,7 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
               leading={
                 <Avatar
                   initials={initialsOf(person.displayName)}
-                  size={36}
+                  size={34}
                   imageUrl={person.avatarUrl}
                   avatarId={person.avatarId}
                 />
@@ -302,16 +378,32 @@ export function PeopleAnalyticsScreen(p: PeopleAnalyticsScreenProps) {
               subtitle={
                 personStatus(person) || (person.username ? `@${person.username}` : undefined)
               }
-              trailing={person.unreadCount ? `${person.unreadCount} unread` : undefined}
+              trailing={
+                person.unreadCount
+                  ? `${formatLowerBound(person.unreadCount, person.unreadCapped)} unread`
+                  : undefined
+              }
               onPress={() => p.onOpenPerson(person)}
             />
           ))
         ) : (
-          <Text style={{ color: tokens.foregroundMuted }}>
-            {p.people === undefined ? 'Loading…' : 'No people yet.'}
-          </Text>
+          <Note>{p.people === undefined ? 'Loading people…' : 'No people yet.'}</Note>
         )}
-      </Panel>
+      </Section>
+      <Section title="Group sizes">
+        {largestGroups.length ? (
+          largestGroups.map((group) => (
+            <ScaleRow
+              key={group.id}
+              label={group.name}
+              share={group.memberCount / maxMembers}
+              value={String(group.memberCount)}
+            />
+          ))
+        ) : (
+          <Note>No groups yet.</Note>
+        )}
+      </Section>
     </Screen>
   );
 }
@@ -350,39 +442,46 @@ export function PersonAnalyticsScreen(p: PersonAnalyticsScreenProps) {
     return (
       <Screen>
         <Header title="Analytics" onBack={p.onBack} />
-        <Text style={{ color: tokens.foregroundMuted }}>Loading analytics…</Text>
+        <Note>Loading analytics…</Note>
       </Screen>
     );
   if (p.data === null)
     return (
       <Screen>
         <Header title="Analytics" subtitle="Not available" onBack={p.onBack} />
-        <Text style={{ color: tokens.foregroundMuted }}>
-          Analytics are available for people you&apos;re friends with, message, or share a group
-          with.
-        </Text>
+        <Note>
+          Analytics are available for people you’re friends with, message, or share a group with.
+        </Note>
       </Screen>
     );
   const d = p.data;
-  const sent = d.days.reduce((sum, day) => sum + day.sent, 0);
-  const received = d.days.reduce((sum, day) => sum + day.received, 0);
-  const activeDays = d.days.filter((day) => day.sent + day.received > 0).length;
-  const max = Math.max(1, ...d.days.map((day) => day.sent + day.received));
-  const busiest = d.days.reduce(
-    (best, day) => (day.sent + day.received > best.sent + best.received ? day : best),
-    { dayStart: 0, sent: 0, received: 0 },
-  );
-  const busiestCount = busiest.sent + busiest.received;
+  let sent = 0;
+  let received = 0;
+  let activeDays = 0;
+  let busiestCount = 0;
+  let busiestDay = 0;
+  for (const day of d.days) {
+    sent += day.sent;
+    received += day.received;
+    const total = day.sent + day.received;
+    if (total > 0) activeDays++;
+    if (total > busiestCount) {
+      busiestDay = day.dayStart;
+      busiestCount = total;
+    }
+  }
   const since = d.friendsSince ?? d.conversationSince;
-  const received_color = tokens.chart.blue;
-  const mix = (
-    [
-      ['Text', d.mix.text],
-      ['Photos', d.mix.image],
-      ['Voice', d.mix.audio],
-      ['FinAI replies', d.mix.ai],
-    ] as const
-  ).filter(([, value]) => value > 0);
+  const receivedColor = tokens.chart.blue;
+  const mix = [
+    ['Text', d.mix.text],
+    ['Photos', d.mix.image],
+    ['Voice', d.mix.audio],
+    ['FinAI replies', d.mix.ai],
+  ] as const;
+  const actions = [
+    { label: 'Message', onPress: p.onMessage, icon: ChatCircle },
+    { label: 'View profile', onPress: p.onOpenProfile },
+  ];
   return (
     <Screen>
       <Header
@@ -394,163 +493,141 @@ export function PersonAnalyticsScreen(p: PersonAnalyticsScreenProps) {
         leading={
           <Avatar
             initials={initialsOf(d.profile.displayName)}
-            size={44}
+            size={40}
             imageUrl={d.profile.avatarUrl}
             avatarId={d.profile.avatarId}
           />
         }
       />
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {p.onMessage ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={p.onMessage}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              height: 40,
-              paddingHorizontal: 16,
-              borderRadius: 12,
-              backgroundColor: tokens.primary,
-            }}
-          >
-            <ChatCircle size={16} color={tokens.primaryForeground} />
-            <Text style={{ color: tokens.primaryForeground, fontWeight: '600' }}>Message</Text>
-          </Pressable>
-        ) : null}
-        {p.onOpenProfile ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={p.onOpenProfile}
-            style={{
-              justifyContent: 'center',
-              height: 40,
-              paddingHorizontal: 16,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: tokens.borderSubtle,
-            }}
-          >
-            <Text style={{ color: tokens.foreground, fontWeight: '600' }}>View profile</Text>
-          </Pressable>
-        ) : null}
-      </View>
-      <Kpis
-        items={[
-          {
-            label: 'Messages',
-            value: formatLowerBound(d.totalMessages, d.totalMessagesCapped),
-            note: 'Last 30 days',
-          },
-          { label: 'Sent / received', value: `${sent} / ${received}` },
-          { label: 'Active days', value: String(activeDays), note: 'of 30' },
-          {
-            label: 'Busiest day',
-            value: busiestCount ? shortDate(busiest.dayStart) : '—',
-            note: busiestCount ? `${busiestCount} messages` : undefined,
-          },
-          {
-            label: d.friends ? 'Friends since' : 'Chatting since',
-            value: since ? shortDate(since) : '—',
-          },
-        ]}
-      />
-      <Panel title="Message activity">
-        <View
-          accessible
-          accessibilityLabel={`${d.totalMessages}${d.totalMessagesCapped ? ' or more' : ''} messages in the last 30 days`}
-          style={{ flexDirection: 'row', alignItems: 'flex-end', height: 140, gap: 2 }}
-        >
-          {d.days.map((day) => (
-            <View
-              key={day.dayStart}
-              style={{ flex: 1, height: '100%', justifyContent: 'flex-end', gap: 1 }}
-            >
-              {day.received ? (
-                <View
-                  style={{
-                    height: `${(day.received / max) * 100}%`,
-                    borderRadius: 2,
-                    backgroundColor: received_color,
-                  }}
-                />
-              ) : null}
-              {day.sent ? (
-                <View
-                  style={{
-                    height: `${(day.sent / max) * 100}%`,
-                    borderRadius: 2,
-                    backgroundColor: tokens.primary,
-                  }}
-                />
-              ) : null}
-            </View>
-          ))}
-        </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={{ color: tokens.foregroundMuted, fontSize: 11 }}>
-            {d.days[0] ? shortDate(d.days[0].dayStart) : ''}
-          </Text>
-          <Text style={{ color: tokens.foregroundMuted, fontSize: 11 }}>Today</Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 14 }}>
-          {[
-            ['You', tokens.primary],
-            ['Messages received', received_color],
-          ].map(([label, color]) => (
-            <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: color }} />
-              <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{label}</Text>
-            </View>
-          ))}
-        </View>
-      </Panel>
-      <Panel title="Message mix">
-        {mix.length ? (
-          mix.map(([label, value]) => (
-            <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Text style={{ width: 64, color: tokens.foreground, fontSize: 13 }}>{label}</Text>
-              <View
-                style={{
-                  flex: 1,
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: tokens.surfaceSubtle,
-                }}
+      {p.onMessage || p.onOpenProfile ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {actions.map(({ label, onPress, icon: Icon }) =>
+            onPress ? (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                onPress={onPress}
+                style={({ pressed }) => ({
+                  minHeight: 48,
+                  minWidth: 48,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderWidth: 1,
+                  borderRadius: 10,
+                  borderColor: tokens.borderSubtle,
+                  backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+                })}
               >
+                {Icon ? <Icon size={18} color={tokens.primary} /> : null}
+                <Text style={{ color: tokens.primary, fontSize: 14, fontWeight: '600' }}>
+                  {label}
+                </Text>
+              </Pressable>
+            ) : null,
+          )}
+        </View>
+      ) : null}
+      <Section title="Message activity · 30 days">
+        <Metrics
+          items={[
+            { label: 'Messages', value: formatLowerBound(d.totalMessages, d.totalMessagesCapped) },
+            { label: 'Sent', value: String(sent), indicator: tokens.primary },
+            { label: 'Received', value: String(received), indicator: receivedColor },
+            { label: 'Active days', value: String(activeDays) },
+          ]}
+        />
+        {busiestCount ? (
+          <View style={{ gap: 4, paddingVertical: 8 }}>
+            <View
+              accessible
+              accessibilityLabel={`Daily messages over the last 30 days. Peak: ${busiestCount} on ${shortDate(busiestDay)}.`}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'flex-end',
+                height: 88,
+                gap: 2,
+                borderBottomWidth: 1,
+                borderColor: tokens.borderSubtle,
+              }}
+            >
+              {d.days.map((day) => (
                 <View
-                  style={{
-                    width: `${Math.max(4, (value / Math.max(1, d.totalMessages)) * 100)}%`,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: tokens.primary,
-                  }}
-                />
-              </View>
-              <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
-                {Math.round((value / Math.max(1, d.totalMessages)) * 100)}%
-              </Text>
+                  key={day.dayStart}
+                  style={{ flex: 1, height: '100%', justifyContent: 'flex-end' }}
+                >
+                  {day.received ? (
+                    <View
+                      style={{
+                        height: `${(day.received / busiestCount) * 100}%`,
+                        backgroundColor: receivedColor,
+                      }}
+                    />
+                  ) : null}
+                  {day.sent ? (
+                    <View
+                      style={{
+                        height: `${(day.sent / busiestCount) * 100}%`,
+                        backgroundColor: tokens.primary,
+                      }}
+                    />
+                  ) : null}
+                </View>
+              ))}
             </View>
-          ))
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={{ color: tokens.foregroundMuted, fontSize: 11 }}>
+                {d.days[0] ? shortDate(d.days[0].dayStart) : ''}
+              </Text>
+              <Text style={{ color: tokens.foregroundMuted, fontSize: 11 }}>Today</Text>
+            </View>
+          </View>
         ) : (
-          <Text style={{ color: tokens.foregroundMuted }}>No messages in the last 30 days.</Text>
+          <Note>No messages in the last 30 days.</Note>
         )}
-      </Panel>
-      <Panel title="Shared groups">
+        {busiestCount ? (
+          <LedgerLine
+            label="Busiest day"
+            note={`${busiestCount} messages`}
+            value={shortDate(busiestDay)}
+          />
+        ) : null}
+        <LedgerLine
+          label={d.friendsSince || (d.friends && !since) ? 'Friends since' : 'Chatting since'}
+          value={since ? shortDate(since) : '—'}
+        />
+      </Section>
+      {d.totalMessages > 0 ? (
+        <Section title="Message mix">
+          {mix.map(([label, value]) =>
+            value > 0 ? (
+              <ScaleRow
+                key={label}
+                label={label}
+                share={value / d.totalMessages}
+                value={`${Math.round((value / d.totalMessages) * 100)}%`}
+              />
+            ) : null,
+          )}
+        </Section>
+      ) : null}
+      <Section title="Shared groups">
         {d.sharedGroups.length ? (
           d.sharedGroups.map((group) => (
             <Row
               key={group.id}
-              leading={<GroupTile icon={group.icon} color={group.color} size={36} />}
+              leading={<GroupTile icon={group.icon} color={group.color} size={34} />}
               title={group.name}
               onPress={() => p.onOpenGroup(group.id)}
             />
           ))
         ) : (
-          <Text style={{ color: tokens.foregroundMuted }}>No shared groups.</Text>
+          <Note>No shared groups.</Note>
         )}
-      </Panel>
+      </Section>
     </Screen>
   );
 }

@@ -140,6 +140,23 @@ describe('sync settings and local sync drawer UI', () => {
     expect(markup).not.toContain('tx_secret_2');
   });
 
+  it('does not say everything is synced while an account balance snapshot is pending', () => {
+    useSync.mockReturnValue({
+      userId: 'user-a',
+      syncWindow: 30,
+      isConnected: true,
+      isSyncing: false,
+      failedEntries: [],
+      conflicts: [],
+      syncError: null,
+      status: { accountBalancesPending: true },
+    });
+    const markup = renderToStaticMarkup(React.createElement(SyncSettingsPage));
+    expect(markup).toContain('Account balances are updating');
+    expect(markup).toContain('Run Sync now to retry refreshing account balances.');
+    expect(markup).not.toContain('Everything is synced');
+  });
+
   it('renders readable failed change and conflict cards inside LocalSyncSheet', () => {
     const markup = renderToStaticMarkup(
       React.createElement(LocalSyncSheet, {
@@ -153,6 +170,7 @@ describe('sync settings and local sync drawer UI', () => {
           failed: 1,
           conflicts: 1,
           lastSyncedAt: Date.UTC(2026, 3, 12, 12, 0, 0),
+          accountBalancesPending: false,
         },
         syncError: null,
         lookup: {

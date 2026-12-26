@@ -1,6 +1,7 @@
 import { accentPalette, createTokens, isAccentColor, withAlpha } from '@finapp/ui/tokens';
 import { createKit } from './kit';
 import { widgetRuntime } from './runtime';
+import { WIDGET_PREVIEW_ID } from './widgets/preview';
 import { widgetCss } from './styles';
 import type { WidgetDefinition } from './types';
 
@@ -44,7 +45,7 @@ export function widgetScript(
     `var KIT = (${functionSource(createKit)})();`,
     'var VIEWS = {};',
     ...views.map((view) => `VIEWS[${scriptJson(view.id)}] = (${functionSource(view.render)});`),
-    `var WIDGET = ${scriptJson({ id: widget.id, title: widget.title })};`,
+    `var WIDGET = ${scriptJson({ id: widget.id, title: widget.title, isPreview: widget.id === WIDGET_PREVIEW_ID })};`,
     `var EMPTY = ${scriptJson(widget.empty)};`,
     widgetRuntime,
   ];
@@ -128,6 +129,7 @@ export function widgetDocument(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'" />
 <title>FinApp · ${escapeHtml(widget.title)}</title>
 <style>${widgetCss}${options.appearance ? appearanceCss(options.appearance) : ''}</style>
 </head>

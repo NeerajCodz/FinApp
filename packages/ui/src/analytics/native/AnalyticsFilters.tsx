@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
-import { ChevronDown } from 'lucide-react-native';
-import { Button, Pressable, Sheet, Text, useTheme } from '@finapp/ui/native';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { Pressable, Sheet, Typography, useTheme } from '@finapp/ui/native';
 import { DateRangePopover } from '../../activity/native/DateRangePopover';
 
 export type AnalyticsFilterOption = {
@@ -43,7 +43,6 @@ const typeOptions: AnalyticsFilterOption[] = [
   { value: 'adjustment', label: 'Adjustments' },
 ];
 
-/** Native twin of the web analytics toolbar: periods, range, navigation and four selects. */
 export function AnalyticsFilters({
   periods,
   period,
@@ -68,19 +67,24 @@ export function AnalyticsFilters({
   type,
   onTypeChange,
 }: AnalyticsFiltersProps) {
+  const { tokens } = useTheme();
   return (
-    <View accessibilityLabel="Analytics filters" style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-        <Segmented label="Period">
-          {periods.map((option) => (
-            <SegmentButton
-              key={option.value}
-              label={option.label}
-              selected={period === option.value}
-              onPress={() => onPeriodChange(option.value)}
-            />
-          ))}
-        </Segmented>
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+        {periods.map((option) => (
+          <PeriodButton
+            key={option.value}
+            label={option.label}
+            selected={period === option.value}
+            onPress={() => onPeriodChange(option.value)}
+          />
+        ))}
+        <PeriodButton label="Today" onPress={onToday} />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 4 }}>
+        <PeriodButton label="Previous period" disabled={!canNavigate} onPress={onPrevious}>
+          <ChevronLeft size={18} color={tokens.foreground} />
+        </PeriodButton>
         <DateRangePopover
           label={rangeLabel}
           startDate={rangeStartDate}
@@ -89,23 +93,11 @@ export function AnalyticsFilters({
           onPresetSelect={onPeriodChange}
           onRangeApply={onRangeApply}
         />
-        <Segmented label="Navigate periods">
-          <SegmentButton
-            label="‹"
-            accessibilityLabel="Previous period"
-            disabled={!canNavigate}
-            onPress={onPrevious}
-          />
-          <SegmentButton
-            label="›"
-            accessibilityLabel="Next period"
-            disabled={!canNavigate}
-            onPress={onNext}
-          />
-          <SegmentButton label="Today" onPress={onToday} />
-        </Segmented>
+        <PeriodButton label="Next period" disabled={!canNavigate} onPress={onNext}>
+          <ChevronRight size={18} color={tokens.foreground} />
+        </PeriodButton>
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         <SelectSheet
           label="Account"
           value={account}
@@ -130,71 +122,57 @@ export function AnalyticsFilters({
   );
 }
 
-function Segmented({ label, children }: { label: string; children: React.ReactNode }) {
-  const { tokens } = useTheme();
-  return (
-    <View
-      accessibilityLabel={label}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        padding: 3,
-        borderWidth: 1,
-        borderColor: tokens.borderSubtle,
-        borderRadius: 9,
-      }}
-    >
-      {children}
-    </View>
-  );
-}
-
-function SegmentButton({
+function PeriodButton({
   label,
-  selected = false,
+  selected,
   disabled = false,
-  accessibilityLabel,
   onPress,
+  children,
 }: {
   label: string;
   selected?: boolean;
   disabled?: boolean;
-  accessibilityLabel?: string;
   onPress: () => void;
+  children?: React.ReactNode;
 }) {
   const { tokens } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: 34,
-        minWidth: 34,
-        paddingHorizontal: 12,
+        flexGrow: children ? 0 : 1,
+        flexShrink: children ? 0 : 1,
+        minHeight: 48,
+        minWidth: 48,
+        maxWidth: '100%',
+        paddingHorizontal: children ? 0 : 8,
+        paddingVertical: 3,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: 7,
+        borderRadius: 8,
         backgroundColor: selected
-          ? tokens.foreground
+          ? tokens.primary
           : pressed
             ? tokens.surfaceRaised
-            : 'transparent',
+            : tokens.surfaceSubtle,
         opacity: disabled ? 0.45 : 1,
       })}
     >
-      <Text
-        style={{
-          color: selected ? tokens.background : tokens.foreground,
-          fontFamily: selected ? 'Manrope_600SemiBold' : 'Manrope_500Medium',
-          fontSize: 13,
-        }}
-      >
-        {label}
-      </Text>
+      {children ?? (
+        <Typography
+          variant="small"
+          style={{
+            textAlign: 'center',
+            color: selected ? tokens.primaryForeground : tokens.foreground,
+          }}
+        >
+          {label}
+        </Typography>
+      )}
     </Pressable>
   );
 }
@@ -211,6 +189,7 @@ function SelectSheet({
   onChange: (value: string) => void;
 }) {
   const { tokens } = useTheme();
+  const { height } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value);
   return (
@@ -223,41 +202,59 @@ function SelectSheet({
         onPress={() => setOpen(true)}
         style={({ pressed }) => ({
           flexGrow: 1,
-          flexBasis: '45%',
+          flexBasis: '46%',
           minWidth: 0,
-          minHeight: 46,
+          minHeight: 48,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 8,
-          paddingHorizontal: 13,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderColor: pressed ? tokens.primary : tokens.borderSubtle,
-          backgroundColor: tokens.surfaceSubtle,
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 4,
+          borderRadius: 8,
+          backgroundColor: pressed ? tokens.surfaceRaised : tokens.surfaceSubtle,
         })}
       >
-        <Text numberOfLines={1} style={{ flex: 1, color: tokens.foreground, fontSize: 15 }}>
+        <Typography variant="small" style={{ flex: 1, minWidth: 0 }}>
           {selected?.label ?? value}
-        </Text>
-        <ChevronDown size={15} color={tokens.foregroundMuted} />
+        </Typography>
+        <ChevronDown size={14} color={tokens.foregroundMuted} />
       </Pressable>
       <Sheet visible={open} onClose={() => setOpen(false)} title={label}>
-        <View style={{ gap: 8 }}>
-          {options.map((option) => (
-            <Button
-              key={option.value}
-              variant={option.value === value ? 'primary' : 'ghost'}
-              accessibilityState={{ selected: option.value === value }}
-              onPress={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-              style={{ justifyContent: 'flex-start', minHeight: 50 }}
-            >
-              {option.label}
-            </Button>
-          ))}
-        </View>
+        <ScrollView style={{ maxHeight: height * 0.55 }} keyboardShouldPersistTaps="handled">
+          {options.map((option) => {
+            const active = option.value === value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+                style={({ pressed }) => ({
+                  minHeight: 48,
+                  justifyContent: 'center',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                  backgroundColor: active
+                    ? tokens.primary
+                    : pressed
+                      ? tokens.surfaceRaised
+                      : 'transparent',
+                })}
+              >
+                <Typography
+                  variant="small"
+                  style={{ color: active ? tokens.primaryForeground : tokens.foreground }}
+                >
+                  {option.label}
+                </Typography>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </Sheet>
     </>
   );

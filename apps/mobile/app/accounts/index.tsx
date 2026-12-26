@@ -1,6 +1,12 @@
 import React from 'react';
 import { router } from 'expo-router';
-import { AccountsIndexView } from '@finapp/ui/finance';
+import {
+  AccountsIndexView,
+  aggregateLocalAccountBalances,
+  isActiveAccountRecord,
+  projectAccountBalance,
+  projectAccountBalanceDeltas,
+} from '@finapp/ui/finance';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { displayAccountName } from '@/lib/ledger';
@@ -15,36 +21,23 @@ type AccountRecord = LocalRecord & {
   type: string;
   customType?: string;
   currency: string;
-  balanceMinor?: bigint;
-  balanceStatus?: 'ready' | 'pending_migration';
-  openingBalanceMinor?: bigint;
-  archivedAt?: number;
   icon?: string;
   color?: string;
   isIncludedInTotal?: boolean;
 };
-type AccountTransaction = LocalRecord & {
-  accountId?: string;
-  transferAccountId?: string;
-  amountMinor: bigint;
-  status: string;
-  deletedAt?: number;
-  clientUpdatedAt?: number;
-  type: string;
-};
-
 export default function AccountsScreen() {
   const insets = useSafeAreaInsets();
   const { userId } = useLocalSync();
   const accountState = useLocalRecords<AccountRecord>(userId, 'account');
-  const transactionState = useLocalRecords<AccountTransaction>(userId, 'transaction');
+  const transactionState = useLocalRecords<LocalRecord>(userId, 'transaction');
   if (accountState.error) throw accountState.error;
   if (transactionState.error) throw transactionState.error;
 
+  const deltas = projectAccountBalanceDeltas(transactionState.data ?? []);
   const accounts = (accountState.data ?? [])
     .filter(
       (account) =>
-        account.archivedAt === undefined &&
+        isActiveAccountRecord(account) &&
         (account.id ?? account._id ?? account.cloudId) !== undefined,
     )
     .sort((left, right) =>
@@ -52,58 +45,19 @@ export default function AccountsScreen() {
     )
     .map((account) => {
       const id = account.id ?? account._id ?? account.cloudId!;
-      const ids = new Set(
-        [account.id, account._id, account.cloudId].filter(
-          (value): value is string => typeof value === 'string' && value.length > 0,
-        ),
-      );
-      const optimisticDelta = (transactionState.data ?? []).reduce((delta, transaction) => {
-        if (
-          typeof transaction.clientUpdatedAt !== 'number' ||
-          transaction.status !== 'posted' ||
-          transaction.deletedAt !== undefined
-        )
-          return delta;
-        const sourceDelta =
-          typeof transaction.accountId === 'string' && ids.has(transaction.accountId)
-            ? transaction.type === 'expense' || transaction.type === 'transfer'
-              ? -BigInt(
-                  (transaction.accountAmountMinor as bigint | undefined) ?? transaction.amountMinor,
-                )
-              : transaction.amountMinor
-            : 0n;
-        const destinationDelta =
-          transaction.type === 'transfer' &&
-          transaction.transferAccountId &&
-          ids.has(transaction.transferAccountId)
-            ? transaction.amountMinor
-            : 0n;
-        return delta + sourceDelta + destinationDelta;
-      }, 0n);
       return {
         id,
         name: displayAccountName(account.name),
         type: account.type,
         customType: account.customType,
         currency: account.currency,
-        balanceMinor: (account.balanceMinor ?? account.openingBalanceMinor ?? 0n) + optimisticDelta,
-        balanceStatus: account.balanceStatus ?? 'ready',
+        balanceMinor: projectAccountBalance(account, deltas),
         icon: account.icon,
         color: account.color,
         isIncludedInTotal: account.isIncludedInTotal === true,
       };
     });
-  const totalsByCurrency = new Map<string, bigint>();
-  for (const account of accounts) {
-    if (!account.isIncludedInTotal || account.balanceStatus === 'pending_migration') continue;
-    totalsByCurrency.set(
-      account.currency,
-      (totalsByCurrency.get(account.currency) ?? 0n) + account.balanceMinor,
-    );
-  }
-  const totals = [...totalsByCurrency.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([currency, amountMinor]) => ({ currency, amountMinor }));
+  const totals = aggregateLocalAccountBalances(accounts);
 
   return (
     <AccountsIndexView

@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { DateRangePopover } from '../../activity/web/DateRangePopover';
 import { CustomSelect } from '@finapp/ui/web';
 import styles from './Dashboard.module.css';
@@ -61,7 +62,7 @@ export function AnalyticsFilters({
   return (
     <section className={styles.toolbar} aria-label="Analytics filters">
       <div className={styles.range}>
-        <div className={styles.periods} role="group" aria-label="Period">
+        <div className={styles.periods} role="group" aria-label="Preset period">
           {periods.map((option) => (
             <button
               key={option.value}
@@ -74,15 +75,17 @@ export function AnalyticsFilters({
             </button>
           ))}
         </div>
-        <DateRangePopover
-          label={rangeLabel}
-          startDate={rangeStartDate}
-          endDate={rangeEndDate}
-          presets={periods}
-          onPresetSelect={onPeriodChange}
-          onRangeApply={onRangeApply}
-        />
-        <div className={styles.periods} role="group" aria-label="Navigate periods">
+        <div className={styles.calendar}>
+          <DateRangePopover
+            label={period === undefined ? `Custom · ${rangeLabel}` : rangeLabel}
+            startDate={rangeStartDate}
+            endDate={rangeEndDate}
+            presets={periods}
+            onPresetSelect={onPeriodChange}
+            onRangeApply={onRangeApply}
+          />
+        </div>
+        <div className={styles.navigation} role="group" aria-label="Navigate periods">
           <button
             type="button"
             className={styles.period}
@@ -90,7 +93,7 @@ export function AnalyticsFilters({
             disabled={!canNavigate}
             onClick={onPrevious}
           >
-            ‹
+            <ChevronLeft size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -99,14 +102,14 @@ export function AnalyticsFilters({
             disabled={!canNavigate}
             onClick={onNext}
           >
-            ›
+            <ChevronRight size={18} aria-hidden="true" />
           </button>
           <button type="button" className={styles.period} onClick={onToday}>
             Today
           </button>
         </div>
       </div>
-      <div className={styles.selects}>
+      <div className={styles.selects} role="group" aria-label="Filter transactions">
         <CustomSelect
           className={styles.select}
           aria-label="Account"

@@ -112,6 +112,7 @@ export const MOBILE_MCP_TOOL_NAMES = [
   'finapp.personal.sessions.list',
   'finapp.personal.finai_settings.get',
   'finapp.personal.avatars.list',
+  'finapp.personal.widgets.preview',
   'finapp.social.friends.list',
   'finapp.social.requests.list',
   'finapp.social.people.search',

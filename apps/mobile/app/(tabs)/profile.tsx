@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { useConvex } from 'convex/react';
@@ -9,6 +9,7 @@ import {
   AtSign,
   CalendarClock,
   ChartNoAxesCombined,
+  ChevronRight,
   Flag,
   LifeBuoy,
   List,
@@ -34,7 +35,7 @@ import {
   SettingsLink,
   useSettingsToneColor,
 } from '@finapp/ui/finance';
-import { profileWorkspaceItems, type NavigationIconName } from '@finapp/ui/navigation';
+import { profileWorkspaceItems } from '@finapp/ui/navigation';
 import { layoutTokens } from '@finapp/ui/tokens';
 import { clearValidatedLocalUserId } from '@/local/identity';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
@@ -52,9 +53,9 @@ type ProfileRecord = LocalRecord & {
   bio?: string;
 };
 
-type TileIcon = React.ComponentType<{ size?: number; color?: string }>;
+type WorkspaceItem = (typeof profileWorkspaceItems)[number];
 
-const workspaceIcons: Partial<Record<NavigationIconName, TileIcon>> = {
+const workspaceIcons = {
   wallet: Wallet,
   tags: Tags,
   target: Target,
@@ -65,65 +66,89 @@ const workspaceIcons: Partial<Record<NavigationIconName, TileIcon>> = {
   trash: Trash2,
 };
 
-/** Same workspace tiles as the web profile, in the same order. */
-const workspaceLinks: { label: string; description: string; href: string; icon: TileIcon }[] =
-  profileWorkspaceItems.map((item) => ({
-    label: item.label,
-    description: item.description,
-    href: item.href,
-    icon: workspaceIcons[item.icon] ?? Wallet,
-  }));
+const workspaceGroups = {
+  'Plan & manage': [] as WorkspaceItem[],
+  'Lists & sharing': [] as WorkspaceItem[],
+  'Review & recovery': [] as WorkspaceItem[],
+};
+const workspaceGroupById: Record<WorkspaceItem['id'], keyof typeof workspaceGroups> = {
+  accounts: 'Plan & manage',
+  categories: 'Plan & manage',
+  goals: 'Plan & manage',
+  recurring: 'Plan & manage',
+  lists: 'Lists & sharing',
+  people: 'Lists & sharing',
+  groups: 'Lists & sharing',
+  analytics: 'Review & recovery',
+  trash: 'Review & recovery',
+};
+for (const item of profileWorkspaceItems) {
+  workspaceGroups[workspaceGroupById[item.id]].push(item);
+}
+const workspaceSections = Object.entries(workspaceGroups);
 
-function WorkspaceTile({
-  icon: Icon,
-  label,
-  description,
-  onPress,
-}: {
-  icon: TileIcon;
-  label: string;
-  description: string;
-  onPress: () => void;
-}) {
+const workspaceStyles = StyleSheet.create({
+  container: { gap: 12 },
+  group: { gap: 4 },
+  heading: { fontSize: 13, fontWeight: '600' },
+  rows: { flexDirection: 'row', flexWrap: 'wrap' },
+  row: {
+    minHeight: 48,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  full: { width: '100%' },
+  half: { width: '50%' },
+  label: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: '600' },
+});
+
+function WorkspaceNavigation() {
   const { tokens } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const twoColumns = (width - 32) / fontScale >= 280;
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${description}`}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: '48.5%',
-        minHeight: 60,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderRadius: 16,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        backgroundColor: tokens.card,
-        borderWidth: 1,
-        borderColor: pressed ? tokens.primary : tokens.borderSubtle,
-      })}
-    >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 11,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: `${tokens.primary}24`,
-        }}
-      >
-        <Icon size={19} color={tokens.primary} />
-      </View>
-      <Text
-        numberOfLines={1}
-        style={{ flex: 1, color: tokens.foreground, fontSize: 15, fontWeight: '600' }}
-      >
-        {label}
-      </Text>
-    </Pressable>
+    <View style={workspaceStyles.container}>
+      {workspaceSections.map(([title, items]) => (
+        <View key={title} style={workspaceStyles.group}>
+          <Text
+            accessibilityRole="header"
+            style={[workspaceStyles.heading, { color: tokens.foregroundMuted }]}
+          >
+            {title}
+          </Text>
+          <View style={workspaceStyles.rows}>
+            {items.map(({ id, icon, label, description, href }, index) => {
+              const Icon = workspaceIcons[icon];
+              const unpaired = items.length % 2 === 1 && index === items.length - 1;
+              return (
+                <Pressable
+                  key={id}
+                  accessibilityRole="link"
+                  accessibilityLabel={label}
+                  accessibilityHint={description}
+                  onPress={() => router.push(href as never)}
+                  style={({ pressed }) => [
+                    workspaceStyles.row,
+                    twoColumns && !unpaired ? workspaceStyles.half : workspaceStyles.full,
+                    { borderTopColor: tokens.borderSubtle },
+                    pressed ? { backgroundColor: tokens.surfaceSubtle } : null,
+                  ]}
+                >
+                  <Icon size={16} color={tokens.primary} />
+                  <Text style={[workspaceStyles.label, { color: tokens.foreground }]}>{label}</Text>
+                  <ChevronRight size={14} color={tokens.foregroundMuted} />
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -315,25 +340,7 @@ export default function ProfileScreen() {
         </Text>
       ) : null}
 
-      <View
-        accessibilityLabel="Money workspace"
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          rowGap: 12,
-        }}
-      >
-        {workspaceLinks.map((link) => (
-          <WorkspaceTile
-            key={link.label}
-            icon={link.icon}
-            label={link.label}
-            description={link.description}
-            onPress={() => router.push(link.href as never)}
-          />
-        ))}
-      </View>
+      <WorkspaceNavigation />
 
       <SettingsGroup>
         <SettingsLink

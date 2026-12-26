@@ -90,7 +90,19 @@ export const bootstrapSection = query({
           balanceStatus: resolved.balanceStatus,
         });
       }
-      return { section, ...page, page: accountPage, related: accountMembers };
+      // Tie the derived balances to the same commit as the transaction changes.
+      // A paginated client must discard the batch if any page observes a different head.
+      const state = await ctx.db
+        .query('userSyncState')
+        .withIndex('by_user', (index) => index.eq('userId', user._id))
+        .unique();
+      return {
+        section,
+        ...page,
+        page: accountPage,
+        related: accountMembers,
+        latestRevision: state?.revision ?? 0n,
+      };
     }
     if (section === 'categories') {
       const page = await ctx.db

@@ -13,6 +13,7 @@ import { finaiWidgets, insightWidgets, securityWidgets, settingsWidgets } from '
 import { recurringWidgets } from './recurring';
 import { chatWidgets, notificationWidgets, peopleWidgets, trashWidgets } from './social';
 import { spendingWidgets } from './spending';
+import { widgetPreview } from './preview';
 import { transactionWidgets } from './transactions';
 
 /** Every widget in catalog order. Add new domain modules here. */
@@ -38,4 +39,5 @@ export const allWidgets: WidgetDefinition[] = [
   ...settingsWidgets,
   ...securityWidgets,
   ...linkedWidgets,
+  widgetPreview,
 ];

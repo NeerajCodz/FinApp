@@ -11,17 +11,11 @@ import {
   ChevronRight,
   Wallet,
 } from 'lucide-react';
-import {
-  Button,
-  CustomSelect,
-  InteractiveTableRow,
-  InteractiveTableRowAction,
-} from '@finapp/ui/web';
-import { CurrencyInput } from './CurrencyInput';
+import { Button, CustomSelect } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { nextOccurrence, type Recurrence } from '@convex/recurring/domain';
 import { FinanceEmptyState } from './FinanceEmptyState';
-import styles from './Transactions.module.css';
+import styles from './RecurringLayout.module.css';
 export type RecurringRuleView = {
   id: string;
   name?: string;
@@ -266,6 +260,62 @@ function estimate(rule: RecurringRuleView, months: number) {
     return 0n;
   }
 }
+type RecurringMetric = {
+  label: string;
+  value: string;
+  note: string;
+  icon: typeof Repeat2;
+  tone?: string;
+};
+
+function RecurringMetrics({ metrics }: { metrics: readonly RecurringMetric[] }) {
+  return (
+    <dl className={styles.metrics}>
+      {metrics.map(({ label, value, note, icon: Icon, tone }) => (
+        <div className={styles.metric} key={label}>
+          <dt>
+            <Icon size={15} aria-hidden="true" />
+            {label}
+          </dt>
+          <dd className={tone}>{value}</dd>
+          <dd className={styles.metricNote}>{note}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function RecurringAmountField({
+  currency,
+  value,
+  onChangeText,
+}: {
+  currency: string;
+  value: string;
+  onChangeText: (value: string) => void;
+}) {
+  return (
+    <label className={styles.field}>
+      <span>Amount</span>
+      <span className={styles.amountField}>
+        <span aria-hidden="true">{currency === 'INR' ? '₹' : currency}</span>
+        <input
+          aria-label={`Amount in ${currency}`}
+          inputMode="decimal"
+          className={styles.input}
+          value={value}
+          placeholder="0"
+          onChange={(event) => onChangeText(event.target.value)}
+        />
+      </span>
+    </label>
+  );
+}
+
+function focusForm(form: HTMLFormElement | null) {
+  form?.focus();
+}
+
 export function RecurringIndexView(p: RecurringIndexViewProps) {
   const [adding, setAdding] = React.useState(false),
     [query, setQuery] = React.useState(''),
@@ -281,9 +331,16 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
   const now = Date.now(),
     visible = p.rules
       .filter((r) => r.archivedAt === undefined)
-      .slice()
       .sort((a, b) => Number(a.nextOccurrence ?? 0) - Number(b.nextOccurrence ?? 0)),
     active = visible.filter((r) => r.enabled);
+  const incomeCount = visible.filter((r) => r.template?.type === 'income').length;
+  const filterCounts = {
+    all: visible.length,
+    expenses: visible.length - incomeCount,
+    income: incomeCount,
+    active: active.length,
+  };
+  const queryKey = query.trim().toLocaleLowerCase();
   const currency = active.find((r) => r.template?.currency)?.template?.currency;
   const expenses = active.filter(
       (r) => r.template?.type !== 'income' && r.template?.currency === currency,
@@ -296,7 +353,7 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
     return (
       `${r.name ?? ''} ${r.frequency ?? ''} ${categoryLabel}`
         .toLocaleLowerCase()
-        .includes(query.trim().toLocaleLowerCase()) &&
+        .includes(queryKey) &&
       (filter === 'all' ||
         (filter === 'active' && r.enabled) ||
         (filter === 'income' && r.template?.type === 'income') ||
@@ -350,11 +407,11 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
       setFirstDueDate(tomorrowDateInput());
     }
   }
-  const metrics = [
+  const metrics: RecurringMetric[] = [
     {
       label: 'Total recurring',
       value: String(visible.length),
-      note: `${visible.filter((r) => r.template?.type !== 'income').length} expenses · ${visible.filter((r) => r.template?.type === 'income').length} income`,
+      note: `${filterCounts.expenses} expenses · ${incomeCount} income`,
       icon: Repeat2,
     },
     {
@@ -365,8 +422,9 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
             currency,
           )
         : '—',
-      note: `${currency ?? ''} · estimated from active reminders`,
+      note: currency ? `${currency} · Monthly estimate` : 'Monthly estimate',
       icon: ArrowDownRight,
+      tone: styles.expense,
     },
     {
       label: 'Monthly income',
@@ -376,8 +434,9 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
             currency,
           )
         : '—',
-      note: `${currency ?? ''} · estimated from active reminders`,
+      note: currency ? `${currency} · Monthly estimate` : 'Monthly estimate',
       icon: ArrowUpRight,
+      tone: styles.income,
     },
     {
       label: 'Upcoming this week',
@@ -391,45 +450,21 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div>
+        <div className={styles.headerCopy}>
           <h1 className={styles.heading}>Recurring</h1>
-          <p className={styles.subtitle}>Manage your subscriptions, bills and recurring income.</p>
+          <p className={styles.subtitle}>Subscriptions, bills and recurring income.</p>
         </div>
-        <label className={styles.search}>
-          <Search size={19} />
-          <input
-            aria-label="Search recurring"
-            className={styles.input}
-            placeholder="Search recurring…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
+        {!adding && (
+          <Button
+            disabled={p.loading || !!p.error || p.pending}
+            onPress={() => setAdding(true)}
+            aria-label="Add recurring reminder"
+          >
+            <Plus size={17} aria-hidden="true" />
+            <span>Add reminder</span>
+          </Button>
+        )}
       </header>
-      <section className={styles.metrics}>
-        {metrics.map(({ label, value, note, icon: Icon }) => (
-          <div className={styles.metric} key={label}>
-            <span className={styles.tile}>
-              <Icon size={28} />
-            </span>
-            <div>
-              <p>{label}</p>
-              <strong
-                className={
-                  label === 'Monthly expenses'
-                    ? styles.expense
-                    : label === 'Monthly income'
-                      ? styles.income
-                      : undefined
-                }
-              >
-                {value}
-              </strong>
-              <small>{note}</small>
-            </div>
-          </div>
-        ))}
-      </section>
       {p.connected === false && (
         <p className={styles.help}>Offline: showing reminders saved on this device.</p>
       )}
@@ -439,14 +474,19 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
         </p>
       )}
       {adding && (
-        <form className={`${styles.panel} ${styles.form}`} onSubmit={submit}>
+        <form
+          ref={focusForm}
+          tabIndex={-1}
+          aria-label="New recurring reminder"
+          className={styles.form}
+          onSubmit={submit}
+        >
           <div className={styles.sectionHeader}>
             <h2 className={styles.sectionTitle}>New recurring reminder</h2>
             <Button type="button" variant="ghost" onPress={() => setAdding(false)}>
               Cancel
             </Button>
           </div>
-          <p className={styles.help}>{schedulePreview}</p>
           <div className={styles.fields}>
             <label className={styles.field}>
               <span>Name</span>
@@ -473,14 +513,11 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
                 ))}
               </CustomSelect>
             </label>
-            <div className={styles.field}>
-              <span>Amount</span>
-              <CurrencyInput
-                currency={account?.currency ?? 'INR'}
-                value={amount}
-                onChangeText={setAmount}
-              />
-            </div>
+            <RecurringAmountField
+              currency={account?.currency ?? 'INR'}
+              value={amount}
+              onChangeText={setAmount}
+            />
             <label className={styles.field}>
               <span>Account</span>
               <CustomSelect
@@ -512,32 +549,6 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
               </CustomSelect>
             </label>
             <label className={styles.field}>
-              <span>Frequency</span>
-              <CustomSelect
-                aria-label="Recurring frequency"
-                value={frequency}
-                onChange={(e) => setFrequency(e.target.value as typeof frequency)}
-              >
-                {frequencies.map((f) => (
-                  <option key={f} value={f}>
-                    {f[0]!.toUpperCase() + f.slice(1)}
-                  </option>
-                ))}
-              </CustomSelect>
-            </label>
-            <label className={styles.field}>
-              <span>First due date</span>
-              <input
-                type="date"
-                className={styles.input}
-                aria-label="First due date"
-                min={toDateInputValue(now)}
-                value={firstDueDate}
-                onChange={(e) => setFirstDueDate(e.target.value)}
-                required
-              />
-            </label>
-            <label className={styles.field}>
               <span>Note (optional)</span>
               <input
                 className={styles.input}
@@ -554,6 +565,38 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
               Add an account
             </Button>
           )}
+          <fieldset className={styles.scheduleFields}>
+            <legend>Schedule</legend>
+            <div className={styles.fields}>
+              <label className={styles.field}>
+                <span>Frequency</span>
+                <CustomSelect
+                  aria-label="Recurring frequency"
+                  value={frequency}
+                  onChange={(e) => setFrequency(e.target.value as typeof frequency)}
+                >
+                  {frequencies.map((f) => (
+                    <option key={f} value={f}>
+                      {f[0]!.toUpperCase() + f.slice(1)}
+                    </option>
+                  ))}
+                </CustomSelect>
+              </label>
+              <label className={styles.field}>
+                <span>First due date</span>
+                <input
+                  type="date"
+                  className={styles.input}
+                  aria-label="First due date"
+                  min={toDateInputValue(now)}
+                  value={firstDueDate}
+                  onChange={(e) => setFirstDueDate(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            <p className={styles.help}>{schedulePreview}</p>
+          </fieldset>
           <footer className={styles.footer}>
             <Button
               type="submit"
@@ -564,37 +607,34 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
           </footer>
         </form>
       )}
-      <section className={styles.panel}>
+      <RecurringMetrics metrics={metrics} />
+      <section className={styles.section}>
         <div className={styles.sectionHeader}>
-          <div>
-            <h2 className={styles.sectionTitle}>Your recurring transactions</h2>
-            <p className={styles.subtitle}>
-              View and manage all your subscriptions, bills and recurring income.
-            </p>
-          </div>
-          <div className={styles.tabs}>
-            {(['all', 'expenses', 'income', 'active'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                aria-pressed={filter === f}
-                className={`${styles.typeButton} ${filter === f ? styles.activeTab : ''}`}
-                onClick={() => setFilter(f)}
-              >
-                {f[0]!.toUpperCase() + f.slice(1)} (
-                {f === 'all'
-                  ? visible.length
-                  : f === 'active'
-                    ? active.length
-                    : visible.filter((r) =>
-                        f === 'income'
-                          ? r.template?.type === 'income'
-                          : r.template?.type !== 'income',
-                      ).length}
-                )
-              </button>
-            ))}
-          </div>
+          <h2 className={styles.sectionTitle}>Your reminders</h2>
+          <label className={styles.search}>
+            <Search size={18} aria-hidden="true" />
+            <input
+              aria-label="Search recurring"
+              className={styles.input}
+              type="search"
+              placeholder="Search recurring…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className={styles.tabs} role="group" aria-label="Filter reminders">
+          {(['all', 'expenses', 'income', 'active'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={filter === f}
+              className={styles.filter}
+              onClick={() => setFilter(f)}
+            >
+              {f[0]!.toUpperCase() + f.slice(1)} ({filterCounts[f]})
+            </button>
+          ))}
         </div>
         {p.loading ? (
           <p className={styles.empty} role="status">
@@ -608,96 +648,66 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
             </Button>
           </div>
         ) : displayed.length ? (
-          <div style={{ overflowX: 'auto' }}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th scope="col">#</th>
-                  <th scope="col">Merchant / Title</th>
-                  <th scope="col">Category</th>
-                  <th scope="col">Account</th>
-                  <th scope="col">Frequency</th>
-                  <th scope="col">Next due</th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    Amount
-                  </th>
-                  <th scope="col">Status</th>
-                  <th scope="col">
-                    <span className="finapp-sr-only">Details</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayed.map((r, index) => {
-                  const at = upcoming(r, now, 1)[0] ?? r.nextOccurrence;
-                  const categoryLabel =
-                    resolveCategoryName(p.categories, r.template?.categoryId) ?? 'Unassigned';
-                  const title = r.name || 'Recurring reminder';
-                  return (
-                    <InteractiveTableRow key={r.id} onActivate={() => p.onOpen(r.id)}>
-                      <td>{index + 1}</td>
-                      <td>
-                        <InteractiveTableRowAction
-                          aria-label={`Open ${title}`}
-                          onClick={() => p.onOpen(r.id)}
-                        >
-                          <span className={styles.identity}>
-                            <span className={styles.tile} style={{ width: 36, height: 36 }}>
-                              <Repeat2 size={19} aria-hidden="true" />
-                            </span>
-                            <span>
-                              <strong>{title}</strong>
-                              <small>
-                                {r.template?.type === 'income'
-                                  ? 'Recurring income'
-                                  : 'Recurring expense'}
-                              </small>
-                            </span>
-                          </span>
-                        </InteractiveTableRowAction>
-                      </td>
-                      <td>{categoryLabel}</td>
-                      <td>
-                        {p.accounts.find(
-                          (a) =>
-                            a.id === r.template?.accountId || a.cloudId === r.template?.accountId,
-                        )?.name ?? 'Account unavailable'}
-                      </td>
-                      <td>
-                        {r.interval && r.interval > 1 ? `Every ${r.interval} ` : ''}
-                        {r.frequency ?? 'Not set'}
-                      </td>
-                      <td>{r.enabled ? (at ? formatDateLabel(at) : 'Not set') : 'Paused'}</td>
-                      <td
-                        className={`${styles.amount} ${r.template?.type === 'income' ? styles.income : styles.expense}`}
+          <ul className={styles.ledger} role="list">
+            {displayed.map((r) => {
+              const at = upcoming(r, now, 1)[0] ?? r.nextOccurrence;
+              const categoryLabel =
+                resolveCategoryName(p.categories, r.template?.categoryId) ?? 'Unassigned';
+              const title = r.name || 'Recurring reminder';
+              const isIncome = r.template?.type === 'income';
+              const value = amountText(r);
+              const accountLabel =
+                p.accounts.find(
+                  (a) => a.id === r.template?.accountId || a.cloudId === r.template?.accountId,
+                )?.name ?? 'Account unavailable';
+              return (
+                <li key={r.id} className={styles.rule}>
+                  <button
+                    type="button"
+                    className={styles.openRow}
+                    aria-label={`Open ${title}`}
+                    onClick={() => p.onOpen(r.id)}
+                  >
+                    <span className={styles.moneyRow}>
+                      <span className={styles.identity}>
+                        <span className={styles.tile}>
+                          <Repeat2 size={17} aria-hidden="true" />
+                        </span>
+                        <span className={styles.rowText}>
+                          <strong>{title}</strong>
+                          <small>{isIncome ? 'Recurring income' : 'Recurring expense'}</small>
+                          <small>
+                            {categoryLabel} · {accountLabel}
+                          </small>
+                        </span>
+                      </span>
+                      <strong
+                        className={`${styles.amount} ${isIncome ? styles.income : styles.expense}`}
                       >
-                        {r.template?.type === 'income' ? '+' : '−'}
-                        {amountText(r)}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          disabled={p.pending}
-                          aria-label={`${r.enabled ? 'Pause' : 'Resume'} ${r.name ?? 'reminder'}`}
-                          className={`${styles.badge} ${!r.enabled ? styles.paused : ''}`}
-                          style={{ border: 0, cursor: 'pointer' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            p.onToggle(r);
-                          }}
-                        >
-                          {r.enabled ? 'Active' : 'Paused'}
-                        </button>
-                      </td>
-                      <td>
-                        <ChevronRight size={17} aria-hidden="true" />
-                      </td>
-                    </InteractiveTableRow>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        {value === '—' ? value : `${isIncome ? '+' : '−'}${value}`}
+                      </strong>
+                    </span>
+                    <ChevronRight size={16} className={styles.chevron} aria-hidden="true" />
+                  </button>
+                  <div className={styles.ruleFooter}>
+                    <span className={styles.cadence}>
+                      {formatFrequencyInterval(r.frequency, r.interval)} ·{' '}
+                      {r.enabled ? (at ? formatDateLabel(at) : 'Not set') : 'Paused'}
+                    </span>
+                    <Button
+                      variant={r.enabled ? 'ghost' : 'secondary'}
+                      className={styles.toggle}
+                      disabled={p.pending}
+                      aria-label={`${r.enabled ? 'Pause' : 'Resume'} ${title}`}
+                      onPress={() => p.onToggle(r)}
+                    >
+                      {r.enabled ? 'Pause' : 'Resume'}
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         ) : visible.length ? (
           <FinanceEmptyState
             kind="search"
@@ -713,16 +723,6 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
           />
         )}
       </section>
-      {!adding && (
-        <button
-          className={styles.fab}
-          disabled={p.loading || !!p.error || p.pending}
-          onClick={() => setAdding(true)}
-          aria-label="Add recurring reminder"
-        >
-          <Plus size={30} />
-        </button>
-      )}
     </div>
   );
 }
@@ -754,11 +754,11 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
   if (p.error || !p.rule)
     return (
       <div className={styles.page}>
-        <button className={styles.back} onClick={p.onBack}>
-          <ArrowLeft size={17} />
+        <button type="button" className={styles.back} onClick={p.onBack}>
+          <ArrowLeft size={17} aria-hidden="true" />
           Back to Recurring
         </button>
-        <section className={styles.panel}>
+        <section className={styles.section}>
           <h1 className={styles.sectionTitle}>
             {p.error ? 'Schedule unavailable' : 'Schedule not found'}
           </h1>
@@ -873,7 +873,7 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
       : resolvedAccountName
     : 'Account unavailable';
 
-  const metrics = [
+  const metrics: RecurringMetric[] = [
     {
       label: `${normalized} amount`,
       value: amount,
@@ -890,26 +890,31 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
     },
     {
       label: 'Status',
-      value: r.enabled ? 'Active · Reminder only' : 'Paused · Reminder only',
-      note: r.template?.currency
-        ? `${formatMinor(estimate(r, 12), r.template.currency)} yearly estimate`
-        : 'Reminder only',
+      value: r.enabled ? 'Active' : 'Paused',
+      note: r.autoCreate ? 'Automatic transaction' : 'Reminder only',
       icon: Repeat2,
       tone: r.enabled ? styles.income : undefined,
     },
+    {
+      label: 'Yearly estimate',
+      value: r.template?.currency ? formatMinor(estimate(r, 12), r.template.currency) : '—',
+      note: 'Based on reminder frequency',
+      icon: CalendarDays,
+    },
   ];
   const linkedTransactions = p.transactions ?? [];
+  const openTransaction = p.onOpenTransaction;
 
   return (
     <div className={styles.page}>
-      <button className={styles.back} onClick={p.onBack}>
-        <ArrowLeft size={17} />
+      <button type="button" className={styles.back} onClick={p.onBack}>
+        <ArrowLeft size={17} aria-hidden="true" />
         Back to Recurring
       </button>
-      <header className={styles.header}>
+      <header className={styles.detailHeader}>
         <div className={styles.identity}>
-          <span className={styles.tile} style={{ width: 56, height: 56 }}>
-            <Repeat2 size={28} />
+          <span className={`${styles.tile} ${styles.heroTile}`}>
+            <Repeat2 size={23} aria-hidden="true" />
           </span>
           <div>
             <h1 className={styles.heading}>{r.name || 'Recurring reminder'}</h1>
@@ -919,9 +924,9 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
             </p>
           </div>
         </div>
-        <div className={styles.controls}>
+        <div className={styles.actions}>
           {p.onRecord && (
-            <Button disabled={p.pending} onPress={openRecord}>
+            <Button className={styles.primaryAction} disabled={p.pending} onPress={openRecord}>
               {isIncome ? 'Record income' : 'Record payment'}
             </Button>
           )}
@@ -930,7 +935,11 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
               Edit reminder
             </Button>
           )}
-          <Button variant="outline" disabled={p.pending} onPress={() => p.onToggle(r)}>
+          <Button
+            variant={r.enabled ? 'outline' : 'secondary'}
+            disabled={p.pending}
+            onPress={() => p.onToggle(r)}
+          >
             {r.enabled ? 'Pause reminder' : 'Resume reminder'}
           </Button>
         </div>
@@ -941,7 +950,13 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
         </p>
       )}
       {recording && p.onRecord && (
-        <form className={`${styles.panel} ${styles.form}`} onSubmit={submitRecord}>
+        <form
+          ref={focusForm}
+          tabIndex={-1}
+          aria-label={isIncome ? 'Record income' : 'Record payment'}
+          className={styles.form}
+          onSubmit={submitRecord}
+        >
           <div className={styles.sectionHeader}>
             <div>
               <h2 className={styles.sectionTitle}>
@@ -956,14 +971,11 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
             </Button>
           </div>
           <div className={styles.fields}>
-            <div className={styles.field}>
-              <span>Amount</span>
-              <CurrencyInput
-                currency={r.template?.currency ?? p.accountCurrency ?? 'INR'}
-                value={recordAmount}
-                onChangeText={setRecordAmount}
-              />
-            </div>
+            <RecurringAmountField
+              currency={r.template?.currency ?? p.accountCurrency ?? 'INR'}
+              value={recordAmount}
+              onChangeText={setRecordAmount}
+            />
             <label className={styles.field}>
               <span>Date</span>
               <input
@@ -994,18 +1006,19 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
         </form>
       )}
       {editing && p.onUpdate && (
-        <form className={`${styles.panel} ${styles.form}`} onSubmit={submitEdit}>
+        <form
+          ref={focusForm}
+          tabIndex={-1}
+          aria-label="Edit reminder"
+          className={styles.form}
+          onSubmit={submitEdit}
+        >
           <div className={styles.sectionHeader}>
             <h2 className={styles.sectionTitle}>Edit reminder</h2>
             <Button type="button" variant="ghost" onPress={() => setEditing(false)}>
               Cancel
             </Button>
           </div>
-          <p className={styles.help}>
-            {parsedEditDue
-              ? `Next reminder on ${formatDateLabel(parsedEditDue)} · ${formatFrequencyInterval(editFrequency, parsedEditInterval)} · Reminder only.`
-              : 'Choose a valid due date.'}
-          </p>
           <div className={styles.fields}>
             <label className={styles.field}>
               <span>Name</span>
@@ -1044,14 +1057,11 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
                 ))}
               </CustomSelect>
             </label>
-            <div className={styles.field}>
-              <span>Amount</span>
-              <CurrencyInput
-                currency={editAccount?.currency ?? r.template?.currency ?? 'INR'}
-                value={editAmount}
-                onChangeText={setEditAmount}
-              />
-            </div>
+            <RecurringAmountField
+              currency={editAccount?.currency ?? r.template?.currency ?? 'INR'}
+              value={editAmount}
+              onChangeText={setEditAmount}
+            />
             <label className={styles.field}>
               <span>Account</span>
               <CustomSelect
@@ -1083,46 +1093,6 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
               </CustomSelect>
             </label>
             <label className={styles.field}>
-              <span>Frequency</span>
-              <CustomSelect
-                aria-label="Edit recurring frequency"
-                value={editFrequency}
-                onChange={(e) =>
-                  setEditFrequency(e.target.value as RecurringUpdateValues['frequency'])
-                }
-              >
-                {frequencies.map((f) => (
-                  <option key={f} value={f}>
-                    {f[0]!.toUpperCase() + f.slice(1)}
-                  </option>
-                ))}
-              </CustomSelect>
-            </label>
-            <label className={styles.field}>
-              <span>Interval</span>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                className={styles.input}
-                aria-label="Edit recurring interval"
-                value={editInterval}
-                onChange={(e) => setEditInterval(e.target.value)}
-                required
-              />
-            </label>
-            <label className={styles.field}>
-              <span>Next due date</span>
-              <input
-                type="date"
-                className={styles.input}
-                aria-label="Edit next due date"
-                value={editNextDue}
-                onChange={(e) => setEditNextDue(e.target.value)}
-                required
-              />
-            </label>
-            <label className={`${styles.field} ${styles.wide}`}>
               <span>Note (optional)</span>
               <input
                 className={styles.input}
@@ -1133,6 +1103,56 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
               />
             </label>
           </div>
+          <fieldset className={styles.scheduleFields}>
+            <legend>Schedule</legend>
+            <div className={styles.fields}>
+              <label className={styles.field}>
+                <span>Frequency</span>
+                <CustomSelect
+                  aria-label="Edit recurring frequency"
+                  value={editFrequency}
+                  onChange={(e) =>
+                    setEditFrequency(e.target.value as RecurringUpdateValues['frequency'])
+                  }
+                >
+                  {frequencies.map((f) => (
+                    <option key={f} value={f}>
+                      {f[0]!.toUpperCase() + f.slice(1)}
+                    </option>
+                  ))}
+                </CustomSelect>
+              </label>
+              <label className={styles.field}>
+                <span>Interval</span>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  className={styles.input}
+                  aria-label="Edit recurring interval"
+                  value={editInterval}
+                  onChange={(e) => setEditInterval(e.target.value)}
+                  required
+                />
+              </label>
+              <label className={`${styles.field} ${styles.wide}`}>
+                <span>Next due date</span>
+                <input
+                  type="date"
+                  className={styles.input}
+                  aria-label="Edit next due date"
+                  value={editNextDue}
+                  onChange={(e) => setEditNextDue(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            <p className={styles.help}>
+              {parsedEditDue
+                ? `Next reminder on ${formatDateLabel(parsedEditDue)} · ${formatFrequencyInterval(editFrequency, parsedEditInterval)} · Reminder only.`
+                : 'Choose a valid due date.'}
+            </p>
+          </fieldset>
           <footer className={styles.footer}>
             <Button type="submit" disabled={p.pending || !editValid}>
               {p.pending ? 'Saving…' : 'Save changes'}
@@ -1140,39 +1160,52 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
           </footer>
         </form>
       )}
-      <section
-        className={styles.metrics}
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}
-      >
-        {metrics.map(({ label, value, note, icon: Icon, tone }) => (
-          <div className={styles.metric} key={label}>
-            <span className={styles.tile}>
-              <Icon size={24} />
-            </span>
-            <div>
-              <p>{label}</p>
-              <strong className={tone} style={{ fontSize: 22 }}>
-                {value}
-              </strong>
-              <small>{note}</small>
-            </div>
-          </div>
-        ))}
-      </section>
-      <div className={styles.twoColumns}>
-        <section className={styles.panel}>
+      <RecurringMetrics metrics={metrics} />
+      <div className={styles.detailColumns}>
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Next reminders</h2>
+          <p className={styles.subtitle}>Upcoming dates, not confirmed payments.</p>
+          {dates.length ? (
+            <ol className={`${styles.ledger} ${styles.timeline}`} role="list">
+              {dates.map((at) => (
+                <li key={at} className={styles.moneyRow}>
+                  <span className={styles.identity}>
+                    <span className={styles.tile}>
+                      <CalendarDays size={17} aria-hidden="true" />
+                    </span>
+                    <span className={styles.rowText}>
+                      <strong>{formatDateLabel(at)}</strong>
+                      <small>In {Math.max(1, Math.ceil((at - now) / 86400000))} days</small>
+                    </span>
+                  </span>
+                  <strong
+                    className={`${styles.amount} ${isIncome ? styles.income : styles.expense}`}
+                  >
+                    {amount}
+                  </strong>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <FinanceEmptyState
+              kind="recurring"
+              compact
+              title={r.enabled ? 'No upcoming reminder date' : 'Reminder paused'}
+              description={
+                r.enabled
+                  ? 'A valid upcoming date is not available for this schedule.'
+                  : 'Resume this reminder to see upcoming dates.'
+              }
+            />
+          )}
+        </section>
+        <section className={styles.section}>
           <h2 className={styles.sectionTitle}>Recurring details</h2>
           <dl className={styles.details}>
             <dt>Type</dt>
             <dd>{isIncome ? 'Recurring income' : 'Recurring expense'}</dd>
             <dt>Category</dt>
-            <dd>
-              {resolvedCategory ? (
-                <span className={styles.chip}>{resolvedCategory}</span>
-              ) : (
-                'Unassigned'
-              )}
-            </dd>
+            <dd>{resolvedCategory || 'Unassigned'}</dd>
             <dt>Account</dt>
             <dd>{accountDisplay}</dd>
             <dt>Frequency</dt>
@@ -1189,92 +1222,67 @@ export function RecurringDetailView(p: RecurringDetailViewProps) {
             )}
           </dl>
         </section>
-        <section className={styles.panel}>
-          <h2 className={styles.sectionTitle}>Next reminders</h2>
-          {dates.length ? (
-            dates.map((at) => (
-              <div key={at} className={styles.upcomingRow}>
-                <CalendarDays size={22} />
-                <span>
-                  {formatDateLabel(at)}
-                  <small className={styles.help} style={{ display: 'block', marginTop: 5 }}>
-                    In {Math.max(1, Math.ceil((at - now) / 86400000))} days
-                  </small>
-                </span>
-                <strong className={isIncome ? styles.income : styles.expense}>{amount}</strong>
-              </div>
-            ))
-          ) : (
-            <FinanceEmptyState
-              kind="recurring"
-              compact
-              title={r.enabled ? 'No upcoming reminder date' : 'Reminder paused'}
-              description={
-                r.enabled
-                  ? 'A valid upcoming date is not available for this schedule.'
-                  : 'Resume this reminder to see upcoming dates.'
-              }
-            />
-          )}
-        </section>
       </div>
-      <section className={styles.panel}>
+      <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Transaction history</h2>
-        <p className={styles.subtitle}>Recorded transactions linked to this reminder</p>
+        <p className={styles.subtitle}>Recorded transactions linked to this reminder.</p>
         {linkedTransactions.length ? (
-          <div style={{ overflowX: 'auto', marginTop: 12 }}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Category</th>
-                  <th>Account</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: 'right' }}>Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {linkedTransactions.map((tx) => {
-                  const txIncome = tx.type === 'income';
-                  const statusLabel = tx.status
-                    ? tx.status[0]!.toUpperCase() + tx.status.slice(1)
-                    : 'Posted';
-                  return (
-                    <tr
-                      key={tx.id}
-                      tabIndex={p.onOpenTransaction ? 0 : undefined}
-                      onClick={p.onOpenTransaction ? () => p.onOpenTransaction!(tx.id) : undefined}
-                      onKeyDown={
-                        p.onOpenTransaction
-                          ? (e) => {
-                              if (e.key === 'Enter') p.onOpenTransaction!(tx.id);
-                            }
-                          : undefined
-                      }
+          <ul className={styles.ledger} role="list">
+            {linkedTransactions.map((tx) => {
+              const txIncome = tx.type === 'income';
+              const statusLabel = tx.status
+                ? tx.status[0]!.toUpperCase() + tx.status.slice(1)
+                : 'Posted';
+              const content = (
+                <span className={styles.moneyRow}>
+                  <span className={styles.rowText}>
+                    <strong>
+                      {tx.title || (txIncome ? 'Recorded income' : 'Recorded payment')}
+                    </strong>
+                    <small>
+                      {tx.occurredAt ? formatDateLabel(tx.occurredAt) : '—'} · {statusLabel}
+                    </small>
+                    <small>
+                      {tx.categoryName || resolvedCategory || 'Unassigned'} ·{' '}
+                      {tx.accountName || resolvedAccountName || 'Account unavailable'}
+                    </small>
+                  </span>
+                  <strong
+                    className={`${styles.amount} ${txIncome ? styles.income : styles.expense}`}
+                  >
+                    {txIncome ? '+' : '−'}
+                    {txAmountText(tx)}
+                  </strong>
+                </span>
+              );
+              return (
+                <li key={tx.id}>
+                  {openTransaction ? (
+                    <button
+                      type="button"
+                      className={styles.openRow}
+                      onClick={() => openTransaction(tx.id)}
                     >
-                      <td>{tx.occurredAt ? formatDateLabel(tx.occurredAt) : '—'}</td>
-                      <td>{tx.categoryName || resolvedCategory || 'Unassigned'}</td>
-                      <td>{tx.accountName || resolvedAccountName || 'Account unavailable'}</td>
-                      <td>
-                        <span className={styles.badge}>{statusLabel}</span>
-                      </td>
-                      <td
-                        className={`${styles.amount} ${txIncome ? styles.income : styles.expense}`}
-                      >
-                        {txIncome ? '+' : '−'}
-                        {txAmountText(tx)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      {content}
+                      <ChevronRight size={16} className={styles.chevron} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <div className={styles.readOnlyRow}>{content}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           <div className={styles.empty}>
-            No recorded transactions linked to this reminder yet. Use{' '}
-            <strong>{isIncome ? 'Record income' : 'Record payment'}</strong> when you want to log a
-            cycle.
+            No recorded transactions linked to this reminder yet.
+            {p.onRecord && (
+              <>
+                {' Use '}
+                <strong>{isIncome ? 'Record income' : 'Record payment'}</strong> when you want to
+                log a cycle.
+              </>
+            )}
           </div>
         )}
       </section>

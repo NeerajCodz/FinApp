@@ -48,7 +48,11 @@ export function EntityColorPicker({
         accessibilityLabel={triggerLabel}
         disabled={disabled}
         onPress={() => setOpen(true)}
-        style={compact ? undefined : { alignSelf: 'flex-start', flexDirection: 'row', gap: 10 }}
+        style={
+          compact
+            ? { width: 48, height: 48 }
+            : { alignSelf: 'flex-start', flexDirection: 'row', gap: 10 }
+        }
       >
         <View
           accessibilityElementsHidden

@@ -7,18 +7,16 @@ import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { ArrowRight, Bell, MessageCircle, Search, UsersRound, UserPlus } from 'lucide-react';
-import { Button, Dialog, Input } from '@finapp/ui/web';
+import { Avatar, Button, Dialog, SearchField } from '@finapp/ui/web';
 import {
   FinanceEmptyState,
   OfflineStateNotice,
-  SocialPersonCard,
-  SocialSection,
-  SocialStat,
   resolveOnlineQueryState,
   type SocialProfileSummary,
 } from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import styles from '../../../../../packages/ui/src/finance/web/PeopleHub.module.css';
 
 type Profile = SocialProfileSummary & { id: Id<'users'> };
 type SuggestedProfile = Profile & { mutualFriendCount: number };
@@ -56,10 +54,73 @@ const timeAgo = (timestamp: number) => {
   return `${Math.floor(elapsed / 86_400_000)}d ago`;
 };
 
+function focusPeopleSearch() {
+  document.getElementById('people-search')?.focus();
+}
+
+function DirectorySection({
+  title,
+  count,
+  action,
+  children,
+  heading: Heading = 'h2',
+}: {
+  title: string;
+  count?: number;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+  heading?: 'h2' | 'h3';
+}) {
+  const id = React.useId();
+  return (
+    <section className={styles.section} aria-labelledby={id}>
+      <header className={styles.sectionHead}>
+        <Heading id={id}>{title}</Heading>
+        {count !== undefined ? <span className={styles.sectionCount}>{count}</span> : null}
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function PersonRow({
+  profile,
+  detail,
+  action,
+  stacked,
+}: {
+  profile: SocialProfileSummary;
+  detail?: string;
+  action: React.ReactNode;
+  stacked?: boolean;
+}) {
+  return (
+    <li className={stacked ? styles.stackedRow : styles.directoryRow}>
+      <Link className={`${styles.directoryIdentity} ${styles.rowMain}`} href={profileHref(profile)}>
+        <span className={styles.avatarWrap} aria-hidden="true">
+          <Avatar
+            label={profile.displayName}
+            initials={profile.displayName.trim().slice(0, 2).toLocaleUpperCase() || 'F'}
+            size={36}
+            avatarId={profile.avatarId}
+            imageUrl={profile.avatarUrl ?? undefined}
+          />
+        </span>
+        <span className={styles.identityCopy}>
+          <strong>{profile.displayName}</strong>
+          {profile.username ? <small>@{profile.username.replace(/^@+/, '')}</small> : null}
+          {detail ? <small className={styles.rowDetail}>{detail}</small> : null}
+        </span>
+      </Link>
+      {action}
+    </li>
+  );
+}
+
 export default function PeoplePage() {
   const router = useRouter();
   const { userId, isConnected, retryNow } = useBrowserSync();
-  const searchRef = React.useRef<HTMLInputElement>(null);
   const [requestsOpen, setRequestsOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<PeopleFilter>('all');
@@ -104,16 +165,16 @@ export default function PeoplePage() {
         left.displayName.localeCompare(right.displayName)
       : left.displayName.localeCompare(right.displayName),
   );
+  const trimmedQuery = query.trim();
+  const friendNeedle = trimmedQuery.toLowerCase();
   const filteredFriends = (friends ?? []).filter((profile) =>
-    `${profile.displayName} ${profile.username ?? ''}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+    `${profile.displayName} ${profile.username ?? ''}`.toLowerCase().includes(friendNeedle),
   );
   const searchResults = (results ?? []).filter((person) => person.id !== userId);
   const searchState = resolveOnlineQueryState({
     isConnected,
     data: results,
-    isEmpty: (rows) => rows.filter((person) => person.id !== userId).length === 0,
+    isEmpty: (rows) => !rows.some((person) => person.id !== userId),
   });
   const friendsState = resolveOnlineQueryState({ isConnected, data: friends });
   const suggestionsState = resolveOnlineQueryState({ isConnected, data: suggestions });
@@ -178,7 +239,7 @@ export default function PeoplePage() {
       );
     if (request)
       return (
-        <div className="people-actions-inline">
+        <div className={styles.rowActions}>
           <Button
             type="button"
             size="sm"
@@ -219,7 +280,7 @@ export default function PeoplePage() {
             )
           }
         >
-          Request sent
+          Cancel request
         </Button>
       );
     return (
@@ -250,11 +311,13 @@ export default function PeoplePage() {
     return { incoming, outgoing };
   }
 
-  function renderRequestsSections() {
+  function renderRequestsSections(heading: 'h2' | 'h3' = 'h2') {
+    const RequestHeading = heading === 'h2' ? 'h3' : 'h4';
     return (
       <>
-        <SocialSection
+        <DirectorySection
           title="Friend requests"
+          heading={heading}
           count={
             isConnected && requests
               ? requests.incoming.length + requests.outgoing.length
@@ -268,41 +331,58 @@ export default function PeoplePage() {
               compact
             />
           ) : requestsState === 'loading' ? (
-            <p role="status" className="finance-muted">
-              Loading requests…
+            <p role="status" className={styles.empty}>
+              Loading requests...
             </p>
           ) : requestsState === 'ready' && requests ? (
-            <div className="people-card-grid people-card-grid--requests">
-              {requests.incoming.map((row) => (
-                <SocialPersonCard
-                  key={row.requestId}
-                  profile={row.user}
-                  href={profileHref(row.user)}
-                  detail={`Requested ${timeAgo(row.createdAt)}`}
-                  action={relationshipAction(row.user, row, undefined, true)}
-                />
-              ))}
-              {requests.outgoing.map((row) => (
-                <SocialPersonCard
-                  key={row.requestId}
-                  profile={row.user}
-                  href={profileHref(row.user)}
-                  detail={`Sent ${timeAgo(row.createdAt)}`}
-                  action={relationshipAction(row.user, undefined, row, true)}
-                />
-              ))}
+            <div className={styles.requestGroups}>
+              <div>
+                <RequestHeading className={styles.requestHeading}>
+                  Incoming <span>{requests.incoming.length}</span>
+                </RequestHeading>
+                {requests.incoming.length ? (
+                  <ul className={styles.ledger}>
+                    {requests.incoming.map((row) => (
+                      <PersonRow
+                        key={row.requestId}
+                        profile={row.user}
+                        detail={`Requested ${timeAgo(row.createdAt)}`}
+                        action={relationshipAction(row.user, row, undefined, true)}
+                        stacked
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className={styles.empty}>No incoming requests.</p>
+                )}
+              </div>
+              <div>
+                <RequestHeading className={styles.requestHeading}>
+                  Sent <span>{requests.outgoing.length}</span>
+                </RequestHeading>
+                {requests.outgoing.length ? (
+                  <ul className={styles.ledger}>
+                    {requests.outgoing.map((row) => (
+                      <PersonRow
+                        key={row.requestId}
+                        profile={row.user}
+                        detail={`Sent ${timeAgo(row.createdAt)}`}
+                        action={relationshipAction(row.user, undefined, row, true)}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className={styles.empty}>No sent requests.</p>
+                )}
+              </div>
             </div>
           ) : (
-            <FinanceEmptyState
-              kind="people"
-              title="No friend requests."
-              description="Incoming and sent friend requests will appear here."
-              compact
-            />
+            <p className={styles.empty}>No incoming or sent friend requests.</p>
           )}
-        </SocialSection>
-        <SocialSection
+        </DirectorySection>
+        <DirectorySection
           title="Group invitations"
+          heading={heading}
           count={isConnected && invitations ? invitations.length : undefined}
         >
           {invitationsState === 'offline' ? (
@@ -312,60 +392,80 @@ export default function PeoplePage() {
               compact
             />
           ) : invitationsState === 'loading' ? (
-            <p role="status" className="finance-muted">
+            <p role="status" className={styles.empty}>
               Loading invitations…
             </p>
           ) : invitationsState === 'ready' && invitations ? (
-            invitations.map((invite) => (
-              <article className="people-group-invitation" key={invite.id}>
-                <strong>
-                  {invite.groupName} · {invite.currency}
-                </strong>
-                <span>
-                  Invited by {invite.inviter.displayName}
-                  {invite.inviter.username ? ` (@${invite.inviter.username})` : ''}
-                </span>
-                <div className="people-actions-inline">
-                  <Button
-                    size="sm"
-                    disabled={busyId === invite.id || !isConnected}
-                    onPress={() => void respondToGroupInvitation(invite.id, 'accept')}
-                  >
-                    Accept
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === invite.id || !isConnected}
-                    onPress={() => void respondToGroupInvitation(invite.id, 'decline')}
-                  >
-                    Decline
-                  </Button>
-                </div>
-              </article>
-            ))
+            <ul className={styles.ledger}>
+              {invitations.map((invite) => (
+                <li className={styles.stackedRow} key={invite.id}>
+                  <div className={styles.directoryIdentity}>
+                    <span className={styles.entityIcon} aria-hidden="true">
+                      <UsersRound size={18} />
+                    </span>
+                    <span className={styles.identityCopy}>
+                      <strong>{invite.groupName}</strong>
+                      <small>
+                        {invite.currency} · Invited by {invite.inviter.displayName}
+                        {invite.inviter.username
+                          ? ` (@${invite.inviter.username.replace(/^@+/, '')})`
+                          : ''}
+                      </small>
+                    </span>
+                  </div>
+                  <div className={styles.rowActions}>
+                    <Button
+                      size="sm"
+                      disabled={busyId === invite.id || !isConnected}
+                      onPress={() => void respondToGroupInvitation(invite.id, 'accept')}
+                    >
+                      Accept
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === invite.id || !isConnected}
+                      onPress={() => void respondToGroupInvitation(invite.id, 'decline')}
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : (
-            <FinanceEmptyState
-              kind="invitation"
-              title="No group invitations."
-              description="Group invitations will appear here when someone invites you."
-              compact
-            />
+            <p className={styles.empty}>No group invitations yet.</p>
           )}
-        </SocialSection>
+        </DirectorySection>
       </>
     );
   }
 
-  if (!userId)
-    return (
-      <div className="finance-page finance-page--medium">
-        <header className="finance-page-heading">
-          <div>
-            <p className="finance-kicker">YOUR NETWORK</p>
-            <h1>People</h1>
+  const showFriends = filter === 'all' || filter === 'friends';
+  const showMessages = filter === 'all' || filter === 'messages';
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div className={styles.headerCopy}>
+          <p className={styles.eyebrow}>Your network</p>
+          <h1>People</h1>
+          {userId ? <p>Find friends and keep up with your conversations.</p> : null}
+        </div>
+        {userId ? (
+          <div className={styles.headerActions}>
+            <Button type="button" variant="outline" onPress={() => setRequestsOpen(true)}>
+              Requests
+              {pendingCount > 0 ? <span className={styles.badge}>{pendingCount}</span> : null}
+            </Button>
+            <Link className={styles.iconButton} href="/notifications" aria-label="Notifications">
+              <Bell size={18} aria-hidden="true" />
+            </Link>
           </div>
-        </header>
+        ) : null}
+      </header>
+
+      {!userId ? (
         <FinanceEmptyState
           kind="people"
           title="Your circle starts here."
@@ -376,423 +476,328 @@ export default function PeoplePage() {
             </Link>
           }
         />
-      </div>
-    );
-
-  return (
-    <div className="people-page finance-page finance-page--narrow">
-      <header className="people-heading">
-        <div>
-          <p className="finance-kicker">YOUR NETWORK</p>
-          <h1>People</h1>
-          <p>Find friends, settle balances, and manage your network.</p>
-        </div>
-        <div className="people-header-actions">
-          <Button type="button" variant="outline" onPress={() => setRequestsOpen(true)}>
-            Requests
-            {pendingCount > 0 && <span className="people-request-count">{pendingCount}</span>}
-          </Button>
-          <Link
-            className="people-notification-link"
-            href="/notifications"
-            aria-label="Notifications"
-          >
-            <Bell size={18} aria-hidden="true" />
-          </Link>
-        </div>
-      </header>
-
-      <form
-        className="people-toolbar"
-        onSubmit={(event) => {
-          event.preventDefault();
-          searchRef.current?.focus();
-        }}
-      >
-        <label className="people-search">
-          <Search size={19} aria-hidden="true" />
-          <Input
-            id="people-search"
-            type="search"
-            value={query}
-            onChangeText={setQuery}
-            autoComplete="off"
-            placeholder="Search by username…"
-            disabled={!isConnected}
-            aria-label="Search people by username"
-          />
-        </label>
-        <div className="people-filter-tabs" role="group" aria-label="Filter people">
-          {filters.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={filter === item.id ? 'is-active' : ''}
-              aria-pressed={filter === item.id}
-              onClick={() => setFilter(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <select
-          aria-label="Sort people you may know"
-          value={suggestionSort}
-          onChange={(event) => setSuggestionSort(event.target.value as 'mutuals' | 'name')}
-        >
-          <option value="mutuals">Sort: Mutual friends</option>
-          <option value="name">Sort: Name</option>
-        </select>
-        <Button type="button" onPress={() => searchRef.current?.focus()}>
-          <UserPlus size={17} aria-hidden="true" /> Find people
-        </Button>
-      </form>
-
-      {!isConnected && (
-        <p className="finance-form-note" role="status">
-          You’re offline. Reconnect to find people and send messages.
-        </p>
-      )}
-      {actionError && (
-        <p className="finance-form-error" role="alert">
-          {actionError}
-        </p>
-      )}
-
-      <div className="people-dashboard">
-        <div className="people-main-column">
-          {query.trim().length >= 2 && (
-            <SocialSection
-              title="Search results"
-              count={isConnected && results ? searchResults.length : undefined}
-            >
-              {searchState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to search for people by username."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : searchState === 'loading' ? (
-                <p role="status" className="finance-muted">
-                  Searching people…
-                </p>
-              ) : searchState === 'ready' ? (
-                <div className="people-card-grid people-card-grid--search">
-                  {searchResults.map((profile) => {
-                    const { incoming, outgoing } = requestFor(profile);
-                    return (
-                      <SocialPersonCard
-                        key={profile.id}
-                        profile={profile}
-                        href={profileHref(profile)}
-                        detail={
-                          incoming ? 'Wants to connect' : outgoing ? 'Request pending' : undefined
-                        }
-                        action={relationshipAction(profile, incoming, outgoing)}
-                      />
-                    );
-                  })}
-                </div>
-              ) : (
-                <FinanceEmptyState
-                  kind="search"
-                  title="No matching people."
-                  description="Try another username. We only show public profile details."
-                  compact
-                />
-              )}
-            </SocialSection>
-          )}
-
-          {filter === 'all' || filter === 'friends' ? (
-            <SocialSection
-              title="Friends"
-              count={isConnected && friends ? friends.length : undefined}
-              action={
-                friendsState === 'ready' && friends && friends.length > 5 ? (
-                  <Link href="#friends" className="people-see-all">
-                    See all
-                  </Link>
-                ) : undefined
-              }
-            >
-              {friendsState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to load your friends list."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : friendsState === 'loading' ? (
-                <p role="status" className="finance-muted">
-                  Loading friends…
-                </p>
-              ) : friendsState === 'ready' && filteredFriends.length ? (
-                <div className="people-card-grid" id="friends">
-                  {filteredFriends.slice(0, filter === 'all' ? 6 : undefined).map((profile) => (
-                    <SocialPersonCard
-                      key={profile.id}
-                      profile={profile}
-                      href={profileHref(profile)}
-                      detail="Friend"
-                      action={relationshipAction(profile)}
-                    />
-                  ))}
-                </div>
-              ) : friendsState === 'ready' ? (
-                <FinanceEmptyState
-                  kind="search"
-                  title="No friends match that search."
-                  description="Clear the search to see your full network."
-                  compact
-                />
-              ) : (
-                <FinanceEmptyState
-                  kind="people"
-                  title="Your circle starts here."
-                  description="Find someone you know and send a friend request. Accepted friends can message and split expenses with you."
-                  action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onPress={() => searchRef.current?.focus()}
-                    >
-                      <Search size={15} aria-hidden="true" /> Find a friend
-                    </Button>
-                  }
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
-
-          {filter === 'all' || filter === 'friends' ? (
-            <SocialSection
-              title="People you may know"
-              count={isConnected && suggestions ? suggestions.length : undefined}
-              action={
-                <Link
-                  href="#people-search"
-                  className="people-see-all"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    searchRef.current?.focus();
-                  }}
-                >
-                  Search by username
-                </Link>
-              }
-            >
-              {suggestionsState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to see people you may know."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : suggestionsState === 'loading' ? (
-                <p role="status" className="finance-muted">
-                  Finding people from your mutual connections…
-                </p>
-              ) : suggestionsState === 'ready' ? (
-                <div className="people-card-grid">
-                  {sortedSuggestions.map((profile) => {
-                    const { incoming, outgoing } = requestFor(profile);
-                    return (
-                      <SocialPersonCard
-                        key={profile.id}
-                        profile={profile}
-                        href={profileHref(profile)}
-                        detail={`${profile.mutualFriendCount} mutual ${profile.mutualFriendCount === 1 ? 'friend' : 'friends'}`}
-                        action={relationshipAction(profile, incoming, outgoing)}
-                      />
-                    );
-                  })}
-                </div>
-              ) : (
-                <FinanceEmptyState
-                  kind="people"
-                  title="No suggestions yet."
-                  description="Add friends to build your network. We’ll suggest verified people connected to your circle."
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
-
-          {filter === 'requests' ? renderRequestsSections() : null}
-
-          {filter === 'all' || filter === 'messages' ? (
-            <SocialSection
-              title="Recent conversations"
-              count={isConnected && conversations ? conversations.length : undefined}
-              action={
-                conversationsState === 'ready' && conversations && conversations.length > 5 ? (
-                  <Link href="#recent-conversations" className="people-see-all">
-                    See all
-                  </Link>
-                ) : undefined
-              }
-            >
-              {conversationsState === 'offline' ? (
-                <OfflineStateNotice
-                  description="Connect to the internet to load recent conversations."
-                  onRetry={retryNow}
-                  compact
-                />
-              ) : conversationsState === 'loading' ? (
-                <p role="status" className="finance-muted">
-                  Loading conversations…
-                </p>
-              ) : conversationsState === 'ready' ? (
-                <div className="people-conversation-list" id="recent-conversations">
-                  {(conversations ?? [])
-                    .slice(0, filter === 'all' ? 4 : undefined)
-                    .map((conversation) => (
-                      <SocialPersonCard
-                        key={conversation.id}
-                        profile={{
-                          id: conversation.userId,
-                          username: conversation.username,
-                          displayName: conversation.displayName ?? 'Finapp user',
-                          avatarId: conversation.avatarId,
-                          avatarUrl: conversation.avatarUrl,
-                        }}
-                        href={profileHref(conversation)}
-                        detail={
-                          conversation.lastMessage
-                            ? `${conversation.lastMessage.mine ? 'You: ' : ''}${conversation.lastMessage.text}`
-                            : 'Start the conversation'
-                        }
-                        action={
-                          <Link
-                            className="finance-secondary-action"
-                            href={`/messages/${encodeURIComponent(String(conversation.id))}`}
-                          >
-                            {conversation.unreadCount
-                              ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
-                              : 'Open'}{' '}
-                            <ArrowRight size={15} aria-hidden="true" />
-                          </Link>
-                        }
-                      />
-                    ))}
-                </div>
-              ) : (
-                <FinanceEmptyState
-                  kind="message"
-                  title="No conversations yet."
-                  description="Open a friend’s profile and send a message to start a private conversation."
-                  compact
-                />
-              )}
-            </SocialSection>
-          ) : null}
-        </div>
-
-        <aside className="people-sidebar" aria-label="Network overview">
-          <section className="people-overview-panel">
-            <h2>
-              <UsersRound size={18} aria-hidden="true" /> Network overview
-            </h2>
-            <div className="people-overview-stats">
-              <SocialStat label="Friends" value={isConnected && friends ? friends.length : '—'} />
-              <SocialStat label="Pending" value={isConnected && requests ? pendingCount : '—'} />
-              <SocialStat
-                label="People"
-                value={isConnected && friends && requests ? peopleCount : '—'}
-              />
-            </div>
-          </section>
-
-          <section className="people-overview-panel">
-            <div className="people-panel-heading">
-              <h2>
-                <MessageCircle size={18} aria-hidden="true" /> Recent messages
-              </h2>
-              {conversationsState === 'ready' && conversations && conversations.length > 3 && (
+      ) : (
+        <>
+          <div className={styles.toolbar}>
+            <SearchField
+              id="people-search"
+              className={styles.search}
+              value={query}
+              onChangeText={setQuery}
+              autoComplete="off"
+              placeholder="Search by username"
+              accessibilityLabel="Search people by username"
+              disabled={!isConnected}
+            />
+            <div className={styles.filters} role="group" aria-label="Filter people">
+              {filters.map((item) => (
                 <button
+                  key={item.id}
                   type="button"
-                  className="people-see-all"
-                  onClick={() => setFilter('messages')}
+                  aria-pressed={filter === item.id}
+                  onClick={() => setFilter(item.id)}
                 >
-                  View all
+                  {item.label}
                 </button>
-              )}
+              ))}
             </div>
-            {conversationsState === 'offline' ? (
-              <OfflineStateNotice
-                description="Connect to the internet to load recent messages."
-                onRetry={retryNow}
-                compact
-              />
-            ) : conversationsState === 'loading' ? (
-              <p className="finance-muted" role="status">
-                Loading conversations…
-              </p>
-            ) : conversationsState === 'ready' ? (
-              <div className="people-sidebar-conversations">
-                {(conversations ?? []).slice(0, 3).map((conversation) => (
-                  <Link
-                    key={conversation.id}
-                    href={`/messages/${encodeURIComponent(String(conversation.id))}`}
-                    className="people-sidebar-conversation"
-                  >
-                    <span className="people-sidebar-conversation-copy">
-                      <strong>
-                        {conversation.displayName ?? 'Finapp user'}
-                        {conversation.unreadCount
-                          ? ` · ${conversation.unreadCount}${conversation.unreadCapped ? '+' : ''} new`
-                          : ''}
-                      </strong>
-                      <small>{conversation.lastMessage?.text ?? 'Start the conversation'}</small>
-                    </span>
-                    <small>
-                      {timeAgo(conversation.lastMessage?.createdAt ?? conversation.updatedAt)}
-                    </small>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <FinanceEmptyState
-                kind="message"
-                title="Say hello."
-                description="Your conversations will appear here."
-                compact
-              />
-            )}
-          </section>
+          </div>
 
-          <section className="people-split-callout">
-            <span className="people-split-icon">
-              <UsersRound size={21} aria-hidden="true" />
-            </span>
-            <div>
-              <strong>Split expenses together</strong>
-              <p>Create a group to split bills with friends or family.</p>
-              <Link href="/groups/new">
-                Create a group <ArrowRight size={15} aria-hidden="true" />
-              </Link>
+          {!isConnected ? (
+            <p className="finance-form-note" role="status">
+              You’re offline. Reconnect to find people and send messages.
+            </p>
+          ) : null}
+          {actionError && !requestsOpen ? (
+            <p className="finance-form-error" role="alert">
+              {actionError}
+            </p>
+          ) : null}
+
+          <div className={styles.directoryLayout}>
+            <div className={styles.sections}>
+              {trimmedQuery.length >= 2 ? (
+                <DirectorySection
+                  title="Search results"
+                  count={isConnected && results ? searchResults.length : undefined}
+                >
+                  {searchState === 'offline' ? (
+                    <OfflineStateNotice
+                      description="Connect to the internet to search for people by username."
+                      onRetry={retryNow}
+                      compact
+                    />
+                  ) : searchState === 'loading' ? (
+                    <p role="status" className={styles.empty}>
+                      Searching people…
+                    </p>
+                  ) : searchState === 'ready' ? (
+                    <ul className={styles.ledger}>
+                      {searchResults.map((profile) => {
+                        const { incoming, outgoing } = requestFor(profile);
+                        return (
+                          <PersonRow
+                            key={profile.id}
+                            profile={profile}
+                            detail={
+                              incoming
+                                ? 'Wants to connect'
+                                : outgoing
+                                  ? 'Request pending'
+                                  : undefined
+                            }
+                            action={relationshipAction(profile, incoming, outgoing)}
+                          />
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className={styles.empty}>
+                      No matching people. Try another username; only public profile details are
+                      shown.
+                    </p>
+                  )}
+                </DirectorySection>
+              ) : null}
+
+              {showFriends ? (
+                <>
+                  <DirectorySection
+                    title="Friends"
+                    count={isConnected && friends ? filteredFriends.length : undefined}
+                    action={
+                      friendsState === 'ready' && filteredFriends.length > 6 ? (
+                        <button
+                          type="button"
+                          className={styles.sectionAction}
+                          onClick={() => setFilter(filter === 'all' ? 'friends' : 'all')}
+                        >
+                          {filter === 'all' ? 'View all friends' : 'Show fewer friends'}
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    {friendsState === 'offline' ? (
+                      <OfflineStateNotice
+                        description="Connect to the internet to load your friends list."
+                        onRetry={retryNow}
+                        compact
+                      />
+                    ) : friendsState === 'loading' ? (
+                      <p role="status" className={styles.empty}>
+                        Loading friends…
+                      </p>
+                    ) : filteredFriends.length ? (
+                      <ul className={styles.ledger} id="friends">
+                        {filteredFriends
+                          .slice(0, filter === 'all' ? 6 : undefined)
+                          .map((profile) => (
+                            <PersonRow
+                              key={profile.id}
+                              profile={profile}
+                              action={relationshipAction(profile)}
+                            />
+                          ))}
+                      </ul>
+                    ) : friendsState === 'ready' ? (
+                      <p className={styles.empty}>
+                        No friends match that search. Clear the search to see your full network.
+                      </p>
+                    ) : (
+                      <div className={styles.empty}>
+                        <p>Find someone you know and send a friend request.</p>
+                        <Button type="button" variant="outline" onPress={focusPeopleSearch}>
+                          <Search size={15} aria-hidden="true" /> Find a friend
+                        </Button>
+                      </div>
+                    )}
+                  </DirectorySection>
+
+                  <DirectorySection
+                    title="People you may know"
+                    count={isConnected && suggestions ? suggestions.length : undefined}
+                    action={
+                      suggestionsState === 'ready' ? (
+                        <select
+                          className={styles.sort}
+                          aria-label="Sort people you may know"
+                          value={suggestionSort}
+                          onChange={(event) =>
+                            setSuggestionSort(event.target.value === 'name' ? 'name' : 'mutuals')
+                          }
+                        >
+                          <option value="mutuals">Sort: Mutual friends</option>
+                          <option value="name">Sort: Name</option>
+                        </select>
+                      ) : undefined
+                    }
+                  >
+                    {suggestionsState === 'offline' ? (
+                      <OfflineStateNotice
+                        description="Connect to the internet to see people you may know."
+                        onRetry={retryNow}
+                        compact
+                      />
+                    ) : suggestionsState === 'loading' ? (
+                      <p role="status" className={styles.empty}>
+                        Finding people from your mutual connections…
+                      </p>
+                    ) : suggestionsState === 'ready' ? (
+                      <ul className={styles.ledger}>
+                        {sortedSuggestions.map((profile) => {
+                          const { incoming, outgoing } = requestFor(profile);
+                          return (
+                            <PersonRow
+                              key={profile.id}
+                              profile={profile}
+                              detail={`${profile.mutualFriendCount} mutual ${profile.mutualFriendCount === 1 ? 'friend' : 'friends'}`}
+                              action={relationshipAction(profile, incoming, outgoing)}
+                            />
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className={styles.empty}>
+                        No suggestions yet. As you add friends, we’ll suggest verified people from
+                        your network.
+                      </p>
+                    )}
+                  </DirectorySection>
+                </>
+              ) : null}
+
+              {filter === 'requests' ? renderRequestsSections() : null}
+
+              {showMessages ? (
+                <DirectorySection
+                  title="Recent conversations"
+                  count={isConnected && conversations ? conversations.length : undefined}
+                  action={
+                    conversationsState === 'ready' && conversations && conversations.length > 4 ? (
+                      <button
+                        type="button"
+                        className={styles.sectionAction}
+                        onClick={() => setFilter(filter === 'all' ? 'messages' : 'all')}
+                      >
+                        {filter === 'all' ? 'View all messages' : 'Show fewer messages'}
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  {conversationsState === 'offline' ? (
+                    <OfflineStateNotice
+                      description="Connect to the internet to load recent conversations."
+                      onRetry={retryNow}
+                      compact
+                    />
+                  ) : conversationsState === 'loading' ? (
+                    <p role="status" className={styles.empty}>
+                      Loading conversations…
+                    </p>
+                  ) : conversationsState === 'ready' && conversations ? (
+                    <ul className={styles.ledger} id="recent-conversations">
+                      {conversations
+                        .slice(0, filter === 'all' ? 4 : undefined)
+                        .map((conversation) => {
+                          const name = conversation.displayName ?? 'Finapp user';
+                          const lastMessage = conversation.lastMessage;
+                          const updatedAt = lastMessage?.createdAt ?? conversation.updatedAt;
+                          const unread = conversation.unreadCount
+                            ? `${conversation.unreadCount}${conversation.unreadCapped || conversation.unreadCount >= 99 ? '+' : ''} new`
+                            : '';
+                          return (
+                            <PersonRow
+                              key={conversation.id}
+                              profile={{
+                                id: conversation.userId,
+                                username: conversation.username,
+                                displayName: name,
+                                avatarId: conversation.avatarId,
+                                avatarUrl: conversation.avatarUrl,
+                              }}
+                              detail={
+                                lastMessage
+                                  ? `${lastMessage.mine ? 'You: ' : ''}${lastMessage.text || (lastMessage.kind === 'image' ? 'Photo' : '')}`
+                                  : 'Start the conversation'
+                              }
+                              action={
+                                <Link
+                                  className={styles.messageAction}
+                                  aria-label={`Open conversation with ${name}${unread ? `, ${unread} messages` : ''}`}
+                                  href={`/messages/${encodeURIComponent(String(conversation.id))}`}
+                                >
+                                  <span>
+                                    {unread ? (
+                                      <span className={styles.badge}>{unread}</span>
+                                    ) : (
+                                      'Open'
+                                    )}
+                                    <small>{timeAgo(updatedAt)}</small>
+                                  </span>
+                                  <ArrowRight size={15} aria-hidden="true" />
+                                </Link>
+                              }
+                            />
+                          );
+                        })}
+                    </ul>
+                  ) : (
+                    <p className={styles.empty}>
+                      No conversations yet. Open a friend’s profile to start a private conversation.
+                    </p>
+                  )}
+                </DirectorySection>
+              ) : null}
             </div>
-          </section>
-        </aside>
-      </div>
-      <Dialog
-        visible={requestsOpen}
-        onClose={() => setRequestsOpen(false)}
-        title="Requests"
-        className="people-requests-dialog"
-      >
-        {!isConnected && (
-          <p className="finance-form-note" role="status">
-            You’re offline. Reconnect to manage requests and invitations.
-          </p>
-        )}
-        {actionError && (
-          <p className="finance-form-error" role="alert">
-            {actionError}
-          </p>
-        )}
-        {renderRequestsSections()}
-      </Dialog>
+
+            <aside className={styles.sections} aria-label="Network overview">
+              <DirectorySection title="Network overview">
+                <dl className={styles.overview}>
+                  <div>
+                    <dt>Friends</dt>
+                    <dd>{isConnected && friends ? friends.length : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>Pending</dt>
+                    <dd>{isConnected && requests ? pendingCount : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>People</dt>
+                    <dd>{isConnected && friends && requests ? peopleCount : '—'}</dd>
+                  </div>
+                </dl>
+              </DirectorySection>
+              <DirectorySection title="Split expenses together">
+                <p className={styles.empty}>
+                  Create a group to split bills with friends or family.
+                </p>
+                <Link className={styles.sectionAction} href="/groups/new">
+                  Create a group <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              </DirectorySection>
+            </aside>
+          </div>
+
+          <Dialog
+            visible={requestsOpen}
+            onClose={() => setRequestsOpen(false)}
+            title="Requests"
+            className={styles.dialog}
+          >
+            {!isConnected ? (
+              <p className="finance-form-note" role="status">
+                You’re offline. Reconnect to manage requests and invitations.
+              </p>
+            ) : null}
+            {actionError ? (
+              <p className="finance-form-error" role="alert">
+                {actionError}
+              </p>
+            ) : null}
+            {requestsOpen ? renderRequestsSections('h3') : null}
+          </Dialog>
+        </>
+      )}
     </div>
   );
 }

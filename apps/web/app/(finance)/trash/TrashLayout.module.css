@@ -1,0 +1,216 @@
+.page {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 1080px;
+  margin-inline: auto;
+  color: var(--finapp-foreground);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.header h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--finapp-font-brand, inherit);
+  font-size: clamp(1.75rem, 3vw, 2.1rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.iconButton {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 10px;
+  background: var(--finapp-surface-subtle);
+  color: inherit;
+}
+
+.iconButton:hover,
+.page .command:not(:disabled):hover {
+  border-color: var(--finapp-primary);
+}
+
+.page .command[data-danger]:not(:disabled):hover,
+.toolbar > .command:not(:disabled):hover {
+  border-color: var(--finapp-expense);
+}
+
+.retention {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 12px;
+  background: var(--finapp-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.retention > svg {
+  flex: none;
+  color: var(--finapp-primary);
+}
+
+.retention > div {
+  min-width: 0;
+}
+
+.retention strong {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.retention p,
+.toolbar p {
+  margin: 2px 0 0;
+  color: var(--finapp-foreground-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.ledger {
+  min-width: 0;
+  border-block-end: 1px solid var(--finapp-border-subtle);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.toolbarCopy {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toolbar h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.page .filterRail {
+  min-width: 0;
+  padding: 6px 4px 8px;
+  scroll-padding-inline: 4px;
+  scrollbar-width: thin;
+}
+
+.page .filterRail > button {
+  min-height: 44px;
+  height: auto;
+  padding: 6px 10px;
+  border-radius: 12px;
+}
+
+.page .filterRail > button span {
+  padding-inline: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.page .row {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-block-start: 1px solid var(--finapp-border-subtle);
+}
+
+.identity {
+  display: flex;
+  flex: 1 1 15rem;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page .copy :is(strong, small) {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.page .copy small {
+  font-size: 0.8125rem;
+}
+
+.rowActions {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page .command {
+  justify-content: center;
+  min-width: 44px;
+  max-width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+
+.page .command svg {
+  flex: none;
+}
+
+.page .command[aria-busy='true'] {
+  background: var(--finapp-surface-subtle);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 850ms linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.feedback {
+  padding-block: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.ledger .offline {
+  padding-inline: 0;
+}
+
+.ledger .offline button {
+  min-height: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.loading {
+  padding-block: 10px;
+}

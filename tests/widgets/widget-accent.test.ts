@@ -29,6 +29,7 @@ function boot({
   const flash = { innerHTML: '' };
   const root = {
     innerHTML: '',
+    getBoundingClientRect: () => ({ width: 300, height: 100 }),
     addEventListener: (name: string, handler: Handler) => rootListeners.set(name, handler),
     querySelector: () => flash,
   };
@@ -57,6 +58,7 @@ function boot({
     WIDGET: { id: 'sample' },
     EMPTY: {},
     setTimeout: () => {},
+    clearTimeout: () => {},
   });
   function deliver(message: object) {
     windowListeners.get('message')!({ source: parent, data: { jsonrpc: '2.0', ...message } });
@@ -73,7 +75,10 @@ function boot({
     reply(method: string, result: object) {
       const request = requests.findLast((request) => request.method === method);
       expect(request?.id).toBeTypeOf('number');
-      deliver({ id: request!.id, result });
+      deliver({
+        id: request!.id,
+        result: method === 'ui/initialize' ? { protocolVersion: '2026-01-26', ...result } : result,
+      });
     },
     setGlobals(globals: object) {
       windowListeners.get('openai:set_globals')!({ detail: { globals } });

@@ -185,7 +185,7 @@ export function AccountFormScreen({
   return (
     <div className={styles.page}>
       <button type="button" className={styles.back} onClick={onBack}>
-        <ArrowLeft size={18} /> Accounts {edit && <span>› {title} › Edit</span>}
+        <ArrowLeft size={18} /> Accounts
       </button>
       <PageHeader
         className={styles.header}
@@ -195,26 +195,9 @@ export function AccountFormScreen({
       />
       <form className={edit ? styles.editLayout : styles.createLayout} onSubmit={onSubmit}>
         <section className={`${styles.panel} ${edit ? styles.basic : styles.rowForm}`}>
-          {edit && (
-            <div>
-              <h2>Basic information</h2>
-              <p>Update the essential details for this account.</p>
-            </div>
-          )}
-          {!edit && (
-            <div className={styles.row}>
-              <div>
-                <Label>Account icon</Label>
-                <p>Choose an icon to identify this account.</p>
-              </div>
-              {appearance}
-            </div>
-          )}
+          <h2>{edit ? 'Account details' : 'Set up your account'}</h2>
           <div className={styles.row}>
-            <div>
-              <Label htmlFor="account-name">Account name</Label>
-              {!edit && <p>Give your account a clear name.</p>}
-            </div>
+            <Label htmlFor="account-name">Account name</Label>
             <Input
               id="account-name"
               accessibilityLabel="Account name"
@@ -226,10 +209,7 @@ export function AccountFormScreen({
             />
           </div>
           <div className={styles.row}>
-            <div>
-              <Label htmlFor="account-type">Account type</Label>
-              {!edit && <p>Select the type of account.</p>}
-            </div>
+            <Label htmlFor="account-type">Account type</Label>
             {selector}
           </div>
           {value.type === 'other' && (
@@ -246,18 +226,12 @@ export function AccountFormScreen({
           )}
           {!edit && (
             <div className={styles.row}>
-              <div>
-                <Label htmlFor="account-currency">Currency</Label>
-                <p>Choose the account currency.</p>
-              </div>
+              <Label htmlFor="account-currency">Currency</Label>
               {currency}
             </div>
           )}
           <div className={styles.row}>
-            <div>
-              <Label>Opening balance</Label>
-              {!edit && <p>Set the initial balance in this account.</p>}
-            </div>
+            <Label>Opening balance</Label>
             {value.currency ? (
               <CurrencyInput
                 currency={value.currency}
@@ -268,23 +242,7 @@ export function AccountFormScreen({
               <p>Choose a currency first.</p>
             )}
           </div>
-          {!edit && (
-            <div className={styles.row}>
-              <div>
-                <Label>Include in total</Label>
-                <p>Include this account in your total balance.</p>
-              </div>
-              <label className={styles.inlineSwitch}>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={value.isIncludedInTotal}
-                  onChange={(event) => set({ isIncludedInTotal: event.target.checked })}
-                />{' '}
-                Include in total
-              </label>
-            </div>
-          )}
+          {!edit && inclusion}
           {edit && (
             <div className={styles.row}>
               <Label htmlFor="account-number">
@@ -321,12 +279,9 @@ export function AccountFormScreen({
             </div>
           )}
           <div className={styles.row}>
-            <div>
-              <Label htmlFor="account-notes">
-                Notes <span>(optional)</span>
-              </Label>
-              {!edit && <p>Add any additional information.</p>}
-            </div>
+            <Label htmlFor="account-notes">
+              Notes <span>(optional)</span>
+            </Label>
             {notes}
           </div>
           {!edit && (
@@ -352,13 +307,11 @@ export function AccountFormScreen({
         {edit ? (
           <aside className={styles.stack}>
             <section className={styles.panel}>
-              <h2>Account icon</h2>
-              <p>Choose an icon to help you easily identify this account.</p>
+              <h2>Appearance</h2>
               {appearance}
             </section>
             <section className={styles.panel}>
               <h2>Settings</h2>
-              <p>Manage how this account works in your finances.</p>
               <label className={styles.setting}>
                 <span>
                   <strong>Include in analytics</strong>
@@ -388,8 +341,7 @@ export function AccountFormScreen({
               )}
             </section>
             <section className={styles.panel}>
-              <h2>Metadata</h2>
-              <p>Additional information about this account.</p>
+              <h2>Dates and currency</h2>
               <div className={styles.metadata}>
                 <div>
                   <Label htmlFor="account-opened">Opened on</Label>
@@ -421,28 +373,27 @@ export function AccountFormScreen({
             </section>
           </aside>
         ) : (
-          <aside className={`${styles.panel} ${styles.types}`}>
-            <div className={styles.about}>
-              <Info size={26} />
-              <div>
-                <h2>About account types</h2>
-                <p>
-                  Choose the type that best matches your account. This helps categorize and analyze
-                  your finances.
-                </p>
-              </div>
-            </div>
-            {accountTypes.map((type) => (
-              <div className={styles.typeInfo} key={type.value}>
-                <span>
-                  <type.icon size={25} />
-                </span>
-                <div>
-                  <strong>{type.label}</strong>
-                  <p>{type.text}</p>
+          <aside className={styles.stack}>
+            <section className={styles.panel}>
+              <h2>Appearance</h2>
+              {appearance}
+            </section>
+            <details className={`${styles.panel} ${styles.types}`}>
+              <summary>
+                <Info size={16} aria-hidden /> Account type guide
+              </summary>
+              {accountTypes.map((type) => (
+                <div className={styles.typeInfo} key={type.value}>
+                  <span>
+                    <type.icon size={18} />
+                  </span>
+                  <div>
+                    <strong>{type.label}</strong>
+                    <p>{type.text}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </details>
           </aside>
         )}
         {edit && (

@@ -1,18 +1,16 @@
-import React, { useMemo } from 'react';
-import { Alert, Share, ScrollView, View } from 'react-native';
+import React, { useMemo, type ReactNode } from 'react';
+import { Alert, ScrollView, Share, View, type ViewStyle } from 'react-native';
 import type { AnalyticsBreakdownItem } from '@convex/analytics/domain';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
-  AnalyticsChartPanel,
   AnalyticsFilters,
   AnalyticsHeader,
-  AnalyticsStatusNotice,
   AnalyticsSummary,
   BarChart,
-  BreakdownDonut,
   CashFlowChart,
   SpendingLineChart,
+  resolveAnalyticsStatusNotice,
 } from '@finapp/ui/analytics';
 import {
   ANALYTICS_CATEGORY_CHART_TYPES,
@@ -24,11 +22,18 @@ import {
   normalizeAnalyticsRecurringRules,
   normalizeAnalyticsSettlements,
   normalizeAnalyticsTransactions,
+  type AnalyticsCategoryChartType,
+  type AnalyticsDashboardModel,
 } from '@finapp/ui/analytics/model';
 import { useAnalyticsDashboard, useAnalyticsRangeState } from '@finapp/ui/analytics/use-analytics';
-import { Meter } from '@finapp/ui/charts';
-import { FinanceEmptyState, TransactionRow, formatTransactionDate } from '@finapp/ui/finance';
-import { Empty, Pressable, Typography, useTheme } from '@finapp/ui/native';
+import { DonutChart, Meter, seriesColor } from '@finapp/ui/charts';
+import {
+  TransactionRow,
+  formatTransactionDate,
+  projectAccountBalance,
+  projectAccountBalanceDeltas,
+} from '@finapp/ui/finance';
+import { Button, Empty, Pressable, Typography, useTheme } from '@finapp/ui/native';
 import { formatMinor } from '@/lib/money';
 import { useLocalRecords, useLocalTransactionRange } from '@/hooks/useLocalRecords';
 import type { LocalRecord } from '@/local/repository';
@@ -36,16 +41,20 @@ import { displayAccountName } from '@/lib/ledger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { ScreenErrorBoundary } from '@/components/AppErrorBoundary';
 
-/** Web's `finance-inline-link`: a small lime text link. */
 function InlineLink({ label, onPress }: { label: string; onPress: () => void }) {
   const { tokens } = useTheme();
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
-      style={({ pressed }) => ({ alignSelf: 'flex-start', opacity: pressed ? 0.65 : 1 })}
+      style={({ pressed }) => ({
+        alignSelf: 'flex-start',
+        justifyContent: 'center',
+        minHeight: 44,
+        minWidth: 44,
+        maxWidth: '100%',
+        opacity: pressed ? 0.65 : 1,
+      })}
     >
       <Typography variant="small" style={{ color: tokens.primary }}>
         {label}
@@ -54,38 +63,271 @@ function InlineLink({ label, onPress }: { label: string; onPress: () => void }) 
   );
 }
 
-function mobileAccountBalance(
-  account: Record<string, unknown>,
-  id: string,
-  aliases: readonly string[],
-  rawTransactions: readonly LocalRecord[],
-): bigint | undefined {
-  const opening =
-    typeof account.balanceMinor === 'bigint'
-      ? account.balanceMinor
-      : typeof account.openingBalanceMinor === 'bigint'
-        ? account.openingBalanceMinor
-        : undefined;
-  if (opening === undefined) return undefined;
-  const idSet = new Set([id, ...aliases]);
-  const delta = rawTransactions.reduce((sum, r) => {
-    if (
-      typeof r.clientUpdatedAt !== 'number' ||
-      r.status !== 'posted' ||
-      r.deletedAt !== undefined ||
-      typeof r.amountMinor !== 'bigint'
-    )
-      return sum;
-    const src = typeof r.accountId === 'string' ? r.accountId : '';
-    const dst = typeof r.transferAccountId === 'string' ? r.transferAccountId : '';
-    const srcDelta = idSet.has(src)
-      ? r.type === 'expense' || r.type === 'transfer'
-        ? -r.amountMinor
-        : r.amountMinor
-      : 0n;
-    return sum + srcDelta + (r.type === 'transfer' && idSet.has(dst) ? r.amountMinor : 0n);
-  }, 0n);
-  return opening + delta;
+function Section({
+  title,
+  description,
+  action,
+  children,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View
+      style={{
+        gap: 4,
+        paddingTop: 9,
+        borderTopWidth: 1,
+        borderTopColor: tokens.borderSubtle,
+      }}
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10 }}>
+        <Typography
+          accessibilityRole="header"
+          variant="bodyLarge"
+          style={{ flexGrow: 1, flexShrink: 1 }}
+        >
+          {title}
+        </Typography>
+        {action}
+      </View>
+      {description ? <Typography variant="caption">{description}</Typography> : null}
+      {children}
+    </View>
+  );
+}
+
+function PanelMessage({ children }: { children: ReactNode }) {
+  return (
+    <Typography variant="small" style={{ paddingVertical: 5 }}>
+      {children}
+    </Typography>
+  );
+}
+
+function ChartView({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityLabel={`${label}: ${option.label}`}
+            accessibilityState={{ selected }}
+            onPress={() => onChange(option.value)}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              minWidth: 44,
+              maxWidth: '100%',
+              justifyContent: 'center',
+              paddingHorizontal: 7,
+              borderRadius: 8,
+              backgroundColor: selected || pressed ? tokens.surfaceRaised : 'transparent',
+            })}
+          >
+            <Typography
+              variant="caption"
+              style={{ color: selected ? tokens.primary : tokens.foregroundMuted }}
+            >
+              {option.label}
+            </Typography>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function FinancialRow({
+  label,
+  detail,
+  amount,
+  amountDetail,
+  mutedAmount,
+  series,
+  onPress,
+  accessory,
+}: {
+  label: string;
+  detail?: string;
+  amount: string;
+  amountDetail?: string;
+  mutedAmount?: boolean;
+  series?: string;
+  onPress?: () => void;
+  accessory?: ReactNode;
+}) {
+  const { tokens } = useTheme();
+  const style: ViewStyle = {
+    borderTopWidth: 1,
+    borderTopColor: tokens.borderSubtle,
+    minHeight: 44,
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 5,
+  };
+  const content = (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10 }}>
+        <View
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 106,
+            minWidth: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          {series ? (
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: series }} />
+          ) : null}
+          <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <Typography variant="small">{label}</Typography>
+            {detail ? <Typography variant="caption">{detail}</Typography> : null}
+          </View>
+        </View>
+        <View style={{ maxWidth: '100%', flexShrink: 1, marginLeft: 'auto' }}>
+          <Typography
+            variant="small"
+            style={{
+              textAlign: 'right',
+              color: mutedAmount ? tokens.foregroundMuted : tokens.foreground,
+              fontFamily: 'SpaceGrotesk_600SemiBold',
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {amount}
+          </Typography>
+          {amountDetail ? (
+            <Typography variant="caption" style={{ textAlign: 'right' }}>
+              {amountDetail}
+            </Typography>
+          ) : null}
+        </View>
+      </View>
+      {accessory}
+    </>
+  );
+
+  if (!onPress) return <View style={style}>{content}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[label, detail, amount, amountDetail].filter(Boolean).join(', ')}
+      onPress={onPress}
+      style={({ pressed }) => [style, pressed ? { opacity: 0.7 } : null]}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+function CategorySpending({
+  dashboard,
+  items,
+  spentMinor,
+  onSelect,
+}: {
+  dashboard: Pick<AnalyticsDashboardModel, 'categoryChart' | 'categoryById' | 'categoryCounts'> & {
+    categoryChartType: AnalyticsCategoryChartType;
+    currency: string;
+  };
+  items: readonly AnalyticsBreakdownItem[];
+  spentMinor: bigint;
+  onSelect: (item: AnalyticsBreakdownItem) => void;
+}) {
+  const { isDark, tokens } = useTheme();
+  const { categoryChart, categoryById, categoryCounts, categoryChartType, currency } = dashboard;
+  const showDonut = !categoryChart.hasNegativeCategory && categoryChartType === 'donut';
+  const showBars = !categoryChart.hasNegativeCategory && categoryChartType === 'bars';
+  const donutItems = useMemo(() => {
+    if (!showDonut) return [];
+    const leading = items.slice(0, 7).map((item, index) => ({
+      id: item.id,
+      label: item.label,
+      value: Number(item.amountMinor),
+      display: categoryChart.amounts[index] ?? formatMinor(item.amountMinor, currency),
+    }));
+    const remainingMinor = items.slice(7).reduce((sum, item) => sum + item.amountMinor, 0n);
+    if (remainingMinor > 0n)
+      leading.push({
+        id: '__other__',
+        label: `Other (${items.length - 7})`,
+        value: Number(remainingMinor),
+        display: formatMinor(remainingMinor, currency),
+      });
+    return leading;
+  }, [showDonut, items, categoryChart.amounts, currency]);
+
+  if (!items.length) return <PanelMessage>No posted expenses in this period.</PanelMessage>;
+
+  return (
+    <>
+      {categoryChart.hasNegativeCategory ? (
+        <Typography variant="caption">
+          Net category spending includes refunds; negative amounts are shown below.
+        </Typography>
+      ) : showDonut && spentMinor > 0n ? (
+        <DonutChart items={donutItems} size={148} legend={false} centerLabel="Share of spending" />
+      ) : null}
+      <View>
+        {items.map((item, index) => {
+          const icon = categoryById.get(item.id)?.icon;
+          const count = categoryCounts.get(item.id) ?? 0;
+          const share =
+            !categoryChart.hasNegativeCategory && spentMinor > 0n
+              ? `${Number((item.amountMinor * 1000n) / spentMinor) / 10}%`
+              : 'share unavailable';
+          const ratio = Math.min(100, Math.max(0, categoryChart.values[index] ?? 0));
+          const color = seriesColor(Math.min(index, 7), isDark);
+          return (
+            <FinancialRow
+              key={item.id}
+              label={icon ? `${icon} ${item.label}` : item.label}
+              detail={`${count} ${count === 1 ? 'transaction' : 'transactions'} · ${share}`}
+              amount={categoryChart.amounts[index] ?? formatMinor(item.amountMinor, currency)}
+              series={showDonut && spentMinor > 0n ? color : undefined}
+              onPress={() => onSelect(item)}
+              accessory={
+                showBars ? (
+                  <View
+                    style={{ height: 4, borderRadius: 2, backgroundColor: tokens.surfaceRaised }}
+                  >
+                    <View
+                      style={{
+                        height: 4,
+                        borderRadius: 2,
+                        width: `${ratio}%`,
+                        backgroundColor: color,
+                      }}
+                    />
+                  </View>
+                ) : null
+              }
+            />
+          );
+        })}
+      </View>
+    </>
+  );
 }
 
 function AnalyticsContent() {
@@ -113,35 +355,48 @@ function AnalyticsContent() {
     fetchTransactionRange,
   );
 
+  const balanceDeltas = useMemo(
+    () => (transactionState.data ? projectAccountBalanceDeltas(transactionState.data) : undefined),
+    [transactionState.data],
+  );
+  const currentBalanceDeltas =
+    accountState.error || transactionState.error ? undefined : balanceDeltas;
+  const accounts = useMemo(
+    () =>
+      normalizeAnalyticsAccounts(accountState.data ?? [], {
+        formatName: displayAccountName,
+        balanceFor: (account) =>
+          currentBalanceDeltas
+            ? (projectAccountBalance(account, currentBalanceDeltas) ?? undefined)
+            : undefined,
+      }),
+    [accountState.data, currentBalanceDeltas],
+  );
+  const transactions = useMemo(
+    () => normalizeAnalyticsTransactions(transactionState.data ?? []),
+    [transactionState.data],
+  );
+  const rangeTransactions = useMemo(
+    () => normalizeAnalyticsTransactions(txRangeState.data ?? []),
+    [txRangeState.data],
+  );
   const normalized = useMemo(
     () => ({
-      transactions: normalizeAnalyticsTransactions(transactionState.data ?? []),
-      rangeTransactions: normalizeAnalyticsTransactions(txRangeState.data ?? []),
       categories: normalizeAnalyticsCategories(categoryState.data ?? []),
-      accounts: normalizeAnalyticsAccounts(accountState.data ?? [], {
-        formatName: displayAccountName,
-        balanceFor: (account, id, aliases) =>
-          mobileAccountBalance(account, id, aliases, transactionState.data ?? []),
-      }),
       groups: normalizeAnalyticsGroups(groupState.data ?? []),
       settlements: normalizeAnalyticsSettlements(settlementState.data ?? []),
       recurringRules: normalizeAnalyticsRecurringRules(recurringState.data ?? []),
     }),
-    [
-      accountState.data,
-      categoryState.data,
-      groupState.data,
-      recurringState.data,
-      settlementState.data,
-      transactionState.data,
-      txRangeState.data,
-    ],
+    [categoryState.data, groupState.data, recurringState.data, settlementState.data],
   );
 
   const dashboard = useAnalyticsDashboard({
     timeZone,
     defaultCurrency,
     ...normalized,
+    accounts,
+    transactions,
+    rangeTransactions,
     ready: Boolean(profile && categoryState.data && accountState.data && txRangeState.data),
     rangeState,
   });
@@ -156,6 +411,7 @@ function AnalyticsContent() {
       Alert.alert('Export failed', 'Your device could not open a share sheet.');
     });
   };
+
   const coreError =
     profileState.error || categoryState.error || accountState.error || transactionState.error;
   const rangeError = txRangeState.error;
@@ -172,6 +428,13 @@ function AnalyticsContent() {
     groupState.retry();
     settlementState.retry();
   };
+  const notice = resolveAnalyticsStatusNotice({
+    isConnected,
+    rangeLoading: txRangeState.refreshing,
+    hasCoreError: Boolean(coreError) || (Boolean(error) && !(dashboard.analytics && hasRangeData)),
+    hasRangeError: Boolean(rangeError),
+    hasAuxiliaryError: Boolean(auxiliaryError),
+  });
 
   const navigate = (
     dimension: 'category' | 'account' | 'merchant',
@@ -193,70 +456,101 @@ function AnalyticsContent() {
       },
     });
   };
-  const { analytics, currency, dailyChart, categoryChart } = dashboard;
+  const { analytics, currency, dailyChart } = dashboard;
+  const transactionKind =
+    dashboard.typeFilter === 'all' || dashboard.typeFilter === 'expense'
+      ? 'expenses'
+      : dashboard.typeFilter === 'income'
+        ? 'income'
+        : `${dashboard.typeFilter}s`;
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{
-        paddingHorizontal: 16,
-        paddingTop: insets.top + 8,
-        paddingBottom: insets.bottom + 48,
-        gap: 14,
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: tokens.background,
+        paddingTop: insets.top + 2,
+        paddingLeft: insets.left + 12,
+        paddingRight: insets.right + 12,
       }}
-      showsVerticalScrollIndicator={false}
     >
       <AnalyticsHeader
         onExport={exportAnalytics}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))}
       />
-      <AnalyticsFilters
-        periods={ANALYTICS_PERIOD_OPTIONS}
-        period={dashboard.customRange ? undefined : dashboard.period}
-        onPeriodChange={dashboard.onPeriodChange}
-        rangeLabel={dashboard.rangeLabel}
-        rangeStartDate={dashboard.rangeStartDate}
-        rangeEndDate={dashboard.rangeEndDate}
-        onRangeApply={dashboard.onRangeApply}
-        onPrevious={dashboard.onPrevious}
-        onNext={dashboard.onNext}
-        onToday={dashboard.onToday}
-        canNavigate
-        currency={currency}
-        currencies={dashboard.currencies}
-        onCurrencyChange={dashboard.onCurrencyChange}
-        account={dashboard.accountFilter}
-        accounts={dashboard.accountOptions}
-        onAccountChange={dashboard.onAccountChange}
-        category={dashboard.categoryFilter}
-        categories={dashboard.categoryOptions}
-        onCategoryChange={dashboard.onCategoryChange}
-        type={dashboard.typeFilter}
-        onTypeChange={dashboard.onTypeChange}
-      />
-      <AnalyticsStatusNotice
-        isConnected={isConnected}
-        rangeLoading={txRangeState.refreshing}
-        hasCoreError={Boolean(coreError) || (Boolean(error) && !(analytics && hasRangeData))}
-        hasRangeError={Boolean(rangeError)}
-        hasAuxiliaryError={Boolean(auxiliaryError)}
-        onRetry={retry}
-      />
-      {!userId || (profileState.data && !profile) ? (
-        <Empty
-          title="Analytics unavailable"
-          description="Sign in to see your spending and income."
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingTop: 8, paddingBottom: insets.bottom + 16, gap: 12 }}
+        contentInsetAdjustmentBehavior="never"
+        scrollIndicatorInsets={{ bottom: insets.bottom }}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        <AnalyticsFilters
+          periods={ANALYTICS_PERIOD_OPTIONS}
+          period={dashboard.customRange ? undefined : dashboard.period}
+          onPeriodChange={dashboard.onPeriodChange}
+          rangeLabel={dashboard.rangeLabel}
+          rangeStartDate={dashboard.rangeStartDate}
+          rangeEndDate={dashboard.rangeEndDate}
+          onRangeApply={dashboard.onRangeApply}
+          onPrevious={dashboard.onPrevious}
+          onNext={dashboard.onNext}
+          onToday={dashboard.onToday}
+          canNavigate={dashboard.range !== null}
+          currency={currency}
+          currencies={dashboard.currencies}
+          onCurrencyChange={dashboard.onCurrencyChange}
+          account={dashboard.accountFilter}
+          accounts={dashboard.accountOptions}
+          onAccountChange={dashboard.onAccountChange}
+          category={dashboard.categoryFilter}
+          categories={dashboard.categoryOptions}
+          onCategoryChange={dashboard.onCategoryChange}
+          type={dashboard.typeFilter}
+          onTypeChange={dashboard.onTypeChange}
         />
-      ) : (!analytics || !hasRangeData) && !error ? (
-        <Typography variant="heading" accessibilityLabel="Loading analytics">
-          Loading analytics…
-        </Typography>
-      ) : (
-        analytics &&
-        hasRangeData && (
+        {notice ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Typography
+              accessibilityRole={notice.role === 'alert' ? 'alert' : undefined}
+              accessibilityLiveRegion="polite"
+              variant="caption"
+              style={{
+                flexGrow: 1,
+                flexBasis: 160,
+                color: notice.isDestructive ? tokens.destructive : tokens.foregroundMuted,
+              }}
+            >
+              {notice.message}
+            </Typography>
+            {notice.showRetry ? (
+              <Button variant="outline" onPress={retry}>
+                Retry
+              </Button>
+            ) : null}
+          </View>
+        ) : null}
+        {!userId || (profileState.data && !profile) ? (
+          <Empty
+            title="Analytics unavailable"
+            description="Sign in to see your spending and income."
+          />
+        ) : (!analytics || !hasRangeData) && !error ? (
+          <Typography variant="small" accessibilityLiveRegion="polite">
+            Loading analytics…
+          </Typography>
+        ) : analytics && hasRangeData ? (
           <>
             <AnalyticsSummary
               metrics={[
+                {
+                  label: 'Net Cash Flow',
+                  icon: 'net',
+                  value: formatMinor(analytics.netMinor, currency),
+                  color: analytics.netMinor >= 0n ? tokens.income : tokens.expense,
+                },
                 {
                   label: 'Total Spent',
                   icon: 'spent',
@@ -269,13 +563,6 @@ function AnalyticsContent() {
                   icon: 'income',
                   value: formatMinor(analytics.incomeMinor, currency),
                   color: tokens.income,
-                },
-                {
-                  label: 'Net Cash Flow',
-                  icon: 'net',
-                  value: formatMinor(analytics.netMinor, currency),
-                  color:
-                    analytics.incomeMinor >= analytics.spentMinor ? tokens.income : tokens.expense,
                 },
                 {
                   label: 'Savings Rate',
@@ -291,32 +578,18 @@ function AnalyticsContent() {
                 },
               ]}
             />
-            {dashboard.transactionCount === 0 && (
-              <View
-                style={{
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: tokens.borderSubtle,
-                  backgroundColor: tokens.card,
-                }}
-              >
-                <FinanceEmptyState
-                  kind="analytics"
-                  title="No activity in this period"
-                  description="Record a transaction to start seeing trends from your local finance data."
-                  action={
-                    <InlineLink
-                      label="Add transaction"
-                      onPress={() => router.push('/transaction/new' as never)}
-                    />
-                  }
+            {dashboard.transactionCount === 0 ? (
+              <Section title="No activity in this period">
+                <Typography variant="caption">
+                  Record a transaction to start seeing trends.
+                </Typography>
+                <InlineLink
+                  label="Add transaction"
+                  onPress={() => router.push('/transaction/new' as never)}
                 />
-              </View>
-            )}
-            <AnalyticsChartPanel
-              title="Cash flow"
-              description="Select a period to inspect its activity"
-            >
+              </Section>
+            ) : null}
+            <Section title="Cash flow" description="Select a period to inspect its activity">
               {analytics.buckets.length ? (
                 <CashFlowChart
                   buckets={analytics.buckets}
@@ -334,97 +607,55 @@ function AnalyticsContent() {
                   }
                 />
               ) : (
-                <FinanceEmptyState
-                  kind="analytics"
-                  compact
-                  title="No cash flow in this period"
-                  description="Cash flow will appear when you record income or expenses in this period."
-                />
+                <PanelMessage>
+                  Cash flow appears after you record income or expenses in this period.
+                </PanelMessage>
               )}
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
+            </Section>
+            <Section
               title="Spending by category"
               description={`Posted expenses less refunds · ${currency}`}
-              chartType={dashboard.categoryChartType}
-              chartTypes={ANALYTICS_CATEGORY_CHART_TYPES}
-              onChartTypeChange={dashboard.onCategoryChartTypeChange}
+              action={
+                <ChartView
+                  label="Category chart"
+                  value={dashboard.categoryChartType}
+                  options={ANALYTICS_CATEGORY_CHART_TYPES}
+                  onChange={dashboard.onCategoryChartTypeChange}
+                />
+              }
             >
-              {categoryChart.hasNegativeCategory ? (
-                <View style={{ gap: 8 }}>
-                  <Typography variant="caption">
-                    Net category spending includes refunds; negative amounts are shown below.
-                  </Typography>
-                  {analytics.categoryBreakdown.map((item) => (
-                    <Pressable
-                      key={item.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${item.label}, ${formatMinor(item.amountMinor, currency)}`}
-                      onPress={() => navigate('category', item)}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        opacity: pressed ? 0.2 : 1,
-                      })}
-                    >
-                      <Typography variant="small" style={{ flex: 1 }}>
-                        {item.label}
-                      </Typography>
-                      <Typography variant="small">
-                        {formatMinor(item.amountMinor, currency)}
-                      </Typography>
-                    </Pressable>
-                  ))}
-                </View>
-              ) : dashboard.categoryChartType === 'donut' ? (
-                <BreakdownDonut
-                  items={analytics.categoryBreakdown}
-                  totalMinor={analytics.spentMinor}
-                  currency={currency}
-                  iconForCategory={(id) => dashboard.categoryById.get(id)?.icon}
-                  onSelectItem={(item) => navigate('category', item)}
+              <CategorySpending
+                dashboard={dashboard}
+                items={analytics.categoryBreakdown}
+                spentMinor={analytics.spentMinor}
+                onSelect={(item) => navigate('category', item)}
+              />
+            </Section>
+            <Section
+              title={dashboard.period === 'year' ? 'Monthly spending' : 'Daily spending'}
+              description={`Expenses less refunds · ${currency}`}
+              action={
+                <ChartView
+                  label="Spending chart"
+                  value={dashboard.dailyChartType}
+                  options={ANALYTICS_DAILY_CHART_TYPES}
+                  onChange={dashboard.onDailyChartTypeChange}
                 />
-              ) : analytics.categoryBreakdown.length ? (
-                <BarChart
-                  values={categoryChart.values}
-                  labels={categoryChart.labels}
-                  details={categoryChart.details}
-                  amounts={categoryChart.amounts}
-                  orientation="horizontal"
-                />
-              ) : (
-                <FinanceEmptyState
-                  kind="analytics"
-                  compact
-                  title="No posted expenses"
-                  description="Posted expenses in this period will appear here."
-                />
-              )}
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
-              title="Daily spending"
-              description={`${dashboard.period === 'year' ? 'Monthly' : 'Daily'} expenses less refunds · ${currency}`}
-              chartType={dashboard.dailyChartType}
-              chartTypes={ANALYTICS_DAILY_CHART_TYPES}
-              onChartTypeChange={dashboard.onDailyChartTypeChange}
+              }
             >
               {dailyChart.hasNegativeBucket ? (
-                <View style={{ gap: 8 }}>
+                <>
                   <Typography variant="caption">
                     Net spending includes refunds; negative periods are shown below.
                   </Typography>
                   {dailyChart.negativeFallbackBuckets.map((bucket) => (
-                    <View
+                    <FinancialRow
                       key={bucket.startAt}
-                      style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}
-                    >
-                      <Typography variant="small">{bucket.label}</Typography>
-                      <Typography variant="small">
-                        {formatMinor(bucket.amountMinor, currency)}
-                      </Typography>
-                    </View>
+                      label={bucket.label}
+                      amount={formatMinor(bucket.amountMinor, currency)}
+                    />
                   ))}
-                </View>
+                </>
               ) : dailyChart.hasPositiveBucket ? (
                 dashboard.dailyChartType === 'bars' ? (
                   <BarChart
@@ -447,390 +678,234 @@ function AnalyticsContent() {
                   />
                 )
               ) : (
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  No daily spending in this period.
-                </Typography>
+                <PanelMessage>No spending in this period.</PanelMessage>
               )}
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
+            </Section>
+            <Section
               title="Accounts & balances"
-              description={`Current balances and expense share · ${currency}`}
+              description={`Current balances and net spending · ${currency}`}
+              action={
+                <InlineLink
+                  label="All accounts"
+                  onPress={() => router.push('/accounts' as never)}
+                />
+              }
             >
               {accountState.loading || transactionState.loading ? (
-                <Typography variant="small">Loading account balances…</Typography>
+                <PanelMessage>Loading account balances…</PanelMessage>
+              ) : !currentBalanceDeltas ? (
+                <PanelMessage>Account balances could not be loaded.</PanelMessage>
               ) : dashboard.activeAccounts.length ? (
-                <View>
-                  {dashboard.activeAccounts.map((entry) => (
-                    <Pressable
-                      key={entry.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open ${entry.name} account`}
-                      onPress={() => {
-                        if (entry.balanceMinor === undefined && entry.breakdown) {
-                          navigate('account', entry.breakdown);
-                          return;
-                        }
+                dashboard.activeAccounts.map((entry) => (
+                  <FinancialRow
+                    key={entry.id}
+                    label={entry.name}
+                    amount={
+                      entry.balanceMinor === undefined
+                        ? 'Balance updating'
+                        : formatMinor(entry.balanceMinor, currency)
+                    }
+                    amountDetail={`Spent ${formatMinor(entry.spentMinor, currency)}`}
+                    mutedAmount={entry.balanceMinor === undefined}
+                    onPress={() => {
+                      if (entry.balanceMinor === undefined && entry.breakdown) {
+                        navigate('account', entry.breakdown);
+                      } else {
                         router.push({
                           pathname: '/account/[id]',
                           params: { id: entry.id },
                         } as never);
-                      }}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 10,
-                        paddingVertical: 7,
-                        borderBottomWidth: 1,
-                        borderColor: tokens.borderSubtle,
-                        opacity: pressed ? 0.7 : 1,
-                      })}
-                    >
-                      <View style={{ flex: 1, gap: 3 }}>
-                        <Typography
-                          variant="small"
-                          numberOfLines={1}
-                          style={{ color: tokens.foreground }}
-                        >
-                          {entry.name}
-                        </Typography>
-                        <Typography variant="caption">
-                          {entry.balanceMinor === undefined ? 'Net spending' : 'Balance'}
-                        </Typography>
-                      </View>
-                      <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                        <Typography variant="small" style={{ color: tokens.foreground }}>
-                          {formatMinor(entry.balanceMinor ?? entry.spentMinor, currency)}
-                        </Typography>
-                        <Typography variant="caption">
-                          {formatMinor(entry.spentMinor, currency)} spent
-                        </Typography>
-                      </View>
-                    </Pressable>
-                  ))}
-                </View>
+                      }
+                    }}
+                  />
+                ))
               ) : (
-                <FinanceEmptyState
-                  kind="account"
-                  compact
-                  title="No account activity"
-                  description="Accounts in this currency will appear here."
-                />
+                <PanelMessage>Accounts in this currency will appear here.</PanelMessage>
               )}
-              <InlineLink label="All accounts" onPress={() => router.push('/accounts' as never)} />
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
+            </Section>
+            <Section
               title="Category limits"
               description="Spent this month against each limit"
               action={
-                <InlineLink label="View all" onPress={() => router.push('/categories' as never)} />
+                <InlineLink
+                  label="View categories"
+                  onPress={() => router.push('/categories' as never)}
+                />
               }
             >
               {categoryState.loading ? (
-                <Typography variant="small">Loading categories…</Typography>
+                <PanelMessage>Loading categories…</PanelMessage>
               ) : dashboard.limitProgress.length ? (
-                <View style={{ gap: 14 }}>
-                  {dashboard.limitProgress.slice(0, 4).map((item) => (
-                    <Pressable
-                      key={item.id || item.name}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open ${item.name}`}
-                      onPress={() =>
-                        item.id &&
-                        router.push({
-                          pathname: '/category/[id]',
-                          params: { id: item.id },
-                        } as never)
-                      }
-                      style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
-                    >
-                      <Meter
-                        value={Number(item.spentMinor)}
-                        max={Number(item.limitMinor)}
-                        warnAt={item.alertPercent / 100}
-                        label={`${item.icon ? `${item.icon} ` : ''}${item.name}`}
-                        detail={`${formatMinor(item.spentMinor, currency)} of ${formatMinor(item.limitMinor, currency)}`}
-                      />
-                    </Pressable>
-                  ))}
-                </View>
+                dashboard.limitProgress.slice(0, 4).map((item) => (
+                  <FinancialRow
+                    key={item.id || item.name}
+                    label={item.icon ? `${item.icon} ${item.name}` : item.name}
+                    amount={formatMinor(item.spentMinor, currency)}
+                    amountDetail={`of ${formatMinor(item.limitMinor, currency)}`}
+                    onPress={
+                      item.id
+                        ? () =>
+                            router.push({
+                              pathname: '/category/[id]',
+                              params: { id: item.id },
+                            } as never)
+                        : undefined
+                    }
+                    accessory={
+                      <View
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                      >
+                        <Meter
+                          value={Number(item.spentMinor)}
+                          max={Number(item.limitMinor)}
+                          warnAt={item.alertPercent / 100}
+                          thin
+                        />
+                      </View>
+                    }
+                  />
+                ))
               ) : (
-                <FinanceEmptyState
-                  kind="budget"
-                  compact
-                  title="No category limits yet"
-                  description="Set a monthly limit on a category to keep an eye on your plan."
-                  action={
-                    <InlineLink
-                      label="Set a category limit"
-                      onPress={() => router.push('/categories' as never)}
-                    />
-                  }
-                />
+                <PanelMessage>Set a monthly limit on a category to track your plan.</PanelMessage>
               )}
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
+            </Section>
+            <Section
               title="Recurring & subscriptions"
-              description="Saved recurring payments"
               action={
-                <InlineLink label="View all" onPress={() => router.push('/recurring' as never)} />
+                <InlineLink
+                  label="View recurring"
+                  onPress={() => router.push('/recurring' as never)}
+                />
               }
             >
               {recurringState.loading ? (
-                <Typography variant="small">Loading recurring payments…</Typography>
+                <PanelMessage>Loading recurring payments…</PanelMessage>
               ) : recurringState.error ? (
-                <Typography variant="small" accessibilityRole="alert">
-                  Recurring records could not be loaded.
-                </Typography>
+                <PanelMessage>Recurring records could not be loaded.</PanelMessage>
               ) : dashboard.recurringItems.length ? (
-                <View style={{ gap: 10 }}>
-                  {dashboard.recurringItems.map((rule) => (
-                    <View key={rule.id || rule.name} style={{ flexDirection: 'row', gap: 10 }}>
-                      <View style={{ flex: 1, gap: 3 }}>
-                        <Typography
-                          variant="small"
-                          numberOfLines={1}
-                          style={{ color: tokens.foreground }}
-                        >
-                          {rule.name}
-                        </Typography>
-                        <Typography variant="caption">{rule.frequency}</Typography>
-                      </View>
-                      <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                        <Typography variant="small" style={{ color: tokens.foreground }}>
-                          {rule.amountMinor !== undefined
-                            ? formatMinor(rule.amountMinor, rule.currency)
-                            : '—'}
-                        </Typography>
-                        <Typography variant="caption">{rule.nextOccurrenceLabel}</Typography>
-                      </View>
-                    </View>
-                  ))}
-                </View>
+                dashboard.recurringItems.map((rule) => (
+                  <FinancialRow
+                    key={rule.id || rule.name}
+                    label={rule.name}
+                    detail={rule.frequency}
+                    amount={
+                      rule.amountMinor === undefined
+                        ? '—'
+                        : formatMinor(rule.amountMinor, rule.currency)
+                    }
+                    amountDetail={rule.nextOccurrenceLabel}
+                  />
+                ))
               ) : (
-                <FinanceEmptyState
-                  kind="recurring"
-                  compact
-                  title="No recurring payments"
-                  description="Enabled recurring records will be listed here."
-                />
+                <PanelMessage>No recurring payments are enabled.</PanelMessage>
               )}
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
+            </Section>
+            <Section
               title="Groups, splits & settlements"
-              description="Shared records in this range"
               action={
                 <InlineLink label="View groups" onPress={() => router.push('/groups' as never)} />
               }
             >
               {groupState.loading ? (
-                <Typography variant="small">Loading groups…</Typography>
+                <PanelMessage>Loading groups…</PanelMessage>
               ) : groupState.error ? (
-                <Typography variant="small" accessibilityRole="alert">
-                  Groups could not be loaded.
-                </Typography>
+                <PanelMessage>Groups could not be loaded.</PanelMessage>
               ) : dashboard.groupSummaries.length ? (
-                <View style={{ gap: 10 }}>
+                <>
+                  <Typography variant="caption">Net shared expenses in this range</Typography>
                   {dashboard.groupSummaries.map((entry) => (
-                    <Pressable
+                    <FinancialRow
                       key={entry.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open ${entry.name}`}
-                      onPress={() =>
-                        entry.id &&
-                        router.push({ pathname: '/group/[id]', params: { id: entry.id } } as never)
+                      label={entry.name}
+                      amount={formatMinor(entry.spentMinor, currency)}
+                      amountDetail={`Settled ${formatMinor(entry.settledMinor, currency)}`}
+                      onPress={
+                        entry.id
+                          ? () =>
+                              router.push({
+                                pathname: '/group/[id]',
+                                params: { id: entry.id },
+                              } as never)
+                          : undefined
                       }
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        gap: 10,
-                        opacity: pressed ? 0.75 : 1,
-                      })}
-                    >
-                      <View style={{ flex: 1, gap: 3 }}>
-                        <Typography
-                          variant="small"
-                          numberOfLines={1}
-                          style={{ color: tokens.foreground }}
-                        >
-                          {entry.name}
-                        </Typography>
-                        <Typography variant="caption">Net shared expenses</Typography>
-                      </View>
-                      <View style={{ alignItems: 'flex-end', gap: 3 }}>
-                        <Typography variant="small" style={{ color: tokens.foreground }}>
-                          {formatMinor(entry.spentMinor, currency)}
-                        </Typography>
-                        <Typography variant="caption">
-                          Settled {formatMinor(entry.settledMinor, currency)}
-                        </Typography>
-                      </View>
-                    </Pressable>
+                    />
                   ))}
-                </View>
+                  <FinancialRow
+                    label="Group totals"
+                    amount={formatMinor(dashboard.sharedExpenseMinor, currency)}
+                    amountDetail={`Settled ${formatMinor(dashboard.settlementsMinor, currency)}`}
+                  />
+                </>
               ) : (
-                <FinanceEmptyState
-                  kind="group"
-                  compact
-                  title="No shared groups"
-                  description="Group activity will appear after you join or create a group."
-                />
+                <PanelMessage>
+                  Group activity appears after you join or create a group.
+                </PanelMessage>
               )}
-              <Typography variant="caption">
-                Net shared expenses {formatMinor(dashboard.sharedExpenseMinor, currency)} ·
-                settlements {formatMinor(dashboard.settlementsMinor, currency)}
-              </Typography>
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
+            </Section>
+            <Section
               title={dashboard.typeFilter === 'income' ? 'Top income' : 'Top transactions'}
-              description={
-                dashboard.typeFilter === 'income'
-                  ? 'Highest posted income in this period'
-                  : 'Highest posted expenses in this period'
-              }
+              description={`Highest posted ${transactionKind} in this period`}
             >
               {dashboard.topTransactions.length ? (
                 dashboard.topTransactions.map((record) => {
                   const category = dashboard.categoryById.get(record.categoryId ?? '');
                   const account = dashboard.accountById.get(record.accountId ?? '');
                   return (
-                    <TransactionRow
-                      key={record.id}
-                      title={record.title || record.merchant || 'Transaction'}
-                      merchant={record.merchant}
-                      category={category?.name}
-                      categoryIcon={category?.icon}
-                      account={account?.name}
-                      date={formatTransactionDate(
-                        record.occurredAt,
-                        record.hasTime === true,
-                        timeZone,
-                      )}
-                      status={record.status}
-                      amountMinor={record.amountMinor}
-                      currency={record.currency}
-                      type={record.type}
-                      semanticType={record.groupId ? 'split' : undefined}
-                      onPress={() =>
-                        router.push({ pathname: '/transaction/[id]', params: { id: record.id } })
-                      }
-                    />
+                    <React.Fragment key={record.id}>
+                      <View style={{ height: 1, backgroundColor: tokens.borderSubtle }} />
+                      <TransactionRow
+                        title={record.title || record.merchant || 'Transaction'}
+                        merchant={record.merchant}
+                        category={category?.name}
+                        categoryIcon={category?.icon}
+                        account={account?.name}
+                        date={formatTransactionDate(
+                          record.occurredAt,
+                          record.hasTime === true,
+                          timeZone,
+                        )}
+                        status={record.status}
+                        amountMinor={record.amountMinor}
+                        currency={record.currency}
+                        type={record.type}
+                        semanticType={record.groupId ? 'split' : undefined}
+                        onPress={() =>
+                          router.push({ pathname: '/transaction/[id]', params: { id: record.id } })
+                        }
+                      />
+                    </React.Fragment>
                   );
                 })
               ) : (
-                <FinanceEmptyState
-                  kind="transaction"
-                  compact
-                  title={dashboard.typeFilter === 'income' ? 'No income yet' : 'No expenses yet'}
-                  description={`Posted ${dashboard.typeFilter === 'income' ? 'income' : 'expenses'} in this period will appear here.`}
-                />
+                <PanelMessage>No posted {transactionKind} in this period.</PanelMessage>
               )}
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
+            </Section>
+            <Section
               title="Top merchants"
               description={`Posted expenses less refunds · ${currency}`}
             >
               {analytics.merchantBreakdown.length ? (
-                <View style={{ gap: 4 }}>
-                  {analytics.merchantBreakdown.slice(0, 7).map((item) => (
-                    <Pressable
+                analytics.merchantBreakdown
+                  .slice(0, 7)
+                  .map((item) => (
+                    <FinancialRow
                       key={item.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${item.label}, ${formatMinor(item.amountMinor, currency)}`}
+                      label={item.label}
+                      amount={formatMinor(item.amountMinor, currency)}
                       onPress={() => navigate('merchant', item)}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        minHeight: 36,
-                        opacity: pressed ? 0.65 : 1,
-                      })}
-                    >
-                      <Typography
-                        variant="small"
-                        numberOfLines={1}
-                        style={{ flex: 1, color: tokens.foreground }}
-                      >
-                        {item.label}
-                      </Typography>
-                      <Typography variant="small" style={{ color: tokens.foreground }}>
-                        {formatMinor(item.amountMinor, currency)}
-                      </Typography>
-                    </Pressable>
-                  ))}
-                </View>
+                    />
+                  ))
               ) : (
-                <FinanceEmptyState
-                  kind="transaction"
-                  compact
-                  title="No merchant totals"
-                  description="Merchant totals will appear when expenses are recorded in this range."
-                />
+                <PanelMessage>
+                  Merchant totals appear when expenses are recorded in this range.
+                </PanelMessage>
               )}
-            </AnalyticsChartPanel>
-            <AnalyticsChartPanel
-              title="Category breakdown"
-              description="Counts and share of selected-range spend"
-            >
-              {analytics.categoryBreakdown.length ? (
-                <View>
-                  {analytics.categoryBreakdown.map((item, index) => {
-                    const count = dashboard.categoryCounts.get(item.id) ?? 0;
-                    const share =
-                      !categoryChart.hasNegativeCategory && analytics.spentMinor > 0n
-                        ? Number((item.amountMinor * 1000n) / analytics.spentMinor) / 10
-                        : null;
-                    return (
-                      <Pressable
-                        key={item.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${item.label} category, ${formatMinor(item.amountMinor, currency)}, ${share === null ? 'share unavailable' : `${share}% of net spending`}`}
-                        onPress={() => navigate('category', item)}
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 8,
-                          paddingVertical: 6,
-                          borderBottomWidth: 1,
-                          borderColor: tokens.borderSubtle,
-                          opacity: pressed ? 0.7 : 1,
-                        })}
-                      >
-                        <Typography variant="caption" style={{ width: 24, color: tokens.primary }}>
-                          {String(index + 1).padStart(2, '0')}
-                        </Typography>
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <Typography
-                            variant="small"
-                            numberOfLines={1}
-                            style={{ color: tokens.foreground }}
-                          >
-                            {item.label}
-                          </Typography>
-                          <Typography variant="caption">
-                            {count} transactions ·{' '}
-                            {share === null ? 'share unavailable' : `${share}%`}
-                          </Typography>
-                        </View>
-                        <Typography variant="small" style={{ color: tokens.foreground }}>
-                          {formatMinor(item.amountMinor, currency)}
-                        </Typography>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : (
-                <FinanceEmptyState
-                  kind="category"
-                  compact
-                  title="No category totals"
-                  description="Category totals will appear when categorized expenses are recorded."
-                />
-              )}
-            </AnalyticsChartPanel>
+            </Section>
           </>
-        )
-      )}
-    </ScrollView>
+        ) : null}
+      </ScrollView>
+    </View>
   );
 }
 

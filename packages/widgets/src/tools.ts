@@ -47,6 +47,9 @@ export const widgetForTool: Record<string, string> = {
   'finapp.social.friends.list': 'people.friends',
   'finapp.social.requests.list': 'people.requests',
   'finapp.social.people.search': 'people.search',
+  'finapp.social.people.get': 'people.profile',
+  'finapp.social.people.suggestions': 'people.suggestions',
+  'finapp.social.people.frequent': 'people.frequent',
   'finapp.social.direct_messages.conversations.list': 'chats.conversations',
   'finapp.social.direct_messages.list': 'chats.thread',
   'finapp.social.inbox': 'chats.inbox',
@@ -57,4 +60,7 @@ export const widgetForTool: Record<string, string> = {
   'finapp.personal.notifications.summary': 'notifications.status',
   'finapp.personal.sessions.list': 'security.sessions',
   'finapp.personal.finai_settings.get': 'finai.settings',
+  'finapp.personal.privacy.get': 'settings.privacy',
+  'finapp.personal.privacy.update': 'settings.privacy',
+  'finapp.personal.security.get': 'security.lock',
 };

@@ -4,6 +4,7 @@ import { ArrowDownRight, ArrowUpRight, TrendUp, Wallet } from '@finapp/ui/icons/
 import { Text, useTheme } from '@finapp/ui/native';
 import { withAlpha } from '../../tokens';
 import { formatMinor } from '@finapp/ui/finance/money';
+import { accountBalanceUnavailable } from '../../finance/accountBalances';
 import { homeCopy } from '../copy';
 import type { HomeDashboardData } from '../model';
 
@@ -64,7 +65,9 @@ export function HomeMetrics({ data, currency }: { data: HomeDashboardData; curre
               letterSpacing: -0.9,
             }}
           >
-            {formatMinor(data.balanceMinor, currency)}
+            {data.balanceMinor === null
+              ? accountBalanceUnavailable
+              : formatMinor(data.balanceMinor, currency)}
           </Text>
         </View>
         <View

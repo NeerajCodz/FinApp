@@ -289,8 +289,9 @@ export default function PublicProfileScreen() {
         alignItems: 'center',
         justifyContent: 'center',
         gap: 7,
-        height: 44,
-        paddingHorizontal: 14,
+        minHeight: 48,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
         borderRadius: 13,
         borderWidth: 1,
         borderColor: options.primary ? tokens.primary : tokens.borderSubtle,
@@ -345,7 +346,10 @@ export default function PublicProfileScreen() {
     return null;
   };
   const stat = (label: string, value: React.ReactNode, note?: string, tone?: string) => (
-    <View key={label} style={[card, { flexBasis: '47%', flexGrow: 1, padding: 14, gap: 4 }]}>
+    <View
+      key={label}
+      style={[card, { flexBasis: '46%', flexGrow: 1, minWidth: 0, padding: 10, gap: 3 }]}
+    >
       <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>{label}</Text>
       {typeof value === 'string' ? (
         <Text style={{ color: tokens.foreground, fontSize: 20, fontWeight: '600' }}>{value}</Text>
@@ -363,13 +367,18 @@ export default function PublicProfileScreen() {
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
         paddingHorizontal: 16,
-        paddingTop: insets.top + 8,
-        paddingBottom: insets.bottom + 32,
-        gap: 16,
+        paddingTop: insets.top + 4,
+        paddingBottom: insets.bottom + 16,
+        gap: 10,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <IconButton label="Go back" variant="ghost" onPress={() => router.back()}>
+        <IconButton
+          label="Go back"
+          variant="ghost"
+          onPress={() => router.back()}
+          style={{ width: 48, height: 48 }}
+        >
           <ArrowLeft size={21} color={tokens.foreground} />
         </IconButton>
         <Text style={{ flex: 1, color: tokens.foregroundMuted, fontSize: 15 }}>Profile</Text>
@@ -377,6 +386,7 @@ export default function PublicProfileScreen() {
           <IconButton
             label="Analytics"
             variant="ghost"
+            style={{ width: 48, height: 48 }}
             onPress={() => router.push(`/network/person/${encodeURIComponent(otherId)}` as never)}
           >
             <ChartBar size={20} color={tokens.foreground} />
@@ -389,48 +399,13 @@ export default function PublicProfileScreen() {
       ) : !publicProfile ? (
         <Typography variant="body">This profile could not be found.</Typography>
       ) : (
-        <View style={[card, { overflow: 'hidden' }]}>
-          <View style={{ height: 96, backgroundColor: tokens.surfaceSubtle }}>
-            <View
-              style={{
-                position: 'absolute',
-                left: -40,
-                top: -60,
-                width: 220,
-                height: 160,
-                borderRadius: 110,
-                backgroundColor: tokens.primary,
-                opacity: 0.22,
-              }}
-            />
-            <View
-              style={{
-                position: 'absolute',
-                right: -30,
-                bottom: -70,
-                width: 200,
-                height: 140,
-                borderRadius: 100,
-                backgroundColor: tokens.chart.violet,
-                opacity: 0.2,
-              }}
-            />
-          </View>
-          <View style={{ paddingHorizontal: 18, paddingBottom: 18, gap: 12 }}>
-            <View
-              style={{
-                marginTop: -46,
-                alignSelf: 'flex-start',
-                borderRadius: 60,
-                borderWidth: 4,
-                borderColor: tokens.card,
-                backgroundColor: tokens.card,
-              }}
-            >
+        <View style={[card, { padding: 12, gap: 8 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ position: 'relative' }}>
               <Avatar
                 initials={publicProfile.displayName.slice(0, 2).toUpperCase()}
                 label={`@${profileHandle}`}
-                size={88}
+                size={56}
                 imageUrl={publicProfile.avatarUrl ?? undefined}
                 avatarId={publicProfile.avatarId ?? undefined}
               />
@@ -451,12 +426,12 @@ export default function PublicProfileScreen() {
                 />
               ) : null}
             </View>
-            <View style={{ gap: 3 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <Text
                 accessibilityRole="header"
                 style={{
                   color: tokens.foreground,
-                  fontSize: 26,
+                  fontSize: 22,
                   fontFamily: 'SpaceGrotesk_600SemiBold',
                   letterSpacing: -0.8,
                 }}
@@ -468,41 +443,41 @@ export default function PublicProfileScreen() {
                 {presence ? ` · ${presence}` : ''}
               </Text>
             </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {staffBadge ? <StaffRoleBadge badge={staffBadge} /> : null}
-              {isSelf ? chip('This is you') : null}
-              {status === 'friends' ? chip('Friends', true) : null}
-              {status === 'incoming' ? chip('Sent you a request') : null}
-              {serverGroups.length
-                ? chip(
-                    `${serverGroups.length} shared ${serverGroups.length === 1 ? 'group' : 'groups'}`,
-                  )
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {staffBadge ? <StaffRoleBadge badge={staffBadge} /> : null}
+            {isSelf ? chip('This is you') : null}
+            {status === 'friends' ? chip('Friends', true) : null}
+            {status === 'incoming' ? chip('Sent you a request') : null}
+            {serverGroups.length
+              ? chip(
+                  `${serverGroups.length} shared ${serverGroups.length === 1 ? 'group' : 'groups'}`,
+                )
+              : null}
+            {mutualFriends.length ? chip(`${mutualFriends.length} mutual`) : null}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {isSelf
+              ? actionButton('Edit profile', () => router.push('/(tabs)/profile' as never), {
+                  primary: true,
+                })
+              : userId
+                ? [
+                    primaryAction(),
+                    sharedGroups.length
+                      ? actionButton('Split', () => router.push('/split/new' as never), {
+                          icon: <UsersThree size={17} color={tokens.foreground} />,
+                        })
+                      : null,
+                    sharedGroups.length
+                      ? actionButton(
+                          'Settle',
+                          () => router.push(`/settle/${profileHandle}` as never),
+                          { icon: <ArrowLeftRight size={17} color={tokens.foreground} /> },
+                        )
+                      : null,
+                  ]
                 : null}
-              {mutualFriends.length ? chip(`${mutualFriends.length} mutual`) : null}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {isSelf
-                ? actionButton('Edit profile', () => router.push('/(tabs)/profile' as never), {
-                    primary: true,
-                  })
-                : userId
-                  ? [
-                      primaryAction(),
-                      sharedGroups.length
-                        ? actionButton('Split', () => router.push('/split/new' as never), {
-                            icon: <UsersThree size={17} color={tokens.foreground} />,
-                          })
-                        : null,
-                      sharedGroups.length
-                        ? actionButton(
-                            'Settle',
-                            () => router.push(`/settle/${profileHandle}` as never),
-                            { icon: <ArrowLeftRight size={17} color={tokens.foreground} /> },
-                          )
-                        : null,
-                    ]
-                  : null}
-            </View>
           </View>
         </View>
       )}

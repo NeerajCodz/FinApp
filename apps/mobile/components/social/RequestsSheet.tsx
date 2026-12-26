@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import {
   SocialPersonRow,
   type IncomingInvitation,
   type SocialProfileSummary,
 } from '@finapp/ui/finance';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
-import { Button, Sheet, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Pressable, Sheet, Text, useTheme } from '@finapp/ui/native';
 
 type RequestRow = { requestId: string; user: SocialProfileSummary; createdAt: number };
 type Requests = { incoming: readonly RequestRow[]; outgoing: readonly RequestRow[] };
@@ -25,6 +25,57 @@ type RequestsSheetProps = {
   onRespondToInvitation: (id: string, response: 'accept' | 'decline') => Promise<void>;
 };
 
+function RequestAction({
+  label,
+  subject,
+  primary,
+  busy,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  subject: string;
+  primary?: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const { tokens } = useTheme();
+  const color = disabled
+    ? tokens.controlDisabledForeground
+    : primary
+      ? tokens.primaryForeground
+      : tokens.foreground;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} ${subject}`}
+      accessibilityState={{ disabled, busy }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minWidth: 48,
+        minHeight: 48,
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 10,
+        backgroundColor: primary
+          ? disabled
+            ? tokens.controlDisabledBackground
+            : tokens.primary
+          : pressed
+            ? tokens.surfaceRaised
+            : 'transparent',
+        opacity: primary && pressed ? 0.8 : 1,
+      })}
+    >
+      <Text style={{ color, fontSize: 13, fontWeight: '700' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export function RequestsSheet({
   visible,
   onClose,
@@ -39,6 +90,7 @@ export function RequestsSheet({
   onRespondToInvitation,
 }: RequestsSheetProps) {
   const { tokens } = useTheme();
+  const { height } = useWindowDimensions();
   const [tab, setTab] = useState<'requests' | 'invitations'>('requests');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -56,181 +108,204 @@ export function RequestsSheet({
     }
   }
 
+  const heading = { fontSize: 15, fontWeight: '700', paddingTop: 8 } as const;
+  const note = { color: tokens.foregroundMuted, fontSize: 13, paddingVertical: 8 } as const;
+  const row = {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 8,
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderColor: tokens.borderSubtle,
+  } as const;
+  const identity = { flexGrow: 1, flexBasis: 150, minWidth: 0 } as const;
+  const loading = tab === 'requests' ? requestsLoading : invitationsLoading;
+  const loadError = tab === 'requests' ? requestsError : invitationsError;
+
+  function responseActions(
+    id: string,
+    subject: string,
+    respond: (id: string, response: 'accept' | 'decline') => Promise<void>,
+  ) {
+    const accepting = busy === `${id}:accept`;
+    const declining = busy === `${id}:decline`;
+    return (
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          gap: 4,
+          marginLeft: 'auto',
+        }}
+      >
+        <RequestAction
+          label={declining ? 'Declining…' : 'Decline'}
+          subject={subject}
+          busy={declining}
+          disabled={busy !== null}
+          onPress={() => void run(`${id}:decline`, () => respond(id, 'decline'))}
+        />
+        <RequestAction
+          label={accepting ? 'Accepting…' : 'Accept'}
+          subject={subject}
+          primary
+          busy={accepting}
+          disabled={busy !== null}
+          onPress={() => void run(`${id}:accept`, () => respond(id, 'accept'))}
+        />
+      </View>
+    );
+  }
+
   return (
     <Sheet visible={visible} onClose={onClose} title="Requests & invitations">
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button
-          size="sm"
-          variant={tab === 'requests' ? 'primary' : 'outline'}
-          accessibilityState={{ selected: tab === 'requests' }}
-          onPress={() => setTab('requests')}
+      <View style={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <View
+          accessibilityRole="tablist"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}
         >
-          Requests
-          {requests?.incoming.length ? ` ${requests.incoming.length}` : ''}
-        </Button>
-        <Button
-          size="sm"
-          variant={tab === 'invitations' ? 'primary' : 'outline'}
-          accessibilityState={{ selected: tab === 'invitations' }}
-          onPress={() => setTab('invitations')}
+          {(
+            [
+              ['requests', 'Requests', requests?.incoming.length],
+              ['invitations', 'Invitations', invitations?.length],
+            ] as const
+          ).map(([value, label, count]) => {
+            const selected = tab === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => setTab(value)}
+                style={({ pressed }) => ({
+                  flexGrow: 1,
+                  minWidth: 48,
+                  minHeight: 48,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 10,
+                  borderBottomWidth: 2,
+                  borderColor: selected ? tokens.primary : tokens.borderSubtle,
+                  backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+                })}
+              >
+                <Text
+                  style={{
+                    color: selected ? tokens.primary : tokens.foregroundMuted,
+                    fontWeight: selected ? '700' : '600',
+                    fontSize: 14,
+                  }}
+                >
+                  {label}
+                  {count ? ` (${count})` : ''}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <ScrollView
+          key={tab}
+          style={{ maxHeight: Math.min(480, height * 0.55) }}
+          contentContainerStyle={{ paddingBottom: 4 }}
+          keyboardShouldPersistTaps="handled"
         >
-          Invitations
-          {invitations?.length ? ` ${invitations.length}` : ''}
-        </Button>
-      </View>
-      <ScrollView
-        style={{ maxHeight: 470 }}
-        contentContainerStyle={{ gap: 14, paddingBottom: 6 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-            {error}
-          </Text>
-        ) : null}
-        {tab === 'requests' ? (
-          <>
-            <Typography variant="label">Friend requests</Typography>
-            {requestsLoading ? (
-              <Text accessibilityLiveRegion="polite" style={{ color: tokens.foregroundMuted }}>
-                Loading requests…
+          {error ? (
+            <Text accessibilityRole="alert" style={[note, { color: tokens.destructive }]}>
+              {error}
+            </Text>
+          ) : null}
+          {loading ? (
+            <Text accessibilityLiveRegion="polite" style={note}>
+              {tab === 'requests' ? 'Loading requests…' : 'Loading invitations…'}
+            </Text>
+          ) : loadError ? (
+            <Text accessibilityRole="alert" style={[note, { color: tokens.destructive }]}>
+              {loadError}
+            </Text>
+          ) : tab === 'requests' ? (
+            <>
+              <Text accessibilityRole="header" style={heading}>
+                Incoming
               </Text>
-            ) : requestsError ? (
-              <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-                {requestsError}
-              </Text>
-            ) : requests?.incoming.length ? (
-              requests.incoming.map((request) => (
-                <SocialPersonRow
-                  key={request.requestId}
-                  profile={request.user}
-                  detail={`Requested ${new Date(request.createdAt).toLocaleDateString()}`}
-                  compact
-                  action={
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <Button
-                        size="sm"
-                        disabled={busy !== null}
-                        onPress={() =>
-                          void run(`${request.requestId}:accept`, () =>
-                            onRespondToRequest(request.requestId, 'accept'),
-                          )
-                        }
-                      >
-                        {busy === `${request.requestId}:accept` ? 'Accepting…' : 'Accept'}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy !== null}
-                        onPress={() =>
-                          void run(`${request.requestId}:decline`, () =>
-                            onRespondToRequest(request.requestId, 'decline'),
-                          )
-                        }
-                      >
-                        Decline
-                      </Button>
+              {requests?.incoming.length ? (
+                requests.incoming.map((request) => (
+                  <View key={request.requestId} style={row}>
+                    <View style={identity}>
+                      <SocialPersonRow
+                        profile={request.user}
+                        detail={new Date(request.createdAt).toLocaleDateString()}
+                        compact
+                      />
                     </View>
-                  }
-                />
-              ))
-            ) : (
-              <Text style={{ color: tokens.foregroundMuted }}>No pending friend requests.</Text>
-            )}
-            <Typography variant="label" style={{ marginTop: 4 }}>
-              Sent requests
-            </Typography>
-            {requestsLoading ? (
-              <Text accessibilityLiveRegion="polite" style={{ color: tokens.foregroundMuted }}>
-                Loading sent requests…
+                    {responseActions(
+                      request.requestId,
+                      request.user.displayName,
+                      onRespondToRequest,
+                    )}
+                  </View>
+                ))
+              ) : (
+                <Text style={note}>No incoming requests.</Text>
+              )}
+              <Text accessibilityRole="header" style={heading}>
+                Sent
               </Text>
-            ) : requestsError ? null : requests?.outgoing.length ? (
-              requests.outgoing.map((request) => (
-                <SocialPersonRow
-                  key={request.requestId}
-                  profile={request.user}
-                  detail={`Sent ${new Date(request.createdAt).toLocaleDateString()}`}
-                  compact
-                  action={
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy !== null}
-                      onPress={() =>
-                        void run(`${request.requestId}:cancel`, () =>
-                          onCancelRequest(request.requestId),
-                        )
-                      }
-                    >
-                      {busy === `${request.requestId}:cancel` ? 'Cancelling…' : 'Cancel'}
-                    </Button>
-                  }
-                />
-              ))
-            ) : (
-              <Text style={{ color: tokens.foregroundMuted }}>No sent requests.</Text>
-            )}
-          </>
-        ) : invitationsLoading ? (
-          <Text accessibilityLiveRegion="polite" style={{ color: tokens.foregroundMuted }}>
-            Loading group invitations…
-          </Text>
-        ) : invitationsError ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-            {invitationsError}
-          </Text>
-        ) : invitations?.length ? (
-          invitations.map((invitation) => (
-            <View
-              key={invitation.id}
-              style={{
-                gap: 9,
-                borderWidth: 1,
-                borderColor: tokens.borderSubtle,
-                borderRadius: 14,
-                padding: 13,
-                backgroundColor: tokens.surfaceSubtle,
-              }}
-            >
-              <Typography variant="label">{invitation.groupName}</Typography>
-              <Text style={{ color: tokens.foregroundMuted }}>
-                Invited by {invitation.inviter.displayName}
-                {invitation.inviter.username
-                  ? ` (@${invitation.inviter.username.replace(/^@+/, '')})`
-                  : ''}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Button
-                  size="sm"
-                  disabled={busy !== null}
-                  onPress={() =>
-                    void run(`${invitation.id}:accept`, () =>
-                      onRespondToInvitation(invitation.id, 'accept'),
-                    )
-                  }
-                >
-                  {busy === `${invitation.id}:accept` ? 'Accepting…' : 'Accept'}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy !== null}
-                  onPress={() =>
-                    void run(`${invitation.id}:decline`, () =>
-                      onRespondToInvitation(invitation.id, 'decline'),
-                    )
-                  }
-                >
-                  Decline
-                </Button>
+              {requests?.outgoing.length ? (
+                requests.outgoing.map((request) => {
+                  const cancelling = busy === `${request.requestId}:cancel`;
+                  return (
+                    <View key={request.requestId} style={row}>
+                      <View style={identity}>
+                        <SocialPersonRow
+                          profile={request.user}
+                          detail={new Date(request.createdAt).toLocaleDateString()}
+                          compact
+                        />
+                      </View>
+                      <RequestAction
+                        label={cancelling ? 'Cancelling…' : 'Cancel'}
+                        subject={`request to ${request.user.displayName}`}
+                        busy={cancelling}
+                        disabled={busy !== null}
+                        onPress={() =>
+                          void run(`${request.requestId}:cancel`, () =>
+                            onCancelRequest(request.requestId),
+                          )
+                        }
+                      />
+                    </View>
+                  );
+                })
+              ) : (
+                <Text style={note}>No sent requests.</Text>
+              )}
+            </>
+          ) : invitations?.length ? (
+            invitations.map((invitation) => (
+              <View key={invitation.id} style={row}>
+                <View style={[identity, { paddingVertical: 6, gap: 2 }]}>
+                  <Text style={{ fontSize: 15, fontWeight: '700' }}>{invitation.groupName}</Text>
+                  <Text style={{ color: tokens.foregroundMuted, fontSize: 13 }}>
+                    Invited by {invitation.inviter.displayName}
+                    {invitation.inviter.username
+                      ? ` (@${invitation.inviter.username.replace(/^@+/, '')})`
+                      : ''}
+                  </Text>
+                </View>
+                {responseActions(
+                  invitation.id,
+                  `invitation to ${invitation.groupName}`,
+                  onRespondToInvitation,
+                )}
               </View>
-            </View>
-          ))
-        ) : (
-          <Text style={{ color: tokens.foregroundMuted }}>No pending group invitations.</Text>
-        )}
-      </ScrollView>
+            ))
+          ) : (
+            <Text style={note}>No pending group invitations.</Text>
+          )}
+        </ScrollView>
+      </View>
     </Sheet>
   );
 }

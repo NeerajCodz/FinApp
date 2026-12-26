@@ -1,21 +1,19 @@
-import React from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
-import { Pressable } from '../../native/Pressable';
+import React, { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Input, Label, Typography, useTheme } from '@finapp/ui/native';
+import { Button, IconButton, Input, Label, Typography, useTheme } from '@finapp/ui/native';
+import { ArrowLeft, CaretRight, X } from '@finapp/ui/icons/native';
+import { Pressable } from '../../native/Pressable';
+import { space } from '../../tokens';
+import { DEFAULT_GROUP_COLOR } from '../groupColor';
 import { EntityColorPicker } from './EntityColorPicker';
 import { EntityIconPicker } from './EntityIconPicker';
-import { PeopleRail } from './PeopleRail';
 import {
   GroupAvatar,
-  GroupHeading,
   GroupMetadataFields,
-  GroupNote,
-  GroupPanel,
   GroupTile,
   type GroupMetadataFieldsProps,
 } from './GroupPrimitives';
-import { DEFAULT_GROUP_COLOR } from '../groupColor';
 
 export type GroupCreateSuggestion = {
   id: string;
@@ -54,6 +52,8 @@ export type GroupCreateScreenProps = GroupMetadataFieldsProps & {
 export function GroupCreateScreen(p: GroupCreateScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const templates = [
     {
       name: 'Trip with friends',
@@ -86,284 +86,381 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
       text: 'Start with your own name and appearance.',
     },
   ];
+  const inviteCount = p.usernames.length + p.contacts.length;
+  const showSuggestions = p.usernameInput.trim().replace(/^@+/, '').length >= 2;
+  const gutters = { paddingLeft: insets.left + space.md, paddingRight: insets.right + space.md };
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1, backgroundColor: tokens.background }}
+      style={[styles.screen, { backgroundColor: tokens.background }]}
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: insets.top + 12,
-          paddingBottom: insets.bottom + 28,
-          gap: 16,
-        }}
+        contentContainerStyle={[styles.content, gutters, { paddingTop: insets.top + space.sm }]}
       >
-        <GroupHeading
-          title="New group"
-          subtitle="Create a shared group for expenses, chats, and settlements."
-          onBack={p.onBack}
-        />
-        <GroupPanel>
-          <Typography variant="heading">Group details</Typography>
-          <Typography variant="caption">Set up the basics for your group.</Typography>
-          <View style={{ alignSelf: 'center', paddingVertical: 8 }}>
-            <GroupTile icon={p.icon} color={p.color} size={112} />
-          </View>
-          <Label>Group name *</Label>
-          <Input
-            accessibilityLabel="Group name"
-            value={p.name}
-            onChangeText={p.onNameChange}
-            placeholder="e.g. Goa Trip, Flatmates, Office Lunch"
-            maxLength={80}
-          />
-          <GroupMetadataFields {...p} disabled={p.saving} />
-          <Label>Currency *</Label>
-          <Input
-            accessibilityLabel="Group currency"
-            value={p.currency}
-            onChangeText={p.onCurrencyChange}
-            autoCapitalize="characters"
-            maxLength={3}
-            placeholder="Currency code"
-          />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {p.currencies.map((currency) => (
-              <Button
-                key={currency}
-                size="sm"
-                variant={p.currency === currency ? 'secondary' : 'outline'}
-                onPress={() => p.onCurrencyChange(currency)}
-              >
-                {currency}
-              </Button>
-            ))}
-          </View>
-          <EntityIconPicker
-            mode="phosphor"
-            value={p.icon}
-            onChange={p.onIconChange}
-            label="Choose group icon"
-            compact
-          />
-          <EntityColorPicker value={p.color} onChange={p.onColorChange} label="Group color" />
-        </GroupPanel>
-        <GroupPanel>
-          <Typography variant="heading">Invite members</Typography>
-          <Typography variant="caption">
-            Add friends, family, or colleagues to your group.
+        <View style={styles.row}>
+          <IconButton
+            label="Cancel group creation"
+            variant="ghost"
+            disabled={p.saving}
+            onPress={p.onBack}
+            style={styles.iconTarget}
+          >
+            <ArrowLeft size={20} color={tokens.foreground} />
+          </IconButton>
+          <Typography variant="title" accessibilityRole="header" style={styles.identity}>
+            New group
           </Typography>
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        </View>
+
+        <View style={styles.stack}>
+          <View style={styles.row}>
+            <GroupTile icon={p.icon} color={p.color} size={42} />
+            <View style={styles.identity}>
+              <Label style={styles.fieldLabel}>Group name *</Label>
+              <Input
+                accessibilityLabel="Group name"
+                value={p.name}
+                onChangeText={p.onNameChange}
+                placeholder="e.g. Weekend trip"
+                maxLength={80}
+                editable={!p.saving}
+              />
+            </View>
+          </View>
+          <View>
+            <Label style={styles.fieldLabel}>Currency *</Label>
+            <Input
+              accessibilityLabel="Group currency"
+              value={p.currency}
+              onChangeText={p.onCurrencyChange}
+              autoCapitalize="characters"
+              maxLength={3}
+              placeholder="Currency code"
+              editable={!p.saving}
+            />
+          </View>
+          {p.currencies.length ? (
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.currencyOptions}
+            >
+              {p.currencies.map((currency) => (
+                <Button
+                  key={currency}
+                  size="sm"
+                  variant={p.currency === currency ? 'secondary' : 'outline'}
+                  accessibilityState={{ selected: p.currency === currency, disabled: p.saving }}
+                  disabled={p.saving}
+                  onPress={() => p.onCurrencyChange(currency)}
+                  style={styles.target}
+                >
+                  {currency}
+                </Button>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+
+        <View style={[styles.section, { borderColor: tokens.borderSubtle }]}>
+          <Typography variant="heading" accessibilityRole="header">
+            Invite people {inviteCount ? `(${inviteCount})` : '(optional)'}
+          </Typography>
+          <View style={styles.row}>
             <Input
               accessibilityLabel="Add member username"
-              style={{ flex: 1 }}
+              style={styles.identity}
               autoCapitalize="none"
               autoCorrect={false}
               placeholder="Search or add @username"
               value={p.usernameInput}
               onChangeText={p.onUsernameInputChange}
               onSubmitEditing={() => p.onAddUsername()}
+              editable={!p.saving}
             />
-            <Button size="sm" variant="outline" onPress={() => p.onAddUsername()}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={p.saving}
+              onPress={() => p.onAddUsername()}
+              style={styles.target}
+            >
               Add
             </Button>
           </View>
-          {p.usernameInput.trim().replace(/^@+/, '').length >= 2 && (
-            <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
+          {showSuggestions ? (
+            <View accessibilityLiveRegion="polite">
               {p.suggestions === undefined ? (
                 <Typography variant="caption">Searching profiles…</Typography>
-              ) : p.suggestions.length === 0 ? (
+              ) : !p.suggestions.length ? (
                 <Typography variant="caption">No matching usernames found.</Typography>
               ) : (
                 p.suggestions.map((person) => {
-                  const selected = !!person.username && p.usernames.includes(person.username);
+                  const selected = Boolean(
+                    person.username && p.usernames.includes(person.username),
+                  );
                   const name = person.displayName || person.username || 'Finapp user';
+                  const disabled = !person.username || selected || p.saving;
                   return (
                     <Pressable
                       key={person.id}
                       accessibilityRole="button"
                       accessibilityLabel={`${selected ? 'Added' : 'Add'} ${name}${person.username ? `, @${person.username}` : ''}`}
-                      accessibilityState={{ disabled: !person.username || selected }}
-                      disabled={!person.username || selected}
+                      accessibilityState={{ disabled, selected }}
+                      disabled={disabled}
                       onPress={() => p.onAddUsername(person.username)}
-                      style={{
-                        minHeight: 64,
-                        padding: 10,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 10,
-                        borderWidth: 1,
-                        borderColor: tokens.borderSubtle,
-                        borderRadius: 8,
-                        backgroundColor: tokens.surfaceRaised,
-                      }}
+                      style={({ pressed }) => [
+                        styles.row,
+                        styles.listRow,
+                        { borderColor: tokens.borderSubtle },
+                        pressed && styles.pressed,
+                      ]}
                     >
                       <GroupAvatar
                         name={name}
                         avatarId={person.avatarId}
                         avatarUrl={person.avatarUrl}
-                        size={42}
+                        size={32}
                       />
-                      <View style={{ flex: 1 }}>
+                      <View style={styles.identity}>
                         <Typography variant="label">{name}</Typography>
                         <Typography variant="caption">
                           {person.username ? `@${person.username}` : 'Username unavailable'}
                         </Typography>
                       </View>
-                      <Typography variant="small">{selected ? 'Added' : 'Add +'}</Typography>
+                      <Typography
+                        variant="small"
+                        style={{ color: disabled ? tokens.foregroundMuted : tokens.primary }}
+                      >
+                        {selected ? 'Added' : 'Add'}
+                      </Typography>
                     </Pressable>
                   );
                 })
               )}
             </View>
-          )}
-          <PeopleRail
-            title="Add from contacts"
-            phoneVerified={p.phoneVerified}
-            loading={p.contactBusy}
-            onChoose={p.onChooseContact}
-          />
-          <Typography variant="label">
-            Added members ({p.usernames.length + p.contacts.length})
-          </Typography>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {p.usernames.map((username) => (
-              <Pressable
-                key={username}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${username}`}
-                onPress={() => p.onRemoveUsername(username)}
-                style={{
-                  padding: 8,
-                  gap: 6,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  borderRadius: 8,
-                  backgroundColor: tokens.surfaceRaised,
-                }}
-              >
-                <GroupAvatar name={username} size={26} />
-                <Typography variant="small">@{username} ×</Typography>
-              </Pressable>
-            ))}
-            {p.contacts.map((contact, index) => (
-              <Pressable
-                key={`${contact.phone}-${index}`}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${contact.name}`}
-                onPress={() => p.onRemoveContact(index)}
-                style={{
-                  padding: 8,
-                  gap: 6,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  borderRadius: 8,
-                  backgroundColor: tokens.surfaceRaised,
-                }}
-              >
-                <GroupAvatar name={contact.name} size={26} />
-                <Typography variant="small">{contact.name} ×</Typography>
-              </Pressable>
-            ))}
-          </View>
-          {!p.usernames.length && !p.contacts.length && (
-            <Typography variant="caption">
-              No invitations added. You can invite people later.
+          ) : null}
+          <View style={styles.row}>
+            <Typography variant="caption" style={styles.identity}>
+              {p.phoneVerified
+                ? 'Only the selected contact’s name and phone number are used.'
+                : 'Contact invites unlock after your phone number is manually verified in Profile.'}
             </Typography>
-          )}
-        </GroupPanel>
-        <GroupPanel>
-          <Typography variant="heading">Admin & permissions</Typography>
-          <GroupNote
-            title="Expense access"
-            text="Members can add shared expenses. Splits are chosen for each expense."
-            icon="phosphor:UsersThree"
-            color={tokens.income}
-          />
-          <GroupNote
-            title="Membership & settings"
-            text="Owners and admins manage members, roles, and group appearance."
-            icon="phosphor:ShieldCheck"
-            color={tokens.split}
-          />
-          <GroupNote
-            title="Chat & settlements"
-            text="Chat and receipt sharing need a connected group. Settlements are recorded manually; no approval or scheduling settings are available."
-            icon="phosphor:ChatCircle"
-            color={tokens.warning}
-          />
-        </GroupPanel>
-        <GroupPanel>
-          <Typography variant="heading">Tips for a great group</Typography>
-          <GroupNote
-            title="Keep it clear and specific"
-            text="Use a name and icon that everyone can recognize."
-            icon="phosphor:PencilSimple"
-            color={tokens.income}
-          />
-          <GroupNote
-            title="Invite the right people"
-            text="Invite only the people sharing these expenses. Contact invitations require a verified phone number."
-            icon="phosphor:UsersThree"
-            color={tokens.split}
-          />
-          <GroupNote
-            title="Use flexible splits"
-            text="Choose equal, exact amounts, percentages, or shares when adding an expense."
-            icon="phosphor:ChartPie"
-            color={tokens.warning}
-          />
-        </GroupPanel>
-        <GroupPanel>
-          <Typography variant="heading">Quick start with a template</Typography>
-          <Typography variant="caption">
-            Apply a name, description, icon, and color. No hidden settings change.
+            {p.phoneVerified ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={p.contactBusy || p.saving}
+                onPress={p.onChooseContact}
+                style={styles.target}
+              >
+                {p.contactBusy ? 'Opening…' : 'Contacts'}
+              </Button>
+            ) : null}
+          </View>
+          {inviteCount ? (
+            <View>
+              {p.usernames.map((username) => (
+                <InviteRow
+                  key={username}
+                  name={username}
+                  label={`@${username}`}
+                  disabled={p.saving}
+                  onRemove={() => p.onRemoveUsername(username)}
+                />
+              ))}
+              {p.contacts.map((contact, index) => (
+                <InviteRow
+                  key={`${contact.phone}-${index}`}
+                  name={contact.name}
+                  label={contact.name}
+                  disabled={p.saving}
+                  onRemove={() => p.onRemoveContact(index)}
+                />
+              ))}
+            </View>
+          ) : null}
+        </View>
+
+        <View style={[styles.section, { borderColor: tokens.borderSubtle }]}>
+          <Typography variant="heading" accessibilityRole="header">
+            Appearance
           </Typography>
-          {templates.map((template) => (
-            <Pressable
-              key={template.name}
-              accessibilityRole="button"
+          <View style={styles.wrap}>
+            <EntityIconPicker
+              mode="phosphor"
+              value={p.icon}
+              onChange={p.onIconChange}
+              label="Group icon"
+            />
+            <EntityColorPicker
+              value={p.color}
+              onChange={p.onColorChange}
               disabled={p.saving}
-              onPress={() => {
-                p.onNameChange(template.name);
-                p.onDescriptionChange?.(template.text);
-                p.onIconChange(template.icon);
-                p.onColorChange(template.color);
-              }}
-              style={({ pressed }) => ({
-                opacity: pressed ? 0.7 : 1,
-                paddingVertical: 8,
-                flexDirection: 'row',
-                gap: 12,
-                alignItems: 'center',
-              })}
-            >
-              <GroupTile icon={template.icon} color={template.color} size={42} />
-              <View style={{ flex: 1, gap: 3 }}>
-                <Typography variant="label">{template.name}</Typography>
-                <Typography variant="caption">{template.text}</Typography>
-              </View>
-              <Typography>›</Typography>
-            </Pressable>
-          ))}
-        </GroupPanel>
-        {!!p.error && (
-          <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
-            {p.error}
-          </Typography>
-        )}
-        <Button
-          disabled={p.saving || !p.name.trim() || !p.currency || !p.icon || !p.color}
-          onPress={p.onSubmit}
-        >
-          {p.saving ? 'Saving locally…' : 'Create group'}
-        </Button>
-        <Button variant="outline" disabled={p.saving} onPress={p.onBack}>
-          Cancel
-        </Button>
+              label="Group color"
+            />
+          </View>
+          <Disclosure
+            label="Use a template"
+            expanded={showTemplates}
+            onPress={() => setShowTemplates((open) => !open)}
+          />
+          {showTemplates ? (
+            <View>
+              {templates.map((template) => (
+                <Pressable
+                  key={template.name}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use ${template.name} template`}
+                  disabled={p.saving}
+                  onPress={() => {
+                    p.onNameChange(template.name);
+                    p.onDescriptionChange?.(template.text);
+                    p.onIconChange(template.icon);
+                    p.onColorChange(template.color);
+                    setShowTemplates(false);
+                  }}
+                  style={({ pressed }) => [
+                    styles.row,
+                    styles.listRow,
+                    { borderColor: tokens.borderSubtle },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <GroupTile icon={template.icon} color={template.color} size={34} />
+                  <View style={styles.identity}>
+                    <Typography variant="label">{template.name}</Typography>
+                    <Typography variant="caption">{template.text}</Typography>
+                  </View>
+                  <CaretRight size={16} color={tokens.primary} />
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          <Disclosure
+            label="Description, type, location and dates"
+            expanded={showDetails}
+            onPress={() => setShowDetails((open) => !open)}
+          />
+          {showDetails ? <GroupMetadataFields {...p} disabled={p.saving} /> : null}
+        </View>
       </ScrollView>
+      <View style={[styles.footer, { borderColor: tokens.borderSubtle }]}>
+        <View style={[styles.footerContent, gutters, { paddingBottom: insets.bottom + space.sm }]}>
+          {p.error ? (
+            <Typography
+              accessibilityRole="alert"
+              variant="small"
+              style={{ color: tokens.destructive }}
+            >
+              {p.error}
+            </Typography>
+          ) : null}
+          <Button
+            disabled={p.saving || !p.name.trim() || !p.currency || !p.icon || !p.color}
+            onPress={p.onSubmit}
+          >
+            {p.saving ? 'Saving locally…' : 'Create group'}
+          </Button>
+        </View>
+      </View>
     </KeyboardAvoidingView>
   );
 }
+
+function InviteRow({
+  name,
+  label,
+  disabled,
+  onRemove,
+}: {
+  name: string;
+  label: string;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View style={[styles.row, styles.listRow, { borderColor: tokens.borderSubtle }]}>
+      <GroupAvatar name={name} size={30} />
+      <Typography variant="small" style={styles.identity}>
+        {label}
+      </Typography>
+      <IconButton
+        label={`Remove ${label}`}
+        variant="ghost"
+        onPress={onRemove}
+        disabled={disabled}
+        style={styles.iconTarget}
+      >
+        <X size={18} color={tokens.foregroundMuted} />
+      </IconButton>
+    </View>
+  );
+}
+
+function Disclosure({
+  label,
+  expanded,
+  onPress,
+}: {
+  label: string;
+  expanded: boolean;
+  onPress: () => void;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.row,
+        styles.listRow,
+        { borderColor: tokens.borderSubtle },
+        pressed && styles.pressed,
+      ]}
+    >
+      <Typography variant="label" style={styles.identity}>
+        {label}
+      </Typography>
+      <CaretRight size={18} color={tokens.primary} style={expanded ? styles.expanded : undefined} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: {
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
+    paddingBottom: space.lg,
+    gap: space.lg,
+  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  stack: { gap: space.sm },
+  identity: { flex: 1, minWidth: 0 },
+  currencyOptions: { gap: space.sm },
+  target: { minHeight: 48, minWidth: 48 },
+  iconTarget: { minHeight: 48, minWidth: 48 },
+  fieldLabel: { marginBottom: space.xs },
+  section: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md, gap: space.sm },
+  listRow: {
+    minHeight: 48,
+    paddingVertical: space.xxs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  pressed: { opacity: 0.7 },
+  expanded: { transform: [{ rotate: '90deg' }] },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth },
+  footerContent: {
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
+    paddingTop: space.sm,
+    gap: space.sm,
+  },
+});

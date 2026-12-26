@@ -21,6 +21,7 @@ import { personalTools } from './tools/personal';
 import { socialTools } from './tools/social';
 import { prepareWidgetAvatars } from './widgetAvatars';
 import { listWidgets, registerWidgets, resolveToolWidget, widgetToolMeta } from './widgets';
+import { widgetPreviewTool, widgetPreviewHtml } from './widgetPreview';
 
 export const MCP_SERVER_VERSION = '2.0.0';
 
@@ -63,6 +64,7 @@ function allTools(client: ConvexHttpClient): AnyToolSpec[] {
     ...groupTools(client),
     ...socialTools(client),
     ...personalTools(client),
+    widgetPreviewTool,
   ];
 }
 
@@ -177,7 +179,7 @@ export function createMcpServer(
   scopes: readonly string[],
   grantId: string,
   access: McpAccessSettings = OPEN_ACCESS,
-  viewerAccent?: string,
+  options: { viewerAccent?: string; widgetOrigin?: string } = {},
 ) {
   // The route gets the accent from the same verified viewer as the tool client.
   let appearance: WidgetAppearance | undefined;
@@ -331,7 +333,11 @@ export function createMcpServer(
           idempotentHint: readOnly || Boolean(tool.idempotent),
           openWorldHint: false,
         },
-        ...(widget ? { _meta: widgetToolMeta(widget.id) } : {}),
+        ...(widget
+          ? { _meta: widgetToolMeta(widget.id) }
+          : tool.name === 'finapp.groups.nudge' || tool.name === 'finapp.groups.settlements.create'
+            ? { _meta: { ui: { visibility: ['model', 'app'] }, 'openai/widgetAccessible': true } }
+            : {}),
       },
       async (args: Record<string, unknown>) => {
         if (!scopes.includes(READ_SCOPE) || !scopes.includes(tool.scope)) {
@@ -355,8 +361,10 @@ export function createMcpServer(
             recordActivity(tool.name, true),
           ]);
           const widgetAppearance = widget
-            ? (appearance ??= resolveWidgetAppearance(viewerAccent ?? ''))
+            ? (appearance ??= resolveWidgetAppearance(options.viewerAccent ?? ''))
             : undefined;
+          const finappWidgetPreview =
+            tool === widgetPreviewTool ? widgetPreviewHtml(args.widgetId as string) : undefined;
           return {
             structuredContent: { data },
             content: [{ type: 'text', text: textFor(data, tool.summarize?.(raw)) }],
@@ -365,6 +373,7 @@ export function createMcpServer(
                   _meta: {
                     finappAppearance: widgetAppearance,
                     ...(finappAvatars ? { finappAvatars } : {}),
+                    ...(finappWidgetPreview ? { finappWidgetPreview } : {}),
                   },
                 }
               : {}),
@@ -381,6 +390,6 @@ export function createMcpServer(
     );
   }
 
-  registerWidgets(server);
+  registerWidgets(server, options.widgetOrigin);
   return server;
 }

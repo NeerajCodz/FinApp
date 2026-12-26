@@ -26,6 +26,7 @@ import * as sqliteDb from '../../apps/mobile/local/sqlite/database';
 import { getLocalDatabase, initializeLocalDatabase } from '../../apps/mobile/local/sqlite/database';
 import { commitLocalWrite } from '../../apps/mobile/local/commands';
 import { createOutboxEntry } from '../../apps/mobile/local/outbox/queue';
+import { enqueueOffline, updateOutboxStatus } from '../../apps/mobile/local/outbox/storage';
 import {
   MAX_TRANSIENT_RETRIES,
   rejectedDefault,
@@ -39,6 +40,7 @@ import {
 import { transactionRelatedRecords } from '../../apps/mobile/local/sync/transaction-page';
 import { deserializeLocalValue } from '../../apps/mobile/local/serialization';
 import { projectGroupBalances } from '../../convex/splits/domain';
+import { projectAccountBalanceDeltas } from '../../packages/ui/src/finance/accountBalances';
 import {
   planExpenseDelete,
   planExpenseUpdate,
@@ -157,9 +159,16 @@ describe('local financial repository', () => {
       { _id: 'repair-account-1', ownerId: userId, name: 'Old projection' },
       { _id: 'repair-account-2', ownerId: userId, name: 'Other projection' },
     ]);
+    const db = await getLocalDatabase();
+    db.runSync(
+      "INSERT INTO localMetadata (userId, key, value) VALUES (?, 'accountSnapshotVersion', '3')",
+      userId,
+    );
+    expect((await repo.getLocalSyncStatus(userId)).accountBalancesPending).toBe(true);
     const fetchPage = vi.fn(async (cursor: string | null) =>
       cursor === null
         ? {
+            latestRevision: 0n,
             page: [
               {
                 _id: 'repair-account-1',
@@ -174,6 +183,7 @@ describe('local financial repository', () => {
             continueCursor: 'next',
           }
         : {
+            latestRevision: 0n,
             page: [
               {
                 _id: 'repair-account-2',
@@ -209,13 +219,14 @@ describe('local financial repository', () => {
     expect(await repo.hasCompletedAccountSnapshotRepair('another-repair-user')).toBe(false);
   });
 
-  it('retries interrupted repair and protects pending account edits until acknowledged', async () => {
+  it('retries interrupted repair and merges only derived fields into pending account edits', async () => {
     const userId = 'user-account-repair-pending';
     const account = {
       _id: 'cloud-repair-pending',
       clientId: 'local-repair-pending',
       ownerId: userId,
       name: 'Cloud',
+      openingBalanceMinor: 100n,
       balanceMinor: 100n,
       includeInAnalytics: false,
     };
@@ -233,11 +244,14 @@ describe('local financial repository', () => {
         id: account.clientId,
         cloudId: account._id,
         name: 'Local edit',
+        openingBalanceMinor: 125n,
+        balanceMinor: 125n,
       },
       entry,
     );
     const fetchPage = vi.fn(async () => ({
-      page: [account],
+      latestRevision: 0n,
+      page: [{ ...account, balanceMinor: 90n, balanceStatus: 'ready' }],
       related: [],
       isDone: true,
       continueCursor: '',
@@ -249,15 +263,20 @@ describe('local financial repository', () => {
     ).rejects.toThrow('offline');
     expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
     await repairAccountSnapshots(userId, fetchPage);
-    expect(await repo.readLocal(userId, 'account')).toMatchObject([{ name: 'Local edit' }]);
-    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Local edit', openingBalanceMinor: 125n, balanceMinor: 115n, balanceStatus: 'ready' },
+    ]);
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
     await repo.markSynced(userId, entry.localId, 'account', account.clientId, {
       serverId: account._id,
       revision: '1',
       updatedAt: 10,
     });
+    expect(await repo.getAccountSnapshotTarget(userId)).toBeNull();
+    await repo.applyCloudChanges(userId, [], revisionCursor(1n));
     await repairAccountSnapshots(userId, async () => ({
-      page: [{ ...account, name: 'Local edit', balanceMinor: 125n }],
+      latestRevision: 1n,
+      page: [{ ...account, name: 'Local edit', openingBalanceMinor: 125n, balanceMinor: 115n }],
       related: [],
       isDone: true,
       continueCursor: '',
@@ -265,7 +284,7 @@ describe('local financial repository', () => {
     expect(await repo.readLocal(userId, 'account')).toMatchObject([
       {
         name: 'Local edit',
-        balanceMinor: 125n,
+        balanceMinor: 115n,
         includeInAnalytics: false,
       },
     ]);
@@ -303,11 +322,12 @@ describe('local financial repository', () => {
           document: { ...cloud, name: 'Remote' },
         },
       ],
-      'conflict-cursor',
+      revisionCursor(1n),
     );
     const conflicts = await repo.readConflicts(userId);
     expect(conflicts).toHaveLength(1);
     await repairAccountSnapshots(userId, async () => ({
+      latestRevision: 1n,
       page: [{ ...cloud, name: 'Remote', balanceMinor: 250n }],
       related: [],
       isDone: true,
@@ -316,26 +336,20 @@ describe('local financial repository', () => {
     expect(await repo.readLocal(userId, 'account')).toMatchObject([
       {
         name: 'Local',
-        balanceMinor: 200n,
+        balanceMinor: 250n,
         includeInAnalytics: false,
       },
     ]);
-    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
+    expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
     expect((await repo.readConflicts(userId))[0]?.resolvedAt).toBeNull();
     await repo.resolveConflict(userId, conflicts[0]!.id, 'cloud');
-    await repairAccountSnapshots(userId, async () => ({
-      page: [{ ...cloud, name: 'Remote', balanceMinor: 250n }],
-      related: [],
-      isDone: true,
-      continueCursor: '',
-    }));
     expect(await repo.readLocal(userId, 'account')).toMatchObject([
       { name: 'Remote', balanceMinor: 250n },
     ]);
     expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
   });
 
-  it('does not finish a repair if a skipped edit settles during pagination', async () => {
+  it('does not publish a repair if an edit is acknowledged during pagination', async () => {
     const userId = 'user-account-repair-race';
     const account = { _id: 'race-account', ownerId: userId, name: 'Cloud', balanceMinor: 50n };
     await repo.upsertCloudPage(userId, 'account', [account]);
@@ -353,7 +367,8 @@ describe('local financial repository', () => {
     await repairAccountSnapshots(userId, async (cursor) => {
       if (cursor === null)
         return {
-          page: [account],
+          latestRevision: 0n,
+          page: [{ ...account, balanceMinor: 999n }],
           related: [],
           isDone: false,
           continueCursor: 'next',
@@ -363,10 +378,15 @@ describe('local financial repository', () => {
         revision: '1',
         updatedAt: 10,
       });
-      return { page: [], related: [], isDone: true, continueCursor: '' };
+      return { latestRevision: 0n, page: [], related: [], isDone: true, continueCursor: '' };
     });
     expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(false);
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([
+      { name: 'Local', balanceMinor: 50n, balanceStatus: 'pending_sync' },
+    ]);
+    await repo.applyCloudChanges(userId, [], revisionCursor(1n));
     await repairAccountSnapshots(userId, async () => ({
+      latestRevision: 1n,
       page: [{ ...account, name: 'Local', balanceMinor: 75n }],
       related: [],
       isDone: true,
@@ -377,6 +397,441 @@ describe('local financial repository', () => {
     ]);
     expect(await repo.hasCompletedAccountSnapshotRepair(userId)).toBe(true);
   });
+
+  it('retains stale balances after an interrupted refresh, then commits only a complete single-revision snapshot', async () => {
+    const userId = 'user-account-snapshot-interrupted';
+    const first = { _id: 'interrupted-first', balanceMinor: 1000n, balanceStatus: 'ready' };
+    const second = { _id: 'interrupted-second', balanceStatus: 'pending_migration' };
+    const fetchPage = (latestRevision: bigint, cursor: string | null) => ({
+      latestRevision,
+      page: cursor === null ? [{ ...first, balanceMinor: 900n }] : [second],
+      related: cursor === null ? [{ accountId: first._id, memberId: userId }] : [],
+      isDone: cursor !== null,
+      continueCursor: cursor === null ? 'next' : '',
+    });
+    await repairAccountSnapshots(userId, async () => ({
+      latestRevision: 0n,
+      page: [first, second],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    expect((await repo.getLocalSyncStatus(userId)).accountBalancesPending).toBe(false);
+    const accountChanged = vi.fn();
+    const unsubscribe = repo.subscribeLocalData(userId, accountChanged, ['account']);
+    try {
+      await repo.applyCloudChanges(
+        userId,
+        [{ entityType: 'account', documentId: first._id, revision: 1n, updatedAt: 1 }],
+        revisionCursor(1n),
+      );
+      expect(accountChanged).toHaveBeenCalledTimes(1);
+      await expect(
+        repairAccountSnapshots(userId, async (cursor) => {
+          if (cursor !== null) throw new Error('Disconnected');
+          return fetchPage(1n, cursor);
+        }),
+      ).rejects.toThrow('Disconnected');
+      expect(await repo.getSyncCursor(userId)).toBe(revisionCursor(1n));
+      expect((await repo.getLocalSyncStatus(userId)).accountBalancesPending).toBe(true);
+      expect(await repo.readLocal(userId, 'account')).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ ...first, balanceStatus: 'pending_sync' }),
+          expect.objectContaining(second),
+        ]),
+      );
+      expect(await repo.readLocal(userId, 'accountMember')).toEqual([]);
+
+      expect(
+        await repairAccountSnapshots(userId, async (cursor) => fetchPage(cursor ? 2n : 1n, cursor)),
+      ).toBe(false);
+      expect(
+        await repairAccountSnapshots(userId, async (cursor) => ({
+          ...fetchPage(1n, cursor),
+          latestRevision: undefined,
+        })),
+      ).toBe(false);
+      expect(accountChanged).toHaveBeenCalledTimes(1);
+      expect(await repo.readLocal(userId, 'accountMember')).toEqual([]);
+
+      expect(await repairAccountSnapshots(userId, async (cursor) => fetchPage(1n, cursor))).toBe(
+        true,
+      );
+      expect((await repo.getLocalSyncStatus(userId)).accountBalancesPending).toBe(false);
+      expect(accountChanged).toHaveBeenCalledTimes(2);
+      expect(await repo.readLocal(userId, 'account')).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ ...first, balanceMinor: 900n }),
+          expect.objectContaining(second),
+        ]),
+      );
+      expect(await repo.readLocal(userId, 'accountMember')).toMatchObject([
+        { accountId: first._id, memberId: userId },
+      ]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('keeps account balances pending when SQLite snapshot persistence fails after the cursor advances', async () => {
+    const userId = 'user-account-publish-storage-failure';
+    const account = { _id: 'account-publish-storage-failure', balanceMinor: 30n };
+    await repo.upsertCloudPage(userId, 'account', [account]);
+    await repo.applyCloudChanges(
+      userId,
+      [{ entityType: 'account', documentId: account._id, revision: 1n, updatedAt: 5 }],
+      revisionCursor(1n),
+    );
+    const fetchPage = async () => ({
+      latestRevision: 1n,
+      page: [{ ...account, balanceMinor: 40n, balanceStatus: 'ready' }],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    });
+    const persistence = vi
+      .spyOn(sqliteDb, 'persistLocalDatabase')
+      .mockRejectedValueOnce(new Error('Storage unavailable'));
+    try {
+      await expect(repairAccountSnapshots(userId, fetchPage)).rejects.toThrow(
+        'Storage unavailable',
+      );
+      expect(await repo.getSyncCursor(userId)).toBe(revisionCursor(1n));
+      expect((await repo.getLocalSyncStatus(userId)).accountBalancesPending).toBe(true);
+      expect(await repo.readLocal(userId, 'account')).toMatchObject([
+        { balanceStatus: 'pending_sync' },
+      ]);
+      expect(await repairAccountSnapshots(userId, fetchPage)).toBe(true);
+      expect(await repo.readLocal(userId, 'account')).toMatchObject([
+        { balanceStatus: 'ready', balanceMinor: 40n },
+      ]);
+    } finally {
+      persistence.mockRestore();
+    }
+  });
+
+  it('does not turn derived account balance changes into metadata conflicts or persist pending_sync', async () => {
+    const userId = 'user-account-balance-conflict-isolation';
+    const account = { _id: 'same-metadata-account', name: 'Cloud', balanceMinor: 200n };
+    await repairAccountSnapshots(userId, async () => ({
+      latestRevision: 0n,
+      page: [{ ...account, balanceStatus: 'ready' }],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    await repo.requestAccountSnapshotRepair(userId);
+    const local = (await repo.readLocal(userId, 'account'))[0]!;
+    expect(local.balanceStatus).toBe('pending_sync');
+    const entry = createOutboxEntry('account.rename', { name: 'Local' }, 'same-metadata-rename');
+    await repo.applyLocalMutationAndEnqueue(userId, 'account', { ...local, name: 'Local' }, entry);
+    expect((await repo.getLocalRecord(userId, 'account', account._id))?.balanceStatus).toBe(
+      'ready',
+    );
+
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'account',
+          documentId: account._id,
+          revision: 1n,
+          updatedAt: 100,
+          document: {
+            ...account,
+            balanceMinor: 220n,
+            balanceVersion: 1,
+            balanceReconcileGeneration: 2,
+          },
+        },
+      ],
+      revisionCursor(1n),
+    );
+    expect(await repo.readConflicts(userId)).toEqual([]);
+    expect((await repo.getOutboxEntry(userId, entry.localId))?.status).toBe('pending');
+    expect(await repo.readLocal(userId, 'account')).toMatchObject([{ name: 'Local' }]);
+  });
+
+  it('rebases a new transaction to its own pull echo before receipt recovery', async () => {
+    const userId = 'user-transaction-echo-before-receipt';
+    const entry = createOutboxEntry('transaction.create', {}, 'echo-before-receipt');
+    const local = { id: 'local-echo', accountId: 'account-echo', occurredAt: 20, amountMinor: 50n };
+    await repo.applyLocalMutationAndEnqueue(userId, 'transaction', local, entry);
+    expect(await repo.readLocal(userId, 'transaction')).toMatchObject([{ balanceBaseline: null }]);
+
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: 'cloud-echo',
+          revision: 1n,
+          updatedAt: 21,
+          clientMutationId: entry.clientMutationId,
+          document: {
+            accountId: 'account-echo',
+            amountMinor: 50n,
+            occurredAt: 20,
+            status: 'posted',
+          },
+        },
+      ],
+      revisionCursor(1n),
+    );
+    expect(await repo.readConflicts(userId)).toEqual([]);
+    expect(await repo.readTransactionRange(userId, 0, 30)).toMatchObject([
+      {
+        id: local.id,
+        cloudId: 'cloud-echo',
+        amountMinor: 50n,
+        status: 'posted',
+        balanceBaseline: { amountMinor: 50n, status: 'posted' },
+      },
+    ]);
+    await repo.markSynced(userId, entry.localId, 'transaction', local.id, {
+      serverId: 'cloud-echo',
+      revision: '1',
+      updatedAt: 21,
+    });
+    expect((await repo.readLocal(userId, 'transaction'))[0]).not.toHaveProperty('balanceBaseline');
+  });
+
+  it('rebases a second edit on a pruned receipt echo without reapplying the first edit', async () => {
+    const userId = 'user-transaction-rebase-second-edit';
+    const cloud = {
+      _id: 'cloud-transfer',
+      accountId: 'from',
+      transferAccountId: 'to',
+      amountMinor: 100n,
+      occurredAt: 10,
+      status: 'posted',
+    };
+    await repo.upsertCloudPage(userId, 'transaction', [cloud]);
+    const first = createOutboxEntry('transaction.update', {}, 'first-transfer-edit');
+    const second = createOutboxEntry('transaction.update', {}, 'second-transfer-edit');
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      { ...cloud, amountMinor: 150n },
+      first,
+    );
+    const projected = (await repo.readLocal(userId, 'transaction'))[0]!;
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      { ...projected, transferAccountId: 'other', amountMinor: 200n },
+      second,
+    );
+    expect(await repo.getLocalRecord(userId, 'transaction', cloud._id)).not.toHaveProperty(
+      'balanceBaseline',
+    );
+    await repo.markSynced(userId, first.localId, 'transaction', cloud._id, {
+      serverId: cloud._id,
+      revision: '1',
+      updatedAt: 100,
+    });
+    await repo.pruneSyncedOutbox(userId, { maxRetained: 0 });
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: cloud._id,
+          revision: 1n,
+          updatedAt: 100,
+          clientMutationId: first.clientMutationId,
+          document: { ...cloud, amountMinor: 150n },
+        },
+      ],
+      revisionCursor(1n),
+    );
+    expect(await repo.readConflicts(userId)).toEqual([]);
+    expect(await repo.readLocal(userId, 'transaction')).toMatchObject([
+      {
+        amountMinor: 200n,
+        transferAccountId: 'other',
+        balanceBaseline: { amountMinor: 150n, transferAccountId: 'to' },
+      },
+    ]);
+    expect((await repo.getOutboxEntry(userId, second.localId))?.status).toBe('pending');
+  });
+
+  it('keeps a newer pulled transaction when its earlier receipt is recovered', async () => {
+    const userId = 'user-transaction-late-receipt';
+    const entry = createOutboxEntry('transaction.update', {}, 'late-transaction-receipt');
+    const tx = {
+      _id: 'late-receipt-transaction',
+      accountId: 'late-receipt-account',
+      amountMinor: 50n,
+      type: 'expense',
+      status: 'posted',
+    };
+    await repo.upsertCloudPage(userId, 'transaction', [tx]);
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'transaction',
+      { ...tx, amountMinor: 60n },
+      entry,
+    );
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: tx._id,
+          revision: 1n,
+          updatedAt: 10,
+          clientMutationId: entry.clientMutationId,
+          document: { ...tx, amountMinor: 60n, updatedAt: 10 },
+        },
+        {
+          entityType: 'transaction',
+          documentId: tx._id,
+          revision: 2n,
+          updatedAt: 20,
+          document: { ...tx, amountMinor: 70n, updatedAt: 20 },
+        },
+      ],
+      revisionCursor(2n),
+    );
+    await repo.markSynced(userId, entry.localId, 'transaction', tx._id, {
+      serverId: tx._id,
+      revision: '1',
+      updatedAt: 10,
+    });
+    // The result of an older range fetch can arrive after the receipt clears the active row.
+    await repo.upsertCloudPage(userId, 'transaction', [{ ...tx, updatedAt: 5 }]);
+    const [current] = await repo.readLocal(userId, 'transaction');
+    expect(current).toMatchObject({ amountMinor: 70n, updatedAt: 20 });
+    expect(current).not.toHaveProperty('balanceBaseline');
+    expect(await repo.getSyncRevision(userId)).toBe('2');
+    expect(await repo.readConflicts(userId)).toEqual([]);
+  });
+
+  it('applies an optimistic category archive until each scheduled transaction change is pulled', async () => {
+    const userId = 'user-category-archive-balance';
+    const category = { _id: 'category-archive-cloud', clientId: 'category-archive-local' };
+    const tx = {
+      _id: 'category-archive-tx',
+      categoryId: category._id,
+      accountId: 'category-archive-account',
+      amountMinor: 50n,
+      type: 'expense',
+      status: 'posted',
+    };
+    const entry = createOutboxEntry(
+      'category.archive',
+      { categoryId: category._id, deleteTransactions: true },
+      'archive-category-with-transaction',
+    );
+    await repo.upsertCloudPage(userId, 'category', [category]);
+    await repo.upsertCloudPage(userId, 'transaction', [tx]);
+    await repairAccountSnapshots(userId, async () => ({
+      latestRevision: 0n,
+      page: [],
+      related: [],
+      isDone: true,
+      continueCursor: '',
+    }));
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'category',
+      { ...category, id: category.clientId, archivedAt: 5 },
+      entry,
+      [{ entityType: 'transaction', record: { ...tx, deletedAt: 5 } }],
+    );
+    const projectedDelta = async () =>
+      projectAccountBalanceDeltas(await repo.readLocal(userId, 'transaction')).get(tx.accountId);
+    expect(await projectedDelta()).toBe(50n);
+
+    await repo.markSynced(userId, entry.localId, 'category', category.clientId, {
+      serverId: category._id,
+      revision: '1',
+      updatedAt: 10,
+    });
+    expect((await repo.getLocalSyncStatus(userId)).accountBalancesPending).toBe(true);
+    await repo.pruneSyncedOutbox(userId, { maxRetained: 0 });
+    await repo.applyCloudChanges(userId, [], revisionCursor(1n));
+    await repo.upsertCloudPage(userId, 'transaction', [tx]);
+    expect(await projectedDelta()).toBe(50n);
+
+    await repo.applyCloudChanges(
+      userId,
+      [
+        {
+          entityType: 'transaction',
+          documentId: tx._id,
+          revision: 2n,
+          updatedAt: 20,
+          document: { ...tx, deletedAt: 10, trashedWith: `category:${category._id}` },
+        },
+      ],
+      revisionCursor(2n),
+    );
+    const [archived] = await repo.readLocal(userId, 'transaction');
+    expect(archived).toMatchObject({ deletedAt: 10, trashedWith: `category:${category._id}` });
+    expect(archived).not.toHaveProperty('balanceBaseline');
+    expect(await projectedDelta()).toBeUndefined();
+  });
+
+  it('restores a transaction when its failed optimistic category archive is discarded', async () => {
+    const userId = 'user-category-archive-discard';
+    const category = { _id: 'discard-archive-category' };
+    const tx = {
+      _id: 'discard-archive-transaction',
+      accountId: 'discard-archive-account',
+      categoryId: category._id,
+      amountMinor: 80n,
+      status: 'posted',
+      type: 'expense',
+    };
+    const entry = createOutboxEntry(
+      'category.archive',
+      { categoryId: category._id, deleteTransactions: true },
+      'discard-archive-mutation',
+    );
+    await repo.upsertCloudPage(userId, 'category', [category]);
+    await repo.upsertCloudPage(userId, 'transaction', [tx]);
+    await repo.applyLocalMutationAndEnqueue(
+      userId,
+      'category',
+      { ...category, archivedAt: 5 },
+      entry,
+      [{ entityType: 'transaction', record: { ...tx, deletedAt: 5 } }],
+    );
+    await updateOutboxStatus(userId, entry.localId, 'failed', 1);
+    await repo.discardFailedEntry(userId, entry.localId);
+    const [restored] = await repo.readLocal(userId, 'transaction');
+    expect(restored).toMatchObject(tx);
+    expect(restored).not.toHaveProperty('deletedAt');
+    expect(restored).not.toHaveProperty('balanceBaseline');
+  });
+
+  it.each(['transaction.bulk.trash', 'trash.restore'])(
+    'does not publish account balances before pulling an acknowledged %s revision',
+    async (operation) => {
+      const userId = `user-account-operation-ack-${operation}`;
+      const entry = createOutboxEntry(operation, {}, `ack-${operation}`);
+      const fetchPage = vi.fn(async () => ({
+        latestRevision: 0n,
+        page: [],
+        related: [],
+        isDone: true,
+        continueCursor: '',
+      }));
+      expect(await repairAccountSnapshots(userId, fetchPage)).toBe(true);
+      await enqueueOffline(entry, userId);
+      await repo.markOperationSynced(userId, entry.localId, {
+        serverId: userId,
+        revision: '2',
+        updatedAt: 20,
+      });
+      expect((await repo.getLocalSyncStatus(userId)).accountBalancesPending).toBe(true);
+      expect(await repairAccountSnapshots(userId, fetchPage)).toBe(false);
+      expect(fetchPage).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('keeps a pending transaction when a stale range page arrives', async () => {
     const userId = 'user-range-pending-transaction';
     const cloud = {
@@ -3244,6 +3699,7 @@ describe('local financial repository', () => {
       onAccount.mockClear();
 
       const completed = await refreshAccountSnapshots(userId, async () => ({
+        latestRevision: 0n,
         page: [{ _id: 'acc-snap-1', name: 'Snap', balanceMinor: 50n, updatedAt: 2 }],
         related: [{ accountId: 'acc-snap-1', memberId: userId, role: 'owner' }],
         isDone: true,

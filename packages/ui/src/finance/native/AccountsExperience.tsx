@@ -29,6 +29,7 @@ import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { Money } from './Money';
+import { accountBalanceUnavailable } from '../accountBalances';
 import { TransactionRow } from './TransactionRow';
 import type { SemanticType, TransactionType } from '../types';
 
@@ -38,13 +39,13 @@ export type AccountListEntry = {
   type: string;
   customType?: string;
   currency: string;
-  balanceMinor: bigint;
+  balanceMinor: bigint | null;
   icon?: string;
   color?: string;
   isIncludedInTotal: boolean;
 };
 
-export type AccountCurrencyTotal = { currency: string; amountMinor: bigint };
+export type AccountCurrencyTotal = { currency: string; amountMinor: bigint | null };
 
 export type AccountActivityEntry = {
   id: string;
@@ -85,12 +86,13 @@ type AccountFilter = (typeof filterOptions)[number]['id'];
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  pageContent: { paddingHorizontal: 18, gap: 18 },
-  headerStack: { gap: 15 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  headingBlock: { flex: 1, gap: 3 },
+  pageContent: { paddingHorizontal: 16, gap: 12 },
+  headerStack: { gap: 8 },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   search: {
-    height: 46,
+    minHeight: 48,
+    flexBasis: 142,
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
@@ -98,30 +100,27 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
   },
-  searchInput: { flex: 1, minWidth: 0, padding: 0, fontSize: 15 },
-  summaryStack: { gap: 9 },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 6, fontSize: 14 },
   summaryCard: {
     flex: 1,
     minWidth: 0,
-    minHeight: 116,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
+    alignItems: 'flex-start',
+    gap: 10,
     borderWidth: 1,
-    borderRadius: 15,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
+    borderRadius: 10,
+    padding: 12,
   },
   summaryIcon: {
-    width: 52,
-    height: 52,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 13,
+    borderRadius: 8,
   },
   summaryCopy: { flex: 1, minWidth: 0, gap: 3 },
-  listPanel: { gap: 10, borderWidth: 1, borderRadius: 17, padding: 12 },
-  listHeading: { gap: 11 },
+  listPanel: { gap: 7 },
+  listHeading: { gap: 5 },
   listHeadingRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -130,23 +129,22 @@ const styles = StyleSheet.create({
   },
   filters: { gap: 6 },
   filter: {
-    minHeight: 34,
+    minHeight: 48,
+    minWidth: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 11,
   },
-  accountRows: { gap: 6 },
   accountRow: {
-    minHeight: 72,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    borderWidth: 1,
-    borderRadius: 13,
-    paddingHorizontal: 9,
-    paddingVertical: 9,
+    gap: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 2,
+    paddingVertical: 6,
   },
   accountIcon: {
     width: 42,
@@ -159,16 +157,6 @@ const styles = StyleSheet.create({
   accountText: { flex: 1, minWidth: 0, gap: 3 },
   accountBalance: { alignItems: 'flex-end', gap: 5 },
   inclusion: { fontSize: 11 },
-  note: { gap: 10, borderWidth: 1, borderRadius: 14, padding: 16 },
-  noteHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  noteIcon: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 22,
-  },
-  noteText: { flex: 1, gap: 3 },
   inclusionChip: {
     width: 30,
     height: 30,
@@ -176,13 +164,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 15,
   },
-  detailContent: { paddingHorizontal: 18, gap: 17 },
-  breadcrumb: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  detailHeading: { gap: 12 },
+  detailContent: { paddingHorizontal: 16, gap: 10 },
+  breadcrumb: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48 },
+  detailHeading: { gap: 8 },
   detailTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   detailIcon: {
-    width: 54,
-    height: 54,
+    width: 46,
+    height: 46,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -191,8 +179,8 @@ const styles = StyleSheet.create({
   detailTitle: { flex: 1, minWidth: 0, gap: 5 },
   detailMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7 },
   detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  detailPanel: { gap: 13, borderWidth: 1, borderRadius: 16, padding: 15 },
-  balancePanel: { gap: 7, borderWidth: 1, borderRadius: 16, padding: 16 },
+  detailPanel: { gap: 8, borderWidth: 1, borderRadius: 10, padding: 12 },
+  balancePanel: { gap: 5, borderWidth: 1, borderRadius: 10, padding: 12 },
   flowMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 7 },
   chart: { height: 124, flexDirection: 'row', alignItems: 'stretch', gap: 2 },
   chartColumn: { flex: 1, position: 'relative', minWidth: 2 },
@@ -277,17 +265,14 @@ export function AccountsIndexView({
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.headerStack}>
-        <View style={styles.headingBlock}>
-          <Typography variant="hero">Accounts</Typography>
-          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-            All your money, in one place.
-          </Typography>
-        </View>
+        <Typography variant="title" accessibilityRole="header">
+          Accounts
+        </Typography>
         <View style={styles.header}>
           <View
             style={[
               styles.search,
-              { flex: 1, borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
+              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
             ]}
           >
             <MagnifyingGlass size={17} color={tokens.foregroundSubtle} />
@@ -301,18 +286,8 @@ export function AccountsIndexView({
               style={[styles.searchInput, { color: tokens.foreground }]}
             />
           </View>
-          <Button onPress={onAddAccount}>
-            <Plus size={18} color={tokens.primaryForeground} />
-            <Text
-              style={{
-                marginLeft: 8,
-                color: tokens.primaryForeground,
-                fontFamily: 'SpaceGrotesk_600SemiBold',
-                fontSize: 15,
-              }}
-            >
-              Add account
-            </Text>
+          <Button onPress={onAddAccount} style={{ height: 'auto', minHeight: 48 }}>
+            Add account
           </Button>
         </View>
       </View>
@@ -356,42 +331,41 @@ export function AccountsIndexView({
         </View>
       ) : (
         <>
-          <View style={styles.summaryStack}>
-            <SummaryCard
-              icon={<Wallet size={21} color={tokens.primary} />}
-              title="Included balance"
-              detail={`Across ${accounts.filter((account) => account.isIncludedInTotal).length} accounts${totals.length === 1 ? ` · ${totals[0]!.currency}` : ''}`}
-            >
+          <View
+            style={[
+              styles.summaryCard,
+              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
+            ]}
+          >
+            <View style={[styles.summaryIcon, { backgroundColor: `${tokens.primary}24` }]}>
+              <Wallet size={19} color={tokens.primary} />
+            </View>
+            <View style={styles.summaryCopy}>
+              <Typography variant="small">Included balance</Typography>
               {totals.length ? (
                 <View style={{ gap: 2 }}>
-                  {totals.map(({ currency, amountMinor }) => (
-                    <Money
-                      key={currency}
-                      amountMinor={amountMinor}
-                      currency={currency}
-                      size="display"
-                    />
-                  ))}
+                  {totals.map(({ currency, amountMinor }) =>
+                    amountMinor === null ? (
+                      <Typography variant="small" key={currency}>
+                        {currency} · {accountBalanceUnavailable}
+                      </Typography>
+                    ) : (
+                      <Money
+                        key={currency}
+                        amountMinor={amountMinor}
+                        currency={currency}
+                        size="display"
+                      />
+                    ),
+                  )}
                 </View>
               ) : (
-                <Typography variant="heading" style={{ fontSize: 22, lineHeight: 28 }}>
-                  No included balance
-                </Typography>
+                <Typography variant="heading">No included balance</Typography>
               )}
-            </SummaryCard>
-            <SummaryCard
-              icon={<Landmark size={22} color={tokens.primary} />}
-              title="Accounts"
-              detail="active accounts"
-              value={String(accounts.length)}
-            />
-            <SummaryCard
-              icon={<EyeOff size={21} color={tokens.foregroundMuted} />}
-              title="Excluded"
-              detail={excludedCount === 1 ? 'account not in total' : 'accounts not in total'}
-              value={String(excludedCount)}
-              neutral
-            />
+              <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
+                {accounts.length - excludedCount} in total · {excludedCount} excluded
+              </Typography>
+            </View>
           </View>
 
           {accounts.length === 0 ? (
@@ -400,7 +374,7 @@ export function AccountsIndexView({
               title="Start with an account"
               description="Add cash, a bank account, or a card to keep balances and activity together."
               action={
-                <Button onPress={onAddAccount}>
+                <Button onPress={onAddAccount} style={{ minHeight: 48 }}>
                   <Plus size={17} color={tokens.primaryForeground} />
                   <Text
                     style={{
@@ -416,12 +390,7 @@ export function AccountsIndexView({
               }
             />
           ) : (
-            <View
-              style={[
-                styles.listPanel,
-                { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-              ]}
-            >
+            <View style={styles.listPanel}>
               <View style={styles.listHeading}>
                 <View style={styles.listHeadingRow}>
                   <Typography variant="title">Your accounts</Typography>
@@ -474,7 +443,7 @@ export function AccountsIndexView({
                   compact
                 />
               ) : (
-                <View style={styles.accountRows}>
+                <View>
                   {filtered.map((account) => {
                     const color = account.color?.trim() || tokens.primary;
                     const typeIcon =
@@ -500,8 +469,7 @@ export function AccountsIndexView({
                           styles.accountRow,
                           {
                             borderColor: tokens.borderSubtle,
-                            backgroundColor: tokens.card,
-                            opacity: pressed ? 0.74 : 1,
+                            backgroundColor: pressed ? tokens.surfaceSubtle : tokens.background,
                           },
                         ]}
                       >
@@ -534,7 +502,11 @@ export function AccountsIndexView({
                           </Typography>
                         </View>
                         <View style={styles.accountBalance}>
-                          <Money amountMinor={account.balanceMinor} currency={account.currency} />
+                          {account.balanceMinor === null ? (
+                            <Typography variant="small">{accountBalanceUnavailable}</Typography>
+                          ) : (
+                            <Money amountMinor={account.balanceMinor} currency={account.currency} />
+                          )}
                         </View>
                         <View
                           accessibilityLabel={account.isIncludedInTotal ? 'In total' : 'Excluded'}
@@ -561,90 +533,9 @@ export function AccountsIndexView({
               )}
             </View>
           )}
-          <View
-            style={[
-              styles.note,
-              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-            ]}
-          >
-            <View style={styles.noteHeading}>
-              <View style={[styles.noteIcon, { backgroundColor: tokens.surfaceRaised }]}>
-                <CurrencyDollar size={22} color={tokens.primary} />
-              </View>
-              <View style={styles.noteText}>
-                <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-                  Included balances
-                </Typography>
-                {totals.map(({ currency, amountMinor }) => (
-                  <Money key={currency} amountMinor={amountMinor} currency={currency} size="body" />
-                ))}
-              </View>
-            </View>
-            {totals.length ? null : (
-              <FinanceEmptyState
-                kind="account"
-                title="No included balances"
-                description="Mark an account as included to show it in your overall balance."
-                compact
-              />
-            )}
-            <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-              Only accounts marked “In total” count toward your overall balance.
-            </Typography>
-          </View>
         </>
       )}
     </ScrollView>
-  );
-}
-
-function SummaryCard({
-  icon,
-  title,
-  detail,
-  value,
-  neutral = false,
-  children,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  detail: string;
-  value?: string;
-  neutral?: boolean;
-  children?: React.ReactNode;
-}) {
-  const { tokens } = useTheme();
-  return (
-    <View
-      style={[
-        styles.summaryCard,
-        { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-      ]}
-    >
-      <View
-        style={[
-          styles.summaryIcon,
-          { backgroundColor: neutral ? tokens.surfaceRaised : `${tokens.primary}24` },
-        ]}
-      >
-        {icon}
-      </View>
-      <View style={styles.summaryCopy}>
-        <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-          {title}
-        </Typography>
-        {value ? (
-          <Typography variant="title" style={{ fontVariant: ['tabular-nums'] }}>
-            {value}
-          </Typography>
-        ) : (
-          children
-        )}
-        <Typography variant="caption" numberOfLines={1} style={{ color: tokens.foregroundMuted }}>
-          {detail}
-        </Typography>
-      </View>
-    </View>
   );
 }
 
@@ -806,13 +697,14 @@ export function AccountDetailView({
           {!isArchived && (
             <View style={styles.detailActions}>
               {onEdit ? (
-                <Button size="sm" variant="outline" onPress={onEdit}>
+                <Button size="sm" variant="outline" onPress={onEdit} style={{ minHeight: 48 }}>
                   Edit details
                 </Button>
               ) : null}
               <Button
                 size="sm"
                 variant="outline"
+                style={{ minHeight: 48 }}
                 onPress={() => {
                   setNameDraft(account.name);
                   setRenameOpen(true);
@@ -820,17 +712,22 @@ export function AccountDetailView({
               >
                 Rename
               </Button>
-              <Button size="sm" variant="outline" onPress={onAddTransaction}>
-                <Plus size={15} color={tokens.foreground} /> Add transaction
+              <Button size="sm" onPress={onAddTransaction} style={{ minHeight: 48 }}>
+                <Plus size={15} color={tokens.primaryForeground} /> Add transaction
               </Button>
-              <Button size="sm" variant="destructive" onPress={() => setArchiveOpen(true)}>
+              <Button
+                size="sm"
+                variant="destructive"
+                onPress={() => setArchiveOpen(true)}
+                style={{ minHeight: 48 }}
+              >
                 Archive
               </Button>
             </View>
           )}
         </View>
 
-        <View style={{ gap: 13 }}>
+        <View style={{ gap: 10 }}>
           <View
             style={[
               styles.balancePanel,
@@ -840,10 +737,15 @@ export function AccountDetailView({
             <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
               Current balance
             </Typography>
-            <Money amountMinor={account.balanceMinor} currency={account.currency} size="display" />
-            <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-              {accountKind} · {account.currency}
-            </Typography>
+            {account.balanceMinor === null ? (
+              <Typography variant="heading">{accountBalanceUnavailable}</Typography>
+            ) : (
+              <Money
+                amountMinor={account.balanceMinor}
+                currency={account.currency}
+                size="display"
+              />
+            )}
             <View style={styles.flowMetrics}>
               <FlowMetric
                 title="Money in"

@@ -22,6 +22,7 @@ import { Button, Heading, Input, Label, SearchField, Sheet, Typography } from '@
 import { EntityIcon, EntityIconPicker } from './EntityIconPicker';
 import { EntityColorPicker } from './EntityColorPicker';
 import { Money } from './Money';
+import { accountBalanceUnavailable } from '../accountBalances';
 import { TransactionRow } from './TransactionRow';
 import type { SemanticType, TransactionType } from '../types';
 import styles from './AccountsExperience.module.css';
@@ -32,13 +33,13 @@ export type AccountListEntry = {
   type: string;
   customType?: string;
   currency: string;
-  balanceMinor: bigint;
+  balanceMinor: bigint | null;
   icon?: string;
   color?: string;
   isIncludedInTotal: boolean;
 };
 
-export type AccountCurrencyTotal = { currency: string; amountMinor: bigint };
+export type AccountCurrencyTotal = { currency: string; amountMinor: bigint | null };
 
 export type AccountActivityEntry = {
   id: string;
@@ -110,10 +111,9 @@ export function AccountsIndexView({
     <div className={styles.page}>
       <header className={styles.indexHeader}>
         <div className={styles.headingBlock}>
-          <Heading level={1} variant="hero">
+          <Heading level={1} variant="title">
             Accounts
           </Heading>
-          <Typography variant="small">All your money, in one place.</Typography>
         </div>
         <div className={styles.headerActions}>
           <SearchField
@@ -132,15 +132,8 @@ export function AccountsIndexView({
       </header>
 
       {loading ? (
-        <div
-          className={styles.summaryGrid}
-          role="status"
-          aria-label="Loading accounts"
-          aria-busy="true"
-        >
-          {[0, 1, 2].map((item) => (
-            <div className={`${styles.summaryCard} ${styles.skeleton}`} key={item} />
-          ))}
+        <div role="status" aria-label="Loading accounts" aria-busy="true">
+          <div className={`${styles.summaryCard} ${styles.skeleton}`} />
         </div>
       ) : error ? (
         <section className={styles.statePanel} role="alert">
@@ -152,8 +145,8 @@ export function AccountsIndexView({
         </section>
       ) : (
         <>
-          <section className={styles.summaryGrid} aria-label="Account summary">
-            <div className={`${styles.summaryCard} ${styles.balanceSummary}`}>
+          <section aria-label="Account summary">
+            <div className={styles.summaryCard}>
               <span className={styles.summaryIcon} aria-hidden="true">
                 <Wallet size={22} />
               </span>
@@ -161,14 +154,20 @@ export function AccountsIndexView({
                 <Typography variant="small">Included balance</Typography>
                 {totals.length ? (
                   <div className={styles.totalValues}>
-                    {totals.map(({ currency, amountMinor }) => (
-                      <Money
-                        key={currency}
-                        amountMinor={amountMinor}
-                        currency={currency}
-                        size="display"
-                      />
-                    ))}
+                    {totals.map(({ currency, amountMinor }) =>
+                      amountMinor === null ? (
+                        <Typography variant="small" key={currency}>
+                          {currency} · {accountBalanceUnavailable}
+                        </Typography>
+                      ) : (
+                        <Money
+                          key={currency}
+                          amountMinor={amountMinor}
+                          currency={currency}
+                          size="display"
+                        />
+                      ),
+                    )}
                   </div>
                 ) : (
                   <Typography variant="title" as="p">
@@ -176,34 +175,7 @@ export function AccountsIndexView({
                   </Typography>
                 )}
                 <Typography variant="caption">
-                  Across {accounts.filter((account) => account.isIncludedInTotal).length} accounts
-                  {totals.length === 1 ? ` · ${totals[0].currency}` : ''}
-                </Typography>
-              </div>
-            </div>
-            <div className={styles.summaryCard}>
-              <span className={styles.summaryIcon} aria-hidden="true">
-                <Landmark size={22} />
-              </span>
-              <div className={styles.summaryCopy}>
-                <Typography variant="small">Accounts</Typography>
-                <Typography variant="metric" className={styles.summaryValue}>
-                  {accounts.length}
-                </Typography>
-                <Typography variant="caption">active accounts</Typography>
-              </div>
-            </div>
-            <div className={styles.summaryCard}>
-              <span className={`${styles.summaryIcon} ${styles.neutralIcon}`} aria-hidden="true">
-                <EyeOff size={21} />
-              </span>
-              <div className={styles.summaryCopy}>
-                <Typography variant="small">Excluded</Typography>
-                <Typography variant="metric" className={styles.summaryValue}>
-                  {excludedCount}
-                </Typography>
-                <Typography variant="caption">
-                  {excludedCount === 1 ? 'account' : 'accounts'} not in total
+                  {accounts.length - excludedCount} in total · {excludedCount} excluded
                 </Typography>
               </div>
             </div>
@@ -312,7 +284,11 @@ export function AccountsIndexView({
                           </span>
                         </span>
                         <span className={styles.accountBalance}>
-                          <Money amountMinor={account.balanceMinor} currency={account.currency} />
+                          {account.balanceMinor === null ? (
+                            <Typography variant="small">{accountBalanceUnavailable}</Typography>
+                          ) : (
+                            <Money amountMinor={account.balanceMinor} currency={account.currency} />
+                          )}
                         </span>
                         <span
                           className={`${styles.inclusion} ${account.isIncludedInTotal ? styles.included : ''}`}
@@ -332,29 +308,6 @@ export function AccountsIndexView({
               )}
             </section>
           )}
-          <aside className={styles.totalNote}>
-            <span className={styles.noteIcon} aria-hidden="true">
-              <CircleDollarSign size={22} />
-            </span>
-            <div>
-              <Typography variant="small">Included balances</Typography>
-              {totals.length ? (
-                totals.map(({ currency, amountMinor }) => (
-                  <span key={currency} className={styles.noteTotal}>
-                    <Money amountMinor={amountMinor} currency={currency} size="body" />
-                  </span>
-                ))
-              ) : (
-                <FinanceEmptyState
-                  kind="account"
-                  compact
-                  title="No included balances"
-                  description="Mark an account as included to show it in your overall balance."
-                />
-              )}
-            </div>
-            <p>Only accounts marked “In total” count toward your overall balance.</p>
-          </aside>
         </>
       )}
     </div>
@@ -473,7 +426,9 @@ export function AccountDetailView({
           )}
         </span>
         <div className={styles.detailTitle}>
-          <Typography variant="hero">{account.name}</Typography>
+          <Heading level={1} variant="title">
+            {account.name}
+          </Heading>
           <div className={styles.detailMeta}>
             <span>{accountKind}</span>
             <span aria-hidden="true">·</span>
@@ -519,7 +474,11 @@ export function AccountDetailView({
       <section className={styles.balanceAndFlow}>
         <div className={styles.balancePanel}>
           <Typography variant="small">Current balance</Typography>
-          <Money amountMinor={account.balanceMinor} currency={account.currency} size="hero" />
+          {account.balanceMinor === null ? (
+            <Typography variant="title">{accountBalanceUnavailable}</Typography>
+          ) : (
+            <Money amountMinor={account.balanceMinor} currency={account.currency} size="hero" />
+          )}
           <div
             className={styles.flowCards}
             role="region"

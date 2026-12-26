@@ -9,6 +9,7 @@ import {
   AtSign,
   CalendarClock,
   ChartNoAxesCombined,
+  ChevronRight,
   Flag,
   LifeBuoy,
   List,
@@ -22,10 +23,9 @@ import {
   UsersRound,
   Wallet,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { Avatar, Button, Text, useTheme } from '@finapp/ui/web';
+import { Avatar, Button, Text } from '@finapp/ui/web';
 import { SettingsGroup, SettingsIconButton, SettingsLink, SettingsShell } from '@finapp/ui/finance';
-import { profileWorkspaceItems, type NavigationIconName } from '@finapp/ui/navigation';
+import { profileWorkspaceItems } from '@finapp/ui/navigation';
 import { FinanceSignedOut } from '@/components/finance/FinanceSignedOut';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
@@ -45,7 +45,10 @@ type Profile = LocalRecord & {
   avatarUrl?: string | null;
   bio?: string;
 };
-const workspaceIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
+
+type WorkspaceItem = (typeof profileWorkspaceItems)[number];
+
+const workspaceIcons = {
   wallet: Wallet,
   tags: Tags,
   target: Target,
@@ -55,17 +58,32 @@ const workspaceIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
   chart: ChartNoAxesCombined,
   trash: Trash2,
 };
-const links = profileWorkspaceItems.map((item) => ({
-  label: item.label,
-  description: item.description,
-  href: item.href,
-  icon: workspaceIcons[item.icon] ?? Wallet,
-}));
+
+const workspaceGroups = {
+  'Plan & manage': [] as WorkspaceItem[],
+  'Lists & sharing': [] as WorkspaceItem[],
+  'Review & recovery': [] as WorkspaceItem[],
+};
+const workspaceGroupById: Record<WorkspaceItem['id'], keyof typeof workspaceGroups> = {
+  accounts: 'Plan & manage',
+  categories: 'Plan & manage',
+  goals: 'Plan & manage',
+  recurring: 'Plan & manage',
+  lists: 'Lists & sharing',
+  people: 'Lists & sharing',
+  groups: 'Lists & sharing',
+  analytics: 'Review & recovery',
+  trash: 'Review & recovery',
+};
+for (const item of profileWorkspaceItems) {
+  workspaceGroups[workspaceGroupById[item.id]].push(item);
+}
+const workspaceSections = Object.entries(workspaceGroups);
+
 export default function ProfilePage() {
   const { signOut } = useAuthActions();
   const router = useRouter();
   const { userId, stopSyncBeforeSignOut, resumeSyncAfterSignOutFailure } = useBrowserSync();
-  const { tokens } = useTheme();
   const { records, loading, error } = useLocalRecords<Profile>('profile');
   const profile = records[0];
   const [message, setMessage] = React.useState('');
@@ -168,16 +186,33 @@ export default function ProfilePage() {
         </div>
       )}
 
-      <section className="me-workspace" data-span aria-label="Money workspace">
-        {links.map(({ label, description, href, icon: Icon }) => (
-          <Link key={label} href={href} className="me-tile" aria-label={`${label}, ${description}`}>
-            <span className="me-tile-icon" aria-hidden="true">
-              <Icon size={19} color={tokens.primary} />
-            </span>
-            <strong>{label}</strong>
-          </Link>
-        ))}
-      </section>
+      <nav className="me-workspace" data-span aria-label="Money workspace">
+        <div className="me-workspace-grid">
+          {workspaceSections.map(([title, items]) => (
+            <div className="me-workspace-group" key={title}>
+              <h2>{title}</h2>
+              <ul role="list">
+                {items.map(({ id, label, description, href, icon }) => {
+                  const Icon = workspaceIcons[icon];
+                  return (
+                    <li key={id}>
+                      <Link
+                        href={href}
+                        className="me-workspace-link"
+                        aria-description={description}
+                      >
+                        <Icon className="me-workspace-icon" size={16} aria-hidden />
+                        <span>{label}</span>
+                        <ChevronRight className="me-workspace-chevron" size={14} aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </nav>
 
       <SettingsGroup span>
         <SettingsLink

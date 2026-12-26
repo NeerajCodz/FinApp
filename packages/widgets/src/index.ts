@@ -10,6 +10,7 @@ export { WIDGET_TOOLTIP_CLOSE_DELAY_MS, widgetTooltipScript } from './tooltip';
 export { functionSource, resolveWidgetAppearance, widgetScript } from './shell';
 export type { WidgetAppearance } from './shell';
 export { defineWidget } from './types';
+export { WIDGET_PREVIEW_ID } from './widgets/preview';
 export type { Kit, DocumentOptions, WidgetDefinition, WidgetDomain };
 export type { Minor, WidgetInput, WidgetRender, WidgetUri } from './types';
 
@@ -76,12 +77,15 @@ export function renderWidgetDocument(
  * Tool data arrives through the host bridge. Marks are inline SVG and avatars can use
  * bounded inline raster data when the host permits it; no network origins are allowed.
  */
-export function widgetResourceMeta(widget: WidgetDefinition) {
+export function widgetResourceMeta(widget: WidgetDefinition, appOrigin?: string) {
   return {
     ui: {
+      ...(appOrigin ? { domain: appOrigin } : {}),
       csp: { connectDomains: [] as string[], resourceDomains: [] as string[] },
       prefersBorder: true,
     },
+    ...(appOrigin ? { 'openai/widgetDomain': appOrigin } : {}),
+    'openai/ui': { availableDisplayModes: ['inline'] },
     'openai/widgetDescription': widget.description,
     'openai/widgetPrefersBorder': true,
     'openai/widgetCSP': { connect_domains: [] as string[], resource_domains: [] as string[] },

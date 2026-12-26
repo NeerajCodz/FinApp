@@ -71,7 +71,17 @@ export async function recordSyncChange(
     document: document === undefined ? undefined : sanitize(document),
     clientMutationId,
   });
-  await emitForSyncChange(ctx, scopeUserId, entityType, documentId, updatedAt, document, deletedAt);
+  // A revision without a document or tombstone only invalidates a derived snapshot.
+  if (document !== undefined || deletedAt !== undefined)
+    await emitForSyncChange(
+      ctx,
+      scopeUserId,
+      entityType,
+      documentId,
+      updatedAt,
+      document,
+      deletedAt,
+    );
   return revision;
 }
 

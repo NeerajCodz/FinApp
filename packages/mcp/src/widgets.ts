@@ -23,9 +23,9 @@ export function resolveToolWidget(tool: {
 }
 
 /** Registers every widget from `@finapp/widgets` as an MCP Apps UI resource. */
-export function registerWidgets(server: McpServer) {
+export function registerWidgets(server: McpServer, appOrigin?: string) {
   for (const widget of listWidgets()) {
-    const meta = widgetResourceMeta(widget);
+    const meta = widgetResourceMeta(widget, appOrigin);
     server.registerResource(
       `finapp-widget-${widget.id}`,
       widget.uri,

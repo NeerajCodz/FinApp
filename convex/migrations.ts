@@ -11,6 +11,7 @@ import {
   tryComputeAccountBalanceMinorBounded,
 } from './accounts/balance';
 import { ledgerBalances, loadGroupLedger } from './groups/ledger';
+import { recordSyncChange } from './sync/common';
 
 export const removeLegacyCategoryKind = internalMutation({
   args: { cursor: v.union(v.string(), v.null()) },
@@ -217,6 +218,7 @@ export const reconcileAccountBalance = internalMutation({
         ? { balanceReconcileGeneration: undefined }
         : {}),
     });
+    await recordSyncChange(ctx, account.ownerId, 'accounts', String(account._id), Date.now());
     return { done: true, reconciled: true };
   },
 });
@@ -231,8 +233,8 @@ export const reconcileAccountBalance = internalMutation({
  * `BACKFILL_TX_PAGE_SIZE` (+1) transactions per call, using at most one `.paginate()` call per
  * invocation so large accounts never exceed Convex read limits.
  * Idempotent: already-reconciled accounts (`balanceVersion === ACCOUNT_BALANCE_VERSION`) are
- * skipped with 0 transaction reads and 0 writes, and `updatedAt` / `syncChanges` are untouched so
- * offline clients do not flag conflicts.
+ * skipped with 0 transaction reads and 0 writes. Reconciled records publish a balance invalidation
+ * without changing account metadata or `updatedAt`.
  */
 export const backfillAccountBalances = internalMutation({
   args: { cursor: v.union(v.string(), v.null()) },
@@ -322,6 +324,7 @@ export const backfillAccountBalances = internalMutation({
           ? { balanceReconcileGeneration: undefined }
           : {}),
       });
+      await recordSyncChange(ctx, account.ownerId, 'accounts', String(account._id), Date.now());
       const nextCursor = nextCursorAfterAccount(state.accountsCursor, state.pendingAccountIds);
       return { cursor: nextCursor, done: nextCursor === null, updated: 1, skipped: 0 };
     }
@@ -380,6 +383,7 @@ export const backfillAccountBalances = internalMutation({
             ? { balanceReconcileGeneration: undefined }
             : {}),
         });
+        await recordSyncChange(ctx, account.ownerId, 'accounts', String(account._id), Date.now());
         updated += 1;
         continue;
       }
