@@ -1,6 +1,7 @@
 .chart {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   width: 100%;
   min-width: 0;
@@ -14,6 +15,7 @@
 
 .svg {
   display: block;
+  max-width: 100%;
   overflow: visible;
   outline: none;
   touch-action: pan-y;
@@ -53,6 +55,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .legend strong {

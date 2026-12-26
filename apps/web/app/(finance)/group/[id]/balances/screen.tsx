@@ -74,16 +74,16 @@ export default function GroupBalancesPage() {
     );
 
   return (
-    <div className={`${settleStyles.page} ${settleStyles.narrow}`}>
+    <div className={`${settleStyles.page} ${settleStyles.groupPage}`}>
       <header className={settleStyles.heading}>
         <Link
           className={settleStyles.back}
           href={group ? `/group/${encodeURIComponent(groupId)}` : '/groups'}
-          aria-label="Go back"
+          aria-label={group ? 'Back to group' : 'Back to groups'}
         >
-          <ArrowLeft size={18} />
+          <ArrowLeft size={18} aria-hidden="true" />
         </Link>
-        <div>
+        <div className={settleStyles.headingCopy}>
           <h1>Balances</h1>
           {group ? <p className={settleStyles.muted}>{group.name ?? 'Group'}</p> : null}
         </div>
@@ -116,7 +116,6 @@ export default function GroupBalancesPage() {
           <NetPositionHero
             balanceMinor={myBalance}
             currency={currency}
-            title={group?.name ?? 'Group'}
             people={people.filter((person) => !person.leftAt)}
           >
             {myBalance !== 0n ? <Button onPress={() => settleWith()}>Settle up</Button> : null}
@@ -128,7 +127,7 @@ export default function GroupBalancesPage() {
               description="Every member has a zero balance. Nice work."
             />
           ) : (
-            <>
+            <div className={transfers.length ? settleStyles.groupColumns : settleStyles.stack}>
               <SettleCard>
                 <SectionTitle
                   title="Members"
@@ -165,7 +164,7 @@ export default function GroupBalancesPage() {
                   />
                 </SettleCard>
               )}
-            </>
+            </div>
           )}
         </>
       )}

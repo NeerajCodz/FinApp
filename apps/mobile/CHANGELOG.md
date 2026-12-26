@@ -1,5 +1,12 @@
 # Mobile app (@finapp/mobile)
 
+## 1.15.0
+
+- Group workspace links on Profile, and keep the floating FinAI button off those links.
+- Use compact finance pages with larger Android tap targets in list forms, account filters, recurring reminders, Analytics, and Trash.
+- Make existing list selections visible when editing, and save visibility settings when creating a shared list.
+- Keep the selected date range when opening an Analytics breakdown.
+
 ## 1.14.1
 
 - Recover account balances after an interrupted sync or app restart, without clearing local history or unsynced edits.

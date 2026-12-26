@@ -1,6 +1,7 @@
 .page {
   display: grid;
-  gap: 22px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   width: 100%;
   max-width: 1080px;
   margin-inline: auto;
@@ -9,14 +10,15 @@
 
 .header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .header h1 {
   margin: 4px 0 0;
-  font-size: clamp(1.7rem, 3vw, 2.4rem);
+  font-size: clamp(1.5rem, 3vw, 2rem);
   font-weight: 600;
   letter-spacing: -0.04em;
   line-height: 1.1;
@@ -32,8 +34,8 @@
 .iconButton {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--finapp-border-subtle);
   border-radius: 12px;
   background: var(--finapp-surface-subtle);
@@ -277,5 +279,208 @@
 @media (prefers-reduced-motion: reduce) {
   .skeleton {
     animation: none;
+  }
+}
+.headerCopy {
+  min-width: 0;
+}
+.headerCopy p {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+.headerActions,
+.toolbar,
+.filters,
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.toolbar > .search {
+  flex: 1 1 min(100%, 220px);
+  min-width: 0;
+}
+.headerActions button,
+.filters button,
+.rowActions button,
+.sectionAction,
+.messageAction,
+.analyticsButton,
+.rowAnalytics,
+.sort {
+  min-height: 44px;
+}
+.filters button,
+.sort {
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 8px;
+  background: var(--finapp-surface-subtle);
+  color: var(--finapp-foreground);
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.filters button[aria-pressed='true'] {
+  border-color: var(--finapp-primary);
+  color: var(--finapp-primary);
+}
+.directoryLayout,
+.hubSections {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.sections,
+.requestGroups {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.section {
+  min-width: 0;
+  padding: 0 10px 8px;
+  border: 1px solid var(--finapp-border-subtle);
+  border-radius: 10px;
+}
+.sectionHead,
+.requestHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.sectionHead :is(h2, h3),
+.requestHeading :is(h2, h3) {
+  margin: 0;
+  font-size: 1rem;
+}
+.sectionCount,
+.rowDetail,
+.identityCopy small,
+.overview dt {
+  color: var(--finapp-foreground-muted);
+  font-size: 0.8125rem;
+}
+.sectionHead .sectionAction {
+  margin-inline-start: auto;
+}
+.sectionAction,
+.messageAction,
+.analyticsButton,
+.rowAnalytics {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  color: var(--finapp-primary);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  font-size: 0.8125rem;
+}
+.sectionAction:hover,
+.messageAction:hover,
+.analyticsButton:hover {
+  text-decoration: underline;
+}
+.ledger {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.directoryRow,
+.stackedRow,
+.hubRow {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 48px;
+  padding: 4px 0;
+  border-top: 1px solid var(--finapp-border-subtle);
+}
+.rowMain {
+  display: flex;
+  flex: 1 1 125px;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  text-align: start;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+}
+.rowMain:is(a, button) {
+  cursor: pointer;
+}
+.rowMain:is(a, button):hover {
+  background: var(--finapp-surface-subtle);
+}
+.directoryIdentity {
+  overflow-wrap: anywhere;
+}
+.identityCopy,
+.groupMeta {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.identityCopy strong {
+  font-weight: 650;
+}
+.entityIcon {
+  display: grid;
+  flex: 0 0 32px;
+  height: 32px;
+  place-items: center;
+  color: var(--finapp-primary);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.balance {
+  color: var(--finapp-foreground-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.balance[data-tone='positive'] {
+  color: var(--finapp-income);
+}
+.balance[data-tone='negative'] {
+  color: var(--finapp-expense);
+}
+.overview {
+  margin: 0;
+}
+.overview > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--finapp-border-subtle);
+}
+.overview dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dialog {
+  width: min(36rem, calc(100vw - 24px));
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+@media (max-width: 780px) {
+  .directoryLayout,
+  .hubSections {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

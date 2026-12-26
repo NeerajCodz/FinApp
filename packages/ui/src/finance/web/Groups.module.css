@@ -1015,3 +1015,489 @@
   flex-direction: column;
   padding: 0 max(12px, calc((100vw - 820px) / 2)) max(10px, env(safe-area-inset-bottom));
 }
+
+/* Group directory, detail and settings. Size to the workspace, not the viewport. */
+.page:has(> :is(.workspaceHeader, .createForm)) {
+  container-type: inline-size;
+  gap: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.page:has(> :is(.workspaceHeader, .createForm)) h1 {
+  font-size: clamp(26px, 5cqi, 34px);
+  letter-spacing: -0.025em;
+}
+
+.page:has(> :is(.workspaceHeader, .createForm)) h2 {
+  font-size: 18px;
+  letter-spacing: -0.015em;
+}
+
+.page:has(> :is(.workspaceHeader, .createForm))
+  :is(button, input:not([type='hidden']), select:not([aria-hidden='true'])) {
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.page:has(> :is(.workspaceHeader, .createForm)) :is(button, [role='option']) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.page:has(> :is(.workspaceHeader, .createForm)) :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--g-primary);
+  outline-offset: 2px;
+}
+
+.page:has(> :is(.workspaceHeader, .createForm)) .crumb {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 0;
+}
+
+.page:has(> :is(.workspaceHeader, .createForm))
+  :is(.actions, .memberActions, .groupAppearance)
+  button {
+  white-space: normal;
+}
+
+.workspaceHeader,
+.sectionHead,
+.positionHead,
+.formFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.workspaceHeader > div,
+.sectionHead > div,
+.positionHead > div,
+.groupHeading > div {
+  min-width: 0;
+}
+
+.workspaceHeader h1 + p,
+.sectionHead h2 + p {
+  margin-top: 3px;
+}
+
+.groupHeading,
+.groupAppearance {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.groupAppearance {
+  padding-top: 10px;
+  align-items: flex-start;
+  border-top: 1px solid var(--g-border);
+}
+
+.groupAppearance .actions {
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.balanceStrip,
+.position {
+  display: grid;
+  min-width: 0;
+  border: 1px solid var(--g-border);
+  border-radius: 10px;
+  background: var(--g-surface);
+}
+
+.balanceHead,
+.balanceLine {
+  display: grid;
+  grid-template-columns: minmax(0, 0.65fr) repeat(2, minmax(0, 1fr));
+  align-items: baseline;
+  column-gap: 8px;
+  margin: 0;
+  padding: 7px 10px;
+}
+
+.balanceHead,
+.balanceLine:not(:last-child) {
+  border-bottom: 1px solid var(--g-border);
+}
+
+.balanceHead {
+  color: var(--g-muted);
+  font-size: 12px;
+}
+
+.balanceHead svg {
+  vertical-align: -2px;
+  margin-inline-end: 2px;
+}
+
+.balanceLine div:not(:first-child),
+.balanceHead span:not(:first-child) {
+  text-align: end;
+}
+
+.balanceLine dd,
+.positionTotals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.balanceStrip .balanceStatus {
+  padding: 8px 10px;
+  color: var(--g-muted);
+  font-size: 13px;
+}
+
+.directoryLayout,
+.detailLayout,
+.settingsLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  min-width: 0;
+}
+
+.workspaceStack,
+.createForm {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.createForm {
+  gap: 14px;
+}
+
+.ledgerSection,
+.transferList {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.workspaceStack > .ledgerSection + .ledgerSection,
+.directoryLayout > .ledgerSection + .ledgerSection {
+  padding-top: 14px;
+  border-top: 1px solid var(--g-border);
+}
+
+.directoryToolbar,
+.formInline,
+.formFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.formFields {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.formFields > *,
+.sectionHead > input {
+  min-width: 0;
+}
+
+.sectionHead > input {
+  flex: 1 1 10rem;
+}
+
+.formInline > button {
+  max-inline-size: 9rem;
+}
+
+.ledgerList,
+.templateList {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.directoryRow,
+.ledgerEntry,
+.memberRow {
+  display: grid;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--g-border);
+}
+
+.directoryRow {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.directoryRow > .groupLink {
+  grid-column: 1 / -1;
+}
+
+.ledgerEntry {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 36%);
+}
+
+.memberRow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
+}
+
+.memberRow > .member {
+  min-width: 0;
+}
+
+.memberActions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.roleBadge {
+  justify-self: start;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: var(--g-raised);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.roleBadge.admin {
+  background: color-mix(in srgb, var(--g-primary) 12%, var(--g-surface));
+}
+
+.groupLink,
+.templateList .template {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--g-fg);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.groupLink:hover,
+.templateList .template:hover {
+  background: var(--g-raised);
+}
+
+.templateList .template {
+  padding-block: 8px;
+  border-bottom: 1px solid var(--g-border);
+  border-radius: 0;
+}
+
+.ledgerCopy,
+.ledgerAmount {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ledgerCopy small,
+.ledgerAmount small {
+  color: var(--g-muted);
+  font-size: 12px;
+}
+
+.ledgerAmount {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.positionHead {
+  padding: 12px;
+}
+
+.positionHead .ledgerCopy > strong {
+  font-size: clamp(22px, 6cqi, 36px);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.positionTotals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--g-border);
+}
+
+.positionTotals > div {
+  padding: 7px 10px;
+}
+
+.positionTotals > div + div {
+  border-inline-start: 1px solid var(--g-border);
+}
+
+.positionTotals dt {
+  color: var(--g-muted);
+  font-size: 12px;
+}
+
+.expenseRows button,
+.settlementRows > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 38%);
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border: 0;
+  border-bottom: 1px solid var(--g-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.expenseRows button:hover {
+  background: var(--g-raised);
+}
+
+.expenseRows button > strong,
+.settlementRows > div > strong {
+  text-align: end;
+}
+
+.expenseRows button > strong,
+.settlementRows > div > strong,
+.transferList strong,
+.detailBalances [data-tone] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.detailBalances > div > :is(button, div) > span:last-child {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.detailBalances :is(button, div) > span > span:first-child > strong {
+  min-inline-size: 0;
+}
+
+.detailBalances :is(button, div) > span > span:first-child > span[data-tone] {
+  max-inline-size: 56%;
+  text-align: end;
+}
+
+.transferList > div > div {
+  flex-wrap: wrap;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 7px;
+}
+
+.transferList > div > div > span:has(> strong) {
+  flex: 1 0 6rem;
+}
+
+.detailLayout .donutLayout {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.detailLayout .donut {
+  width: 108px;
+  height: 108px;
+}
+
+.detailLayout .donut::before {
+  background: var(--finapp-background);
+}
+
+.detailLayout .donut > span {
+  max-inline-size: 74px;
+  font-size: 12px;
+}
+
+.detailLayout .legend {
+  flex-basis: 9rem;
+}
+
+.detailLayout .legendRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 45%);
+}
+
+.detailLayout .legendRow strong {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.formFooter {
+  padding-top: 12px;
+  border-top: 1px solid var(--g-border);
+}
+
+.createForm .chip {
+  max-inline-size: 100%;
+}
+
+.createForm .chip > span {
+  min-width: 0;
+}
+
+.createForm .chip > svg {
+  flex: none;
+}
+
+@container (min-width: 26rem) {
+  .formFields {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+}
+
+@container (min-width: 34rem) {
+  .directoryRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 29%) auto;
+  }
+
+  .directoryRow > .groupLink {
+    grid-column: auto;
+  }
+}
+
+@container (min-width: 43rem) {
+  .detailLayout,
+  .settingsLayout {
+    grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 1fr);
+  }
+
+  .detailLayout > aside,
+  .settingsLayout > :last-child {
+    padding-inline-start: 16px;
+    border-inline-start: 1px solid var(--g-border);
+  }
+}
+
+@container (min-width: 52rem) {
+  .directoryLayout {
+    grid-template-columns: minmax(0, 1.65fr) minmax(17rem, 1fr);
+  }
+
+  .directoryLayout > .ledgerSection + .ledgerSection {
+    padding-top: 0;
+    padding-inline-start: 16px;
+    border-top: 0;
+    border-inline-start: 1px solid var(--g-border);
+  }
+}

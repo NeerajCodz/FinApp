@@ -1,67 +1,63 @@
 import React from 'react';
 import { View } from 'react-native';
 import { ArrowLeft, Download } from 'lucide-react-native';
-import { Button, IconButton, Text, Typography, useTheme } from '@finapp/ui/native';
+import { IconButton, Pressable, Typography, useTheme } from '@finapp/ui/native';
 
 type AnalyticsHeaderProps = {
-  onExport: () => void;
-  /** Native only: pushed screens show a compact back arrow above the heading. */
+  title?: string;
+  onExport?: () => void;
   onBack?: () => void;
 };
 
-/** Native twin of the web Analytics header: eyebrow, title, description and Export. */
-export function AnalyticsHeader({ onExport, onBack }: AnalyticsHeaderProps) {
+export function AnalyticsHeader({ title = 'Analytics', onExport, onBack }: AnalyticsHeaderProps) {
   const { tokens } = useTheme();
   return (
-    <View style={{ gap: 6 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingBottom: 6,
+        borderBottomWidth: 1,
+        borderBottomColor: tokens.borderSubtle,
+      }}
+    >
       {onBack ? (
-        <View style={{ marginLeft: -8 }}>
-          <IconButton label="Go back" variant="ghost" onPress={onBack}>
-            <ArrowLeft size={21} color={tokens.foreground} />
-          </IconButton>
-        </View>
+        <IconButton
+          label="Go back"
+          variant="ghost"
+          onPress={onBack}
+          style={{ width: 48, height: 48 }}
+        >
+          <ArrowLeft size={21} color={tokens.foreground} />
+        </IconButton>
       ) : null}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text
-            style={{
-              marginBottom: 8,
-              color: tokens.primary,
-              fontFamily: 'Manrope_600SemiBold',
-              fontSize: 11,
-              letterSpacing: 1.2,
-            }}
-          >
-            A CLEARER VIEW OF YOUR MONEY
-          </Text>
-          <Typography
-            variant="title"
-            accessibilityRole="header"
-            style={{ fontSize: 32, lineHeight: 36 }}
-          >
-            Analytics
-          </Typography>
-        </View>
-        <Button
-          size="sm"
-          variant="outline"
+      <Typography variant="heading" accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
+        {title}
+      </Typography>
+      {onExport ? (
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Export analytics"
           onPress={onExport}
-          style={{ borderRadius: 8, minHeight: 38, paddingHorizontal: 14 }}
+          style={({ pressed }) => ({
+            minHeight: 48,
+            minWidth: 48,
+            maxWidth: '45%',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 10,
+            borderRadius: 8,
+            backgroundColor: pressed ? tokens.surfaceRaised : tokens.surfaceSubtle,
+          })}
         >
-          <Download size={16} color={tokens.foreground} />
-          <Typography variant="small" style={{ color: tokens.foreground }}>
+          <Download size={16} color={tokens.primary} />
+          <Typography variant="small" style={{ flexShrink: 1 }}>
             Export
           </Typography>
-        </Button>
-      </View>
-      <Typography
-        variant="body"
-        style={{ color: tokens.foregroundMuted, fontSize: 15, lineHeight: 22 }}
-      >
-        Understand your spending, income and overall financial health. Track trends, discover
-        insights and make better decisions.
-      </Typography>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

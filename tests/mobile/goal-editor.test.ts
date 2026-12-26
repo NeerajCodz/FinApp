@@ -49,6 +49,7 @@ vi.mock('react-native', () => {
     Text: host('Text'),
     TextInput: host('TextInput'),
     Pressable: host('Pressable'),
+    StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   };
 });
 
@@ -97,9 +98,7 @@ vi.mock('../../packages/ui/src/finance/native/EntityIconPicker', () => ({
 }));
 
 vi.mock('../../packages/ui/src/finance/native/GoalsParts', () => ({
-  Panel: ({ title, children, ...props }: Record<string, unknown>) =>
-    React.createElement('Panel', { title, ...props }, children as React.ReactNode),
-  Ring: (props: Record<string, unknown>) => React.createElement('Ring', props),
+  Bar: (props: Record<string, unknown>) => React.createElement('Bar', props),
   Trend: (props: Record<string, unknown>) => React.createElement('Trend', props),
   ContributionTable: (props: Record<string, unknown>) =>
     React.createElement('ContributionTable', props),
@@ -257,13 +256,13 @@ describe('native GoalEditor', () => {
       (el) =>
         el.type === 'Pressable' &&
         typeof el.props.accessibilityLabel === 'string' &&
-        el.props.accessibilityLabel.startsWith('Target date (optional)'),
+        el.props.accessibilityLabel.startsWith('Target date:'),
     );
     expect(dateTriggers).toHaveLength(1);
-    expect(textContent(dateTriggers[0])).toContain('Select target date');
+    expect(dateTriggers[0]?.props.accessibilityLabel).toBe('Target date: Select date');
   });
 
-  it('retains Goal type once inside Additional settings in edit mode', () => {
+  it('shows the saved goal type without duplicating it in edit mode', () => {
     const renderer = createRenderer(
       React.createElement(
         GoalEditor,
@@ -287,17 +286,7 @@ describe('native GoalEditor', () => {
     );
     expect(allGoalTypeSelects).toHaveLength(1);
 
-    const additionalPanel = findAll(
-      renderer.tree,
-      (el) => el.type === 'Panel' && el.props.title === 'Additional settings',
-    );
-    expect(additionalPanel).toHaveLength(1);
-    expect(
-      findAll(
-        additionalPanel[0],
-        (el) => el.type === 'NativeSelect' && el.props.label === 'Goal type',
-      ),
-    ).toHaveLength(1);
+    expect(allGoalTypeSelects[0]?.props.value).toBe('Travel');
   });
 
   it('updates and clears targetDate through DateTimePicker inside Sheet without UTC date shifts', () => {
@@ -326,7 +315,7 @@ describe('native GoalEditor', () => {
       (el) =>
         el.type === 'Pressable' &&
         typeof el.props.accessibilityLabel === 'string' &&
-        el.props.accessibilityLabel.startsWith('Target date (optional)'),
+        el.props.accessibilityLabel.startsWith('Target date:'),
     )[0]!;
     (dateTrigger.props.onPress as () => void)();
     renderer.rerender();
@@ -367,7 +356,7 @@ describe('native GoalEditor', () => {
       (el) =>
         el.type === 'Pressable' &&
         typeof el.props.accessibilityLabel === 'string' &&
-        el.props.accessibilityLabel.startsWith('Target date (optional)'),
+        el.props.accessibilityLabel.startsWith('Target date:'),
     )[0]!;
     (reopenTrigger.props.onPress as () => void)();
     renderer.rerender();

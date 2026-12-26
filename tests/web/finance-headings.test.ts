@@ -396,7 +396,8 @@ describe('finance route heading outlines (11 routes)', () => {
     const headings = assertValidHeadingOutline(markup, '/accounts/new');
     expect(headings).toEqual([
       { level: 1, text: 'New account' },
-      { level: 2, text: 'About account types' },
+      { level: 2, text: 'Set up your account' },
+      { level: 2, text: 'Appearance' },
     ]);
   });
 
@@ -426,10 +427,10 @@ describe('finance route heading outlines (11 routes)', () => {
     const headings = assertValidHeadingOutline(markup, '/account/[id]/edit');
     expect(headings).toEqual([
       { level: 1, text: 'Primary Bank' },
-      { level: 2, text: 'Basic information' },
-      { level: 2, text: 'Account icon' },
+      { level: 2, text: 'Account details' },
+      { level: 2, text: 'Appearance' },
       { level: 2, text: 'Settings' },
-      { level: 2, text: 'Metadata' },
+      { level: 2, text: 'Dates and currency' },
       { level: 2, text: 'Recent transactions' },
       { level: 2, text: 'No posted transactions yet' },
     ]);
@@ -540,8 +541,7 @@ describe('finance route heading outlines (11 routes)', () => {
       { level: 1, text: 'Accounts' },
       { level: 2, text: 'Your accounts' },
     ]);
-    expect(markup).toMatch(/<p\b[^>]*finapp-typography--metric[^>]*>2<\/p>/);
-    expect(markup).toMatch(/<p\b[^>]*finapp-typography--metric[^>]*>1<\/p>/);
+    expect(markup).toContain('1 in total · 1 excluded');
 
     const emptyTotalsMarkup = renderWithTheme(
       React.createElement(AccountsIndexView, {

@@ -2,11 +2,11 @@ import React from 'react';
 import { ScrollView, Switch, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft, Check } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { Button, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
+import { Button, IconButton, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
 import {
   EntityColorPicker,
   EntityIcon,
@@ -21,74 +21,64 @@ import { useLocalSync } from '@/providers/LocalSyncProvider';
 
 type ListId = Id<'transactionLists'>;
 
-function ListIcon({ icon, color, size = 50 }: { icon?: string; color?: string; size?: number }) {
-  const { tokens } = useTheme();
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        minWidth: size,
-        borderRadius: Math.round(size / 3.2),
-        borderWidth: 1,
-        borderColor: tokens.borderSubtle,
-        backgroundColor: tokens.surfaceRaised,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <EntityIcon
-        value={icon ?? 'phosphor:ListBullets'}
-        size={Math.round(size * 0.48)}
-        color={color ?? tokens.primary}
-      />
-    </View>
-  );
-}
-
-function ListHeader({
+export function ListPickerRow({
   title,
   subtitle,
-  back,
-  action,
+  amount,
+  selected,
+  onToggle,
 }: {
   title: string;
-  subtitle: string;
-  back?: () => void;
-  action?: React.ReactNode;
+  subtitle?: string;
+  amount: string;
+  selected: boolean;
+  onToggle: () => void;
 }) {
   const { tokens } = useTheme();
   return (
-    <View
-      style={{
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={[title, subtitle, amount].filter(Boolean).join(', ')}
+      accessibilityState={{ checked: selected }}
+      onPress={onToggle}
+      style={({ pressed }) => ({
+        minHeight: 52,
+        paddingVertical: 7,
+        borderBottomWidth: 1,
+        borderBottomColor: tokens.borderSubtle,
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 12,
-      }}
+        gap: 10,
+        opacity: pressed ? 0.7 : 1,
+      })}
     >
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        {back ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={back}
-            style={({ pressed }) => ({ padding: 4, opacity: pressed ? 0.2 : 1 })}
-          >
-            <ArrowLeft size={20} color={tokens.foregroundMuted} />
-          </Pressable>
-        ) : null}
-        <View style={{ flex: 1, gap: 3 }}>
-          <Typography variant="title" numberOfLines={1}>
-            {title}
-          </Typography>
-          <Typography variant="caption" numberOfLines={2}>
-            {subtitle}
-          </Typography>
-        </View>
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          borderRadius: 5,
+          borderWidth: 1,
+          borderColor: selected ? tokens.primary : tokens.border,
+          backgroundColor: selected ? tokens.primary : 'transparent',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {selected ? <Check size={14} color={tokens.primaryForeground} /> : null}
       </View>
-      {action}
-    </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Typography variant="small" numberOfLines={2}>
+          {title}
+        </Typography>
+        {subtitle ? <Typography variant="caption">{subtitle}</Typography> : null}
+      </View>
+      <Typography
+        variant="small"
+        style={{ maxWidth: '46%', textAlign: 'right', fontVariant: ['tabular-nums'] }}
+      >
+        {amount}
+      </Typography>
+    </Pressable>
   );
 }
 
@@ -109,7 +99,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
   const [color, setColor] = React.useState('#8CCF32');
   const [showCategory, setShowCategory] = React.useState(false);
   const [showDateTime, setShowDateTime] = React.useState(false);
-  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [search, setSearch] = React.useState('');
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -122,7 +112,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
     setColor(list.color ?? '#8CCF32');
     setShowCategory(list.showCategory ?? false);
     setShowDateTime(list.showDateTime ?? false);
-    setSelectedIds(list.items.map((item) => item.id));
+    setSelectedIds(new Set(list.items.map((item) => item.id)));
   }, [list, listId]);
 
   const filtered = React.useMemo(() => {
@@ -136,32 +126,29 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         )
       : rows;
   }, [search, transactions]);
+  const editing = id && list && listRole(list) === 'owner' ? list : null;
+  const canSave = !pending && name.trim().length > 0 && (!id || Boolean(editing));
 
   async function save() {
-    if (pending || !name.trim()) return;
+    if (!canSave) return;
     setPending(true);
     setError('');
+    const details = { name, description: description.trim() || undefined, icon, color };
     try {
-      if (id) {
+      if (id && editing) {
+        const itemsChanged =
+          editing.items.length !== selectedIds.size ||
+          editing.items.some((item) => !selectedIds.has(item.id));
         await updateList({
           listId: id,
-          name,
-          description: description.trim() || undefined,
-          icon,
-          color,
-          transactionIds: selectedIds,
+          ...details,
+          ...(itemsChanged ? { transactionIds: [...selectedIds] } : {}),
           showCategory,
           showDateTime,
         });
         router.replace(`/lists/${encodeURIComponent(id)}` as never);
       } else {
-        const createdId = await createList({
-          name,
-          description: description.trim() || undefined,
-          icon,
-          color,
-          transactionIds: selectedIds,
-        });
+        const createdId = await createList({ ...details, transactionIds: [...selectedIds] });
         router.replace(`/lists/${encodeURIComponent(String(createdId))}` as never);
       }
     } catch (cause) {
@@ -173,287 +160,214 @@ export function ListFormScreen({ listId }: { listId?: string }) {
     }
   }
 
-  function toggle(idValue: string) {
-    setSelectedIds((current) =>
-      current.includes(idValue)
-        ? current.filter((value) => value !== idValue)
-        : [...current, idValue],
-    );
+  function toggle(value: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
+      return next;
+    });
   }
 
-  if (id && listState === 'offline')
-    return (
-      <View
-        style={{
-          flex: 1,
-          padding: 16,
-          paddingTop: insets.top + 8,
-          gap: 16,
-          backgroundColor: tokens.background,
-        }}
-      >
-        <ListHeader
-          title="Edit list"
-          subtitle="Choose a name, icon, and the transactions to collect."
-          back={() => router.back()}
-        />
-        <OfflineStateNotice
-          description="Connect to the internet to load and edit this list."
-          onRetry={retryNow}
-        />
-      </View>
-    );
-  if (id && listState === 'loading')
-    return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: 'center',
-          alignItems: 'center',
-          backgroundColor: tokens.background,
-        }}
-      >
-        <Typography variant="small">Loading list…</Typography>
-      </View>
-    );
-  if (id && (!list || listRole(list) !== 'owner'))
-    return (
-      <View style={{ flex: 1, padding: 20, backgroundColor: tokens.background }}>
-        <Typography variant="body">This list can’t be edited from this account.</Typography>
-      </View>
-    );
-
+  const inputStyle = {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: tokens.borderSubtle,
+    borderRadius: 10,
+    backgroundColor: tokens.input,
+    color: tokens.foreground,
+  };
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        padding: 16,
-        paddingTop: insets.top + 8,
-        paddingBottom: insets.bottom + 36,
-        gap: 16,
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 6,
+        paddingBottom: insets.bottom + 24,
+        gap: 14,
       }}
       keyboardShouldPersistTaps="handled"
     >
-      <ListHeader
-        title={id ? 'Edit list' : 'New list'}
-        subtitle="Choose a name, icon, and the transactions to collect."
-        back={() => router.back()}
-        action={
-          <Button size="sm" disabled={pending || !name.trim()} onPress={() => void save()}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <IconButton
+          label="Go back"
+          variant="ghost"
+          style={{ width: 48, height: 48 }}
+          onPress={() => router.back()}
+        >
+          <ArrowLeft size={20} color={tokens.foregroundMuted} />
+        </IconButton>
+        <Typography accessibilityRole="header" variant="title" style={{ flex: 1, minWidth: 0 }}>
+          {id ? 'Edit list' : 'New list'}
+        </Typography>
+        {!id || editing ? (
+          <Button
+            size="sm"
+            style={{ height: 'auto', minHeight: 48, minWidth: 48, paddingVertical: 7 }}
+            disabled={!canSave}
+            onPress={() => void save()}
+          >
             {pending ? 'Saving…' : 'Save'}
           </Button>
-        }
-      />
-      <View
-        style={{
-          padding: 16,
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: tokens.borderSubtle,
-          backgroundColor: tokens.surfaceRaised,
-          gap: 15,
-        }}
-      >
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          <ListIcon icon={icon} color={color} size={54} />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
-            <EntityIconPicker
-              mode="phosphor"
-              value={icon}
-              onChange={(value) => value && setIcon(value)}
-              compact
-              label="Choose list icon"
-            />
-            <EntityColorPicker
-              value={color}
-              onChange={(value) => value && setColor(value)}
-              compact
-              label="Icon color"
-            />
-          </View>
-        </View>
-        <View style={{ gap: 6 }}>
-          <Typography variant="small">List name</Typography>
-          <TextInput
-            value={name}
-            maxLength={80}
-            onChangeText={setName}
-            placeholder="Weekend in Goa"
-            placeholderTextColor={tokens.foregroundSubtle}
-            style={{
-              minHeight: 46,
-              paddingHorizontal: 12,
-              borderWidth: 1,
-              borderColor: tokens.borderSubtle,
-              borderRadius: 11,
-              backgroundColor: tokens.background,
-              color: tokens.foreground,
-            }}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Typography variant="small">Description · optional</Typography>
-          <TextInput
-            value={description}
-            maxLength={240}
-            onChangeText={setDescription}
-            placeholder="A short note about this list"
-            placeholderTextColor={tokens.foregroundSubtle}
-            multiline
-            numberOfLines={3}
-            textAlignVertical="top"
-            style={{
-              minHeight: 80,
-              padding: 12,
-              borderWidth: 1,
-              borderColor: tokens.borderSubtle,
-              borderRadius: 11,
-              backgroundColor: tokens.background,
-              color: tokens.foreground,
-            }}
-          />
-        </View>
-        <Typography variant="caption">
-          {selectedIds.length} {selectedIds.length === 1 ? 'transaction' : 'transactions'} selected
-        </Typography>
-        <View
-          style={{ gap: 8, borderTopWidth: 1, borderTopColor: tokens.borderSubtle, paddingTop: 12 }}
-        >
-          <Typography variant="small">What people with access can see</Typography>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
-            <Typography variant="caption" style={{ flex: 1 }}>
-              Category icon and name
-            </Typography>
-            <Switch
-              value={showCategory}
-              onValueChange={setShowCategory}
-              trackColor={{ true: tokens.primary }}
-            />
-          </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
-            <Typography variant="caption" style={{ flex: 1 }}>
-              Transaction date and time
-            </Typography>
-            <Switch
-              value={showDateTime}
-              onValueChange={setShowDateTime}
-              trackColor={{ true: tokens.primary }}
-            />
-          </View>
-          <Typography variant="caption">Only the list owner can change these settings.</Typography>
-        </View>
-      </View>
-      <View
-        style={{
-          padding: 16,
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: tokens.borderSubtle,
-          backgroundColor: tokens.surfaceRaised,
-          gap: 10,
-        }}
-      >
-        <View style={{ gap: 3 }}>
-          <Typography variant="heading">Add transactions</Typography>
-          <Typography variant="caption">Select as many transactions as you need.</Typography>
-        </View>
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search title, merchant, or category"
-          placeholderTextColor={tokens.foregroundSubtle}
-          style={{
-            minHeight: 44,
-            paddingHorizontal: 12,
-            borderWidth: 1,
-            borderColor: tokens.borderSubtle,
-            borderRadius: 11,
-            backgroundColor: tokens.background,
-            color: tokens.foreground,
-          }}
-        />
-        {transactionsState === 'offline' ? (
-          <OfflineStateNotice
-            description="Connect to the internet to choose transactions for this list."
-            onRetry={retryNow}
-            compact
-          />
-        ) : transactionsState === 'loading' ? (
-          <Typography variant="small">Loading transactions…</Typography>
-        ) : transactionsState === 'ready' && filtered.length ? (
-          filtered.map((item) => {
-            const selected = selectedIds.includes(item.id);
-            return (
-              <Pressable
-                key={item.id}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected }}
-                onPress={() => toggle(item.id)}
-                style={({ pressed }) => ({
-                  minHeight: 58,
-                  borderRadius: 11,
-                  padding: 9,
-                  backgroundColor: selected ? tokens.surfaceSubtle : 'transparent',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  opacity: pressed ? 0.75 : 1,
-                })}
-              >
-                <View
-                  style={{
-                    width: 20,
-                    height: 20,
-                    borderRadius: 6,
-                    borderWidth: 1,
-                    borderColor: selected ? tokens.primary : tokens.border,
-                    backgroundColor: selected ? tokens.primary : 'transparent',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  {selected ? (
-                    <Text style={{ color: tokens.primaryForeground, fontSize: 13 }}>✓</Text>
-                  ) : null}
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Typography variant="bodyLarge" numberOfLines={1}>
-                    {item.title}
-                  </Typography>
-                  <Typography variant="caption" numberOfLines={1}>
-                    {item.merchant || item.categoryName || item.type} ·{' '}
-                    {new Date(item.occurredAt).toLocaleDateString()}
-                  </Typography>
-                </View>
-                <Typography variant="small" numberOfLines={1}>
-                  {formatMinor(item.amountMinor, item.currency)}
-                </Typography>
-              </Pressable>
-            );
-          })
-        ) : (
-          <Typography variant="small">No transactions found.</Typography>
-        )}
+        ) : null}
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
           {error}
         </Text>
       ) : null}
+      {id && listState === 'offline' ? (
+        <OfflineStateNotice
+          description="Connect to the internet to load and edit this list."
+          onRetry={retryNow}
+        />
+      ) : id && listState === 'loading' ? (
+        <Typography variant="small" accessibilityLiveRegion="polite">
+          Loading list…
+        </Typography>
+      ) : id && !editing ? (
+        <Typography variant="body">This list can’t be edited from this account.</Typography>
+      ) : (
+        <>
+          <View style={{ gap: 8 }}>
+            <Typography variant="small">List name</Typography>
+            <TextInput
+              accessibilityLabel="List name"
+              value={name}
+              maxLength={80}
+              onChangeText={setName}
+              placeholder="Weekend in Goa"
+              placeholderTextColor={tokens.foregroundSubtle}
+              style={inputStyle}
+            />
+            <Typography variant="small">Description · optional</Typography>
+            <TextInput
+              accessibilityLabel="Description, optional"
+              value={description}
+              maxLength={240}
+              onChangeText={setDescription}
+              placeholder="A short note about this list"
+              placeholderTextColor={tokens.foregroundSubtle}
+              multiline
+              textAlignVertical="top"
+              style={[inputStyle, { minHeight: 60 }]}
+            />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <EntityIcon value={icon} size={24} color={color} />
+              <Typography variant="caption">List appearance</Typography>
+              <EntityIconPicker
+                mode="phosphor"
+                value={icon}
+                onChange={(value) => value && setIcon(value)}
+                compact
+                label="Choose list icon"
+              />
+              <EntityColorPicker
+                value={color}
+                onChange={(value) => value && setColor(value)}
+                compact
+                label="Icon color"
+              />
+            </View>
+          </View>
+          {editing ? (
+            <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 10 }}>
+              <Typography variant="small">What people with access can see</Typography>
+              {[
+                { label: 'Category icon and name', value: showCategory, change: setShowCategory },
+                {
+                  label: 'Transaction date and time',
+                  value: showDateTime,
+                  change: setShowDateTime,
+                },
+              ].map(({ label, value, change }) => (
+                <Pressable
+                  key={label}
+                  accessibilityRole="switch"
+                  accessibilityLabel={label}
+                  accessibilityState={{ checked: value }}
+                  onPress={() => change((current) => !current)}
+                  style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                >
+                  <Typography variant="caption" style={{ flex: 1 }}>
+                    {label}
+                  </Typography>
+                  <View
+                    pointerEvents="none"
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <Switch value={value} trackColor={{ true: tokens.primary }} />
+                  </View>
+                </Pressable>
+              ))}
+              <Typography variant="caption">
+                Only the list owner can change these settings.
+              </Typography>
+            </View>
+          ) : null}
+          <View
+            style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle, paddingTop: 10, gap: 8 }}
+          >
+            <Typography accessibilityRole="header" variant="heading">
+              Transactions
+            </Typography>
+            <Typography variant="caption" accessibilityLiveRegion="polite">
+              {selectedIds.size} {selectedIds.size === 1 ? 'transaction' : 'transactions'} selected
+            </Typography>
+            {editing?.items.length ? (
+              <View>
+                <Typography variant="label">On this list</Typography>
+                {editing.items.map((item) => (
+                  <ListPickerRow
+                    key={item.id}
+                    title={item.title}
+                    subtitle={item.contributor}
+                    amount={formatMinor(item.amountMinor, item.currency)}
+                    selected={selectedIds.has(item.id)}
+                    onToggle={() => toggle(item.id)}
+                  />
+                ))}
+              </View>
+            ) : null}
+            <Typography variant="label">Add your transactions</Typography>
+            <TextInput
+              accessibilityLabel="Search transactions"
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search title, merchant, or category"
+              placeholderTextColor={tokens.foregroundSubtle}
+              style={inputStyle}
+            />
+            {transactionsState === 'offline' ? (
+              <OfflineStateNotice
+                description="Connect to the internet to choose transactions for this list."
+                onRetry={retryNow}
+                compact
+              />
+            ) : transactionsState === 'loading' ? (
+              <Typography variant="small">Loading transactions…</Typography>
+            ) : transactionsState === 'ready' && filtered.length ? (
+              <View>
+                {filtered.map((item) => (
+                  <ListPickerRow
+                    key={item.id}
+                    title={item.title}
+                    subtitle={`${item.merchant || item.categoryName || item.type} · ${new Date(item.occurredAt).toLocaleDateString()}`}
+                    amount={formatMinor(item.amountMinor, item.currency)}
+                    selected={selectedIds.has(item.id)}
+                    onToggle={() => toggle(item.id)}
+                  />
+                ))}
+              </View>
+            ) : (
+              <Typography variant="small">No transactions found.</Typography>
+            )}
+          </View>
+        </>
+      )}
     </ScrollView>
   );
 }

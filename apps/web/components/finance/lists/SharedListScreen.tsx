@@ -23,16 +23,7 @@ import {
 } from 'lucide-react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import {
-  Button,
-  CustomSelect,
-  Dialog,
-  Input,
-  InputGroup,
-  useConfirm,
-  useTheme,
-} from '@finapp/ui/web';
-import { Illustration } from '@finapp/ui/illustrations';
+import { Button, Dialog, Input, InputGroup, Select, useConfirm, useTheme } from '@finapp/ui/web';
 import { EntityIcon, formatTransactionDate } from '@finapp/ui/finance';
 import { formatMinor } from '@finapp/ui/finance/money';
 import { clearPendingListLink, rememberPendingListLink } from '@/lib/authRoutes';
@@ -79,7 +70,11 @@ export function SearchField({
   className?: string;
 }) {
   return (
-    <InputGroup className={className} leading={<Search size={15} />} accessibilityLabel={label}>
+    <InputGroup
+      className={className ? `${s.search} ${className}` : s.search}
+      leading={<Search size={15} aria-hidden />}
+      accessibilityLabel={label}
+    >
       <Input
         aria-label={label}
         placeholder={placeholder}
@@ -131,20 +126,15 @@ export function RowSelect({
   disabled?: boolean;
 }) {
   return (
-    <CustomSelect
+    <Select
       value={value}
-      onChange={(event) => onChange(event.currentTarget.value)}
-      className={s.selectControl}
-      style={{ minHeight: 36, padding: '6px 10px' }}
+      options={options}
+      onChange={onChange}
+      label=""
       aria-label={label}
+      className={s.selectControl}
       disabled={disabled}
-    >
-      {options.map((option) => (
-        <option value={option.value} key={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </CustomSelect>
+    />
   );
 }
 
@@ -160,7 +150,7 @@ export function EmptyState({
   const { tokens } = useTheme();
   return (
     <section className={s.empty}>
-      <ListMusic size={26} color={tokens.primary} />
+      <ListMusic size={22} color={tokens.primary} aria-hidden />
       <strong>{title}</strong>
       <span className={s.muted}>{detail}</span>
       {action}
@@ -211,7 +201,9 @@ function TransactionRow({
     item.type === 'refund' ||
     (item.type !== 'expense' && item.amountMinor >= 0n);
   const amount = item.amountMinor < 0n ? -item.amountMinor : item.amountMinor;
+  const displayAmount = `${positive ? '+' : '−'}${formatMinor(amount, item.currency)}`;
   const Direction = positive ? ArrowDownLeft : ArrowUpRight;
+  const hasCategory = showCategory && (item.categoryName || item.categoryIcon);
 
   return (
     <div className={s.transactionRow}>
@@ -223,14 +215,13 @@ function TransactionRow({
       <button
         type="button"
         className={s.transactionButton}
+        data-selected={selected || undefined}
         style={{ transform: offset ? `translateX(${offset}px)` : undefined }}
         aria-pressed={selecting && removable ? selected : undefined}
         aria-label={
           selecting && removable
-            ? `Select ${item.title} for removal`
-            : removable
-              ? `View ${item.title} details. Press Shift and Space to select for removal.`
-              : `View ${item.title} details`
+            ? `Select ${item.title}, ${displayAmount}, for removal`
+            : `View ${item.title} details, ${displayAmount}`
         }
         aria-keyshortcuts={removable && !selecting ? 'Shift+Space' : undefined}
         onPointerDown={(event) => {
@@ -314,29 +305,28 @@ function TransactionRow({
           else onOpen();
         }}
       >
-        {selecting && removable ? (
-          <span className={s.selectionMark} aria-hidden="true">
-            {selected ? '✓' : ''}
-          </span>
-        ) : null}
         <span className={s.transactionMain}>
-          <span
-            className={
-              showCategory && (item.categoryName || item.categoryIcon)
-                ? s.categoryIcon
-                : s.categoryPlaceholder
-            }
-            aria-hidden="true"
-          >
-            {showCategory && (item.categoryName || item.categoryIcon) ? (
-              <EntityIcon
-                value={item.categoryIcon ?? 'phosphor:Tag'}
-                size={19}
-                color={tokens.foregroundMuted}
-              />
-            ) : null}
-          </span>
-          <span className={s.transactionCopy}>
+          {selecting ? (
+            <span
+              className={s.selectionMark}
+              data-unavailable={!removable || undefined}
+              aria-hidden
+            >
+              {selected ? '✓' : ''}
+            </span>
+          ) : null}
+          {showCategory ? (
+            <span className={s.categoryIcon} data-empty={!hasCategory || undefined} aria-hidden>
+              {hasCategory ? (
+                <EntityIcon
+                  value={item.categoryIcon ?? 'phosphor:Tag'}
+                  size={17}
+                  color={tokens.foregroundMuted}
+                />
+              ) : null}
+            </span>
+          ) : null}
+          <span className={s.rowCopy}>
             <strong className={s.transactionTitle}>{item.title}</strong>
             <small className={s.transactionMeta}>
               {showCategory && item.categoryName ? item.categoryName : item.type}
@@ -350,11 +340,8 @@ function TransactionRow({
           className={s.transactionAmount}
           style={{ color: positive ? tokens.income : tokens.expense }}
         >
-          <Direction size={15} aria-hidden="true" />
-          <span>
-            {positive ? '+' : '−'}
-            {formatMinor(amount, item.currency)}
-          </span>
+          <Direction size={14} aria-hidden />
+          <span>{displayAmount}</span>
         </strong>
       </button>
     </div>
@@ -399,7 +386,7 @@ export function ListTransactionSection({
       const matchesType = typeFilter === 'all' || item.type === typeFilter;
       const matchesSearch =
         !term ||
-        `${item.title} ${item.type} ${showCategory ? ((showCategory && item.categoryName) ?? '') : ''} ${item.currency}`
+        `${item.title} ${item.type} ${showCategory ? (item.categoryName ?? '') : ''} ${item.currency}`
           .toLowerCase()
           .includes(term);
       return matchesType && matchesSearch;
@@ -415,7 +402,11 @@ export function ListTransactionSection({
     });
   }, [items, search, typeFilter, sort, controlledSort, showDateTime, showCategory]);
   const detail = items.find((item) => item.id === detailId);
-  const removableSelected = items.filter((item) => item.canRemove && selected.includes(item.id));
+  const canSelect = Boolean(listId && items.some((item) => item.canRemove));
+  const selectedIds = useMemo(() => new Set(selected), [selected]);
+  const removableSelected = selected.length
+    ? items.filter((item) => item.canRemove && selectedIds.has(item.id))
+    : [];
 
   function toggleSelection(id: string) {
     if (pending) return;
@@ -463,33 +454,37 @@ export function ListTransactionSection({
   }
 
   return (
-    <section className={s.surface}>
+    <section className={s.transactionSection}>
       <div className={s.detailToolbar}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <h2 className={s.sectionTitle} style={{ margin: 0 }}>
-            Transactions
-          </h2>
-          <span className={s.muted}>{items.length}</span>
+        <div className={s.sectionLabel}>
+          <h2 className={s.sectionTitle}>Transactions</h2>
+          <span className={s.rowCount}>{items.length}</span>
         </div>
-        {action}
+        {action || canSelect || selecting ? (
+          <div className={s.actions}>
+            {canSelect || selecting ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={pending}
+                onPress={() => {
+                  setSelecting(!selecting);
+                  setSelected([]);
+                  setError('');
+                }}
+              >
+                {selecting ? 'Cancel selection' : 'Select'}
+              </Button>
+            ) : null}
+            {action}
+          </div>
+        ) : null}
       </div>
       {selecting ? (
         <div className={s.selectionToolbar}>
-          <span role="status" className={s.muted}>
+          <span role="status" className={s.selectionCount}>
             {removableSelected.length} selected
           </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={pending}
-            onPress={() => {
-              setSelecting(false);
-              setSelected([]);
-              setError('');
-            }}
-          >
-            Cancel
-          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -508,7 +503,6 @@ export function ListTransactionSection({
       {items.length > 0 && controlledSort === undefined ? (
         <div className={s.transactionFilters}>
           <SearchField
-            className={s.compactSearch}
             label="Search transactions in this list"
             placeholder="Search this list"
             value={search}
@@ -554,8 +548,8 @@ export function ListTransactionSection({
               showCategory={showCategory}
               showDateTime={showDateTime}
               selecting={selecting}
-              selected={selected.includes(item.id)}
-              removable={Boolean(listId && item.canRemove && !pending)}
+              selected={item.canRemove && selectedIds.has(item.id)}
+              removable={Boolean(listId && item.canRemove)}
               onOpen={() => setDetailId(item.id)}
               onSelect={() => toggleSelection(item.id)}
               onRemove={() => void removeFromList([item])}
@@ -580,75 +574,60 @@ export function ListTransactionSection({
         visible={Boolean(detail)}
         onClose={() => setDetailId(null)}
         title="Transaction details"
+        className={s.dialog}
       >
         {detail ? (
-          <div className={s.transactionDetail} style={vars}>
-            <div className={s.transactionDetailHero}>
-              <div className={s.transactionDetailIdentity}>
-                <span className={s.transactionDetailIcon} aria-hidden="true">
-                  {showCategory && (detail.categoryName || detail.categoryIcon) ? (
-                    <EntityIcon value={detail.categoryIcon ?? 'phosphor:Tag'} size={25} />
-                  ) : (
-                    <ArrowUpRight size={24} strokeWidth={1.5} />
-                  )}
-                </span>
-                <div className={s.transactionDetailHeading}>
-                  <span className={s.transactionDetailEyebrow}>Transaction</span>
-                  <h3>{detail.title}</h3>
-                </div>
-              </div>
-              <div className={s.transactionDetailAmount}>
-                <div>
-                  <span>Amount</span>
-                  <strong>{formatMinor(detail.amountMinor, detail.currency)}</strong>
-                </div>
-                <Illustration
-                  scene="transaction"
-                  size={92}
-                  backdrop={false}
-                  className={s.transactionDetailArt}
-                />
-              </div>
+          <div className={s.dialogBody} style={vars}>
+            <div className={s.transactionDetailIdentity}>
+              <span className={s.transactionDetailIcon} aria-hidden>
+                {showCategory && (detail.categoryName || detail.categoryIcon) ? (
+                  <EntityIcon value={detail.categoryIcon ?? 'phosphor:Tag'} size={22} />
+                ) : (
+                  <ArrowUpRight size={22} />
+                )}
+              </span>
+              <h3 className={s.sectionTitle}>{detail.title}</h3>
             </div>
-            <div className={s.transactionDetailBody}>
-              <h4>Details</h4>
-              <dl className={s.detailList}>
+            <dl className={s.detailList}>
+              <div className={s.transactionDetailAmount}>
+                <dt>Amount</dt>
+                <dd>{formatMinor(detail.amountMinor, detail.currency)}</dd>
+              </div>
+              <div>
+                <dt>Type</dt>
+                <dd className={s.transactionDetailType}>{detail.type}</dd>
+              </div>
+              {detail.contributor ? (
                 <div>
-                  <dt>Type</dt>
-                  <dd className={s.transactionDetailType}>{detail.type}</dd>
-                </div>
-                {detail.contributor ? (
-                  <div>
-                    <dt>Contributor</dt>
-                    <dd>{detail.contributor}</dd>
-                  </div>
-                ) : null}
-                {showDateTime && detail.occurredAt !== undefined ? (
-                  <div>
-                    <dt>Date and time</dt>
-                    <dd>{formatTransactionDate(detail.occurredAt)}</dd>
-                  </div>
-                ) : null}
-                {showCategory && detail.categoryName ? (
-                  <div>
-                    <dt>Category</dt>
-                    <dd>{detail.categoryName}</dd>
-                  </div>
-                ) : null}
-                {detail.privateDetails?.merchant ? (
-                  <div>
-                    <dt>Merchant</dt>
-                    <dd>{detail.privateDetails.merchant}</dd>
-                  </div>
-                ) : null}
-              </dl>
-              {detail.privateDetails?.note ? (
-                <div className={s.transactionDetailNote}>
-                  <span>Private note</span>
-                  <p>{detail.privateDetails.note}</p>
+                  <dt>Contributor</dt>
+                  <dd>{detail.contributor}</dd>
                 </div>
               ) : null}
-            </div>
+              {showDateTime && detail.occurredAt !== undefined ? (
+                <div>
+                  <dt>Date and time</dt>
+                  <dd>{formatTransactionDate(detail.occurredAt)}</dd>
+                </div>
+              ) : null}
+              {showCategory && detail.categoryName ? (
+                <div>
+                  <dt>Category</dt>
+                  <dd>{detail.categoryName}</dd>
+                </div>
+              ) : null}
+              {detail.privateDetails?.merchant ? (
+                <div>
+                  <dt>Merchant</dt>
+                  <dd>{detail.privateDetails.merchant}</dd>
+                </div>
+              ) : null}
+            </dl>
+            {detail.privateDetails?.note ? (
+              <div className={s.transactionDetailNote}>
+                <h4 className={s.fieldLabel}>Private note</h4>
+                <p>{detail.privateDetails.note}</p>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </Dialog>
@@ -710,11 +689,10 @@ function PublicListContent({
 
   if (list === undefined)
     return (
-      <main className={`${s.page} ${s.loadingPage}`} style={vars}>
-        <section className={s.loadingState} role="status">
-          <Illustration scene="invitation" size={180} />
-          <strong>Opening shared list…</strong>
-        </section>
+      <main className={s.page} style={vars}>
+        <p className={s.muted} role="status">
+          Opening shared list…
+        </p>
       </main>
     );
   if (!list)
@@ -730,19 +708,19 @@ function PublicListContent({
 
   return (
     <main className={s.page} style={vars}>
-      <header className={s.heading}>
+      <header className={`${s.heading} ${s.detailHeading}`}>
         <div className={s.detailTitleRow}>
           <IconTile icon={list.icon} color={list.color} shared />
           <div className={s.rowCopy}>
-            <small className={s.rowMeta}>SHARED TRANSACTION LIST</small>
             <h1 className={s.detailTitle}>{list.name}</h1>
-            <p className={s.detailDescription}>Shared by {list.ownerName}</p>
+            <p className={s.detailContext}>Shared by {list.ownerName}</p>
+            {list.description ? <p className={s.detailDescription}>{list.description}</p> : null}
           </div>
         </div>
-        <div className={s.actions}>
+        <div className={s.detailActions}>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             aria-label="List information"
             onPress={() => setInfoOpen(true)}
           >
@@ -784,9 +762,8 @@ function PublicListContent({
           ) : null}
         </div>
       </header>
-      {list.description ? <p className={s.muted}>{list.description}</p> : null}
       {!isAuthenticated && list.linkRole === 'editor' ? (
-        <div className={s.detailToolbar}>
+        <div className={s.publicNotice}>
           <span className={s.muted}>Sign in to add your own transactions to this list.</span>
           <Button
             variant="outline"
@@ -831,11 +808,9 @@ function PublicInfoDialog({
 }) {
   const vars = useListVars();
   return (
-    <Dialog visible={open} onClose={onClose} title="List information">
-      <div className={s.page} style={{ ...vars, width: '100%', padding: 0 }}>
-        <p className={s.muted} style={{ margin: 0 }}>
-          Sharing settings selected by the list owner.
-        </p>
+    <Dialog visible={open} onClose={onClose} title="List information" className={s.dialog}>
+      <div className={s.dialogBody} style={vars}>
+        <p className={s.muted}>Sharing settings selected by the list owner.</p>
         <div className={s.settingsRow}>
           <div className={s.settingsCopy}>
             <span className={s.settingsName}>Category</span>

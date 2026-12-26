@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, View, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable } from '../../native/Pressable';
 import {
@@ -14,8 +14,8 @@ import {
   Empty,
   IconButton,
   Input,
-  Label,
   Sheet,
+  Text,
   Typography,
   useTheme,
 } from '@finapp/ui/native';
@@ -98,13 +98,17 @@ export function CategoryDetailScreen({
     dateUpdated,
   } = useCategoryDetailViewModel({ category, transactions, currency });
   const limitTone = tokens[limitToneKey];
+  const limitCurrency = category?.limitCurrency ?? currency;
+  const active = category !== null && category.archivedAt === undefined;
+  const canEdit = active && !category.isSystem;
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
+      automaticallyAdjustKeyboardInsets
       contentContainerStyle={[
         styles.page,
-        { paddingTop: insets.top + 14, paddingBottom: insets.bottom + 40 },
+        { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
       ]}
       keyboardShouldPersistTaps="handled"
     >
@@ -112,34 +116,36 @@ export function CategoryDetailScreen({
         <IconButton label="Back to categories" variant="ghost" onPress={onBack}>
           <ArrowLeft size={20} color={tokens.foreground} />
         </IconButton>
-        {!!category && <CategoryIcon label={category.name} icon={category.icon} />}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-            CATEGORIES /
-          </Typography>
-          <Typography variant="title" numberOfLines={1} style={{ fontSize: 22 }}>
+        {category ? <CategoryIcon label={category.name} icon={category.icon} /> : null}
+        <View style={styles.identity}>
+          <Text accessibilityRole="header" style={styles.title}>
             {category?.name ?? 'Category'}
-          </Typography>
-          <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-            Spending, limits, defaults, and activity.
-          </Typography>
-        </View>
-        {category && !category.isSystem && category.archivedAt === undefined && (
-          <Button size="sm" variant="ghost" onPress={onEditName}>
-            Edit
-          </Button>
-        )}
-      </View>
-      {category && category.archivedAt === undefined && (
-        <View style={styles.iconPicker}>
-          <CategoryEmojiPicker value={category.icon} onChange={onIconChange} />
-          <Button size="sm" onPress={onAddTransaction}>
-            <Typography variant="caption" style={{ color: tokens.primaryForeground }}>
-              Add transaction
+          </Text>
+          {category ? (
+            <Typography variant="small">
+              {category.kind === 'income' ? 'Income category' : 'Expense category'}
             </Typography>
+          ) : null}
+        </View>
+      </View>
+      {active ? (
+        <View style={styles.actions}>
+          <View style={styles.emojiAction}>
+            <CategoryEmojiPicker value={category.icon} onChange={onIconChange} compact />
+            <Typography variant="small" accessibilityElementsHidden importantForAccessibility="no">
+              Emoji
+            </Typography>
+          </View>
+          {canEdit ? (
+            <Button variant="outline" onPress={onEditName} style={styles.button}>
+              Edit
+            </Button>
+          ) : null}
+          <Button onPress={onAddTransaction} style={[styles.button, styles.addAction]}>
+            Add transaction
           </Button>
         </View>
-      )}
+      ) : null}
       {error ? (
         <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
           {error}
@@ -177,57 +183,39 @@ export function CategoryDetailScreen({
               </Typography>
             </View>
           )}
-          <View style={styles.metrics}>
+          <View style={[styles.metrics, { backgroundColor: tokens.surfaceSubtle }]}>
             <Metric
               label="Spent this month"
               value={formatMinor(monthlySpent, currency)}
-              note="Current calendar month"
               color={tokens.expense}
             />
             <Metric
               label="Received this month"
               value={formatMinor(monthlyIncome, currency)}
-              note="Current calendar month"
               color={tokens.income}
             />
             <Metric
               label="Monthly limit"
-              value={
-                limit === undefined
-                  ? 'Not set'
-                  : formatMinor(limit, category.limitCurrency ?? currency)
-              }
-              note={
-                limit === undefined
-                  ? 'Set a limit below'
-                  : `${limitUsed}% used · alert at ${alertPercent}%`
-              }
-              color={tokens.warning}
+              value={limit === undefined ? 'Not set' : formatMinor(limit, limitCurrency)}
+              color={limit === undefined ? tokens.foregroundMuted : limitTone}
             />
-            <Metric
-              label="Remaining"
-              value={
-                remaining === undefined
-                  ? 'Not set'
-                  : formatMinor(remaining, category.limitCurrency ?? currency)
-              }
-              note={remainingNote}
-              color={remaining !== undefined && remaining < 0n ? tokens.expense : tokens.primary}
-            />
+            {remaining === undefined ? null : (
+              <Metric
+                label="Remaining"
+                value={formatMinor(remaining, limitCurrency)}
+                note={remainingNote}
+                color={limitTone}
+              />
+            )}
           </View>
-          <View
-            style={[
-              styles.card,
-              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-            ]}
-          >
+          <View style={[styles.section, { borderTopColor: tokens.borderSubtle }]}>
             <View style={styles.panelHeading}>
-              <View style={{ flex: 1 }}>
-                <Typography variant="heading">Category analytics</Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  {category.name} · {periodLabel.toLowerCase()}
-                </Typography>
-              </View>
+              <Typography variant="heading" accessibilityRole="header">
+                Category analytics
+              </Typography>
+              <Typography variant="small">{periodLabel}</Typography>
+            </View>
+            <View style={styles.chartFilters}>
               <View style={[styles.switches, { backgroundColor: tokens.surfaceSubtle }]}>
                 {(['week', 'month', 'year'] as const).map((item) => (
                   <Pressable
@@ -239,50 +227,57 @@ export function CategoryDetailScreen({
                       styles.switch,
                       {
                         backgroundColor: period === item ? tokens.primary : 'transparent',
-                        opacity: pressed ? 0.2 : 1,
+                        opacity: pressed ? 0.78 : 1,
                       },
                     ]}
                   >
-                    <Typography
-                      variant="caption"
-                      style={{
-                        color: period === item ? tokens.primaryForeground : tokens.foregroundMuted,
-                      }}
+                    <Text
+                      style={[
+                        styles.switchLabel,
+                        {
+                          color: period === item ? tokens.primaryForeground : tokens.foreground,
+                        },
+                      ]}
                     >
                       {item[0]!.toUpperCase() + item.slice(1)}
-                    </Typography>
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={styles.typeSwitch}>
+                {(['expense', 'income'] as const).map((item) => (
+                  <Pressable
+                    key={item}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: chartType === item }}
+                    onPress={() => setChartType(item)}
+                    style={({ pressed }) => [
+                      styles.switch,
+                      styles.typeOption,
+                      {
+                        borderColor: chartType === item ? tokens.primary : tokens.borderSubtle,
+                        backgroundColor:
+                          chartType === item ? withAlpha(tokens.primary, 0.12) : 'transparent',
+                        opacity: pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.switchLabel,
+                        { color: chartType === item ? tokens.primary : tokens.foregroundMuted },
+                      ]}
+                    >
+                      {item === 'expense' ? 'Expenses' : 'Income'}
+                    </Text>
                   </Pressable>
                 ))}
               </View>
             </View>
-            <View style={styles.typeSwitch}>
-              {(['expense', 'income'] as const).map((item) => (
-                <Pressable
-                  key={item}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: chartType === item }}
-                  onPress={() => setChartType(item)}
-                  style={({ pressed }) => [
-                    styles.typeOption,
-                    {
-                      borderColor: chartType === item ? tokens.primary : tokens.borderSubtle,
-                      opacity: pressed ? 0.2 : 1,
-                    },
-                  ]}
-                >
-                  <Typography
-                    variant="caption"
-                    style={{ color: chartType === item ? tokens.primary : tokens.foregroundMuted }}
-                  >
-                    {item === 'expense' ? 'Expenses' : 'Income'}
-                  </Typography>
-                </Pressable>
-              ))}
-            </View>
             {inPeriod.length ? (
               <ColumnChart
                 caption={`${chartType} category activity in ${currency}`}
-                height={190}
+                height={164}
                 labels={buckets.map((bucket) => bucket.label)}
                 series={[
                   {
@@ -315,60 +310,47 @@ export function CategoryDetailScreen({
               </Typography>
             </View>
           </View>
-          <View
-            style={[
-              styles.card,
-              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-            ]}
-          >
+          <View style={[styles.section, { borderTopColor: tokens.borderSubtle }]}>
             <View style={styles.panelHeading}>
-              <View style={{ flex: 1 }}>
-                <Typography variant="heading">Limit usage</Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  Current calendar month
-                </Typography>
-              </View>
-              <Clock3 size={18} color={tokens.foregroundMuted} />
+              <Typography variant="heading" accessibilityRole="header">
+                Limit usage
+              </Typography>
+              <Typography variant="small">This month</Typography>
             </View>
             {limit === undefined ? (
-              <View style={styles.noLimit}>
-                <Typography variant="title" style={{ color: tokens.foregroundMuted }}>
-                  —
-                </Typography>
-                <Typography variant="bodyLarge">No monthly limit set</Typography>
+              <View style={[styles.noLimit, { backgroundColor: tokens.surfaceSubtle }]}>
+                <Clock3 size={18} color={tokens.foregroundMuted} />
+                <View style={styles.identity}>
+                  <Text style={styles.statValue}>No monthly limit set</Text>
+                  {active ? <Typography variant="small">Set an amount below.</Typography> : null}
+                </View>
               </View>
             ) : (
-              <>
-                <View style={styles.limitSummary}>
-                  <RingProgress value={limitUsed / 100} size={86} stroke={9} color={limitTone}>
-                    <View style={styles.ringText}>
-                      <Typography variant="bodyLarge">{limitUsed}%</Typography>
-                      <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                        used
-                      </Typography>
-                    </View>
-                  </RingProgress>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Typography variant="bodyLarge">
-                      {formatMinor(monthlySpent, category.limitCurrency ?? currency)}
-                    </Typography>
-                    <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                      of {formatMinor(limit, category.limitCurrency ?? currency)}
-                    </Typography>
-                  </View>
+              <View style={styles.limitSummary}>
+                <RingProgress value={limitUsed / 100} size={70} stroke={7} color={limitTone}>
+                  <Text style={[styles.ringText, { color: limitTone }]}>{limitUsed}%</Text>
+                </RingProgress>
+                <View style={styles.limitBody}>
+                  <Text style={styles.statValue}>
+                    {formatMinor(monthlySpent, limitCurrency)} spent
+                  </Text>
+                  <Typography variant="small">of {formatMinor(limit, limitCurrency)}</Typography>
+                  <Meter
+                    value={Math.max(0, Number(monthlySpent))}
+                    max={Number(limit)}
+                    warnAt={alertPercent / 100}
+                    label={`Alert at ${alertPercent}%`}
+                    thin
+                  />
+                  <Text style={[styles.limitStatus, { color: limitTone }]}>
+                    {remaining !== undefined && remaining < 0n
+                      ? `${formatMinor(-remaining, limitCurrency)} over`
+                      : remaining === 0n
+                        ? 'Limit reached'
+                        : `${formatMinor(remaining ?? 0n, limitCurrency)} left`}
+                  </Text>
                 </View>
-                <Meter
-                  value={Math.max(0, Number(monthlySpent))}
-                  max={Number(limit)}
-                  warnAt={alertPercent / 100}
-                  label={`Alert at ${alertPercent}%`}
-                  detail={
-                    remaining !== undefined && remaining < 0n
-                      ? `${formatMinor(-remaining, category.limitCurrency ?? currency)} over`
-                      : `${formatMinor(remaining ?? 0n, category.limitCurrency ?? currency)} left`
-                  }
-                />
-              </>
+              </View>
             )}
             <View style={[styles.limitStats, { borderTopColor: tokens.borderSubtle }]}>
               <View style={[styles.limitStat, { borderBottomColor: tokens.borderSubtle }]}>
@@ -402,64 +384,67 @@ export function CategoryDetailScreen({
                 <Typography variant="caption">{formatMinor(biggestExpense, currency)}</Typography>
               </View>
             </View>
-            {category.archivedAt === undefined && (
+            {active ? (
               <View style={[styles.limitForm, { borderTopColor: tokens.borderSubtle }]}>
-                <Label>
-                  {limit === undefined ? 'Set a monthly limit' : 'Change monthly limit'} ·{' '}
-                  {currency}
-                </Label>
-                <Input
-                  accessibilityLabel={`Monthly limit in ${currency}`}
-                  keyboardType="decimal-pad"
-                  value={limitValue}
-                  onChangeText={onLimitChange}
-                  placeholder="Amount"
-                />
-                {onAlertChange && (
-                  <Input
-                    accessibilityLabel="Alert when this percent of the limit is spent"
-                    keyboardType="number-pad"
-                    value={alertValue}
-                    onChangeText={onAlertChange}
-                    placeholder={`Alert at % (now ${alertPercent}%)`}
-                  />
-                )}
-                <View style={styles.inlineButtons}>
-                  <Button size="sm" disabled={pending || !limitValue.trim()} onPress={onSaveLimit}>
+                <Text style={styles.statValue}>
+                  {limit === undefined ? 'Set a monthly limit' : 'Change monthly limit'}
+                </Text>
+                <View style={styles.limitFields}>
+                  <View style={styles.amountField}>
+                    <Typography variant="label">Amount · {currency}</Typography>
+                    <Input
+                      accessibilityLabel={`Monthly limit in ${currency}`}
+                      keyboardType="decimal-pad"
+                      value={limitValue}
+                      onChangeText={onLimitChange}
+                      placeholder="0"
+                      style={styles.input}
+                    />
+                  </View>
+                  {onAlertChange ? (
+                    <View style={styles.alertField}>
+                      <Typography variant="label">Alert at (%)</Typography>
+                      <Input
+                        accessibilityLabel="Alert when this percent of the limit is spent"
+                        keyboardType="number-pad"
+                        value={alertValue}
+                        onChangeText={onAlertChange}
+                        placeholder={String(alertPercent)}
+                        style={styles.input}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+                <View style={styles.actions}>
+                  <Button
+                    style={styles.button}
+                    disabled={pending || !limitValue.trim()}
+                    onPress={onSaveLimit}
+                  >
                     Save limit
                   </Button>
-                  {limit !== undefined && (
-                    <Button size="sm" variant="outline" disabled={pending} onPress={onClearLimit}>
+                  {limit !== undefined ? (
+                    <Button
+                      style={styles.button}
+                      variant="outline"
+                      disabled={pending}
+                      onPress={onClearLimit}
+                    >
                       Remove limit
                     </Button>
-                  )}
+                  ) : null}
                 </View>
               </View>
-            )}
+            ) : null}
           </View>
-          <View
-            style={[
-              styles.card,
-              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-            ]}
-          >
-            <View style={styles.panelHeading}>
-              <View>
-                <Typography variant="heading">Category details</Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  Preferences and defaults
-                </Typography>
-              </View>
-              <CalendarDays size={18} color={tokens.foregroundMuted} />
-            </View>
+          <View style={[styles.section, { borderTopColor: tokens.borderSubtle }]}>
+            <Typography variant="heading" accessibilityRole="header">
+              Category details
+            </Typography>
             <DetailRow label="Kind" value={category.kind === 'income' ? 'Income' : 'Expense'} />
             <DetailRow
               label="Limit"
-              value={
-                limit === undefined
-                  ? 'Not set'
-                  : formatMinor(limit, category.limitCurrency ?? currency)
-              }
+              value={limit === undefined ? 'Not set' : formatMinor(limit, limitCurrency)}
             />
             <DetailRow
               label="Default for expenses"
@@ -472,9 +457,9 @@ export function CategoryDetailScreen({
             <DetailRow label="Emoji" value={category.icon ?? 'No emoji'} />
             <DetailRow label="Last updated" value={dateUpdated} />
             {profile ? (
-              <View style={styles.defaultActions}>
+              <View style={styles.actions}>
                 <Button
-                  size="sm"
+                  style={styles.button}
                   variant={isDefaultExpense ? 'outline' : 'ghost'}
                   disabled={pending || category.archivedAt !== undefined}
                   onPress={() => onToggleDefault('expense')}
@@ -482,7 +467,7 @@ export function CategoryDetailScreen({
                   {isDefaultExpense ? 'Remove expense default' : 'Set expense default'}
                 </Button>
                 <Button
-                  size="sm"
+                  style={styles.button}
                   variant={isDefaultIncome ? 'outline' : 'ghost'}
                   disabled={pending || category.archivedAt !== undefined}
                   onPress={() => onToggleDefault('income')}
@@ -496,20 +481,12 @@ export function CategoryDetailScreen({
               </Typography>
             )}
           </View>
-          <View
-            style={[
-              styles.card,
-              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-            ]}
-          >
+          <View style={[styles.section, { borderTopColor: tokens.borderSubtle }]}>
             <View style={styles.panelHeading}>
-              <View>
-                <Typography variant="heading">Top merchants</Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  By posted expense in this period
-                </Typography>
-              </View>
-              <TrendingUp size={18} color={tokens.foregroundMuted} />
+              <Typography variant="heading" accessibilityRole="header">
+                Top merchants
+              </Typography>
+              <Typography variant="small">{periodLabel}</Typography>
             </View>
             {topMerchants.length ? (
               topMerchants.map((merchant, index) => (
@@ -545,20 +522,14 @@ export function CategoryDetailScreen({
               />
             )}
           </View>
-          <View
-            style={[
-              styles.card,
-              { borderColor: tokens.borderSubtle, backgroundColor: tokens.card },
-            ]}
-          >
+          <View style={[styles.section, { borderTopColor: tokens.borderSubtle }]}>
             <View style={styles.panelHeading}>
-              <View>
-                <Typography variant="heading">Recent transactions</Typography>
-                <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-                  {inPeriod.length} {periodLabel.toLowerCase()}
-                </Typography>
-              </View>
-              <ReceiptText size={18} color={tokens.foregroundMuted} />
+              <Typography variant="heading" accessibilityRole="header">
+                Recent transactions
+              </Typography>
+              <Typography variant="small">
+                {inPeriod.length} {periodLabel.toLowerCase()}
+              </Typography>
             </View>
             {valid.length ? (
               valid
@@ -585,7 +556,7 @@ export function CategoryDetailScreen({
                 title="No transactions in this category."
                 description="Choose this category when adding income or spending to see activity here."
                 action={
-                  <Button size="sm" onPress={onAddTransaction}>
+                  <Button style={styles.button} onPress={onAddTransaction}>
                     Add transaction
                   </Button>
                 }
@@ -593,11 +564,11 @@ export function CategoryDetailScreen({
               />
             )}
           </View>
-          {category.archivedAt === undefined && !category.isSystem && (
+          {canEdit ? (
             <Button variant="destructive" onPress={onRequestArchive}>
               Delete category
             </Button>
-          )}
+          ) : null}
         </>
       )}
       <Sheet visible={confirmingArchive} title="Delete category?" onClose={onCancelArchive}>
@@ -688,133 +659,121 @@ function Metric({
 }: {
   label: string;
   value: string;
-  note: string;
+  note?: string;
   color: string;
 }) {
-  const { tokens } = useTheme();
   return (
-    <View
-      style={[
-        styles.metric,
-        { backgroundColor: tokens.surfaceRaised, borderColor: tokens.borderSubtle },
-      ]}
-    >
-      <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-        {label}
-      </Typography>
-      <Typography variant="bodyLarge" numberOfLines={1} style={{ color, fontSize: 15 }}>
-        {value}
-      </Typography>
-      <Typography variant="caption" numberOfLines={1} style={{ color: tokens.foregroundSubtle }}>
-        {note}
-      </Typography>
+    <View style={styles.metric}>
+      <Typography variant="small">{label}</Typography>
+      <Text style={[styles.metricValue, { color }]}>{value}</Text>
+      {note ? <Typography variant="small">{note}</Typography> : null}
     </View>
   );
 }
+
 function DetailRow({ label, value }: { label: string; value: string }) {
   const { tokens } = useTheme();
   return (
     <View style={[styles.detailRow, { borderBottomColor: tokens.borderSubtle }]}>
-      <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-        {label}
-      </Typography>
-      <Typography variant="caption" numberOfLines={1} style={{ maxWidth: '58%' }}>
-        {value}
-      </Typography>
+      <Text style={[styles.rowLabel, { color: tokens.foregroundMuted }]}>{label}</Text>
+      <Text style={styles.rowValue}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 40, gap: 10 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  iconPicker: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
+  page: { paddingHorizontal: 14, gap: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  identity: { flex: 1, minWidth: 0 },
+  title: { fontFamily: 'SpaceGrotesk_600SemiBold', fontSize: 24, lineHeight: 28 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  emojiAction: { flexDirection: 'row', alignItems: 'center' },
+  button: { height: 'auto', minHeight: 44, paddingHorizontal: 12, paddingVertical: 7 },
+  addAction: { flexGrow: 1 },
   archived: { padding: 10, borderWidth: 1, borderRadius: 10 },
-  inlineButtons: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7 },
-  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  metric: {
-    flexGrow: 1,
-    flexBasis: '45%',
-    minWidth: '44%',
-    minHeight: 83,
-    padding: 10,
-    borderWidth: 1,
+  metrics: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     borderRadius: 12,
-    justifyContent: 'center',
-    gap: 4,
+    padding: 10,
+    columnGap: 8,
+    rowGap: 6,
   },
-  card: {
-    padding: 13,
-    borderWidth: 1,
-    borderRadius: 14,
-    gap: 7,
+  metric: { flexGrow: 1, flexBasis: '46%', minWidth: 0 },
+  metricValue: {
+    fontFamily: 'SpaceGrotesk_600SemiBold',
+    fontSize: 20,
+    lineHeight: 24,
+    fontVariant: ['tabular-nums'],
   },
+  section: { paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
   panelHeading: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    columnGap: 8,
   },
-  switches: {
-    flexDirection: 'row',
-    gap: 2,
-    padding: 3,
-    borderRadius: 9,
-  },
+  chartFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  switches: { flexGrow: 1, flexDirection: 'row', borderRadius: 10 },
   switch: {
-    minHeight: 29,
+    flexGrow: 1,
+    minHeight: 44,
+    minWidth: 44,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 7,
-    borderRadius: 7,
-  },
-  typeSwitch: { flexDirection: 'row', gap: 7 },
-  typeOption: {
-    minHeight: 29,
     justifyContent: 'center',
     paddingHorizontal: 9,
-    borderWidth: 1,
-    borderRadius: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
   },
+  switchLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  typeSwitch: { flexGrow: 1, flexDirection: 'row', gap: 6 },
+  typeOption: { borderWidth: 1 },
   chartFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 5,
+    columnGap: 8,
   },
-  limitSummary: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 3 },
-  ringText: { position: 'absolute', alignItems: 'center' },
-  noLimit: { alignItems: 'center', paddingVertical: 12, gap: 4 },
-  limitForm: {
-    gap: 8,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
+  limitSummary: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  limitBody: { flex: 1, minWidth: 0, gap: 2 },
+  ringText: { fontWeight: '700', fontVariant: ['tabular-nums'] },
+  limitStatus: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  noLimit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 10,
+    padding: 10,
   },
-  limitStats: { marginTop: 5, paddingTop: 5, borderTopWidth: StyleSheet.hairlineWidth },
+  statValue: { fontWeight: '700', fontVariant: ['tabular-nums'] },
+  limitForm: { gap: 8, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  limitFields: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  amountField: { flexGrow: 2, flexBasis: 150, minWidth: 0, gap: 4 },
+  alertField: { flexGrow: 1, flexBasis: 102, minWidth: 0, gap: 4 },
+  input: { minHeight: 44, paddingHorizontal: 12 },
+  limitStats: { paddingTop: 2 },
   limitStat: {
-    minHeight: 36,
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  limitStatLabel: { flex: 1 },
+  limitStatLabel: { flex: 1, fontSize: 13, lineHeight: 18 },
   detailRow: {
-    minHeight: 38,
+    minHeight: 34,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  defaultActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 5 },
+  rowLabel: { flex: 1, fontSize: 13, lineHeight: 18 },
+  rowValue: { maxWidth: '52%', fontSize: 13, lineHeight: 18, textAlign: 'right' },
   merchant: {
-    minHeight: 45,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

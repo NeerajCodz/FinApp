@@ -5,25 +5,15 @@ import {
   INVITATION_LINK_EXPIRY_OPTIONS,
   type InvitationLinkExpiryMs,
 } from '../groupInvitationExpiry';
-import {
-  AccessibleTable,
-  AlertDialog,
-  Button,
-  Empty,
-  Input,
-  StatusPill,
-  TableHead,
-  TableHeaderCell,
-  useTheme,
-} from '@finapp/ui/web';
+import { AlertDialog, Button, Input } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { shortDate, type BalanceMap, type OutstandingBalance } from '../groupSettle';
 import { OutstandingBalanceDialog, settleStyles } from './GroupSettleParts';
-import { Plus, Crown, ArrowUp, ArrowDown, ChartBar } from '@phosphor-icons/react';
+import { Plus, ChartBar } from '@phosphor-icons/react';
 import { EntityColorPicker } from './EntityColorPicker';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { EntityIconPicker } from './EntityIconPicker';
-import { GroupPage, Crumb, Tile, PersonAvatar, Permissions, s } from './GroupUI';
+import { GroupPage, Crumb, Tile, PersonAvatar, s } from './GroupUI';
 import { useGroupEditViewModel, type GroupEditMember } from '../useGroupEditViewModel';
 
 export type { GroupEditMember } from '../useGroupEditViewModel';
@@ -92,7 +82,6 @@ export type GroupEditScreenProps = {
   onDismissBalanceGuard?: () => void;
 };
 export function GroupEditScreen(p: GroupEditScreenProps) {
-  const { tokens } = useTheme();
   const {
     search,
     setSearch,
@@ -107,17 +96,22 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
     balances: p.balances,
     saving: p.saving,
   });
-  const icon = p.icon ?? p.group.icon,
-    color = p.color ?? p.group.color;
+  const icon = p.icon ?? p.group.icon;
+  const color = p.color ?? p.group.color;
+  const name = p.group.name.trim() || 'Group';
+  const isOwner = !!p.meId && p.meId === p.group.ownerId;
   return (
     <GroupPage>
-      <Crumb onBack={p.onBack} name={p.group.name} current="Edit" />
-      <header className={s.heading}>
-        <div>
-          <h1>Edit group</h1>
-          <p className={s.subtitle}>
-            Update group details, manage members, and configure settings.
-          </p>
+      <Crumb onBack={p.onBack} current="Settings" />
+      <header className={s.workspaceHeader}>
+        <div className={s.groupHeading}>
+          <Tile icon={icon} color={color} size={48} />
+          <div>
+            <h1>Group settings</h1>
+            <p className={s.muted}>
+              {name} · {p.group.archived ? 'Archived' : 'Active'}
+            </p>
+          </div>
         </div>
         <Button variant="outline" onPress={p.onBack}>
           Back to group
@@ -128,29 +122,55 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
           {p.error}
         </p>
       )}
-      <div className={`${s.columns} ${s.editColumns}`}>
-        <div className={s.stack}>
+      <div className={s.settingsLayout}>
+        <div className={s.workspaceStack}>
           {p.successMessage && (
             <p role="status" className={s.muted}>
               {p.successMessage}
             </p>
           )}
-          <section className={s.panel}>
-            <div>
+          <section className={s.ledgerSection}>
+            <div className={s.sectionHead}>
               <h2>Group details</h2>
-              <p className={s.muted}>Basic information about your group.</p>
+              <span className={s.roleBadge}>Your role: {p.currentRole}</span>
             </div>
-            <div className={s.details}>
-              <div className={s.appearance}>
-                <Tile large icon={icon} color={color} />
-                {p.canManage && (
-                  <>
+            <form className={s.ledgerSection} onSubmit={p.onSaveName}>
+              <div className={s.formFields}>
+                <label className={s.field}>
+                  <span>Group name *</span>
+                  <Input
+                    value={p.name}
+                    onChangeText={p.onNameChange}
+                    required
+                    maxLength={80}
+                    disabled={!p.canManage}
+                  />
+                </label>
+                <div className={s.field}>
+                  <span>Currency</span>
+                  <strong>{p.group.currency}</strong>
+                  <p className={s.muted}>Fixed to preserve existing splits.</p>
+                </div>
+              </div>
+              {p.canManage && (
+                <div className={s.actions}>
+                  <Button size="sm" type="submit" disabled={!!p.saving}>
+                    {p.saving === 'name' ? 'Saving…' : 'Save name'}
+                  </Button>
+                </div>
+              )}
+            </form>
+            {p.canManage && (
+              <div className={s.groupAppearance}>
+                <Tile icon={icon} color={color} size={52} />
+                <div className={s.ledgerCopy}>
+                  <strong>Group appearance</strong>
+                  <div className={s.actions}>
                     <EntityIconPicker
                       mode="phosphor"
                       value={p.icon}
                       onChange={p.onIconChange}
                       label="Change group icon"
-                      compact
                     />
                     <EntityColorPicker
                       value={p.color}
@@ -164,149 +184,23 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
                     >
                       {p.saving === 'appearance' ? 'Saving…' : 'Save appearance'}
                     </Button>
-                  </>
-                )}
-              </div>
-              <div className={s.stack}>
-                <form className={s.fields} onSubmit={p.onSaveName}>
-                  <label className={s.field}>
-                    <span>Group name *</span>
-                    <Input
-                      aria-label="Group name"
-                      value={p.name}
-                      onChangeText={p.onNameChange}
-                      required
-                      maxLength={80}
-                      disabled={!p.canManage}
-                    />
-                  </label>
-                  <div className={s.field}>
-                    <span>Currency</span>
-                    <div className={s.permission}>{p.group.currency}</div>
-                    <p className={s.muted}>Fixed to preserve existing splits.</p>
-                  </div>
-                  {p.canManage && (
-                    <div className={s.actions}>
-                      <Button size="sm" type="submit" disabled={!!p.saving}>
-                        {p.saving === 'name' ? 'Saving…' : 'Save name'}
-                      </Button>
-                    </div>
-                  )}
-                </form>
-                <div className={s.fields}>
-                  <div className={s.permission}>
-                    <Crown size={24} />
-                    <div className={s.activityCopy}>
-                      <strong>Your access</strong>
-                      <small>{p.currentRole}</small>
-                    </div>
-                  </div>
-                  <div className={s.permission}>
-                    <Tile icon="phosphor:ChatCircle" color={tokens.positive} />
-                    <div className={s.activityCopy}>
-                      <strong>Chat & receipt sharing</strong>
-                      <small>Available online after the group syncs.</small>
-                    </div>
                   </div>
                 </div>
-                <p className={s.muted}>
-                  Separate descriptions, visibility settings and approval rules are not available.
-                </p>
               </div>
-            </div>
+            )}
+            <p className={s.muted}>
+              Name changes save locally. Appearance and membership changes require a connection.
+            </p>
           </section>
-          {p.canManage && (
-            <section className={s.panel}>
-              <h2>Public invites</h2>
-              <p className={s.muted}>
-                Anyone with this link can join the group. Choose how long new links stay active.
-                Generating or rotating a link invalidates any previous active link; reset revokes
-                it. Only admins can manage links.
-              </p>
-              <p className={s.muted}>Link lifetime</p>
-              <div className={s.actions} role="group" aria-label="Invitation link lifetime">
-                {INVITATION_LINK_EXPIRY_OPTIONS.map(({ value, label }) => (
-                  <Button
-                    key={value}
-                    size="sm"
-                    variant={
-                      (p.invitationExpiryMs ?? INVITATION_LINK_DEFAULT_EXPIRY_MS) === value
-                        ? 'secondary'
-                        : 'outline'
-                    }
-                    disabled={p.invitationBusy}
-                    onPress={() => p.onInvitationExpiryChange?.(value)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
-              {p.invitationUrl && (
-                <>
-                  <label className={s.field}>
-                    <span>
-                      Invitation link
-                      {p.invitationExpiresAt
-                        ? ` · Expires ${new Date(p.invitationExpiresAt).toLocaleString()}`
-                        : ''}
-                    </span>
-                    <Input
-                      aria-label="Invitation link"
-                      value={p.invitationUrl}
-                      readOnly
-                      onFocus={(event: React.FocusEvent<HTMLInputElement>) =>
-                        event.currentTarget.select()
-                      }
-                    />
-                  </label>
-                  <div className={s.actions}>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={p.invitationBusy}
-                      onPress={p.onShareInvitation}
-                    >
-                      {p.invitationBusy ? 'Working…' : 'Share / copy link'}
-                    </Button>
-                  </div>
-                </>
-              )}
-              {p.invitationStatus && (
-                <p role="status" className={s.muted}>
-                  {p.invitationStatus}
-                </p>
-              )}
-              {p.invitationError && (
-                <p role="alert" className={s.error}>
-                  {p.invitationError}
-                </p>
-              )}
-              <div className={s.actions}>
-                <Button
-                  variant="outline"
-                  disabled={p.invitationBusy || !p.cloudGroupId}
-                  onPress={p.onRevokeInvitation}
-                >
-                  {p.invitationBusy ? 'Resetting…' : 'Reset link'}
-                </Button>
-                <Button
-                  disabled={p.invitationBusy || !p.cloudGroupId}
-                  onPress={p.onCreateInvitation}
-                >
-                  {p.invitationBusy
-                    ? 'Working…'
-                    : p.invitationUrl
-                      ? 'Rotate link'
-                      : 'Generate new link'}
-                </Button>
-              </div>
-            </section>
-          )}
-          <section className={s.panel}>
-            <div className={s.panelHead}>
+          <section className={s.ledgerSection}>
+            <div className={s.sectionHead}>
               <div>
                 <h2>Members ({p.members.length})</h2>
-                <p className={s.muted}>Manage group members and their roles.</p>
+                <p className={s.muted}>
+                  {p.canManage
+                    ? 'Manage membership and roles.'
+                    : 'People with access to this group.'}
+                </p>
               </div>
               <Input
                 aria-label="Search members"
@@ -316,7 +210,7 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
               />
             </div>
             {p.canManage && (
-              <div className={s.inviteRow}>
+              <div className={s.formInline}>
                 <Input
                   aria-label="Add member username"
                   value={p.memberInput}
@@ -334,146 +228,207 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
               <p role="status" className={s.muted}>
                 Loading saved membership…
               </p>
-            ) : p.members.length ? (
-              <>
-                <AccessibleTable
-                  caption="Group members"
-                  captionHidden
-                  wrapperClassName={s.tableWrap}
-                  className={s.table}
-                >
-                  <TableHead>
-                    <tr>
-                      <TableHeaderCell>Member</TableHeaderCell>
-                      <TableHeaderCell>Balance</TableHeaderCell>
-                      <TableHeaderCell>Role</TableHeaderCell>
-                      <TableHeaderCell visuallyHidden>Actions</TableHeaderCell>
-                    </tr>
-                  </TableHead>
-                  <tbody>
-                    {members.map((m) => {
-                      const owner =
-                        m.role === 'owner' ||
-                        p.group.ownerId === String(m.userId ?? m.memberId ?? m.id);
-                      return (
-                        <tr key={m.id}>
-                          <td>
-                            <div className={s.member}>
-                              <PersonAvatar
-                                name={m.name}
-                                url={m.avatarUrl}
-                                avatarId={m.avatarId}
-                                size={34}
-                              />
-                              <strong>{m.name}</strong>
-                            </div>
-                          </td>
-                          <td>
-                            {(() => {
-                              const balance = balanceOf(m);
-                              if (balance === undefined || !p.balanceCurrency) return null;
-                              return balance === 0n ? (
-                                <StatusPill tone="settlement" label="Settled up" />
-                              ) : (
-                                <StatusPill
-                                  tone={balance > 0n ? 'income' : 'expense'}
-                                  label={`${balance > 0n ? 'Gets back' : 'Owes'} ${formatMinor(balance < 0n ? -balance : balance, p.balanceCurrency)}`}
-                                />
-                              );
-                            })()}
-                          </td>
-                          <td>
-                            <span
-                              className={`${s.badge} ${owner || m.role === 'admin' ? s.admin : ''}`}
+            ) : members.length ? (
+              <ul className={s.ledgerList} aria-label="Group members">
+                {members.map((member) => {
+                  const owner =
+                    member.role === 'owner' ||
+                    p.group.ownerId === String(member.userId ?? member.memberId ?? member.id);
+                  const admin = member.role === 'admin';
+                  const role = owner ? 'Owner' : admin ? 'Admin' : 'Member';
+                  const memberName = member.name.trim() || 'Member';
+                  const balance = balanceOf(member);
+                  return (
+                    <li key={member.id} className={s.memberRow}>
+                      <div className={s.member}>
+                        <PersonAvatar
+                          name={memberName}
+                          url={member.avatarUrl}
+                          avatarId={member.avatarId}
+                          size={36}
+                        />
+                        <div className={s.ledgerCopy}>
+                          <strong>{memberName}</strong>
+                          <span className={`${s.roleBadge} ${owner || admin ? s.admin : ''}`}>
+                            {role}
+                          </span>
+                        </div>
+                      </div>
+                      <div className={s.ledgerAmount}>
+                        {balance === undefined || !p.balanceCurrency ? (
+                          <small>Balance unavailable</small>
+                        ) : balance === 0n ? (
+                          <small>Settled up</small>
+                        ) : (
+                          <>
+                            <strong className={balance > 0n ? s.positive : s.negative}>
+                              {formatMinor(balance < 0n ? -balance : balance, p.balanceCurrency)}
+                            </strong>
+                            <small>{balance > 0n ? 'Gets back' : 'Owes'}</small>
+                          </>
+                        )}
+                      </div>
+                      {p.canManage && !owner && (
+                        <div
+                          className={s.memberActions}
+                          role="group"
+                          aria-label={`Manage ${memberName}`}
+                        >
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!!p.saving}
+                            onPress={() => p.onChangeRole(member, admin ? 'member' : 'admin')}
+                          >
+                            {p.saving === member.id
+                              ? 'Working…'
+                              : admin
+                                ? 'Make member'
+                                : 'Make admin'}
+                          </Button>
+                          {p.onMakeOwner && isOwner && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={!!p.saving}
+                              onPress={() => p.onMakeOwner?.(member)}
                             >
-                              {owner ? 'Owner' : m.role === 'admin' ? 'Admin' : 'Member'}
-                            </span>
-                          </td>
-                          <td>
-                            {p.canManage && !owner && (
-                              <div className={s.actions}>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={!!p.saving}
-                                  onPress={() =>
-                                    p.onChangeRole(m, m.role === 'admin' ? 'member' : 'admin')
-                                  }
-                                >
-                                  {m.role === 'admin' ? (
-                                    <ArrowDown size={14} />
-                                  ) : (
-                                    <ArrowUp size={14} />
-                                  )}{' '}
-                                  {p.saving === m.id
-                                    ? 'Working…'
-                                    : m.role === 'admin'
-                                      ? 'Demote'
-                                      : 'Promote'}
-                                </Button>
-                                {p.onMakeOwner && p.meId && p.meId === p.group.ownerId && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={!!p.saving}
-                                    onPress={() => p.onMakeOwner?.(m)}
-                                  >
-                                    Make owner
-                                  </Button>
-                                )}
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={!!p.saving}
-                                  onPress={() =>
-                                    balanceOf(m) ? p.onRemoveMember(m) : setConfirmRemove(m)
-                                  }
-                                >
-                                  {p.saving === m.id ? 'Removing…' : 'Remove'}
-                                </Button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </AccessibleTable>
-                {!members.length && (
-                  <FinanceEmptyState
-                    kind="search"
-                    compact
-                    title="No members match this search"
-                    description="Try another name or username."
-                  />
-                )}
-              </>
-            ) : (
-              <Empty
-                title="Membership is not cached yet"
-                description="Member details appear after initial sync completes."
+                              Make owner
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={!!p.saving}
+                            onPress={() =>
+                              balance ? p.onRemoveMember(member) : setConfirmRemove(member)
+                            }
+                          >
+                            {p.saving === member.id ? 'Removing…' : 'Remove'}
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : p.members.length ? (
+              <FinanceEmptyState
+                kind="search"
+                compact
+                title="No members match this search"
+                description="Try another name or username."
               />
+            ) : (
+              <p className={s.muted}>Member details will appear after the initial sync.</p>
             )}
             {!!p.formerMembers?.length && (
-              <div style={{ display: 'grid', gap: 8 }}>
-                <strong style={{ fontSize: 13 }}>Former members</strong>
-                {p.formerMembers.map((former) => (
-                  <div key={former.id} className={settleStyles.former}>
-                    <PersonAvatar name={former.name} avatarId={former.avatarId} size={28} />
-                    <span style={{ flex: 1 }}>{former.name}</span>
-                    <StatusPill tone="neutral" label={`Left ${shortDate(former.leftAt)}`} />
-                  </div>
-                ))}
-              </div>
+              <>
+                <h3>Former members</h3>
+                <ul className={s.ledgerList}>
+                  {p.formerMembers.map((former) => (
+                    <li key={former.id} className={s.ledgerEntry}>
+                      <PersonAvatar name={former.name} avatarId={former.avatarId} size={28} />
+                      <strong>{former.name || 'Member'}</strong>
+                      <small className={s.ledgerAmount}>Left {shortDate(former.leftAt)}</small>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </section>
-          <section className={s.panel}>
+        </div>
+        <aside className={s.workspaceStack}>
+          {p.canManage && (
+            <section className={s.ledgerSection}>
+              <h2>Public invites</h2>
+              <p className={s.muted}>
+                Anyone with an active link can join. Rotating or resetting the link revokes the
+                previous one.
+              </p>
+              <div className={s.field}>
+                <span>Link lifetime</span>
+                <div className={s.actions} role="group" aria-label="Invitation link lifetime">
+                  {INVITATION_LINK_EXPIRY_OPTIONS.map(({ value, label }) => {
+                    const selected =
+                      (p.invitationExpiryMs ?? INVITATION_LINK_DEFAULT_EXPIRY_MS) === value;
+                    return (
+                      <Button
+                        key={value}
+                        size="sm"
+                        variant={selected ? 'secondary' : 'outline'}
+                        aria-pressed={selected}
+                        disabled={p.invitationBusy}
+                        onPress={() => p.onInvitationExpiryChange?.(value)}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+              {p.invitationUrl && (
+                <label className={s.field}>
+                  <span>
+                    Invitation link
+                    {p.invitationExpiresAt
+                      ? ` · Expires ${new Date(p.invitationExpiresAt).toLocaleString()}`
+                      : ''}
+                  </span>
+                  <Input
+                    value={p.invitationUrl}
+                    readOnly
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                </label>
+              )}
+              {p.invitationStatus && (
+                <p role="status" className={s.muted}>
+                  {p.invitationStatus}
+                </p>
+              )}
+              {p.invitationError && (
+                <p role="alert" className={s.error}>
+                  {p.invitationError}
+                </p>
+              )}
+              <div className={s.actions}>
+                <Button
+                  disabled={p.invitationBusy || !p.cloudGroupId}
+                  onPress={p.onCreateInvitation}
+                >
+                  {p.invitationBusy
+                    ? 'Working…'
+                    : p.invitationUrl
+                      ? 'Rotate link'
+                      : 'Generate new link'}
+                </Button>
+                {p.invitationUrl && (
+                  <Button
+                    variant="outline"
+                    disabled={p.invitationBusy}
+                    onPress={p.onShareInvitation}
+                  >
+                    Share / copy link
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  disabled={p.invitationBusy || !p.cloudGroupId}
+                  onPress={p.onRevokeInvitation}
+                >
+                  Reset link
+                </Button>
+              </div>
+            </section>
+          )}
+          <section className={s.ledgerSection}>
             <h2>Chat & message retention</h2>
             <p className={s.muted}>
               Expired messages, including receipt images, are deleted. Retention changes require an
               internet connection.
             </p>
-            <div className={s.fields}>
+            <div className={s.stack}>
               <label className={s.field}>
                 <span>Disappearing messages</span>
                 <select
@@ -493,8 +448,7 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
                 </select>
               </label>
               {p.canManage && (
-                <div className={s.field}>
-                  <span>Save chat settings</span>
+                <div className={s.actions}>
                   <Button disabled={!!p.saving || !p.cloudGroupId} onPress={p.onSaveRetention}>
                     {p.saving === 'retention' ? 'Saving…' : 'Save retention'}
                   </Button>
@@ -502,68 +456,22 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
               )}
             </div>
           </section>
-          <Permissions />
-        </div>
-        <aside className={s.stack}>
-          <section className={s.panel}>
-            <h3>Group overview</h3>
-            <div className={s.tip}>
-              <Tile icon={icon} color={color} />
-              <div>
-                <h3>{p.name || p.group.name}</h3>
-                <p>{p.group.archived ? 'Archived group' : 'Active group'}</p>
-              </div>
-            </div>
-            <p className={s.muted}>{p.group.currency} · Private shared ledger</p>
-            <div className={s.permission}>
-              <Crown size={18} />
-              <span>Your role · {p.currentRole}</span>
-            </div>
-            <div className={s.permission}>
-              <span>Manual settlements · Flexible splits</span>
-            </div>
-            <div className={s.permission}>
-              <span>
-                Chat retention · {p.retention === null ? 'Never' : `${p.retention / 86400000} days`}
-              </span>
-            </div>
-          </section>
-          <section className={s.panel}>
-            <h3>Quick stats</h3>
-            <div className={s.fields}>
-              <div className={s.summaryAmount}>
-                <span className={s.muted}>Members</span>
-                <strong>{p.members.length}</strong>
-              </div>
-              <div className={s.summaryAmount}>
-                <span className={s.muted}>Admins & owner</span>
-                <strong>
-                  {
-                    p.members.filter(
-                      (m) =>
-                        m.role === 'admin' ||
-                        m.role === 'owner' ||
-                        p.group.ownerId === String(m.userId ?? m.memberId ?? m.id),
-                    ).length
-                  }
-                </strong>
-              </div>
-            </div>
-            <p className={s.muted}>Open the group to view complete financial balances.</p>
-          </section>
-          <section className={s.panel}>
-            <h3>Actions</h3>
-            <Button variant="outline" onPress={p.onOpenAnalytics}>
-              <ChartBar size={19} /> View group analytics
-            </Button>
-            <Button variant="outline" onPress={p.onBack}>
-              View group & balances
-            </Button>
-            {p.onReport ? (
-              <Button variant="ghost" onPress={p.onReport}>
-                Report group
+          <section className={s.ledgerSection}>
+            <h2>Roles & access</h2>
+            <p className={s.muted}>
+              Owners and admins manage people and roles. Members can record expenses and payments,
+              and use chat after the group syncs.
+            </p>
+            <div className={s.actions}>
+              <Button variant="outline" onPress={p.onOpenAnalytics}>
+                <ChartBar size={18} aria-hidden="true" /> Group analytics
               </Button>
-            ) : null}
+              {p.onReport ? (
+                <Button variant="ghost" onPress={p.onReport}>
+                  Report group
+                </Button>
+              ) : null}
+            </div>
           </section>
           {p.canLeave && p.onLeave && (
             <section className={settleStyles.danger}>
@@ -583,10 +491,6 @@ export function GroupEditScreen(p: GroupEditScreenProps) {
               </Button>
             </section>
           )}
-          <p className={s.muted}>
-            Name changes save locally and sync when connected. Membership and appearance changes
-            require the connected group.
-          </p>
         </aside>
       </div>
       <AlertDialog

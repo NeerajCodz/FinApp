@@ -106,25 +106,27 @@ export default function GroupExpensesPage() {
   const newHref = `/group/${encodeURIComponent(groupId)}/new`;
 
   return (
-    <div className={`${settleStyles.page} ${settleStyles.narrow}`}>
+    <div className={`${settleStyles.page} ${settleStyles.groupPage} ${settleStyles.narrow}`}>
       <header className={settleStyles.heading}>
         <Link
           className={settleStyles.back}
           href={group ? `/group/${encodeURIComponent(groupId)}` : '/groups'}
-          aria-label="Go back"
+          aria-label={group ? 'Back to group' : 'Back to groups'}
         >
-          <ArrowLeft size={18} />
+          <ArrowLeft size={18} aria-hidden="true" />
         </Link>
-        <div style={{ flex: 1 }}>
+        <div className={settleStyles.headingCopy}>
           <h1>Expenses</h1>
           {group ? (
             <p className={settleStyles.muted}>
-              {group.name ?? 'Group'} · {expenses.length} total
+              {group.name ?? 'Group'} · {expenses.length}{' '}
+              {expenses.length === 1 ? 'entry' : 'entries'}
             </p>
           ) : null}
         </div>
-        <Link className={settleStyles.back} href={newHref} aria-label="Add group expense">
-          <Plus size={20} />
+        <Link className={settleStyles.primaryLink} href={newHref}>
+          <Plus size={16} aria-hidden="true" />
+          Add expense
         </Link>
       </header>
       {lateJoiners.banners.map((joiner) => (
@@ -171,9 +173,10 @@ export default function GroupExpensesPage() {
           title="No group expenses yet"
           description="Add the first expense and choose who shared it."
           action={
-            <Button variant="outline" onPress={() => router.push(newHref)}>
+            <Link className={settleStyles.primaryLink} href={newHref}>
+              <Plus size={16} aria-hidden="true" />
               Add expense
-            </Button>
+            </Link>
           }
         />
       )}

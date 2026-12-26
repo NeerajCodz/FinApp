@@ -1,11 +1,10 @@
 import React from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
-import { Pressable } from '../../native/Pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CaretRight, ChartBar, MagnifyingGlass } from '@finapp/ui/icons/native';
 import { Avatar, Text, useTheme } from '@finapp/ui/native';
+import { Pressable } from '../../native/Pressable';
 import { GroupTile } from './GroupPrimitives';
-import { FinanceEmptyState } from './FinanceEmptyState';
 import {
   matchesHubSearch,
   personStatus,
@@ -29,6 +28,7 @@ export type PeopleHubScreenProps = {
   onOpenGroupAnalytics: (group: HubGroup) => void;
 };
 
+const PEOPLE_PREVIEW = 3;
 const initialsOf = (name: string) =>
   name
     .split(/\s+/)
@@ -37,141 +37,226 @@ const initialsOf = (name: string) =>
     .map((part) => part[0]?.toUpperCase() ?? '')
     .join('') || '?';
 
-function Badge({ label }: { label: string }) {
-  const { tokens } = useTheme();
-  return (
-    <View
-      style={{
-        position: 'absolute',
-        top: -4,
-        right: -6,
-        minWidth: 20,
-        height: 20,
-        paddingHorizontal: 5,
-        borderRadius: 10,
-        backgroundColor: tokens.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Text style={{ color: tokens.primaryForeground, fontSize: 11, fontWeight: '700' }}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function SectionTitle({ title, onPress }: { title: string; onPress: () => void }) {
-  const { tokens } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`All ${title.toLowerCase()}`}
-      onPress={onPress}
-      hitSlop={8}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 12 }}
-    >
-      <Text
-        style={{ color: tokens.foreground, fontSize: 18, fontFamily: 'SpaceGrotesk_600SemiBold' }}
-      >
-        {title}
-      </Text>
-      <CaretRight size={16} color={tokens.foregroundMuted} />
-    </Pressable>
-  );
-}
-
-function AnalyticsChip({ label, onPress }: { label: string; onPress: () => void }) {
+function HubAnalyticsButton({ label, onPress }: { label: string; onPress: () => void }) {
   const { tokens } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={6}
-      style={{
-        width: 28,
-        height: 28,
-        borderRadius: 9,
-        borderWidth: 1,
-        borderColor: tokens.borderSubtle,
-        backgroundColor: tokens.popover,
+      style={({ pressed }) => ({
+        width: 48,
+        minHeight: 48,
+        borderRadius: 10,
         alignItems: 'center',
         justifyContent: 'center',
-      }}
+        backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+      })}
     >
-      <ChartBar size={15} color={tokens.foregroundMuted} />
+      <ChartBar size={20} color={tokens.primary} />
     </Pressable>
   );
 }
 
-/** People hub: search, a horizontal row of people, then your groups. */
+function HubSection({
+  title,
+  link,
+  onPress,
+  children,
+}: {
+  title: string;
+  link: string;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  const { tokens } = useTheme();
+  return (
+    <View>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          columnGap: 8,
+        }}
+      >
+        <Text accessibilityRole="header" style={{ fontSize: 17, fontWeight: '700' }}>
+          {title}
+        </Text>
+        <Pressable
+          accessibilityRole="link"
+          onPress={onPress}
+          style={({ pressed }) => ({
+            minWidth: 48,
+            minHeight: 48,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 3,
+            backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+          })}
+        >
+          <Text style={{ color: tokens.primary, fontSize: 13, fontWeight: '600' }}>{link}</Text>
+          <CaretRight size={15} color={tokens.primary} />
+        </Pressable>
+      </View>
+      <View style={{ borderTopWidth: 1, borderColor: tokens.borderSubtle }}>{children}</View>
+    </View>
+  );
+}
+
+function HubNote({ children }: { children: React.ReactNode }) {
+  const { tokens } = useTheme();
+  return (
+    <Text
+      accessibilityLiveRegion="polite"
+      style={{ color: tokens.foregroundMuted, fontSize: 13, paddingVertical: 8 }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+function HubRow({
+  title,
+  detail,
+  leading,
+  unread,
+  balance,
+  tone,
+  onOpen,
+  onAnalytics,
+}: {
+  title: string;
+  detail?: string;
+  leading: React.ReactNode;
+  unread: string | null;
+  balance?: string;
+  tone?: HubGroup['balanceTone'];
+  onOpen: () => void;
+  onAnalytics: () => void;
+}) {
+  const { tokens } = useTheme();
+  const balanceColor =
+    tone === 'positive'
+      ? tokens.income
+      : tone === 'negative'
+        ? tokens.expense
+        : tokens.foregroundMuted;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderBottomWidth: 1,
+        borderColor: tokens.borderSubtle,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[title, detail, balance, unread ? `${unread} new messages` : '']
+          .filter(Boolean)
+          .join(', ')}
+        onPress={onOpen}
+        style={({ pressed }) => ({
+          flex: 1,
+          minWidth: 0,
+          minHeight: 56,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          paddingVertical: 6,
+          backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+        })}
+      >
+        {leading}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '600' }}>
+            {title}
+          </Text>
+          {detail ? (
+            <Text numberOfLines={1} style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
+              {detail}
+            </Text>
+          ) : null}
+        </View>
+        {balance || unread ? (
+          <View style={{ maxWidth: '45%', alignItems: 'flex-end', gap: 2 }}>
+            {balance ? (
+              <Text
+                style={{
+                  color: balanceColor,
+                  fontSize: 13,
+                  fontWeight: '600',
+                  textAlign: 'right',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {balance}
+              </Text>
+            ) : null}
+            {unread ? (
+              <Text
+                style={{
+                  color: tokens.primaryForeground,
+                  backgroundColor: tokens.primary,
+                  borderRadius: 10,
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                  fontSize: 11,
+                  fontWeight: '700',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {unread}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+      </Pressable>
+      <HubAnalyticsButton label={`${title} analytics`} onPress={onAnalytics} />
+    </View>
+  );
+}
+
+/** Open people and groups directly, with unread counts and balances at the row edge. */
 export function PeopleHubScreen(p: PeopleHubScreenProps) {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = React.useState('');
-  const people = (p.people ?? []).filter((person) => matchesHubSearch(person, query));
-  const groups = (p.groups ?? []).filter((group) => matchesHubSearch(group, query));
-  const card = {
-    borderWidth: 1,
-    borderColor: tokens.borderSubtle,
-    borderRadius: 18,
-    backgroundColor: tokens.card,
-  } as const;
+  const [showAllPeople, setShowAllPeople] = React.useState(false);
+  const searching = query.trim().length > 0;
+  const people = searching
+    ? p.people?.filter((person) => matchesHubSearch(person, query))
+    : p.people;
+  const groups = searching ? p.groups?.filter((group) => matchesHubSearch(group, query)) : p.groups;
+  const peoplePreview = !searching && (people?.length ?? 0) > PEOPLE_PREVIEW;
+  const visiblePeople = peoplePreview && !showAllPeople ? people?.slice(0, PEOPLE_PREVIEW) : people;
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        paddingTop: insets.top + 12,
-        paddingHorizontal: 16,
-        paddingBottom: 32,
-        gap: 22,
+        alignSelf: 'center',
+        width: '100%',
+        maxWidth: 680,
+        paddingTop: insets.top + 4,
+        paddingLeft: Math.max(12, insets.left),
+        paddingRight: Math.max(12, insets.right),
+        paddingBottom: insets.bottom + 24,
+        gap: 8,
       }}
+      keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
     >
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text
-            style={{
-              color: tokens.primary,
-              fontSize: 11,
-              lineHeight: 14,
-              fontFamily: 'Manrope_700Bold',
-              letterSpacing: 1.4,
-            }}
-          >
-            YOUR NETWORK
-          </Text>
-          <Text
-            accessibilityRole="header"
-            style={{
-              color: tokens.foreground,
-              fontSize: 30,
-              lineHeight: 36,
-              fontFamily: 'SpaceGrotesk_600SemiBold',
-              letterSpacing: -1,
-            }}
-          >
-            People
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="People analytics"
-          onPress={p.onOpenAnalytics}
-          style={{
-            width: 42,
-            height: 42,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: tokens.borderSubtle,
-            backgroundColor: tokens.surfaceSubtle,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Text
+          accessibilityRole="header"
+          style={{ flex: 1, fontSize: 26, lineHeight: 32, fontFamily: 'SpaceGrotesk_600SemiBold' }}
         >
-          <ChartBar size={20} color={tokens.foreground} />
-        </Pressable>
+          People
+        </Text>
+        <HubAnalyticsButton label="People analytics" onPress={p.onOpenAnalytics} />
         {p.headerAction}
       </View>
 
@@ -179,13 +264,13 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
-          height: 46,
-          paddingHorizontal: 14,
-          borderRadius: 14,
+          gap: 8,
+          paddingLeft: 10,
+          paddingRight: query ? 0 : 10,
+          borderRadius: 10,
           borderWidth: 1,
           borderColor: tokens.borderSubtle,
-          backgroundColor: tokens.surfaceSubtle,
+          backgroundColor: tokens.input,
         }}
       >
         <MagnifyingGlass size={18} color={tokens.foregroundMuted} />
@@ -193,186 +278,119 @@ export function PeopleHubScreen(p: PeopleHubScreenProps) {
           value={query}
           onChangeText={setQuery}
           placeholder="Search people and groups"
-          placeholderTextColor={tokens.foregroundSubtle}
+          placeholderTextColor={tokens.foregroundMuted}
+          selectionColor={tokens.primary}
           accessibilityLabel="Search people and groups"
           autoCapitalize="none"
-          style={{ flex: 1, color: tokens.foreground, fontSize: 15 }}
+          autoCorrect={false}
+          returnKeyType="search"
+          style={{ flex: 1, minHeight: 48, color: tokens.foreground, fontSize: 15 }}
         />
-      </View>
-
-      <View>
-        <SectionTitle title="People" onPress={p.onOpenPeople} />
-        {p.people === undefined ? (
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            {[0, 1, 2].map((index) => (
-              <View
-                key={index}
-                style={[card, { width: 128, height: 150, backgroundColor: tokens.surfaceSubtle }]}
-              />
-            ))}
-          </View>
-        ) : people.length ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 12, paddingRight: 4 }}
-            style={{ marginHorizontal: -16 }}
+        {query ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            onPress={() => setQuery('')}
+            style={{
+              minWidth: 48,
+              minHeight: 48,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: 6,
+            }}
           >
-            <View style={{ width: 4 }} />
-            {people.map((person) => {
-              const badge = unreadBadge(person.unreadCount, person.unreadCapped);
-              const status = personStatus(person);
-              return (
-                <View key={person.id} style={[card, { width: 128 }]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${person.displayName}${badge ? `, ${badge} new messages` : ''}`}
-                    onPress={() => p.onOpenPerson(person)}
-                    style={{
-                      alignItems: 'center',
-                      gap: 4,
-                      paddingTop: 18,
-                      paddingBottom: 14,
-                      paddingHorizontal: 10,
-                    }}
-                  >
-                    <View>
-                      <Avatar
-                        initials={initialsOf(person.displayName)}
-                        label={person.displayName}
-                        size={56}
-                        imageUrl={person.avatarUrl}
-                        avatarId={person.avatarId}
-                      />
-                      {person.active ? (
-                        <View
-                          style={{
-                            position: 'absolute',
-                            right: 2,
-                            bottom: 2,
-                            width: 13,
-                            height: 13,
-                            borderRadius: 7,
-                            borderWidth: 2,
-                            borderColor: tokens.card,
-                            backgroundColor: tokens.positive,
-                          }}
-                        />
-                      ) : null}
-                      {badge ? <Badge label={badge} /> : null}
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        marginTop: 6,
-                        color: tokens.foreground,
-                        fontSize: 14,
-                        fontWeight: '600',
-                      }}
-                    >
-                      {person.displayName}
-                    </Text>
-                    <Text numberOfLines={1} style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
-                      {status || (person.username ? `@${person.username}` : ' ')}
-                    </Text>
-                  </Pressable>
-                  <View style={{ position: 'absolute', top: 8, right: 8 }}>
-                    <AnalyticsChip
-                      label={`${person.displayName} analytics`}
-                      onPress={() => p.onOpenPersonAnalytics(person)}
-                    />
-                  </View>
-                </View>
-              );
-            })}
-          </ScrollView>
-        ) : (
-          <Text style={{ color: tokens.foregroundMuted }}>
-            {query ? 'No people match your search.' : 'Add friends to see them here.'}
-          </Text>
-        )}
-        {p.peopleTruncated ? (
-          <Text style={{ color: tokens.foregroundMuted, fontSize: 12 }}>
-            Showing a limited set of people; some contacts may be omitted.
-          </Text>
+            <Text style={{ color: tokens.primary, fontSize: 13, fontWeight: '600' }}>Clear</Text>
+          </Pressable>
         ) : null}
       </View>
 
-      <View>
-        <SectionTitle title="Groups" onPress={p.onOpenGroups} />
-        {p.groups === undefined ? (
-          <View style={[card, { height: 76, backgroundColor: tokens.surfaceSubtle }]} />
-        ) : groups.length ? (
-          <View style={{ gap: 10 }}>
-            {groups.map((group) => {
-              const badge = unreadBadge(group.unreadCount, group.unreadCapped);
-              return (
-                <View key={group.id} style={[card, { flexDirection: 'row', alignItems: 'center' }]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${group.name}${badge ? `, ${badge} new messages` : ''}`}
-                    onPress={() => p.onOpenGroup(group)}
-                    style={{
-                      flex: 1,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: 14,
-                    }}
-                  >
-                    <View>
-                      <GroupTile icon={group.icon} color={group.color} size={46} />
-                      {badge ? <Badge label={badge} /> : null}
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                      <Text
-                        numberOfLines={1}
-                        style={{ color: tokens.foreground, fontSize: 15, fontWeight: '600' }}
-                      >
-                        {group.name}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={{ color: tokens.foregroundMuted, fontSize: 12 }}
-                      >
-                        {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
-                        {group.balanceLabel ? (
-                          <Text
-                            style={{
-                              color:
-                                group.balanceTone === 'positive'
-                                  ? tokens.income
-                                  : group.balanceTone === 'negative'
-                                    ? tokens.expense
-                                    : tokens.foregroundMuted,
-                            }}
-                          >
-                            {` · ${group.balanceLabel}`}
-                          </Text>
-                        ) : null}
-                      </Text>
-                    </View>
-                  </Pressable>
-                  <View style={{ paddingRight: 12 }}>
-                    <AnalyticsChip
-                      label={`${group.name} analytics`}
-                      onPress={() => p.onOpenGroupAnalytics(group)}
+      <HubSection title="Contacts" link="Friends & requests" onPress={p.onOpenPeople}>
+        {visiblePeople === undefined ? (
+          <HubNote>Loading people…</HubNote>
+        ) : visiblePeople.length ? (
+          visiblePeople.map((person) => (
+            <HubRow
+              key={person.id}
+              title={person.displayName}
+              detail={personStatus(person) || (person.username ? `@${person.username}` : undefined)}
+              unread={unreadBadge(person.unreadCount, person.unreadCapped)}
+              leading={
+                <View>
+                  <Avatar
+                    initials={initialsOf(person.displayName)}
+                    label={person.displayName}
+                    size={36}
+                    imageUrl={person.avatarUrl}
+                    avatarId={person.avatarId}
+                  />
+                  {person.active ? (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        right: 0,
+                        bottom: 0,
+                        width: 11,
+                        height: 11,
+                        borderRadius: 6,
+                        borderWidth: 2,
+                        borderColor: tokens.background,
+                        backgroundColor: tokens.positive,
+                      }}
                     />
-                  </View>
+                  ) : null}
                 </View>
-              );
-            })}
-          </View>
-        ) : query ? (
-          <Text style={{ color: tokens.foregroundMuted }}>No groups match your search.</Text>
+              }
+              onOpen={() => p.onOpenPerson(person)}
+              onAnalytics={() => p.onOpenPersonAnalytics(person)}
+            />
+          ))
         ) : (
-          <FinanceEmptyState
-            kind="group"
-            title="No groups yet"
-            description="Create a group to split trips, rent or dinners."
-          />
+          <HubNote>{searching ? 'No matching contacts.' : 'Add friends to see them here.'}</HubNote>
         )}
-      </View>
+        {peoplePreview ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAllPeople }}
+            onPress={() => setShowAllPeople((current) => !current)}
+            style={({ pressed }) => ({
+              minHeight: 48,
+              justifyContent: 'center',
+              alignSelf: 'flex-start',
+              paddingHorizontal: 6,
+              backgroundColor: pressed ? tokens.surfaceRaised : 'transparent',
+            })}
+          >
+            <Text style={{ color: tokens.primary, fontSize: 13, fontWeight: '600' }}>
+              {showAllPeople ? 'Show fewer contacts' : 'Show more contacts'}
+            </Text>
+          </Pressable>
+        ) : null}
+        {p.peopleTruncated ? <HubNote>Some contacts may be omitted.</HubNote> : null}
+      </HubSection>
+
+      <HubSection title="Groups" link="All groups" onPress={p.onOpenGroups}>
+        {groups === undefined ? (
+          <HubNote>Loading groups…</HubNote>
+        ) : groups.length ? (
+          groups.map((group) => (
+            <HubRow
+              key={group.id}
+              title={group.name}
+              detail={`${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'}`}
+              unread={unreadBadge(group.unreadCount, group.unreadCapped)}
+              balance={group.balanceLabel}
+              tone={group.balanceTone}
+              leading={<GroupTile icon={group.icon} color={group.color} size={36} />}
+              onOpen={() => p.onOpenGroup(group)}
+              onAnalytics={() => p.onOpenGroupAnalytics(group)}
+            />
+          ))
+        ) : (
+          <HubNote>
+            {searching ? 'No matching groups.' : 'Create a group to split expenses.'}
+          </HubNote>
+        )}
+      </HubSection>
     </ScrollView>
   );
 }

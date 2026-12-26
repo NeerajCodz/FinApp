@@ -1,9 +1,9 @@
 import React from 'react';
 import { ScrollView, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BarChart3, Tag } from 'lucide-react-native';
-import { ArrowRight, Plus, MagnifyingGlass as Search } from '@finapp/ui/icons/native';
-import { Button, Input, Pressable, Typography, useTheme } from '@finapp/ui/native';
+import { ArrowRight, ChartBar, Plus } from '@finapp/ui/icons/native';
+import { Button, Input, Pressable, Text, Typography, useTheme } from '@finapp/ui/native';
+import { withAlpha } from '../../tokens';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
@@ -39,127 +39,106 @@ export function CategoriesOverview({
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={[
         styles.page,
-        { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 36 },
+        { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
       ]}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <View style={styles.header}>
-        <Typography variant="title">Categories</Typography>
-        <Typography variant="body" style={{ color: tokens.foregroundMuted }}>
-          Organize your spending and income, one clear view at a time.
+        <Typography variant="title" accessibilityRole="header">
+          Categories
         </Typography>
+        <Button onPress={onAddCategory} style={styles.action} accessibilityLabel="Add category">
+          <Plus size={17} color={tokens.primaryForeground} />
+          <Text style={[styles.actionLabel, { color: tokens.primaryForeground }]}>
+            Add category
+          </Text>
+        </Button>
       </View>
-      <View style={[styles.search, { borderColor: tokens.border, backgroundColor: tokens.card }]}>
-        <Search size={17} color={tokens.foregroundMuted} />
+      <View style={styles.toolbar}>
         <Input
           accessibilityLabel="Search categories"
           placeholder="Search categories"
           value={query}
           onChangeText={setQuery}
-          style={styles.searchInput}
+          style={styles.search}
+          returnKeyType="search"
         />
-      </View>
-      <View style={styles.actions}>
-        <Button onPress={onAddCategory} style={{ flex: 1 }}>
-          <Plus size={17} color={tokens.primaryForeground} />
-          <Typography
-            numberOfLines={1}
-            style={[styles.buttonLabel, { color: tokens.primaryForeground }]}
-          >
-            Add category
-          </Typography>
-        </Button>
-        <Button variant="outline" onPress={onOpenAnalytics} style={{ flex: 1 }}>
-          <BarChart3 size={16} color={tokens.foreground} />
-          <Typography numberOfLines={1} style={[styles.buttonLabel, { color: tokens.foreground }]}>
-            Category analytics
-          </Typography>
+        <Button
+          variant="outline"
+          onPress={onOpenAnalytics}
+          style={styles.action}
+          accessibilityLabel="Category analytics"
+        >
+          <ChartBar size={16} color={tokens.foreground} />
+          <Text style={styles.actionLabel}>Analytics</Text>
         </Button>
       </View>
       {error ? (
-        <Typography accessibilityRole="alert" style={{ color: tokens.destructive }}>
+        <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
           {error}
-        </Typography>
+        </Text>
       ) : null}
-      <View style={styles.summary} accessibilityLabel="Category totals">
-        <Summary label="Active categories" value={summary.total} hint="Available now" tone="lime" />
-        <Summary
-          label="Categories with limits"
-          value={summary.limited}
-          hint="Monthly limits set"
-          tone="warning"
-        />
-        <Summary
-          label="Spent in last 30 days"
-          value={recentSpendLabel}
-          hint={defaultCurrency}
-          tone="expense"
-        />
-        <Summary
-          label="No recent activity"
-          value={summary.inactive}
-          hint="In the last 30 days"
-          tone="income"
-        />
-      </View>
-      <View
-        style={[styles.panel, { borderColor: tokens.borderSubtle, backgroundColor: tokens.card }]}
-      >
-        <View style={{ gap: 5 }}>
-          <Typography variant="heading">Your categories</Typography>
-          <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-            Track this month’s activity, set limits, and open a category for more detail.
-          </Typography>
+      {loading ? null : (
+        <View style={[styles.summary, { backgroundColor: tokens.surfaceSubtle }]}>
+          <Summary label="Active categories" value={summary.total} color={tokens.primary} />
+          <Summary label="With limits" value={summary.limited} color={tokens.warning} />
+          <Summary label="Spent · last 30 days" value={recentSpendLabel} color={tokens.expense} />
+          <Summary label="Inactive · last 30 days" value={summary.inactive} />
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filters}
-          accessibilityLabel="Filter categories"
-        >
-          {categoryOverviewFilters.map((item) => {
-            const active = filter === item.value;
-            return (
-              <Pressable
-                key={item.value}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => setFilter(item.value)}
-                style={({ pressed }) => [
-                  styles.filter,
-                  {
-                    borderColor: active ? tokens.foreground : tokens.borderSubtle,
-                    backgroundColor: active ? tokens.foreground : 'transparent',
-                    opacity: pressed ? 0.2 : 1,
-                  },
-                ]}
-              >
-                <Typography
-                  variant="caption"
-                  style={{
-                    color: active ? tokens.background : tokens.foreground,
-                    fontFamily: active ? 'Manrope_700Bold' : 'Manrope_500Medium',
-                  }}
+      )}
+      <View style={styles.ledger}>
+        <View style={[styles.ledgerHeader, { borderBottomColor: tokens.borderSubtle }]}>
+          <View style={styles.header}>
+            <Typography variant="heading" accessibilityRole="header">
+              Your categories
+            </Typography>
+            <Typography variant="small">This month</Typography>
+          </View>
+          <View style={styles.filters} accessibilityLabel="Filter categories">
+            {categoryOverviewFilters.map((item) => {
+              const active = filter === item.value;
+              return (
+                <Pressable
+                  key={item.value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setFilter(item.value)}
+                  style={({ pressed }) => [
+                    styles.filter,
+                    {
+                      borderColor: active ? tokens.primary : tokens.borderSubtle,
+                      backgroundColor: active ? tokens.primary : 'transparent',
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
                 >
-                  {item.label}
-                </Typography>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                  <Text
+                    style={[
+                      styles.filterLabel,
+                      { color: active ? tokens.primaryForeground : tokens.foreground },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
         {loading ? (
-          <Typography
-            variant="small"
+          <Text
             accessibilityLiveRegion="polite"
-            style={{ paddingVertical: 24, color: tokens.foregroundMuted }}
+            style={[styles.loading, { color: tokens.foregroundMuted }]}
           >
-            Loading your categories…
-          </Typography>
+            Loading your categories
+          </Text>
         ) : items.length === 0 ? (
           <FinanceEmptyState
             kind="category"
+            compact
             title="No categories yet"
-            description="Give income and spending a clear place to land. Create a category to make your activity easier to understand."
+            description="Create a category to organize your spending and income."
             action={<Button onPress={onAddCategory}>Add category</Button>}
           />
         ) : visible.length === 0 ? (
@@ -172,126 +151,89 @@ export function CategoriesOverview({
             }
           />
         ) : (
-          <View>
-            {visible.map((item, index) => {
-              const used =
-                item.monthlyLimitMinor && item.monthlyLimitMinor > 0n
-                  ? Number((item.monthSpentMinor * 100n) / item.monthlyLimitMinor)
-                  : 0;
-              const isOver =
-                item.monthlyLimitMinor !== undefined &&
-                item.monthSpentMinor > item.monthlyLimitMinor;
-              const value = item.kind === 'income' ? item.monthReceivedMinor : item.monthSpentMinor;
-              const kindColor = item.kind === 'income' ? tokens.income : tokens.expense;
-              return (
-                <React.Fragment key={item.id}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open ${item.name} category`}
-                    onPress={() => onOpenCategory(item.id)}
-                    style={({ pressed }) => [styles.row, { opacity: pressed ? 0.72 : 1 }]}
-                  >
-                    <CategoryIcon label={item.name} icon={item.icon} />
-                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                        <Typography
-                          variant="bodyLarge"
-                          numberOfLines={1}
-                          style={{ flexShrink: 1, fontSize: 15 }}
-                        >
-                          {item.name}
-                        </Typography>
-                        <View style={[styles.kind, { backgroundColor: `${kindColor}1f` }]}>
-                          <Typography
-                            variant="caption"
-                            style={{ color: kindColor, fontSize: 10, lineHeight: 13 }}
-                          >
-                            {item.kind}
-                          </Typography>
-                        </View>
-                      </View>
-                      <Typography
-                        variant="caption"
-                        numberOfLines={1}
-                        style={{ color: tokens.foregroundMuted }}
-                      >
-                        {item.transactionCount}{' '}
-                        {item.transactionCount === 1 ? 'transaction' : 'transactions'} this month ·{' '}
-                        {categoryActivityDateLabel(item.lastActivityAt)}
-                      </Typography>
-                      {item.monthlyLimitMinor === undefined ? (
-                        <Typography variant="caption" style={{ color: tokens.foregroundSubtle }}>
-                          No limit
-                        </Typography>
-                      ) : (
-                        <View style={{ gap: 3, maxWidth: 220 }}>
-                          <Meter
-                            value={Math.max(0, Number(item.monthSpentMinor))}
-                            max={Number(item.monthlyLimitMinor)}
-                            warnAt={(item.limitAlertPercent ?? 80) / 100}
-                            thin
-                          />
-                          <Typography
-                            variant="caption"
-                            style={{ color: tokens.foregroundMuted, fontSize: 10 }}
-                          >
-                            {isOver ? 'Over · ' : ''}
-                            {used}% of {formatMinor(item.monthlyLimitMinor, item.currency)}
-                          </Typography>
-                        </View>
-                      )}
-                    </View>
-                    <Typography
-                      variant="small"
-                      style={{
-                        color: kindColor,
-                        fontFamily: 'Manrope_700Bold',
-                        fontVariant: ['tabular-nums'],
-                      }}
+          visible.map((item) => {
+            const limit = item.monthlyLimitMinor;
+            const used =
+              limit !== undefined && limit > 0n ? Number((item.monthSpentMinor * 100n) / limit) : 0;
+            const over = limit !== undefined && item.monthSpentMinor > limit;
+            const limitLabel =
+              limit === undefined
+                ? 'No limit'
+                : `${over ? 'Over · ' : ''}${used}% of ${formatMinor(limit, item.currency)}`;
+            const income = item.kind === 'income';
+            const kind = income ? 'Income' : 'Expense';
+            const kindColor = income ? tokens.income : tokens.expense;
+            const amount = formatMinor(
+              income ? item.monthReceivedMinor : item.monthSpentMinor,
+              item.currency,
+            );
+            const count = `${item.transactionCount} ${item.transactionCount === 1 ? 'transaction' : 'transactions'}`;
+            const activity = categoryActivityDateLabel(item.lastActivityAt);
+            const activityLabel =
+              item.lastActivityAt === undefined ? activity : `Last activity ${activity}`;
+
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.name}, ${kind}, ${amount} this month, ${count}, ${activityLabel}, ${limitLabel}`}
+                onPress={() => onOpenCategory(item.id)}
+                style={({ pressed }) => [
+                  styles.row,
+                  { borderBottomColor: tokens.borderSubtle, opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <CategoryIcon label={item.name} icon={item.icon} />
+                <View style={styles.rowBody}>
+                  <View style={styles.rowHeading}>
+                    <Text numberOfLines={2} style={styles.rowName}>
+                      {item.name}
+                    </Text>
+                    <Text style={[styles.amount, { color: kindColor }]}>{amount}</Text>
+                  </View>
+                  <View style={styles.rowMeta}>
+                    <Text
+                      style={[
+                        styles.kind,
+                        { color: kindColor, backgroundColor: withAlpha(kindColor, 0.12) },
+                      ]}
                     >
-                      {formatMinor(value, item.currency)}
-                    </Typography>
-                    <ArrowRight size={17} color={tokens.foregroundSubtle} />
-                  </Pressable>
-                  {index < visible.length - 1 && (
-                    <View style={[styles.separator, { backgroundColor: tokens.borderSubtle }]} />
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </View>
+                      {kind}
+                    </Text>
+                    <Typography variant="small">{count}</Typography>
+                  </View>
+                  <Typography variant="small">
+                    {activity}
+                    {limit === undefined ? ' · No limit' : ''}
+                  </Typography>
+                  {limit !== undefined ? (
+                    <View style={styles.limit}>
+                      <Text
+                        style={[
+                          styles.meta,
+                          { color: over ? tokens.expense : tokens.foregroundMuted },
+                        ]}
+                      >
+                        {limitLabel}
+                      </Text>
+                      <Meter
+                        value={Math.max(0, Number(item.monthSpentMinor))}
+                        max={Number(limit)}
+                        warnAt={(item.limitAlertPercent ?? 80) / 100}
+                        thin
+                      />
+                    </View>
+                  ) : null}
+                </View>
+                <ArrowRight size={16} color={tokens.foregroundSubtle} />
+              </Pressable>
+            );
+          })
         )}
       </View>
-      <View
-        style={[styles.note, { borderColor: tokens.borderSubtle, backgroundColor: tokens.card }]}
-      >
-        <View style={{ flexDirection: 'row', gap: 14 }}>
-          <View style={[styles.noteIcon, { backgroundColor: `${tokens.primary}1f` }]}>
-            <Tag size={17} color={tokens.primary} />
-          </View>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Typography style={{ fontFamily: 'SpaceGrotesk_600SemiBold', fontSize: 15 }}>
-              Keep limits close to your habits
-            </Typography>
-            <Typography variant="small" style={{ color: tokens.foregroundMuted }}>
-              Category limits use the currency and monthly amount saved with each category.
-            </Typography>
-          </View>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onOpenAnalytics}
-          style={({ pressed }) => [styles.noteAction, { opacity: pressed ? 0.2 : 1 }]}
-        >
-          <Typography
-            variant="small"
-            style={{ color: tokens.primary, fontFamily: 'SpaceGrotesk_600SemiBold' }}
-          >
-            Explore activity
-          </Typography>
-          <ArrowRight size={15} color={tokens.primary} />
-        </Pressable>
-      </View>
+      <Typography variant="small">
+        Limits use the monthly amount and currency saved with each category.
+      </Typography>
     </ScrollView>
   );
 }
@@ -299,121 +241,85 @@ export function CategoriesOverview({
 function Summary({
   label,
   value,
-  hint,
-  tone,
+  color,
 }: {
   label: string;
   value: string | number;
-  hint: string;
-  tone: string;
+  color?: string;
 }) {
-  const { tokens } = useTheme();
-  const color =
-    tone === 'expense'
-      ? tokens.expense
-      : tone === 'income'
-        ? tokens.income
-        : tone === 'warning'
-          ? tokens.warning
-          : tokens.primary;
   return (
-    <View
-      style={[styles.metric, { backgroundColor: tokens.card, borderColor: tokens.borderSubtle }]}
-    >
-      <View style={[styles.metricIcon, { backgroundColor: `${color}21` }]}>
-        <Tag size={17} color={color} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Typography variant="small" numberOfLines={1} style={{ color: tokens.foregroundMuted }}>
-          {label}
-        </Typography>
-        <Typography
-          variant="title"
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          style={{ fontSize: 28, lineHeight: 32, fontVariant: ['tabular-nums'] }}
-        >
-          {value}
-        </Typography>
-        <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
-          {hint}
-        </Typography>
-      </View>
+    <View style={styles.metric}>
+      <Typography variant="small">{label}</Typography>
+      <Text style={[styles.metricValue, color ? { color } : null]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 20, gap: 14 },
-  header: { gap: 6 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  buttonLabel: { marginLeft: 7, fontFamily: 'SpaceGrotesk_600SemiBold', fontSize: 15 },
-  search: {
-    minHeight: 48,
+  page: { paddingHorizontal: 14, gap: 12 },
+  header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 14,
-    borderWidth: 1,
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  action: { height: 'auto', minHeight: 48, paddingHorizontal: 11, paddingVertical: 6 },
+  actionLabel: { marginLeft: 6, fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  search: { flexGrow: 1, flexBasis: 156, minHeight: 48, paddingHorizontal: 12 },
+  summary: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     borderRadius: 12,
+    padding: 10,
+    columnGap: 8,
+    rowGap: 6,
   },
-  searchInput: {
-    flex: 1,
-    minHeight: 44,
-    borderWidth: 0,
-    paddingHorizontal: 0,
-    backgroundColor: 'transparent',
+  metric: { flexGrow: 1, flexBasis: '46%', minWidth: 0 },
+  metricValue: {
+    fontFamily: 'SpaceGrotesk_600SemiBold',
+    fontSize: 20,
+    lineHeight: 24,
+    fontVariant: ['tabular-nums'],
   },
-  summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 11 },
-  metric: {
-    flexGrow: 1,
-    flexBasis: '45%',
-    minHeight: 116,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 16,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderRadius: 11,
-  },
-  metricIcon: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 11,
-  },
-  panel: {
-    padding: 16,
-    borderWidth: 1,
-    borderRadius: 11,
-    gap: 16,
-  },
-  filters: { flexDirection: 'row', gap: 9 },
+  ledger: { gap: 0 },
+  ledgerHeader: { gap: 6, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   filter: {
-    minHeight: 42,
+    flexGrow: 1,
+    minWidth: 48,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderWidth: 1,
     borderRadius: 10,
   },
-  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  kind: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
-  separator: { height: StyleSheet.hairlineWidth },
-  note: {
-    gap: 14,
-    padding: 20,
-    borderWidth: 1,
-    borderRadius: 11,
-  },
-  noteIcon: {
-    width: 44,
-    height: 44,
+  filterLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  loading: { paddingVertical: 16, fontSize: 13, lineHeight: 18 },
+  row: {
+    minHeight: 56,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 11,
+    gap: 8,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  noteAction: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 58 },
+  rowBody: { flex: 1, minWidth: 0, gap: 3 },
+  rowHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  rowName: { flex: 1, minWidth: 0, fontWeight: '700', lineHeight: 20 },
+  rowMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
+  kind: { paddingHorizontal: 6, borderRadius: 6, fontSize: 12, lineHeight: 17 },
+  limit: { gap: 2 },
+  meta: { fontSize: 12, lineHeight: 17 },
+  amount: {
+    maxWidth: '55%',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+  },
 });

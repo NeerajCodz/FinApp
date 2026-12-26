@@ -1,12 +1,12 @@
 'use client';
 
 import React from 'react';
-import { ArrowLeft, CalendarDays, Clock3, ReceiptText, TrendingUp } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Plus, ReceiptText, TrendingUp } from 'lucide-react';
 import { Button, Empty, Heading, Input, Label, Sheet, useTheme } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
 import { CategoryEmojiPicker } from './CategoryEmojiPicker';
-import { ColumnChart, Meter, RingProgress, compactMoney, fullMoney } from '../../charts/web';
+import { ColumnChart, Meter, compactMoney, fullMoney } from '../../charts/web';
 import { toMajor } from '../../analytics/chart-utils';
 import { TransactionRow } from './TransactionRow';
 import { formatTransactionDate } from '../datetime';
@@ -80,49 +80,50 @@ export function CategoryDetailScreen({
     periodLabel,
     dateUpdated,
   } = useCategoryDetailViewModel({ category, transactions, currency });
-  const limitTone = tokens[limitToneKey];
+  const limitCurrency = category?.limitCurrency ?? currency;
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div className={styles.titleBlock}>
-          <button
-            type="button"
-            className={styles.back}
-            onClick={onBack}
-            aria-label="Back to categories"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          {category && <CategoryIcon label={category.name} icon={category.icon} />}
-          <div className={styles.titleCopy}>
-            <small>
-              <button type="button" onClick={onBack}>
-                Categories
-              </button>
-              <span>/</span>Category
-            </small>
-            <Heading level={1} variant="title">
-              {category?.name ?? 'Category'}
-            </Heading>
-            <p>Track spending, limits, defaults, and recent activity.</p>
+        <nav className={styles.breadcrumb} aria-label="Category navigation">
+          <Button variant="ghost" className={styles.back} onPress={onBack}>
+            <ArrowLeft size={17} aria-hidden="true" />
+            Categories
+          </Button>
+        </nav>
+        <div className={styles.headerMain}>
+          <div className={styles.titleBlock}>
+            {category && (
+              <span className={styles.identityIcon} aria-hidden="true">
+                <CategoryIcon label={category.name} icon={category.icon} />
+              </span>
+            )}
+            <div className={styles.titleCopy}>
+              <Heading level={1} variant="title">
+                {category?.name ?? 'Category'}
+              </Heading>
+              {category && (
+                <p>{category.kind === 'income' ? 'Income category' : 'Expense category'}</p>
+              )}
+            </div>
           </div>
-        </div>
-        {category && (
-          <div className={styles.headerActions}>
-            {!category.isSystem && category.archivedAt === undefined && (
-              <Button variant="outline" onPress={onEditName}>
-                Edit category
+          {category && (
+            <div className={styles.headerActions}>
+              {!category.isSystem && category.archivedAt === undefined && (
+                <Button variant="outline" onPress={onEditName}>
+                  Edit category
+                </Button>
+              )}
+              {category.archivedAt === undefined && (
+                <CategoryEmojiPicker value={category.icon} onChange={onIconChange} compact />
+              )}
+              <Button className={styles.addTransaction} onPress={onAddTransaction}>
+                <Plus size={17} aria-hidden="true" />
+                Add transaction
               </Button>
-            )}
-            {category.archivedAt === undefined && (
-              <CategoryEmojiPicker value={category.icon} onChange={onIconChange} compact />
-            )}
-            <Button onPress={onAddTransaction}>
-              <span aria-hidden="true">＋</span> Add transaction
-            </Button>
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </header>
       {error && (
         <p className={styles.error} role="alert">
@@ -150,19 +151,9 @@ export function CategoryDetailScreen({
               This category is archived and remains available for older transactions.
             </p>
           )}
-          <section className={styles.metrics} aria-label="Category totals">
-            <Metric
-              label="Spent this month"
-              value={formatMinor(monthlySpent, currency)}
-              note="Current calendar month"
-              tone="expense"
-            />
-            <Metric
-              label="Received this month"
-              value={formatMinor(monthlyIncome, currency)}
-              note="Current calendar month"
-              tone="income"
-            />
+          <dl className={styles.metrics} aria-label="Category totals">
+            <Metric label="Spent this month" value={formatMinor(monthlySpent, currency)} />
+            <Metric label="Received this month" value={formatMinor(monthlyIncome, currency)} />
             <Metric
               label="Monthly limit"
               value={
@@ -170,24 +161,15 @@ export function CategoryDetailScreen({
                   ? 'Not set'
                   : formatMinor(monthlyLimit, category.limitCurrency ?? currency)
               }
-              note={
-                monthlyLimit === undefined
-                  ? 'Add a limit below'
-                  : `${limitUsed}% used · alert at ${alertPercent}%`
-              }
-              tone="warning"
+              note={monthlyLimit !== undefined ? `${limitUsed}% used` : undefined}
             />
             <Metric
               label="Remaining"
-              value={
-                remaining === undefined
-                  ? 'Not set'
-                  : formatMinor(remaining, category.limitCurrency ?? currency)
-              }
-              note={remainingNote}
-              tone={remaining !== undefined && remaining < 0n ? 'expense' : 'lime'}
+              value={remaining === undefined ? 'Not set' : formatMinor(remaining, limitCurrency)}
+              note={remaining !== undefined ? remainingNote : undefined}
+              overLimit={remaining !== undefined && remaining < 0n}
             />
-          </section>
+          </dl>
           <section className={styles.contentGrid}>
             <article className={styles.panel}>
               <div className={styles.panelHead}>
@@ -265,66 +247,37 @@ export function CategoryDetailScreen({
                   </Heading>
                   <p>Current calendar month</p>
                 </div>
-                <Clock3 size={18} aria-hidden="true" />
               </div>
               {monthlyLimit === undefined ? (
                 <div className={styles.noLimit}>
-                  <div className={styles.ring}>
-                    <span>—</span>
-                  </div>
                   <strong>No monthly limit set</strong>
-                  <small>Add a limit to track how much remains.</small>
+                  <p>
+                    {category.archivedAt === undefined
+                      ? 'Set a limit to track how much you have left to spend.'
+                      : 'No spending cap was saved for this category.'}
+                  </p>
                 </div>
               ) : (
-                <div className={styles.limitContent}>
-                  <RingProgress
-                    value={limitUsed / 100}
-                    size={86}
-                    stroke={9}
-                    color={limitTone}
-                    label={`${limitUsed}% of the monthly limit used`}
-                  >
-                    <span className={styles.ringText}>
-                      <strong>{limitUsed}%</strong>
-                      <small>used</small>
-                    </span>
-                  </RingProgress>
-                  <div>
-                    <strong>{formatMinor(monthlySpent, category.limitCurrency ?? currency)}</strong>
-                    <small>
-                      of {formatMinor(monthlyLimit, category.limitCurrency ?? currency)}
-                    </small>
-                  </div>
+                <div className={styles.limitContent} data-tone={limitToneKey}>
+                  <p className={styles.limitBalance}>
+                    <strong>{formatMinor(monthlySpent, limitCurrency)}</strong>
+                    <span>of {formatMinor(monthlyLimit, limitCurrency)}</span>
+                  </p>
                   <Meter
                     value={Number(monthlySpent)}
                     max={Number(monthlyLimit)}
                     warnAt={alertPercent / 100}
-                    label={`Alert at ${alertPercent}%`}
-                    detail={
-                      remaining !== undefined && remaining < 0n
-                        ? `${formatMinor(-remaining, category.limitCurrency ?? currency)} over`
-                        : `${formatMinor(remaining ?? 0n, category.limitCurrency ?? currency)} left`
-                    }
+                    label={`${limitUsed}% used`}
+                    detail={`Alert at ${alertPercent}%`}
+                    decorative
                   />
+                  <p className={styles.limitStatus}>
+                    {remaining !== undefined && remaining < 0n
+                      ? `${formatMinor(-remaining, limitCurrency)} over limit`
+                      : `${formatMinor(remaining ?? 0n, limitCurrency)} left`}
+                  </p>
                 </div>
               )}
-              <div className={styles.limitStats}>
-                <div>
-                  <ReceiptText size={16} aria-hidden="true" />
-                  <span>Average transaction</span>
-                  <strong>{formatMinor(averageExpense, currency)}</strong>
-                </div>
-                <div>
-                  <CalendarDays size={16} aria-hidden="true" />
-                  <span>Total transactions</span>
-                  <strong>{monthlyExpenseTransactions.length}</strong>
-                </div>
-                <div>
-                  <TrendingUp size={16} aria-hidden="true" />
-                  <span>Biggest expense</span>
-                  <strong>{formatMinor(biggestExpense, currency)}</strong>
-                </div>
-              </div>
               {category.archivedAt === undefined && (
                 <form
                   className={styles.limitForm}
@@ -333,44 +286,57 @@ export function CategoryDetailScreen({
                     onSaveLimit();
                   }}
                 >
-                  <Label htmlFor="category-limit">
-                    {monthlyLimit === undefined ? 'Set monthly limit' : 'Change monthly limit'} ·{' '}
-                    {currency}
-                  </Label>
-                  <div>
-                    <Input
-                      id="category-limit"
-                      type="number"
-                      min="0.01"
-                      step={currency === 'JPY' || currency === 'KRW' ? '1' : '0.01'}
-                      value={limitValue}
-                      onChangeText={onLimitChange}
-                      placeholder="Amount"
-                    />
-                    {onAlertChange && (
+                  <div className={styles.limitFields}>
+                    <div>
+                      <Label htmlFor="category-limit">Limit ({currency})</Label>
                       <Input
-                        id="category-limit-alert"
+                        id="category-limit"
                         type="number"
-                        min="1"
-                        max="100"
-                        step="1"
-                        value={alertValue}
-                        onChangeText={onAlertChange}
-                        placeholder="Alert %"
-                        accessibilityLabel="Alert when this % of the limit is spent"
+                        min="0.01"
+                        step={currency === 'JPY' || currency === 'KRW' ? '1' : '0.01'}
+                        value={limitValue}
+                        onChangeText={onLimitChange}
+                        placeholder="Amount"
                       />
+                    </div>
+                    {onAlertChange && (
+                      <div>
+                        <Label htmlFor="category-limit-alert">Alert at (%)</Label>
+                        <Input
+                          id="category-limit-alert"
+                          type="number"
+                          min="1"
+                          max="100"
+                          step="1"
+                          value={alertValue}
+                          onChangeText={onAlertChange}
+                          placeholder="80"
+                        />
+                      </div>
                     )}
+                  </div>
+                  <div className={styles.limitActions}>
                     <Button type="submit" disabled={pending || !limitValue.trim()}>
                       {pending ? 'Saving…' : 'Save limit'}
                     </Button>
+                    {monthlyLimit !== undefined && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={pending}
+                        onPress={onClearLimit}
+                      >
+                        Remove limit
+                      </Button>
+                    )}
                   </div>
-                  {monthlyLimit !== undefined && (
-                    <Button type="button" variant="ghost" disabled={pending} onPress={onClearLimit}>
-                      Remove limit
-                    </Button>
-                  )}
                 </form>
               )}
+              <dl className={styles.limitStats} aria-label="Monthly spending activity">
+                <Detail label="Average transaction" value={formatMinor(averageExpense, currency)} />
+                <Detail label="Total transactions" value={monthlyExpenseTransactions.length} />
+                <Detail label="Biggest expense" value={formatMinor(biggestExpense, currency)} />
+              </dl>
             </article>
             <article className={styles.panel}>
               <div className={styles.panelHead}>
@@ -384,52 +350,32 @@ export function CategoryDetailScreen({
               </div>
               <dl className={styles.details}>
                 <Detail label="Kind" value={category.kind === 'income' ? 'Income' : 'Expense'} />
-                <Detail
-                  label="Monthly limit"
-                  value={
-                    monthlyLimit === undefined
-                      ? 'Not set'
-                      : formatMinor(monthlyLimit, category.limitCurrency ?? currency)
-                  }
-                />
-                {monthlyLimit !== undefined && (
-                  <Detail label="Limit alert" value={`At ${alertPercent}% used`} />
-                )}
-                <Detail
-                  label="Default for expenses"
-                  value={profile ? (isDefaultExpense ? 'Yes' : 'No') : 'Unavailable'}
-                />
-                <Detail
-                  label="Default for income"
-                  value={profile ? (isDefaultIncome ? 'Yes' : 'No') : 'Unavailable'}
-                />
                 <Detail label="Emoji" value={category.icon ?? 'No emoji'} />
                 <Detail label="Last updated" value={dateUpdated} />
+                {(['expense', 'income'] as const).map((kind) => {
+                  const isDefault = kind === 'expense' ? isDefaultExpense : isDefaultIncome;
+                  const label = kind === 'expense' ? 'Default for expenses' : 'Default for income';
+                  return (
+                    <div key={kind} className={styles.preference}>
+                      <dt>{label}</dt>
+                      <dd>
+                        <span>{profile ? (isDefault ? 'Yes' : 'No') : 'Unavailable'}</span>
+                        {profile && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`${isDefault ? 'Remove' : 'Set'} default for ${kind === 'expense' ? 'expenses' : 'income'}`}
+                            disabled={pending || category.archivedAt !== undefined}
+                            onPress={() => onToggleDefault(kind)}
+                          >
+                            {isDefault ? 'Remove default' : 'Set default'}
+                          </Button>
+                        )}
+                      </dd>
+                    </div>
+                  );
+                })}
               </dl>
-              {profile ? (
-                <div className={styles.defaults}>
-                  <span>Default for expenses</span>
-                  <Button
-                    size="sm"
-                    variant={isDefaultExpense ? 'outline' : 'ghost'}
-                    disabled={pending || category.archivedAt !== undefined}
-                    onPress={() => onToggleDefault('expense')}
-                  >
-                    {isDefaultExpense ? 'Remove default' : 'Set default'}
-                  </Button>
-                  <span>Default for income</span>
-                  <Button
-                    size="sm"
-                    variant={isDefaultIncome ? 'outline' : 'ghost'}
-                    disabled={pending || category.archivedAt !== undefined}
-                    onPress={() => onToggleDefault('income')}
-                  >
-                    {isDefaultIncome ? 'Remove default' : 'Set default'}
-                  </Button>
-                </div>
-              ) : (
-                <p className={styles.noData}>Default preferences are unavailable.</p>
-              )}
             </article>
             <article className={styles.panel}>
               <div className={styles.panelHead}>
@@ -442,10 +388,10 @@ export function CategoryDetailScreen({
                 <TrendingUp size={17} aria-hidden="true" />
               </div>
               {topMerchants.length ? (
-                <div className={styles.merchants}>
+                <ol className={styles.merchants} role="list">
                   {topMerchants.map((merchant, index) => (
-                    <div className={styles.merchant} key={merchant.name}>
-                      <span className={styles.merchantIndex}>
+                    <li className={styles.merchant} key={merchant.name}>
+                      <span className={styles.merchantIndex} aria-hidden="true">
                         {String(index + 1).padStart(2, '0')}
                       </span>
                       <span>
@@ -455,9 +401,9 @@ export function CategoryDetailScreen({
                         </small>
                       </span>
                       <b>{formatMinor(merchant.amount, currency)}</b>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ol>
               ) : (
                 <FinanceEmptyState
                   kind="analytics"
@@ -517,7 +463,11 @@ export function CategoryDetailScreen({
             )}
           </section>
           {category.archivedAt === undefined && !category.isSystem && (
-            <Button variant="destructive" onPress={onRequestArchive}>
+            <Button
+              className={styles.deleteButton}
+              variant="destructive"
+              onPress={onRequestArchive}
+            >
               Delete category
             </Button>
           )}
@@ -549,16 +499,18 @@ export function CategoryDetailScreen({
             <span>Move them to Trash too (restored with the category)</span>
           </label>
         </fieldset>
-        <Button
-          variant="destructive"
-          disabled={pending}
-          onPress={() => onConfirmArchive(deleteWithTransactions)}
-        >
-          Delete {category?.name ?? 'category'}
-        </Button>
-        <Button variant="outline" onPress={onCancelArchive}>
-          Keep category
-        </Button>
+        <div className={styles.archiveActions}>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onPress={() => onConfirmArchive(deleteWithTransactions)}
+          >
+            Delete {category?.name ?? 'category'}
+          </Button>
+          <Button variant="outline" onPress={onCancelArchive}>
+            Keep category
+          </Button>
+        </div>
       </Sheet>
     </div>
   );
@@ -568,22 +520,24 @@ function Metric({
   label,
   value,
   note,
-  tone,
+  overLimit,
 }: {
   label: string;
   value: string;
-  note: string;
-  tone: string;
+  note?: string;
+  overLimit?: boolean;
 }) {
   return (
-    <article className={styles.metric} data-tone={tone}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <small>{note}</small>
-    </article>
+    <div className={styles.metric}>
+      <dt>{label}</dt>
+      <dd data-over-limit={overLimit || undefined}>
+        {value}
+        {note && <small>{note}</small>}
+      </dd>
+    </div>
   );
 }
-function Detail({ label, value }: { label: string; value: string }) {
+function Detail({ label, value }: { label: string; value: string | number }) {
   return (
     <div>
       <dt>{label}</dt>

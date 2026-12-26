@@ -1,16 +1,8 @@
 'use client';
 
 import React from 'react';
-import { ArrowRight, Check, History, ReceiptText, UsersRound } from 'lucide-react';
-import {
-  AlertDialog,
-  AvatarStack,
-  Button,
-  HeroCard,
-  IconTile,
-  Sheet,
-  StatusPill,
-} from '@finapp/ui/web';
+import { ArrowRight, Check, ChevronRight, History, ReceiptText, UsersRound } from 'lucide-react';
+import { AlertDialog, AvatarStack, Button, IconTile, Sheet, StatusPill } from '@finapp/ui/web';
 import { Illustration } from '../../illustrations/web';
 import type { IllustrationScene } from '../../illustrations/scenes';
 import { formatMinor } from '../money';
@@ -135,32 +127,22 @@ export function NetPositionHero({
   children?: React.ReactNode;
 }) {
   const tone = balanceMinor > 0n ? 'income' : balanceMinor < 0n ? 'expense' : 'settlement';
-  const scene: IllustrationScene =
-    balanceMinor > 0n ? 'owedToYou' : balanceMinor < 0n ? 'youOwe' : 'allSettled';
   const magnitude = balanceMinor < 0n ? -balanceMinor : balanceMinor;
   return (
-    <HeroCard tone={tone}>
-      <div className={styles.heroRow}>
-        <div className={styles.heroCopy}>
-          {title ? <strong>{title}</strong> : null}
-          <StatusPill
-            tone={tone}
-            label={
-              balanceMinor > 0n ? 'You are owed' : balanceMinor < 0n ? 'You owe' : 'All settled'
-            }
-          />
-          <CountUp
-            className={styles.heroAmount}
-            tone={tone}
-            value={Number(magnitude)}
-            format={(value) => formatMinor(BigInt(Math.round(value)), currency)}
-          />
-          {people?.length ? <AvatarStack people={people} max={6} size={28} /> : null}
-        </div>
-        <Illustration scene={scene} size={150} />
+    <SettleCard tone={tone} className={styles.position}>
+      <div className={styles.heroCopy}>
+        {title ? <strong>{title}</strong> : null}
+        <StatusPill
+          tone={tone}
+          label={balanceMinor > 0n ? 'You are owed' : balanceMinor < 0n ? 'You owe' : 'All settled'}
+        />
+        <span className={styles.heroAmount} data-tone={tone}>
+          {formatMinor(magnitude, currency)}
+        </span>
+        {people?.length ? <AvatarStack people={people} max={6} size={24} /> : null}
       </div>
       {children ? <div className={styles.actions}>{children}</div> : null}
-    </HeroCard>
+    </SettleCard>
   );
 }
 
@@ -210,34 +192,38 @@ export function MemberBalanceBars({
               name={person.name}
               url={person.avatarUrl}
               avatarId={person.avatarId}
-              size={38}
+              size={32}
             />
             <span className={styles.barBody}>
               <span className={styles.barHead}>
-                <strong>
-                  {memberId === meId ? 'You' : person.name}
-                  {person.leftAt ? ` · Left ${shortDate(person.leftAt)}` : ''}
-                </strong>
+                <span className={styles.choiceCopy}>
+                  <strong>{memberId === meId ? 'You' : person.name}</strong>
+                  {person.leftAt ? <small>Left {shortDate(person.leftAt)}</small> : null}
+                </span>
                 {amount === 0n ? (
                   <StatusPill tone="settlement" label="Settled" />
                 ) : (
-                  <span className={styles.amount} data-tone={tone}>
-                    {amount > 0n ? 'gets back' : 'owes'}{' '}
-                    {formatMinor(amount < 0n ? -amount : amount, currency)}
+                  <span className={styles.balanceValue}>
+                    <small>{amount > 0n ? 'Gets back' : 'Owes'}</small>
+                    <span className={styles.amount} data-tone={tone}>
+                      {formatMinor(amount < 0n ? -amount : amount, currency)}
+                    </span>
                   </span>
                 )}
               </span>
-              <span className={styles.track}>
+              <span className={styles.track} aria-hidden="true">
                 <span
                   className={styles.fill}
                   data-tone={tone}
                   style={{
-                    display: 'block',
                     width: `${Math.max(amount === 0n ? 0 : 4, (ratios[memberId] ?? 0) * 100)}%`,
                   }}
                 />
               </span>
             </span>
+            {pressable ? (
+              <ChevronRight size={14} className={styles.arrow} aria-hidden="true" />
+            ) : null}
           </>
         );
         return pressable ? (
@@ -291,43 +277,53 @@ export function SuggestedTransfers({
         const from = personOf(people, transfer.fromUserId);
         const to = personOf(people, transfer.toUserId);
         const mine = transfer.fromUserId === meId || transfer.toUserId === meId;
+        const canRemind = transfer.toUserId === meId && onRemind;
+        const canSettle = mine && onSettle;
         return (
           <div
             key={`${transfer.fromUserId}:${transfer.toUserId}`}
             className={styles.transfer}
             data-mine={mine || undefined}
           >
-            <PersonAvatar
-              name={from.name}
-              url={from.avatarUrl}
-              avatarId={from.avatarId}
-              size={30}
-            />
-            <ArrowRight size={16} className={styles.arrow} aria-hidden="true" />
-            <PersonAvatar name={to.name} url={to.avatarUrl} avatarId={to.avatarId} size={30} />
-            <span className={styles.transferCopy}>
-              <span>
-                {transfer.fromUserId === meId ? 'You pay' : `${from.name} pays`}{' '}
-                {transfer.toUserId === meId ? 'you' : to.name}
+            <div className={styles.transferMain}>
+              <div className={styles.transferPeople}>
+                <PersonAvatar
+                  name={from.name}
+                  url={from.avatarUrl}
+                  avatarId={from.avatarId}
+                  size={24}
+                />
+                <ArrowRight size={12} className={styles.arrow} aria-hidden="true" />
+                <PersonAvatar name={to.name} url={to.avatarUrl} avatarId={to.avatarId} size={24} />
+              </div>
+              <span className={styles.transferCopy}>
+                <span>
+                  {transfer.fromUserId === meId ? 'You pay' : `${from.name} pays`}{' '}
+                  {transfer.toUserId === meId ? 'you' : to.name}
+                </span>
+                <strong className={styles.amount}>
+                  {formatMinor(transfer.amountMinor, currency)}
+                </strong>
               </span>
-              <strong className={styles.amount}>
-                {formatMinor(transfer.amountMinor, currency)}
-              </strong>
-            </span>
-            {transfer.toUserId === meId && onRemind ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onPress={() => onRemind(transfer)}
-              >
-                Remind
-              </Button>
-            ) : null}
-            {mine && onSettle ? (
-              <Button size="sm" disabled={busy} onPress={() => onSettle(transfer)}>
-                Settle
-              </Button>
+            </div>
+            {canRemind || canSettle ? (
+              <div className={styles.transferActions}>
+                {canRemind ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onPress={() => canRemind(transfer)}
+                  >
+                    Remind
+                  </Button>
+                ) : null}
+                {canSettle ? (
+                  <Button size="sm" disabled={busy} onPress={() => canSettle(transfer)}>
+                    Settle
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
         );
@@ -374,32 +370,29 @@ export function GroupExpenseTimeline({
   onOpen?: (id: string) => void;
 }) {
   const rows = buildExpenseTimeline(expenses, joins);
-  let index = 0;
   return (
-    <div className={styles.timeline}>
+    <div className={styles.expenseLedger}>
       {rows.map((row) => {
         if (row.kind === 'day')
           return (
-            <h4 key={row.key} className={styles.day}>
+            <p key={row.key} className={styles.day}>
               {dayLabel(row.at)}
-            </h4>
+            </p>
           );
         if (row.kind === 'joined') return <JoinedMarker key={row.key} members={row.members} />;
         const expense = row.expense;
-        index += 1;
         return (
           <button
             key={row.key}
             type="button"
             className={styles.expense}
-            style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
             onClick={() => onOpen?.(expense.id)}
           >
-            <IconTile color={expense.color} tone="split" size={42}>
+            <IconTile color={expense.color} tone="split" size={34}>
               {expense.icon ? (
-                <EntityIcon value={expense.icon} size={20} color={expense.color} />
+                <EntityIcon value={expense.icon} size={18} color={expense.color} />
               ) : (
-                <ReceiptText size={20} />
+                <ReceiptText size={18} aria-hidden="true" />
               )}
             </IconTile>
             <span className={styles.choiceCopy}>
@@ -429,7 +422,7 @@ export function IllustratedState({
 }) {
   return (
     <div className={styles.state}>
-      <Illustration scene={scene} size={176} />
+      <Illustration scene={scene} size={112} />
       <h3>{title}</h3>
       {description ? <p>{description}</p> : null}
       {action ? <div className={styles.stateActions}>{action}</div> : null}
@@ -450,7 +443,7 @@ export function LateJoinerBanner({
 }) {
   return (
     <div className={styles.banner}>
-      <Illustration scene="memberJoined" size={84} backdrop={false} />
+      <Illustration scene="memberJoined" size={48} backdrop={false} />
       <div className={styles.bannerCopy}>
         <strong>
           {name} joined after {missedCount} expense{missedCount === 1 ? '' : 's'}
@@ -503,8 +496,13 @@ export function IncludePastExpensesSheet({
       current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
     );
   return (
-    <Sheet visible={visible} onClose={onClose} title={`Include ${memberName}`}>
-      <div style={{ display: 'grid', gap: 12 }}>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={`Include ${memberName}`}
+      className={styles.overlayPanel}
+    >
+      <div className={styles.sheetBody}>
         <p className={styles.muted}>
           Choose past expenses to split with {memberName}. Everyone’s share is recomputed.
         </p>
@@ -592,9 +590,10 @@ export function OutstandingBalanceDialog({
       confirmLabel={onSettleFirst ? 'Settle first' : 'Got it'}
       cancelLabel="Not now"
       onConfirm={onSettleFirst ?? onClose}
+      className={styles.overlayPanel}
     >
       <div className={styles.dialogBody}>
-        <Illustration scene={owes ? 'youOwe' : 'owedToYou'} size={150} />
+        <Illustration scene={owes ? 'youOwe' : 'owedToYou'} size={100} />
         <p>
           {self
             ? owes

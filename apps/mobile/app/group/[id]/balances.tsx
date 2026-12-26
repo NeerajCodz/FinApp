@@ -17,7 +17,6 @@ import {
   type SettlePerson,
 } from '@finapp/ui/finance';
 import { Button, IconButton, ListSkeleton, Typography, useTheme } from '@finapp/ui/native';
-import { layoutTokens, space } from '@finapp/ui/tokens';
 import { useGroupLedger } from '@/hooks/useGroupLedger';
 import { useLocalSync } from '@/providers/LocalSyncProvider';
 import { recordIds } from '@/lib/ledger';
@@ -80,18 +79,28 @@ export default function BalancesScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        paddingHorizontal: layoutTokens.screenX,
-        paddingTop: insets.top + 12,
-        paddingBottom: insets.bottom + 32,
-        gap: space.xl,
+        width: '100%',
+        maxWidth: 720,
+        alignSelf: 'center',
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 4,
+        paddingBottom: insets.bottom + 16,
+        gap: 12,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <IconButton label="Go back" variant="ghost" onPress={() => router.back()}>
+        <IconButton
+          label="Go back"
+          variant="ghost"
+          onPress={() => router.back()}
+          style={{ width: 48, height: 48 }}
+        >
           <ArrowLeft size={21} color={tokens.foreground} />
         </IconButton>
-        <View style={{ flex: 1 }}>
-          <Typography variant="title">Balances</Typography>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="title" accessibilityRole="header">
+            Balances
+          </Typography>
           {!!group && (
             <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
               {String(group.name ?? 'Group')}
@@ -122,7 +131,7 @@ export default function BalancesScreen() {
           <NetPositionHero
             balanceMinor={balance}
             currency={ledger.currency}
-            title={String(group?.name ?? 'Group')}
+            title="Your net balance"
             people={people.filter((person) => !person.leftAt)}
           >
             {balance !== 0n && <Button onPress={() => settleWith()}>Settle up</Button>}

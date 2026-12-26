@@ -14,7 +14,6 @@ import {
   SettleCard,
 } from '@finapp/ui/finance';
 import { Button, IconButton, ListSkeleton, Typography, useTheme } from '@finapp/ui/native';
-import { layoutTokens, space } from '@finapp/ui/tokens';
 import { useGroupLedger } from '@/hooks/useGroupLedger';
 import { useLateJoiners } from '@/hooks/useLateJoiners';
 import { useLocalRecords } from '@/hooks/useLocalRecords';
@@ -103,25 +102,40 @@ export default function GroupExpensesScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: tokens.background }}
         contentContainerStyle={{
-          paddingHorizontal: layoutTokens.screenX,
-          paddingTop: insets.top + 12,
-          paddingBottom: insets.bottom + 32,
-          gap: space.xl,
+          width: '100%',
+          maxWidth: 720,
+          alignSelf: 'center',
+          paddingHorizontal: 16,
+          paddingTop: insets.top + 4,
+          paddingBottom: insets.bottom + 16,
+          gap: 10,
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <IconButton label="Go back" variant="ghost" onPress={() => router.back()}>
+          <IconButton
+            label="Go back"
+            variant="ghost"
+            onPress={() => router.back()}
+            style={{ width: 48, height: 48 }}
+          >
             <ArrowLeft size={21} color={tokens.foreground} />
           </IconButton>
-          <View style={{ flex: 1 }}>
-            <Typography variant="title">Expenses</Typography>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="title" accessibilityRole="header">
+              Expenses
+            </Typography>
             {!!group && (
               <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
                 {String(group.name ?? 'Group')} · {expenses.length} total
               </Typography>
             )}
           </View>
-          <IconButton label="Add group expense" variant="ghost" onPress={addExpense}>
+          <IconButton
+            label="Add group expense"
+            variant="outline"
+            onPress={addExpense}
+            style={{ width: 48, height: 48 }}
+          >
             <Plus size={22} color={tokens.foreground} />
           </IconButton>
         </View>

@@ -4124,7 +4124,8 @@
 /* ---- Public profile ---- */
 .profile-page {
   display: grid;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   align-content: start;
 }
 .profile-topbar {
@@ -4143,8 +4144,8 @@
 .profile-icon-button {
   display: inline-grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex: none;
   border: 1px solid var(--finance-line);
   border-radius: 12px;
@@ -4157,39 +4158,23 @@
 }
 .profile-card {
   border: 1px solid var(--finance-line);
-  border-radius: 22px;
+  border-radius: 10px;
   background: var(--finance-panel);
 }
 .profile-hero {
   overflow: hidden;
 }
-.profile-cover {
-  height: clamp(88px, 14vw, 140px);
-  background:
-    radial-gradient(
-      ellipse at 15% 0%,
-      color-mix(in srgb, var(--finance-lime) 38%, transparent),
-      transparent 60%
-    ),
-    radial-gradient(
-      ellipse at 90% 100%,
-      color-mix(in srgb, var(--finapp-chart-violet, #9d7bff) 30%, transparent),
-      transparent 55%
-    ),
-    var(--finapp-surface-subtle);
-}
 .profile-hero-body {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 18px 22px;
-  padding: 0 clamp(18px, 3vw, 32px) clamp(18px, 3vw, 28px);
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px;
 }
 .profile-avatar {
   position: relative;
   display: inline-flex;
-  margin-top: -52px;
-  border: 4px solid var(--finance-panel);
+  flex: none;
   border-radius: 50%;
   background: var(--finance-panel);
 }
@@ -4205,13 +4190,14 @@
 }
 .profile-identity {
   display: grid;
-  min-width: min(100%, 220px);
-  flex: 1;
-  gap: 6px;
+  min-width: 0;
+  flex: 1 1 112px;
+  overflow-wrap: anywhere;
+  gap: 3px;
 }
 .profile-identity h1 {
   margin: 0;
-  font-size: clamp(1.7rem, 3.4vw, 2.6rem);
+  font-size: clamp(1.4rem, 3vw, 2rem);
   font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1.05;
@@ -4248,15 +4234,15 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 40px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 4px 10px;
   border: 1px solid var(--finance-line);
   border-radius: 12px;
   background: transparent;
   color: var(--finapp-foreground);
   font: inherit;
   font-weight: 600;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 .profile-action:hover:not(:disabled) {
@@ -4283,16 +4269,18 @@
 }
 .profile-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 6px;
 }
 .profile-stat {
   display: grid;
   align-content: start;
-  gap: 5px;
-  padding: 16px 18px;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
   border: 1px solid var(--finance-line);
-  border-radius: 18px;
+  border-radius: 9px;
   background: var(--finance-panel);
 }
 .profile-stat > span,
@@ -4399,10 +4387,6 @@
   }
 }
 @media (max-width: 570px) {
-  .profile-hero-body {
-    flex-direction: column;
-    align-items: flex-start;
-  }
   .profile-actions {
     width: 100%;
   }
@@ -4490,48 +4474,77 @@
   gap: 8px;
 }
 .me-workspace {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  min-width: 0;
+  container: profile-workspace / inline-size;
 }
-.me-tile {
+.me-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px 20px;
+}
+.me-workspace-group h2 {
+  margin: 0 0 4px;
+  color: var(--finance-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.me-workspace-group ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.me-workspace-group li {
+  min-width: 0;
+  border-top: 1px solid var(--finance-line);
+}
+.me-workspace-link {
   display: flex;
-  min-height: 60px;
+  min-height: 44px;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--finance-line);
-  border-radius: 16px;
-  background: var(--finance-panel);
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
   color: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
   text-decoration: none;
 }
-.me-tile:hover {
-  border-color: var(--finance-lime);
+.me-workspace-link:hover {
+  background: var(--finapp-surface-subtle);
 }
-.me-tile:focus-visible {
+.me-workspace-link:focus-visible {
   outline: 2px solid var(--finapp-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
-.me-tile strong {
-  overflow: hidden;
-  font-size: 0.95rem;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.me-workspace-link span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.me-tile-icon {
-  display: grid;
-  width: 36px;
-  height: 36px;
+.me-workspace-icon,
+.me-workspace-chevron {
   flex: none;
-  place-items: center;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--finance-lime) 14%, transparent);
 }
-@media (max-width: 900px) {
-  .me-workspace {
+.me-workspace-icon {
+  color: var(--finance-lime);
+}
+.me-workspace-chevron {
+  color: var(--finance-muted);
+}
+@container profile-workspace (17rem <= width < 40rem) {
+  .me-workspace-group ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .me-workspace-group li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@container profile-workspace (min-width: 40rem) {
+  .me-workspace-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 560px) {

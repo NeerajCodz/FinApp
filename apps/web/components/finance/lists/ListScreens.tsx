@@ -38,9 +38,7 @@ import {
   useConfirm,
   usePopoverDismiss,
   useRovingMenu,
-  useTheme,
 } from '@finapp/ui/web';
-import { Illustration } from '@finapp/ui/illustrations';
 import {
   EntityColorPicker,
   EntityIconPicker,
@@ -107,19 +105,17 @@ function PageHeading({
   subtitle,
   back,
   action,
-  className,
 }: {
   title: string;
   subtitle?: string;
   back?: () => void;
   action?: ReactNode;
-  className?: string;
 }) {
   return (
-    <header className={`${s.heading} ${className ?? ''}`}>
-      <div className={s.headingCopy} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <header className={s.heading}>
+      <div className={s.headingIdentity}>
         {back ? (
-          <Button variant="ghost" size="sm" aria-label="Go back" onPress={back}>
+          <Button variant="ghost" size="icon" aria-label="Go back" onPress={back}>
             <ArrowLeft size={18} />
           </Button>
         ) : null}
@@ -169,7 +165,7 @@ function MoreMenu({
       <Button
         ref={triggerRef}
         variant="ghost"
-        size="sm"
+        size="icon"
         aria-label="More list actions"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -229,8 +225,9 @@ export function ListsIndexScreen() {
   const [contextMenuId, setContextMenuId] = useState('');
 
   const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
     const rows = (lists ?? []).filter((list) => {
-      const matchesSearch = list.name.toLowerCase().includes(search.trim().toLowerCase());
+      const matchesSearch = list.name.toLowerCase().includes(term);
       const matchesFilter =
         filter === 'all' ||
         (filter === 'shared' ? listRole(list) !== 'owner' : listRole(list) === 'owner');
@@ -260,10 +257,10 @@ export function ListsIndexScreen() {
         subtitle="Keep related transactions together and share access when you need to."
         action={
           <>
-            <Button variant="outline" onPress={() => router.push('/lists/archive')}>
+            <Button size="sm" variant="outline" onPress={() => router.push('/lists/archive')}>
               <Archive size={16} /> Archive
             </Button>
-            <Button onPress={() => router.push('/lists/new')}>
+            <Button size="sm" onPress={() => router.push('/lists/new')}>
               <Plus size={17} /> New list
             </Button>
           </>
@@ -271,7 +268,6 @@ export function ListsIndexScreen() {
       />
       <div className={s.toolbar}>
         <SearchField
-          className={s.search}
           label="Search lists"
           placeholder="Search lists"
           value={search}
@@ -327,7 +323,7 @@ export function ListsIndexScreen() {
                 }}
               >
                 <Link className={s.rowLink} href={`/lists/${encodeURIComponent(list.id)}`}>
-                  <IconTile icon={list.icon} color={list.color} shared={shared} />
+                  <IconTile icon={list.icon} color={list.color} shared={shared} size={40} />
                   <span className={s.rowCopy}>
                     <strong className={s.rowName}>{list.name}</strong>
                     <small className={s.rowMeta}>
@@ -337,7 +333,7 @@ export function ListsIndexScreen() {
                       {!owner ? ` · ${listRoleLabel[listRole(list)]}` : ''}
                     </small>
                   </span>
-                  <ArrowUpRight size={17} className={s.rowArrow} />
+                  <ArrowUpRight size={17} className={s.rowArrow} aria-hidden />
                 </Link>
                 <MoreMenu
                   open={contextMenuId === list.id}
@@ -454,49 +450,53 @@ export function ArchivedListsScreen() {
         <section className={s.surface} role="status">
           Loading archived lists…
         </section>
-      ) : listsState === 'ready' && lists ? (
+      ) : listsState === 'ready' && lists?.length ? (
         <div className={s.directory}>
           {lists.map((list) => (
-            <div className={s.listRow} key={list.id}>
+            <div className={`${s.listRow} ${s.archivedRow}`} key={list.id}>
               <Link className={s.rowLink} href={`/lists/${encodeURIComponent(list.id)}`}>
-                <IconTile icon={list.icon} color={list.color} shared />
+                <IconTile icon={list.icon} color={list.color} shared size={40} />
                 <span className={s.rowCopy}>
                   <strong className={s.rowName}>{list.name}</strong>
                   <small className={s.rowMeta}>
-                    {list.transactionCount} transactions · {listRoleLabel[listRole(list)]}
+                    {list.transactionCount}{' '}
+                    {list.transactionCount === 1 ? 'transaction' : 'transactions'} ·{' '}
+                    {listRoleLabel[listRole(list)]}
                   </small>
                 </span>
-                <ArrowUpRight size={17} className={s.rowArrow} />
+                <ArrowUpRight size={17} className={s.rowArrow} aria-hidden />
               </Link>
-              <Button
-                variant="outline"
-                size="sm"
-                onPress={async () => {
-                  setError('');
-                  try {
-                    await unarchive({ listId: list.id as ListId });
-                  } catch {
-                    setError('This list is no longer available.');
-                  }
-                }}
-              >
-                Restore
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="Remove list for me"
-                onPress={async () => {
-                  setError('');
-                  try {
-                    await removeForMe({ listId: list.id as ListId });
-                  } catch {
-                    setError('This list could not be removed from your directory.');
-                  }
-                }}
-              >
-                <UserMinus size={16} />
-              </Button>
+              <div className={s.actions}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onPress={async () => {
+                    setError('');
+                    try {
+                      await unarchive({ listId: list.id as ListId });
+                    } catch {
+                      setError('This list is no longer available.');
+                    }
+                  }}
+                >
+                  Restore
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Remove list for me"
+                  onPress={async () => {
+                    setError('');
+                    try {
+                      await removeForMe({ listId: list.id as ListId });
+                    } catch {
+                      setError('This list could not be removed from your directory.');
+                    }
+                  }}
+                >
+                  <UserMinus size={16} />
+                </Button>
+              </div>
             </div>
           ))}
         </div>
@@ -504,6 +504,38 @@ export function ArchivedListsScreen() {
         <EmptyState title="Nothing archived" detail="Lists you archive will appear here." />
       )}
     </div>
+  );
+}
+
+type PickerItem = {
+  title: string;
+  type: string;
+  categoryName?: string;
+  occurredAt: number;
+  amountMinor: bigint;
+  currency: string;
+};
+
+function TransactionPickerRow({
+  item,
+  checked,
+  onChange,
+}: {
+  item: PickerItem;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label className={s.pickerRow}>
+      <input type="checkbox" checked={checked} onChange={onChange} />
+      <span className={s.rowCopy}>
+        <strong className={s.rowName}>{item.title}</strong>
+        <small className={s.rowMeta}>
+          {item.categoryName ?? item.type} · {new Date(item.occurredAt).toLocaleDateString()}
+        </small>
+      </span>
+      <strong className={s.pickerAmount}>{formatMinor(item.amountMinor, item.currency)}</strong>
+    </label>
   );
 }
 
@@ -553,6 +585,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
         )
       : rows;
   }, [search, transactions]);
+  const selectedTransactions = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -628,7 +661,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
     );
 
   return (
-    <div className={s.page} style={vars}>
+    <div className={`${s.page}${id ? ` ${s.editPage}` : ''}`} style={vars}>
       <PageHeading
         title={id ? 'Edit list' : 'New list'}
         subtitle={
@@ -637,20 +670,14 @@ export function ListFormScreen({ listId }: { listId?: string }) {
             : 'Choose a name, a filled icon, and your transactions.'
         }
         back={() => router.back()}
-        action={
-          <Button type="submit" form="list-form" disabled={pending || !name.trim()}>
-            {pending ? 'Saving…' : 'Save list'}
-          </Button>
-        }
       />
       <form
-        id="list-form"
         onSubmit={(event) => void save(event)}
-        className={`${s.formGrid} ${id ? s.editGrid : ''}`}
+        className={id ? `${s.formGrid} ${s.editGrid}` : s.formGrid}
       >
-        <section className={`${s.surface} ${s.formFields}`}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <IconTile icon={icon} color={color} size={52} />
+        <section className={s.formFields} aria-label="List details">
+          <div className={s.appearanceRow}>
+            <IconTile icon={icon} color={color} size={44} />
             <div className={s.actions}>
               <EntityIconPicker
                 mode="phosphor"
@@ -690,8 +717,8 @@ export function ListFormScreen({ listId }: { listId?: string }) {
             />
           </label>
           {id ? (
-            <div>
-              <p className={s.sectionTitle}>What collaborators can see</p>
+            <section className={s.formSection}>
+              <h2 className={s.sectionTitle}>What collaborators can see</h2>
               <p className={s.muted}>
                 Only you can change these settings. Transactions never expose account, note,
                 merchant, or attachment details.
@@ -702,6 +729,7 @@ export function ListFormScreen({ listId }: { listId?: string }) {
                   <span className={s.settingsDescription}>Show the category icon and name.</span>
                 </div>
                 <Switch
+                  className={s.settingsSwitch}
                   value={showCategory}
                   onValueChange={setShowCategory}
                   label="Show category"
@@ -715,23 +743,24 @@ export function ListFormScreen({ listId }: { listId?: string }) {
                   </span>
                 </div>
                 <Switch
+                  className={s.settingsSwitch}
                   value={showDateTime}
                   onValueChange={setShowDateTime}
                   label="Show date and time"
                 />
               </div>
-            </div>
-          ) : null}
-          {error ? (
-            <p className={s.error} role="alert">
-              {error}
-            </p>
+            </section>
           ) : null}
         </section>
         {!id ? (
-          <section className={`${s.surface} ${s.formFields}`}>
+          <section className={`${s.formFields} ${s.pickerSection}`}>
             <div>
-              <h2 className={s.sectionTitle}>Add transactions</h2>
+              <div className={s.sectionLabel}>
+                <h2 className={s.sectionTitle}>Add transactions</h2>
+                <span className={s.muted} role="status">
+                  {selectedIds.length} selected
+                </span>
+              </div>
               <p className={s.muted}>
                 Choose only transactions from your account. You can add more later.
               </p>
@@ -754,35 +783,30 @@ export function ListFormScreen({ listId }: { listId?: string }) {
                   Loading transactions…
                 </span>
               ) : filteredTransactions.length ? (
-                filteredTransactions.map((item) => {
-                  const selected = selectedIds.includes(item.id);
-                  return (
-                    <label className={s.pickerRow} key={item.id}>
-                      <input
-                        type="checkbox"
-                        checked={selected}
-                        onChange={() => toggleTransaction(item.id)}
-                      />
-                      <span className={s.rowCopy}>
-                        <strong className={s.rowName}>{item.title}</strong>
-                        <small className={s.rowMeta}>
-                          {item.categoryName ?? item.type} ·{' '}
-                          {new Date(item.occurredAt).toLocaleDateString()}
-                        </small>
-                      </span>
-                      <strong className={s.rowMeta}>
-                        {formatMinor(item.amountMinor, item.currency)}
-                      </strong>
-                    </label>
-                  );
-                })
+                filteredTransactions.map((item) => (
+                  <TransactionPickerRow
+                    key={item.id}
+                    item={item}
+                    checked={selectedTransactions.has(item.id)}
+                    onChange={() => toggleTransaction(item.id)}
+                  />
+                ))
               ) : (
                 <span className={s.muted}>No transactions found.</span>
               )}
             </div>
-            <small className={s.muted}>{selectedIds.length} selected</small>
           </section>
         ) : null}
+        <div className={s.formFooter}>
+          {error ? (
+            <p className={s.error} role="alert">
+              {error}
+            </p>
+          ) : null}
+          <Button size="sm" type="submit" disabled={pending || !name.trim()}>
+            {pending ? 'Saving…' : 'Save list'}
+          </Button>
+        </div>
       </form>
     </div>
   );
@@ -799,7 +823,6 @@ function ShareDialog({
 }) {
   const vars = useListVars();
   const confirm = useConfirm();
-  const { tokens } = useTheme();
   const listId = list.id as ListId;
   const setMember = useMutation(api.lists.mutations.setMember);
   const removeMember = useMutation(api.lists.mutations.removeMember);
@@ -879,16 +902,31 @@ function ShareDialog({
   }
 
   return (
-    <Dialog visible={open} onClose={onClose} title="Share list" className={s.shareDialog}>
+    <Dialog
+      visible={open}
+      onClose={onClose}
+      title="Share list"
+      className={`${s.dialog} ${s.shareDialog}`}
+    >
       <div className={s.shareContent} style={vars}>
         <div className={s.detailTitleRow}>
           <IconTile icon={list.icon} color={list.color} shared={isListShared(list)} size={40} />
-          <div className={s.rowCopy}>
-            <strong className={s.rowName}>{list.name}</strong>
-            <span className={s.rowMeta}>People with access</span>
-          </div>
+          <strong className={s.rowName}>{list.name}</strong>
         </div>
-
+        {error || notice ? (
+          <div className={s.shareFeedback}>
+            {error ? (
+              <p className={s.error} role="alert">
+                {error}
+              </p>
+            ) : null}
+            {notice ? (
+              <p className={s.status} role="status">
+                {notice}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <form
           className={s.addPerson}
           onSubmit={(event) => {
@@ -927,16 +965,15 @@ function ShareDialog({
           <Button size="sm" type="submit" disabled={pending || !recipient.trim()}>
             <Plus size={16} /> Add
           </Button>
-          <div style={{ gridColumn: '1 / -1' }}>
-            <Checkbox
-              checked={notify}
-              onChange={setNotify}
-              label="Send an in-app notification to new Finapp users"
-            />
-          </div>
+          <Checkbox
+            className={s.notifyChoice}
+            checked={notify}
+            onChange={setNotify}
+            label="Send an in-app notification to new Finapp users"
+          />
         </form>
 
-        <div>
+        <section>
           <div className={s.sectionLabel}>
             <h3 className={s.sectionTitle}>People with access</h3>
             <span className={s.muted}>{members.length}</span>
@@ -958,11 +995,11 @@ function ShareDialog({
                   imageUrl={member.avatarUrl}
                 />
                 <span className={s.memberCopy}>
-                  <strong className={s.memberName}>
+                  <strong className={s.rowName}>
                     {name}
                     {member.isSelf ? ' (you)' : ''}
                   </strong>
-                  <small className={s.memberMeta}>
+                  <small className={s.rowMeta}>
                     {member.isCreator
                       ? 'Original creator · Owner'
                       : member.isPrimaryOwner
@@ -994,7 +1031,7 @@ function ShareDialog({
                 />
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   aria-label={`Remove ${name}`}
                   disabled={pending || locked}
                   onPress={async () => {
@@ -1016,14 +1053,15 @@ function ShareDialog({
               </div>
             );
           })}
-        </div>
+        </section>
 
-        <div>
-          <div className={s.sectionLabel}>
-            <h3 className={s.sectionTitle}>General access</h3>
-            <span className={s.muted}>Anyone with a link</span>
-          </div>
-          <div className={`${s.addPerson} ${s.linkCreation}`}>
+        <section>
+          <h3 className={s.sectionTitle}>General access</h3>
+          <p className={s.muted}>
+            Anyone with the URL can view. Editing requires sign-in, and editors can only add or
+            remove their own transactions.
+          </p>
+          <div className={s.linkCreation}>
             <RowSelect
               value={linkRole}
               label="Link permission"
@@ -1033,14 +1071,17 @@ function ShareDialog({
                 { value: 'editor', label: 'Anyone · Editor' },
               ]}
             />
-            <Input
-              className={s.textControl}
-              type="datetime-local"
-              aria-label="Optional link expiry date and time"
-              value={linkExpiry}
-              onChangeText={setLinkExpiry}
-              min={localDateInput(Date.now() + 60_000)}
-            />
+            <label className={s.fieldGroup}>
+              <span className={s.fieldLabel}>Expiry (optional)</span>
+              <Input
+                className={s.textControl}
+                type="datetime-local"
+                aria-label="Optional link expiry date and time"
+                value={linkExpiry}
+                onChangeText={setLinkExpiry}
+                min={localDateInput(Date.now() + 60_000)}
+              />
+            </label>
             <Button
               size="sm"
               disabled={pending}
@@ -1053,10 +1094,6 @@ function ShareDialog({
             >
               <Plus size={16} /> Create link
             </Button>
-            <small className={s.muted} style={{ gridColumn: '1 / -1' }}>
-              Anyone with the URL can view. Editing requires sign-in, and editors can only add or
-              remove their own transactions.
-            </small>
           </div>
           {links.map((link) => {
             const active = !link.revokedAt && (!link.expiresAt || link.expiresAt > Date.now());
@@ -1076,49 +1113,43 @@ function ShareDialog({
           })}
           {hasLegacyOnlyToken ? (
             <div className={s.linkRow}>
-              <Link2 size={17} color={tokens.foregroundMuted} />
-              <span className={s.linkCopy}>
-                <strong className={s.linkName}>Legacy view link</strong>
-                <small className={s.linkMeta}>Viewer · no expiry</small>
-              </span>
-              <CopyButton
-                value={sharedUrl(list.publicToken!)}
-                label="Copy"
-                aria-label="Copy legacy share link"
-                copiedMessage="Share link copied to clipboard."
-                failedMessage="Copy failed. Try copying the link again."
-                resetMs={1600}
-                icon={<Copy size={14} aria-hidden />}
-                variant="outline"
-                size="sm"
-                onError={() => setError('Copy failed. Try copying the link again.')}
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pending}
-                onPress={() =>
-                  void perform(() => revokeLegacyLink({ listId }), 'Legacy link revoked.')
-                }
-              >
-                <X size={14} /> Revoke
-              </Button>
+              <div className={s.linkIdentity}>
+                <Link2 size={17} className={s.rowArrow} aria-hidden />
+                <span className={s.rowCopy}>
+                  <strong className={s.rowName}>Legacy view link</strong>
+                  <small className={s.rowMeta}>Viewer · no expiry</small>
+                </span>
+              </div>
+              <div className={s.actions}>
+                <CopyButton
+                  value={sharedUrl(list.publicToken!)}
+                  label="Copy"
+                  aria-label="Copy legacy share link"
+                  copiedMessage="Share link copied to clipboard."
+                  failedMessage="Copy failed. Try copying the link again."
+                  resetMs={1600}
+                  icon={<Copy size={14} aria-hidden />}
+                  variant="outline"
+                  size="sm"
+                  onError={() => setError('Copy failed. Try copying the link again.')}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pending}
+                  onPress={() =>
+                    void perform(() => revokeLegacyLink({ listId }), 'Legacy link revoked.')
+                  }
+                >
+                  <X size={14} /> Revoke
+                </Button>
+              </div>
             </div>
           ) : null}
           {!links.length && !hasLegacyOnlyToken ? (
             <p className={s.muted}>No link access. Create a viewer or editor link above.</p>
           ) : null}
-        </div>
-        {error ? (
-          <p className={s.error} role="alert">
-            {error}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className={s.status} role="status">
-            {notice}
-          </p>
-        ) : null}
+        </section>
       </div>
     </Dialog>
   );
@@ -1153,91 +1184,94 @@ function LinkAccessRow({
   const expiry = expiresAt ? Date.parse(expiresAt) : undefined;
   return (
     <div className={s.linkRow}>
-      <Link2 size={17} className={s.rowArrow} />
-      <span className={s.linkCopy}>
-        <strong className={s.linkName}>
-          {link.role === 'editor'
-            ? 'Anyone with the link · Editor'
-            : 'Anyone with the link · Viewer'}
-        </strong>
-        <small className={s.linkMeta}>
-          {!active
-            ? 'Expired or revoked'
-            : link.expiresAt
-              ? `Expires ${formatDate(link.expiresAt)}`
-              : 'No expiry'}
-        </small>
-      </span>
-      <RowSelect
-        value={role}
-        label="Link permission"
-        disabled={!active || disabled}
-        onChange={(value) => setRole(value as LinkRole)}
-        options={[
-          { value: 'viewer', label: 'Viewer' },
-          { value: 'editor', label: 'Editor' },
-        ]}
-      />
-      <Input
-        className={s.textControl}
-        type="datetime-local"
-        aria-label="Share link expiry"
-        value={expiresAt}
-        onChangeText={setExpiresAt}
-        disabled={!active || disabled}
-        min={localDateInput(Date.now() + 60_000)}
-      />
-      <CopyButton
-        value={sharedUrl(link.token)}
-        label="Copy"
-        aria-label={`Copy ${link.role} share link`}
-        copiedMessage="Share link copied to clipboard."
-        failedMessage="Copy failed. Try copying the link again."
-        resetMs={1600}
-        icon={<Copy size={14} aria-hidden />}
-        variant="outline"
-        size="sm"
-        disabled={!active}
-        onError={onCopyError}
-      />
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={
-          !active ||
-          disabled ||
-          Boolean(expiresAt && (!Number.isFinite(expiry) || expiry! <= Date.now()))
-        }
-        onPress={() =>
-          void onMutate(
-            () =>
-              rotateLink({
-                listId,
-                linkId: link.id as Id<'transactionListLinks'>,
-                role,
-                expiresAt: expiry,
-              }),
-            'Link refreshed. The old URL no longer works.',
-          )
-        }
-      >
-        Refresh
-      </Button>
+      <div className={s.linkIdentity}>
+        <Link2 size={17} className={s.rowArrow} aria-hidden />
+        <span className={s.rowCopy}>
+          <strong className={s.rowName}>{listRoleLabel[link.role]} link</strong>
+          <small className={s.rowMeta}>
+            {link.revokedAt
+              ? 'Revoked'
+              : !active
+                ? `Expired ${formatDate(link.expiresAt)}`
+                : link.expiresAt
+                  ? `Expires ${formatDate(link.expiresAt)}`
+                  : 'No expiry'}
+          </small>
+        </span>
+      </div>
       {active ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Revoke link"
-          disabled={disabled}
-          onPress={() =>
-            void onMutate(
-              () => revokeLink({ listId, linkId: link.id as Id<'transactionListLinks'> }),
-              'Link revoked.',
-            )
-          }
-        >
-          <X size={14} />
-        </Button>
+        <>
+          <div className={s.linkFields}>
+            <RowSelect
+              value={role}
+              label="Link permission"
+              disabled={disabled}
+              onChange={(value) => setRole(value as LinkRole)}
+              options={[
+                { value: 'viewer', label: 'Viewer' },
+                { value: 'editor', label: 'Editor' },
+              ]}
+            />
+            <Input
+              className={s.textControl}
+              type="datetime-local"
+              aria-label="Share link expiry"
+              value={expiresAt}
+              onChangeText={setExpiresAt}
+              disabled={disabled}
+              min={localDateInput(Date.now() + 60_000)}
+            />
+          </div>
+          <div className={s.actions}>
+            <CopyButton
+              value={sharedUrl(link.token)}
+              label="Copy"
+              aria-label={`Copy ${link.role} share link`}
+              copiedMessage="Share link copied to clipboard."
+              failedMessage="Copy failed. Try copying the link again."
+              resetMs={1600}
+              icon={<Copy size={14} aria-hidden />}
+              variant="outline"
+              size="sm"
+              onError={onCopyError}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={
+                disabled ||
+                Boolean(expiresAt && (!Number.isFinite(expiry) || expiry! <= Date.now()))
+              }
+              onPress={() =>
+                void onMutate(
+                  () =>
+                    rotateLink({
+                      listId,
+                      linkId: link.id as Id<'transactionListLinks'>,
+                      role,
+                      expiresAt: expiry,
+                    }),
+                  'Link refreshed. The old URL no longer works.',
+                )
+              }
+            >
+              Refresh
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onPress={() =>
+                void onMutate(
+                  () => revokeLink({ listId, linkId: link.id as Id<'transactionListLinks'> }),
+                  'Link revoked.',
+                )
+              }
+            >
+              Revoke
+            </Button>
+          </div>
+        </>
       ) : null}
     </div>
   );
@@ -1287,9 +1321,9 @@ function InfoDialog({
   }
 
   return (
-    <Dialog visible={open} onClose={onClose} title="List information">
-      <div className={s.page} style={{ ...vars, width: '100%', padding: 0 }}>
-        <p className={s.muted} style={{ margin: 0 }}>
+    <Dialog visible={open} onClose={onClose} title="List information" className={s.dialog}>
+      <div className={s.dialogBody} style={vars}>
+        <p className={s.muted}>
           {owner
             ? 'Choose which transaction details collaborators can see.'
             : `${listRoleLabel[listRole(list)]} access · Visibility is managed by the list owner.`}
@@ -1302,7 +1336,12 @@ function InfoDialog({
             </span>
           </div>
           {owner ? (
-            <Switch value={showCategory} onValueChange={setShowCategory} label="Show category" />
+            <Switch
+              className={s.settingsSwitch}
+              value={showCategory}
+              onValueChange={setShowCategory}
+              label="Show category"
+            />
           ) : (
             <span className={s.muted}>{showCategory ? 'Shown' : 'Hidden'}</span>
           )}
@@ -1316,6 +1355,7 @@ function InfoDialog({
           </div>
           {owner ? (
             <Switch
+              className={s.settingsSwitch}
               value={showDateTime}
               onValueChange={setShowDateTime}
               label="Show date and time"
@@ -1387,12 +1427,11 @@ function AddTransactionsDialog({
           .includes(term),
     );
   }, [transactions, search]);
+  const selectedTransactions = useMemo(() => new Set(selected), [selected]);
   return (
-    <Dialog visible={open} onClose={onClose} title="Add your transactions">
-      <div className={s.page} style={{ ...vars, width: '100%', padding: 0 }}>
-        <p className={s.muted} style={{ margin: 0 }}>
-          Only transactions from your account can be added.
-        </p>
+    <Dialog visible={open} onClose={onClose} title="Add your transactions" className={s.dialog}>
+      <div className={`${s.dialogBody} ${s.formFields}`} style={vars}>
+        <p className={s.muted}>Only transactions from your account can be added.</p>
         <SearchField
           label="Search your transactions"
           placeholder="Search your transactions"
@@ -1411,34 +1450,20 @@ function AddTransactionsDialog({
               Loading transactions…
             </span>
           ) : filtered.length ? (
-            filtered.map((item) => {
-              const checked = selected.includes(item.id);
-              return (
-                <label className={s.pickerRow} key={item.id}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      setSelected((current) =>
-                        checked
-                          ? current.filter((value) => value !== item.id)
-                          : [...current, item.id],
-                      )
-                    }
-                  />
-                  <span className={s.rowCopy}>
-                    <strong className={s.rowName}>{item.title}</strong>
-                    <small className={s.rowMeta}>
-                      {item.categoryName ?? item.type} ·{' '}
-                      {new Date(item.occurredAt).toLocaleDateString()}
-                    </small>
-                  </span>
-                  <strong className={s.rowMeta}>
-                    {formatMinor(item.amountMinor, item.currency)}
-                  </strong>
-                </label>
-              );
-            })
+            filtered.map((item) => (
+              <TransactionPickerRow
+                key={item.id}
+                item={item}
+                checked={selectedTransactions.has(item.id)}
+                onChange={() =>
+                  setSelected((current) =>
+                    current.includes(item.id)
+                      ? current.filter((value) => value !== item.id)
+                      : [...current, item.id],
+                  )
+                }
+              />
+            ))
           ) : (
             <span className={s.muted}>No transactions match your search.</span>
           )}
@@ -1449,6 +1474,9 @@ function AddTransactionsDialog({
           </p>
         ) : null}
         <div className={s.footerActions}>
+          <span className={s.selectionCount} role="status">
+            {selected.length} selected
+          </span>
           <Button variant="outline" size="sm" onPress={onClose}>
             Cancel
           </Button>
@@ -1477,9 +1505,7 @@ function AddTransactionsDialog({
               }
             }}
           >
-            {pending
-              ? 'Adding…'
-              : `Add ${selected.length || ''} transaction${selected.length === 1 ? '' : 's'}`}
+            {pending ? 'Adding…' : 'Add transactions'}
           </Button>
         </div>
       </div>
@@ -1522,11 +1548,11 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
     );
   if (listState === 'loading')
     return (
-      <div className={`${s.page} ${s.loadingPage}`} style={vars}>
-        <section className={s.loadingState} role="status">
-          <Illustration scene="invitation" size={180} />
-          <strong>{linkToken ? 'Opening shared list…' : 'Loading list…'}</strong>
-        </section>
+      <div className={s.page} style={vars}>
+        <PageHeading title="List" back={() => router.push('/lists')} />
+        <p className={s.muted} role="status">
+          {linkToken ? 'Opening shared list…' : 'Loading list…'}
+        </p>
       </div>
     );
   if (listState === 'empty' || !list)
@@ -1536,8 +1562,8 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
       </div>
     );
 
-  const owner = listRole(list) === 'owner';
   const role = listRole(list);
+  const owner = role === 'owner';
   const canAdd = list.canAdd ?? (role === 'owner' || role === 'editor');
   const analyticsHref = `/list/${encodeURIComponent(listId)}/analytics${linkToken ? `?linkToken=${encodeURIComponent(linkToken)}` : ''}`;
   const shared = isListShared(list);
@@ -1603,7 +1629,7 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
         <div className={s.detailTitleRow}>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             aria-label="Back to lists"
             onPress={() => router.push('/lists')}
           >
@@ -1612,102 +1638,108 @@ export function ListDetailScreen({ listId, linkToken }: { listId: string; linkTo
           <IconTile icon={list.icon} color={list.color} shared={shared} />
           <div className={s.rowCopy}>
             <h1 className={s.detailTitle}>{list.name}</h1>
-            {list.description ? (
-              <p className={s.detailDescription}>{list.description}</p>
-            ) : (
-              <p className={s.detailDescription}>
-                {owner ? 'Your list' : `Shared by ${list.ownerName}`}
+            {!owner ? (
+              <p className={s.detailContext}>
+                Shared by {list.ownerName} · {listRoleLabel[role]} access
               </p>
-            )}
+            ) : null}
+            {list.description || owner ? (
+              <p className={s.detailDescription}>{list.description || 'Your list'}</p>
+            ) : null}
           </div>
         </div>
-        <div className={`${s.actions} ${s.detailActions}`}>
-          <Button variant="outline" size="sm" onPress={() => router.push(analyticsHref)}>
-            <ChartNoAxesCombined size={16} /> Analytics
-          </Button>
-          {owner ? (
-            <Button size="sm" onPress={() => setShareOpen(true)}>
-              <Share2 size={15} /> Share
+        <div className={s.detailActions}>
+          <div className={s.actions}>
+            <Button variant="outline" size="sm" onPress={() => router.push(analyticsHref)}>
+              <ChartNoAxesCombined size={16} /> Analytics
             </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="List information"
-            onPress={() => setInfoOpen(true)}
-          >
-            <Info size={17} />
-          </Button>
-          {owner ? (
+            {owner ? (
+              <Button size="sm" onPress={() => setShareOpen(true)}>
+                <Share2 size={15} /> Share
+              </Button>
+            ) : null}
+          </div>
+          <div className={s.utilityActions}>
             <Button
               variant="ghost"
-              size="sm"
-              aria-label="Edit list details"
-              onPress={() => router.push(`/lists/${encodeURIComponent(listId)}/edit`)}
+              size="icon"
+              aria-label="List information"
+              onPress={() => setInfoOpen(true)}
             >
-              <Pencil size={16} />
+              <Info size={17} />
             </Button>
-          ) : null}
-          <MoreMenu
-            items={
-              owner
-                ? [
-                    ...(canLeave
-                      ? [
-                          {
-                            label: 'Leave list',
-                            icon: <UserMinus size={15} />,
-                            onSelect: () => void leaveList(),
-                          },
-                        ]
-                      : []),
-                    {
-                      label: 'Move to Trash',
-                      icon: <Trash2 size={15} />,
-                      destructive: true,
-                      onSelect: () => void ownerTrash(),
-                    },
-                  ]
-                : [
-                    {
-                      label: 'Archive for me',
-                      icon: <Archive size={15} />,
-                      onSelect: async () => {
-                        try {
-                          await archive({ listId: id });
-                          router.replace('/lists');
-                        } catch {
-                          setError('Could not archive this list.');
-                        }
+            {owner ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Edit list details"
+                onPress={() => router.push(`/lists/${encodeURIComponent(listId)}/edit`)}
+              >
+                <Pencil size={16} />
+              </Button>
+            ) : null}
+            <MoreMenu
+              items={
+                owner
+                  ? [
+                      ...(canLeave
+                        ? [
+                            {
+                              label: 'Leave list',
+                              icon: <UserMinus size={15} />,
+                              onSelect: () => void leaveList(),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: 'Move to Trash',
+                        icon: <Trash2 size={15} />,
+                        destructive: true,
+                        onSelect: () => void ownerTrash(),
                       },
-                    },
-                    {
-                      label: 'Remove for me',
-                      icon: <UserMinus size={15} />,
-                      destructive: true,
-                      onSelect: async () => {
-                        if (pending) return;
-                        const confirmed = await confirm({
-                          title: 'Remove this list from your shared directory?',
-                          description: 'You will no longer see this list in your shared directory.',
-                          confirmLabel: 'Remove',
-                          destructive: true,
-                        });
-                        if (!confirmed) return;
-                        setPending(true);
-                        try {
-                          await removeForMe({ listId: id });
-                          router.replace('/lists');
-                        } catch {
-                          setError('Could not remove this list from your directory.');
-                        } finally {
-                          setPending(false);
-                        }
+                    ]
+                  : [
+                      {
+                        label: 'Archive for me',
+                        icon: <Archive size={15} />,
+                        onSelect: async () => {
+                          try {
+                            await archive({ listId: id });
+                            router.replace('/lists');
+                          } catch {
+                            setError('Could not archive this list.');
+                          }
+                        },
                       },
-                    },
-                  ]
-            }
-          />
+                      {
+                        label: 'Remove for me',
+                        icon: <UserMinus size={15} />,
+                        destructive: true,
+                        onSelect: async () => {
+                          if (pending) return;
+                          const confirmed = await confirm({
+                            title: 'Remove this list from your shared directory?',
+                            description:
+                              'You will no longer see this list in your shared directory.',
+                            confirmLabel: 'Remove',
+                            destructive: true,
+                          });
+                          if (!confirmed) return;
+                          setPending(true);
+                          try {
+                            await removeForMe({ listId: id });
+                            router.replace('/lists');
+                          } catch {
+                            setError('Could not remove this list from your directory.');
+                          } finally {
+                            setPending(false);
+                          }
+                        },
+                      },
+                    ]
+              }
+            />
+          </div>
         </div>
       </header>
       {error ? (

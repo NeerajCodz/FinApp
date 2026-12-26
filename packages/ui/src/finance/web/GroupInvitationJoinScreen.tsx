@@ -20,10 +20,12 @@ export function GroupInvitationJoinScreen(p: GroupInvitationJoinScreenProps) {
   const state = groupInvitationState({ ...p, preview: p.preview });
   return (
     <GroupPage>
-      <main className={s.stack} style={{ maxWidth: 560, margin: '8vh auto' }}>
+      <main
+        className={s.stack}
+        style={{ maxWidth: 480, width: '100%', minWidth: 0, margin: '12px auto' }}
+      >
         <section className={s.panel}>
-          <p className={s.muted}>GROUP INVITATION</p>
-          <h1>Join a group</h1>
+          <h1>Group invitation</h1>
           {state === 'auth-loading' || state === 'preview-loading' ? (
             <p role="status" className={s.muted}>
               {state === 'auth-loading' ? 'Checking your account…' : 'Checking invitation…'}

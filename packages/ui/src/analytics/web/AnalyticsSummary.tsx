@@ -1,4 +1,5 @@
 'use client';
+
 import type { CSSProperties } from 'react';
 import { ArrowLeftRight, CreditCard, FileText, PiggyBank, Wallet } from 'lucide-react';
 import styles from './Dashboard.module.css';
@@ -15,30 +16,31 @@ type AnalyticsSummaryProps = {
   metrics: AnalyticsMetric[];
 };
 
+const icons = {
+  spent: CreditCard,
+  income: Wallet,
+  net: ArrowLeftRight,
+  savings: PiggyBank,
+  transactions: FileText,
+};
+
 export function AnalyticsSummary({ metrics }: AnalyticsSummaryProps) {
-  const icons = {
-    spent: CreditCard,
-    income: Wallet,
-    net: ArrowLeftRight,
-    savings: PiggyBank,
-    transactions: FileText,
-  };
   return (
-    <section className={styles.summary} aria-label="Analytics summary">
+    <dl className={styles.summary} aria-label="Period totals">
       {metrics.map((item) => {
         const Icon = icons[item.icon ?? 'transactions'];
         const color = { '--metric-color': item.color } as CSSProperties;
         return (
-          <article key={item.label} className={styles.metric} style={color}>
-            <span className={styles.icon} aria-hidden="true">
-              <Icon size={23} />
-            </span>
-            <p className={styles.label}>{item.label}</p>
-            <p className={styles.value}>{item.value}</p>
-            {item.detail && <p className={styles.detail}>{item.detail}</p>}
-          </article>
+          <div key={item.label} className={styles.metric} style={color}>
+            <dt className={styles.label}>
+              <Icon size={15} aria-hidden="true" />
+              {item.label}
+            </dt>
+            <dd className={styles.value}>{item.value}</dd>
+            {item.detail && <dd className={styles.detail}>{item.detail}</dd>}
+          </div>
         );
       })}
-    </section>
+    </dl>
   );
 }

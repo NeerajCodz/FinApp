@@ -3,15 +3,16 @@
 import Link from 'next/link';
 import { useQuery } from 'convex/react';
 import { ArrowLeft, ChartNoAxesCombined } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
-import { AnalyticsChartPanel, AnalyticsSummary, BreakdownDonut } from '@finapp/ui/analytics';
+import { BreakdownDonut } from '@finapp/ui/analytics';
 import { ColumnChart, compactMoney, fullMoney } from '@finapp/ui/charts';
 import { listCashFlowAmounts, type ListAnalyticsData } from '@finapp/ui/finance/list-analytics';
 import { useListAnalytics } from '@finapp/ui/finance/use-list-analytics';
 import { formatMinor } from '@finapp/ui/finance/money';
-import { Empty, Select, useTheme } from '@finapp/ui/web';
-import { ListTransactionSection } from './SharedListScreen';
+import { Select, useTheme } from '@finapp/ui/web';
+import { EmptyState, ListTransactionSection } from './SharedListScreen';
 import s from './ListScreens.module.css';
 
 type ListAnalyticsRoute =
@@ -37,7 +38,7 @@ export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsR
         <Link href={backHref} className={s.backLink} aria-label="Back to list">
           <ArrowLeft size={19} />
         </Link>
-        <div>
+        <div className={s.headingCopy}>
           <h1 className={s.title}>List analytics</h1>
           {list ? <p className={s.subtitle}>{list.name}</p> : null}
         </div>
@@ -47,14 +48,34 @@ export function ListAnalyticsScreen({ listId, linkToken, token }: ListAnalyticsR
           Loading analytics…
         </p>
       ) : list === null ? (
-        <Empty
+        <EmptyState
           title="List unavailable"
-          description="You need access to the list to see its analytics."
+          detail="You need access to the list to see its analytics."
         />
       ) : (
         <ListAnalyticsDashboard list={list} />
       )}
     </div>
+  );
+}
+
+function ChartSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={s.analyticsChart}>
+      <header>
+        <h2 className={s.sectionTitle}>{title}</h2>
+        <p className={s.muted}>{description}</p>
+      </header>
+      {children}
+    </section>
   );
 }
 
@@ -95,11 +116,13 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
 
   if (!currencies.length) {
     return (
-      <Empty
-        icon={<ChartNoAxesCombined size={26} />}
-        title="No transactions yet"
-        description="Analytics will appear when transactions are added to this list."
-      />
+      <section className={s.empty}>
+        <ChartNoAxesCombined size={22} color={tokens.primary} aria-hidden />
+        <strong>No transactions yet</strong>
+        <span className={s.muted}>
+          Analytics will appear when transactions are added to this list.
+        </span>
+      </section>
     );
   }
 
@@ -158,38 +181,32 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
           ]}
         />
       </div>
-      <div className={s.analyticsSummary}>
-        <AnalyticsSummary
-          metrics={[
-            {
-              label: 'Income',
-              value: money(summary.incomeMinor),
-              icon: 'income',
-              color: tokens.income,
-            },
-            {
-              label: 'Expenses',
-              value: money(summary.expenseMinor),
-              icon: 'spent',
-              color: tokens.expense,
-            },
-            { label: 'Net', value: money(summary.netMinor), icon: 'net', color: tokens.foreground },
-            {
-              label: 'Transactions',
-              value: String(items.length),
-              icon: 'transactions',
-              color: tokens.primary,
-            },
-          ]}
-        />
-      </div>
+      <dl className={s.analyticsSummary} aria-label="Analytics summary">
+        <div>
+          <dt>Income</dt>
+          <dd style={{ color: tokens.income }}>{money(summary.incomeMinor)}</dd>
+        </div>
+        <div>
+          <dt>Expenses</dt>
+          <dd style={{ color: tokens.expense }}>{money(summary.expenseMinor)}</dd>
+        </div>
+        <div>
+          <dt>Net</dt>
+          <dd>{money(summary.netMinor)}</dd>
+        </div>
+        <div>
+          <dt>Transactions</dt>
+          <dd>{items.length}</dd>
+        </div>
+      </dl>
       <div className={s.analyticsGrid}>
-        <AnalyticsChartPanel
+        <ChartSection
           title="Cash flow"
           description="Refunds reduce expenses. Transfers and adjustments appear in transaction activity."
         >
           {summary.buckets.length ? (
             <ColumnChart
+              height={208}
               labels={summary.buckets.map((bucket) => bucket.label)}
               series={[
                 {
@@ -217,6 +234,7 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
             />
           ) : (
             <ColumnChart
+              height={208}
               labels={['Income', 'Expenses', 'Net']}
               series={[
                 {
@@ -232,9 +250,10 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
               showLegend={false}
             />
           )}
-        </AnalyticsChartPanel>
-        <AnalyticsChartPanel title="Transaction mix" description="Number of transactions by type">
+        </ChartSection>
+        <ChartSection title="Transaction mix" description="Number of transactions by type">
           <ColumnChart
+            height={208}
             labels={summary.types.map(({ label }) => label)}
             series={[
               {
@@ -246,14 +265,14 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
             ]}
             caption="Transaction count by type"
           />
-        </AnalyticsChartPanel>
+        </ChartSection>
         {list.showCategory ? (
-          <AnalyticsChartPanel
+          <ChartSection
             title="Expenses by category"
             description="Expenses less refunds in each category"
           >
             {summary.categories.some((category) => category.amountMinor <= 0n) ? (
-              <dl className={s.peopleRows}>
+              <dl className={s.categoryRows}>
                 {summary.categories.map((category) => (
                   <div key={category.id}>
                     <dt>{category.label}</dt>
@@ -262,38 +281,40 @@ function ListAnalyticsDashboard({ list }: { list: ListAnalyticsData }) {
                 ))}
               </dl>
             ) : summary.categories.length ? (
-              <BreakdownDonut
-                items={summary.categories}
-                totalMinor={summary.expenseMinor}
-                currency={currency}
-              />
+              <div className={s.categoryBreakdown}>
+                <BreakdownDonut
+                  items={summary.categories}
+                  totalMinor={summary.expenseMinor}
+                  currency={currency}
+                />
+              </div>
             ) : (
               <p className={s.muted}>No expenses or refunds in this period.</p>
             )}
-          </AnalyticsChartPanel>
+          </ChartSection>
         ) : null}
+        <ChartSection
+          title="People"
+          description="Transaction contributions with private names hidden"
+        >
+          {summary.people.length ? (
+            <dl className={s.peopleRows}>
+              {summary.people.map((person) => (
+                <div key={person.label}>
+                  <dt>{person.label}</dt>
+                  <dd>
+                    {person.count} {person.count === 1 ? 'transaction' : 'transactions'}
+                  </dd>
+                  <dd>{money(person.incomeMinor)} income</dd>
+                  <dd>{money(person.expenseMinor)} net expenses</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className={s.muted}>No contributor details available.</p>
+          )}
+        </ChartSection>
       </div>
-      <AnalyticsChartPanel
-        title="People"
-        description="Transaction contributions with private names hidden"
-      >
-        {summary.people.length ? (
-          <dl className={s.peopleRows}>
-            {summary.people.map((person) => (
-              <div key={person.label}>
-                <dt>{person.label}</dt>
-                <dd>
-                  {person.count} {person.count === 1 ? 'transaction' : 'transactions'}
-                </dd>
-                <dd>{money(person.incomeMinor)} income</dd>
-                <dd>{money(person.expenseMinor)} net expenses</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className={s.muted}>No contributor details available.</p>
-        )}
-      </AnalyticsChartPanel>
       <ListTransactionSection
         items={items}
         sort={sort}

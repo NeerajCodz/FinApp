@@ -1,19 +1,10 @@
 'use client';
 import React from 'react';
-import { Plus, X, UsersThree, Lightbulb, CaretRight } from '@phosphor-icons/react';
-import { Button, CustomSelect, Input, useTheme } from '@finapp/ui/web';
+import { Plus, X, UsersThree, CaretRight } from '@phosphor-icons/react';
+import { Button, CustomSelect, Input } from '@finapp/ui/web';
 import { EntityColorPicker } from './EntityColorPicker';
 import { EntityIconPicker } from './EntityIconPicker';
-import {
-  GroupPage,
-  Crumb,
-  Tile,
-  Tip,
-  Permissions,
-  PersonAvatar,
-  groupTemplates,
-  s,
-} from './GroupUI';
+import { GroupPage, Crumb, Tile, PersonAvatar, groupTemplates, s } from './GroupUI';
 export type GroupCreateSuggestion = {
   id: string;
   username?: string;
@@ -53,111 +44,81 @@ export type GroupCreateScreenProps = {
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 };
 export function GroupCreateScreen(p: GroupCreateScreenProps) {
-  const { tokens } = useTheme();
   return (
     <GroupPage>
-      <Crumb onBack={p.onBack} current="New group" />
-      <form onSubmit={p.onSubmit} className={s.stack}>
-        <header className={s.heading}>
+      <form onSubmit={p.onSubmit} className={s.createForm}>
+        <Crumb onBack={p.onBack} current="New group" />
+        <header className={s.workspaceHeader}>
           <div>
             <h1>New group</h1>
-            <p className={s.subtitle}>
-              Create a shared group for expenses, chats, and settlements.
-            </p>
-          </div>
-          <div className={s.actions}>
-            <Button type="button" variant="outline" onPress={p.onBack}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={p.busy || !p.name.trim() || !p.currency || !p.icon || !p.color}
-            >
-              <UsersThree size={18} />
-              {p.busy ? 'Saving locally…' : 'Create group'}
-            </Button>
+            <p className={s.muted}>Create a private ledger for expenses you share.</p>
           </div>
         </header>
-        <div className={s.columns}>
-          <div className={s.stack}>
-            <section className={s.panel}>
-              <div>
-                <h2>Group details</h2>
-                <p className={s.muted}>Set up the basics for your group.</p>
-              </div>
-              <div className={s.details}>
-                <div className={s.appearance}>
-                  <Tile large icon={p.icon} color={p.color} />
-                  <EntityIconPicker
-                    mode="phosphor"
-                    value={p.icon}
-                    onChange={p.onIconChange}
-                    label="Choose group icon"
-                    compact
+        <div className={s.settingsLayout}>
+          <div className={s.workspaceStack}>
+            <section className={s.ledgerSection}>
+              <h2>Group details</h2>
+              <div className={s.formFields}>
+                <label className={s.field}>
+                  <span>
+                    Group name <span className={s.negative}>*</span>
+                  </span>
+                  <Input
+                    placeholder="E.g. Goa Trip, Flatmates, Office Lunch"
+                    maxLength={80}
+                    required
+                    value={p.name}
+                    onChangeText={p.onNameChange}
                   />
-                  <EntityColorPicker
-                    value={p.color}
-                    onChange={p.onColorChange}
-                    label="Group color"
-                  />
-                  <p className={s.muted}>Pick an icon that represents your group.</p>
-                </div>
-                <div className={s.fields}>
-                  <label className={s.field}>
-                    <span>
-                      Group name <span className={s.negative}>*</span>
-                    </span>
-                    <Input
-                      aria-label="Group name"
-                      placeholder="E.g. Goa Trip, Flatmates, Office Lunch"
-                      maxLength={80}
-                      required
-                      value={p.name}
-                      onChangeText={p.onNameChange}
-                    />
-                  </label>
-                  <div className={s.field}>
-                    <span>
-                      Currency <span className={s.negative}>*</span>
-                    </span>
-                    <CustomSelect
-                      aria-label="Group currency"
-                      value={p.currency}
-                      required
-                      onChange={(e) => p.onCurrencyChange(e.currentTarget.value)}
-                    >
-                      <option value="" disabled>
-                        Choose a currency
+                </label>
+                <div className={s.field}>
+                  <span>
+                    Currency <span className={s.negative}>*</span>
+                  </span>
+                  <CustomSelect
+                    aria-label="Group currency"
+                    value={p.currency}
+                    required
+                    onChange={(e) => p.onCurrencyChange(e.currentTarget.value)}
+                  >
+                    <option value="" disabled>
+                      Choose a currency
+                    </option>
+                    {p.currencies.map((x) => (
+                      <option key={x} value={x}>
+                        {x}
                       </option>
-                      {p.currencies.map((x) => (
-                        <option key={x} value={x}>
-                          {x}
-                        </option>
-                      ))}
-                    </CustomSelect>
-                  </div>
-                  <div className={`${s.field} ${s.full}`}>
-                    <span>Private shared ledger</span>
-                    <p className={s.muted}>
-                      Expenses and messages are shared with the people you invite. Group details
-                      save on this device first and sync when connected.
-                    </p>
-                  </div>
-                  <div className={`${s.field} ${s.full}`}>
-                    <span>Group purpose</span>
-                    <p className={s.muted}>
-                      Use a descriptive group name. Separate descriptions and group-type settings
-                      are not available.
-                    </p>
+                    ))}
+                  </CustomSelect>
+                </div>
+              </div>
+              <div className={s.groupAppearance}>
+                <Tile icon={p.icon} color={p.color} size={52} />
+                <div className={s.ledgerCopy}>
+                  <strong>Group appearance</strong>
+                  <div className={s.actions}>
+                    <EntityIconPicker
+                      mode="phosphor"
+                      value={p.icon}
+                      onChange={p.onIconChange}
+                      label="Choose group icon"
+                    />
+                    <EntityColorPicker
+                      value={p.color}
+                      onChange={p.onColorChange}
+                      label="Group color"
+                    />
                   </div>
                 </div>
               </div>
             </section>
-            <section className={s.panel}>
-              <div className={s.panelHead}>
+            <section className={s.ledgerSection}>
+              <div className={s.sectionHead}>
                 <div>
                   <h2>Invite members</h2>
-                  <p className={s.muted}>Add friends, family or colleagues to your group.</p>
+                  <p className={s.muted}>
+                    Optional. You can also invite people from group settings.
+                  </p>
                 </div>
                 {p.pickerAvailable && (
                   <Button
@@ -171,7 +132,7 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
                   </Button>
                 )}
               </div>
-              <div className={s.inviteRow}>
+              <div className={s.formInline}>
                 <Input
                   aria-label="Username to invite"
                   value={p.usernameInput}
@@ -186,7 +147,7 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
                   }}
                 />
                 <Button type="button" variant="outline" onPress={() => p.onAddUsername()}>
-                  <Plus size={16} /> Add
+                  <Plus size={16} aria-hidden="true" /> Add
                 </Button>
               </div>
               {p.query.length >= 2 && (
@@ -231,7 +192,7 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
                   )}
                 </div>
               )}
-              <div className={s.inviteRow}>
+              <div className={s.formInline}>
                 <Input
                   aria-label="Phone number to invite"
                   type="tel"
@@ -263,115 +224,93 @@ export function GroupCreateScreen(p: GroupCreateScreenProps) {
                   Contact Picker is unavailable in this browser. Use a phone number or username.
                 </p>
               )}
-              <p className={s.muted}>Added members ({p.usernames.length + p.phones.length})</p>
-              <div className={s.chips}>
-                {p.usernames.map((x) => (
-                  <button
-                    key={x}
-                    type="button"
-                    className={s.chip}
-                    onClick={() => p.onRemoveUsername(x)}
-                  >
-                    @{x}
-                    <span className="finapp-sr-only"> remove</span>
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                ))}
-                {p.phones.map((x) => (
-                  <button
-                    key={x}
-                    type="button"
-                    className={s.chip}
-                    onClick={() => p.onRemovePhone(x)}
-                  >
-                    {x}
-                    <span className="finapp-sr-only"> remove</span>
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-              {!p.usernames.length && !p.phones.length && (
-                <p className={s.muted}>
-                  No invitations added. You can invite members later from group settings.
-                </p>
+              {(p.usernames.length > 0 || p.phones.length > 0) && (
+                <>
+                  <p className={s.muted}>Added members ({p.usernames.length + p.phones.length})</p>
+                  <div className={s.chips}>
+                    {p.usernames.map((x) => (
+                      <button
+                        key={x}
+                        type="button"
+                        className={s.chip}
+                        onClick={() => p.onRemoveUsername(x)}
+                      >
+                        <span>
+                          @{x}
+                          <span className="finapp-sr-only"> remove</span>
+                        </span>
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    ))}
+                    {p.phones.map((x) => (
+                      <button
+                        key={x}
+                        type="button"
+                        className={s.chip}
+                        onClick={() => p.onRemovePhone(x)}
+                      >
+                        <span>
+                          {x}
+                          <span className="finapp-sr-only"> remove</span>
+                        </span>
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
             </section>
-            <Permissions />
-            {p.error && (
-              <p className={s.error} role="alert">
-                {p.error}
-              </p>
-            )}
           </div>
-          <aside className={s.stack}>
-            <section className={s.panel}>
-              <h3>
-                <Lightbulb color={tokens.warning} size={22} /> Tips for a great group
-              </h3>
-              <div className={s.tips}>
-                <Tip
-                  title="Keep it clear and specific"
-                  text="Use a name and icon that everyone can recognize."
-                  icon="phosphor:PencilSimple"
-                  color={tokens.positive}
-                />
-                <Tip
-                  title="Invite the right people"
-                  text="Add the people who share expenses in this group."
-                  icon="phosphor:UsersThree"
-                  color={tokens.chart.violet}
-                />
-                <Tip
-                  title="Track all kinds of expenses"
-                  text="Add shared bills and everyday expenses."
-                  icon="phosphor:Receipt"
-                  color={tokens.warning}
-                />
-                <Tip
-                  title="Use flexible splits"
-                  text="Split equally, by amount, percentage or shares."
-                  icon="phosphor:ChartPieSlice"
-                  color={tokens.chart.blue}
-                />
-                <Tip
-                  title="Settle up easily"
-                  text="View complete balances and record payments."
-                  icon="phosphor:ArrowUpRight"
-                  color={tokens.expense}
-                />
-                <Tip
-                  title="Chat and share"
-                  text="Discuss plans and share receipt images online."
-                  icon="phosphor:ChatCircleDots"
-                  color={tokens.chart.violet}
-                />
-              </div>
-            </section>
-            <section className={s.panel}>
-              <h3>Quick start with a template</h3>
-              <p className={s.muted}>Choose a name, icon and color to get started.</p>
-              {groupTemplates.map((t) => (
+          <section className={s.ledgerSection}>
+            <div>
+              <h2>Quick start</h2>
+              <p className={s.muted}>A template sets the name, icon, and color.</p>
+            </div>
+            <div className={s.templateList}>
+              {groupTemplates.map((template) => (
                 <button
-                  key={t.name}
+                  key={template.name}
                   type="button"
                   className={s.template}
                   onClick={() => {
-                    p.onNameChange(t.name);
-                    p.onIconChange(t.icon);
-                    p.onColorChange(t.color);
+                    p.onNameChange(template.name);
+                    p.onIconChange(template.icon);
+                    p.onColorChange(template.color);
                   }}
                 >
-                  <Tile icon={t.icon} color={t.color} />
-                  <div className={s.activityCopy}>
-                    <strong>{t.name}</strong>
-                    <small>{t.text}</small>
-                  </div>
-                  <CaretRight size={16} />
+                  <Tile icon={template.icon} color={template.color} size={36} />
+                  <span className={s.ledgerCopy}>
+                    <strong>{template.name}</strong>
+                    <small>{template.text}</small>
+                  </span>
+                  <CaretRight size={16} aria-hidden="true" />
                 </button>
               ))}
-            </section>
-          </aside>
+            </div>
+          </section>
         </div>
+        {p.error && (
+          <p className={s.error} role="alert">
+            {p.error}
+          </p>
+        )}
+        <footer className={s.formFooter}>
+          <p className={s.muted}>
+            Group details save on this device first and sync when connected.
+          </p>
+          <div className={s.actions}>
+            <Button type="button" variant="outline" onPress={p.onBack}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={p.busy || !p.name.trim() || !p.currency || !p.icon || !p.color}
+            >
+              <UsersThree size={18} aria-hidden="true" />
+              {p.busy ? 'Saving locally…' : 'Create group'}
+            </Button>
+          </div>
+        </footer>
       </form>
     </GroupPage>
   );

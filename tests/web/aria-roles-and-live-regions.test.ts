@@ -405,8 +405,9 @@ describe('Labeled filter and finance containers expose semantic roles', () => {
       }),
     );
 
-    expect(markup).toContain('role="group" aria-label="Period"');
+    expect(markup).toContain('role="group" aria-label="Preset period"');
     expect(markup).toContain('role="group" aria-label="Navigate periods"');
+    expect(markup).toContain('role="group" aria-label="Filter transactions"');
   });
 
   it('adds role="region" and role="group" to ActivityFilters', () => {

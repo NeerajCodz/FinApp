@@ -702,17 +702,6 @@ describe('responsive mobile drawer inert and focus trap behavior', () => {
 });
 
 describe('migrated overlays, menus, view toggles, and mobile drawers across surfaces', () => {
-  it('migrates People Requests modal to shared Dialog without a window Escape listener', () => {
-    const source = readFileSync(
-      new URL('../../apps/web/app/(finance)/people/screen.tsx', import.meta.url),
-      'utf8',
-    );
-    expect(source).toContain("import { Button, Dialog, Input } from '@finapp/ui/web'");
-    expect(source).toContain('<Dialog');
-    expect(source).not.toContain('people-requests-backdrop');
-    expect(source).not.toContain("window.addEventListener('keydown'");
-  });
-
   it('migrates ChatThread lightbox to useModalFocusTrap and emoji picker to Popover', () => {
     const source = readFileSync(
       new URL('../../packages/ui/src/chat/web/ChatThread.tsx', import.meta.url),

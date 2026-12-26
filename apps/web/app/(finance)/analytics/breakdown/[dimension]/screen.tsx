@@ -33,6 +33,7 @@ import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
 import { belongsToUser, SignInGate } from '../../../_personal';
 import { describeSyncError } from '@finapp/ui/finance/sync-errors';
+import styles from '../../../../../../../packages/ui/src/analytics/web/Dashboard.module.css';
 
 type Profile = LocalRecord & { defaultCurrency?: string; timezone?: string };
 
@@ -164,9 +165,9 @@ export default function AnalyticsBreakdownPage() {
     (result && !result.item && !rangeLoading && !rangeError);
 
   return (
-    <div className="finance-page finance-page--wide" style={{ gap: 24 }}>
+    <div className={`finance-page finance-page--wide ${styles.dashboard}`}>
       <PageHeader
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 10 }}
+        className={styles.breakdownHeader}
         leading={
           <IconButton label="Go back" variant="ghost" onPress={() => router.back()}>
             <ArrowLeft size={21} aria-hidden="true" />
@@ -213,23 +214,25 @@ export default function AnalyticsBreakdownPage() {
             <CardListSkeleton cards={1} rows={5} label="Loading breakdown" />
           ) : result?.item ? (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <section className={styles.breakdownSummary} aria-labelledby="breakdown-selection">
                 {query.dimension === 'category' && (
                   <CategoryIcon label={result.item.label} icon={result.categoryIcon} />
                 )}
-                <Heading level={2} variant="heading" style={{ flex: 1 }}>
-                  {result.item.label}
-                </Heading>
-              </div>
-              <Typography variant="metric">
-                {formatMinor(result.item.amountMinor, query.currency)}
-              </Typography>
-              <Typography variant="caption">
-                {result.sharePercent === null
-                  ? 'Net spending'
-                  : `${result.sharePercent}% of spending`}{' '}
-                · {query.period}
-              </Typography>
+                <div>
+                  <Heading level={2} variant="heading" id="breakdown-selection">
+                    {result.item.label}
+                  </Heading>
+                  <Typography variant="caption">
+                    {result.sharePercent === null
+                      ? 'Net spending'
+                      : `${result.sharePercent}% of spending`}{' '}
+                    · {query.period}
+                  </Typography>
+                </div>
+                <Typography variant="metric">
+                  {formatMinor(result.item.amountMinor, query.currency)}
+                </Typography>
+              </section>
               {result.rows.length === 0 ? (
                 <FinanceEmptyState
                   kind="transaction"
@@ -242,41 +245,43 @@ export default function AnalyticsBreakdownPage() {
                   }
                 />
               ) : (
-                result.rows.map((record) => {
-                  const category = categoryById.get(record.categoryId ?? '');
-                  const account = accountById.get(record.accountId ?? '');
-                  return (
-                    <TransactionRow
-                      key={record.id}
-                      title={
-                        record.title ??
-                        record.merchant ??
-                        (record.type === 'refund' ? 'Refund' : 'Expense')
-                      }
-                      merchant={record.merchant}
-                      category={category?.name}
-                      categoryIcon={category?.icon}
-                      account={account?.name}
-                      date={
-                        record.occurredAt
-                          ? formatTransactionDate(
-                              record.occurredAt,
-                              record.hasTime === true,
-                              timeZone,
-                            )
-                          : undefined
-                      }
-                      status={record.status}
-                      amountMinor={record.amountMinor}
-                      currency={query.currency}
-                      type={record.type === 'refund' ? 'refund' : 'expense'}
-                      semanticType={
-                        record.type === 'expense' && record.groupId ? 'split' : undefined
-                      }
-                      onPress={() => router.push(`/transaction/${encodeURIComponent(record.id)}`)}
-                    />
-                  );
-                })
+                <div className={styles.breakdownRows}>
+                  {result.rows.map((record) => {
+                    const category = categoryById.get(record.categoryId ?? '');
+                    const account = accountById.get(record.accountId ?? '');
+                    return (
+                      <TransactionRow
+                        key={record.id}
+                        title={
+                          record.title ??
+                          record.merchant ??
+                          (record.type === 'refund' ? 'Refund' : 'Expense')
+                        }
+                        merchant={record.merchant}
+                        category={category?.name}
+                        categoryIcon={category?.icon}
+                        account={account?.name}
+                        date={
+                          record.occurredAt
+                            ? formatTransactionDate(
+                                record.occurredAt,
+                                record.hasTime === true,
+                                timeZone,
+                              )
+                            : undefined
+                        }
+                        status={record.status}
+                        amountMinor={record.amountMinor}
+                        currency={query.currency}
+                        type={record.type === 'refund' ? 'refund' : 'expense'}
+                        semanticType={
+                          record.type === 'expense' && record.groupId ? 'split' : undefined
+                        }
+                        onPress={() => router.push(`/transaction/${encodeURIComponent(record.id)}`)}
+                      />
+                    );
+                  })}
+                </div>
               )}
             </>
           ) : rangeError ? (

@@ -85,19 +85,31 @@ export default function GroupAnalyticsScreen() {
     <ScrollView
       style={{ flex: 1, backgroundColor: tokens.background }}
       contentContainerStyle={{
-        paddingHorizontal: 20,
-        paddingTop: insets.top + 12,
-        paddingBottom: insets.bottom + 32,
-        gap: 24,
+        width: '100%',
+        maxWidth: 720,
+        alignSelf: 'center',
+        paddingHorizontal: 16,
+        paddingTop: insets.top + 4,
+        paddingBottom: insets.bottom + 16,
+        gap: 12,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <IconButton label="Back to group" variant="ghost" onPress={() => router.back()}>
+        <IconButton
+          label="Back to group"
+          variant="ghost"
+          onPress={() => router.back()}
+          style={{ width: 48, height: 48 }}
+        >
           <ArrowLeft size={21} color={tokens.foreground} />
         </IconButton>
-        <View style={{ flex: 1 }}>
-          <Typography variant="label">SHARED LEDGER</Typography>
-          <Typography variant="title">{String(group?.name ?? 'Group')} analytics</Typography>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="caption" style={{ color: tokens.foregroundMuted }}>
+            {String(group?.name ?? 'Group')}
+          </Typography>
+          <Typography variant="title" accessibilityRole="header">
+            Group analytics
+          </Typography>
         </View>
       </View>
       {group && !isConnected && !error ? (
@@ -137,7 +149,10 @@ export default function GroupAnalyticsScreen() {
         />
       ) : (
         <>
-          <View accessibilityLabel="Group spending summary" style={{ gap: 10 }}>
+          <View
+            accessibilityLabel="Group spending summary"
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
+          >
             {[
               ['Total spending', formatMinor(total, currency)],
               ['Posted expenses', String(expenses.length)],
@@ -146,10 +161,13 @@ export default function GroupAnalyticsScreen() {
               <View
                 key={label}
                 style={{
-                  paddingVertical: 14,
-                  borderBottomWidth: 1,
-                  borderBottomColor: tokens.border,
-                  gap: 4,
+                  flexBasis: 102,
+                  flexGrow: 1,
+                  minWidth: 0,
+                  paddingVertical: 6,
+                  borderTopWidth: 1,
+                  borderTopColor: tokens.borderSubtle,
+                  gap: 2,
                 }}
               >
                 <Typography variant="small">{label}</Typography>
@@ -159,34 +177,36 @@ export default function GroupAnalyticsScreen() {
           </View>
           <View
             accessibilityLabel={`Monthly spending: ${monthly.map((item) => `${item.label} ${formatMinor(item.value, currency)}`).join(', ')}`}
-            style={{ gap: 14 }}
+            style={{ gap: 8 }}
           >
             <View>
               <Typography variant="heading">Monthly spending</Typography>
               <Typography variant="small">Last six calendar months · {currency}</Typography>
             </View>
-            <View style={{ height: 178, flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 5 }}>
               {monthly.map((item) => (
                 <View
                   key={item.key}
                   style={{
                     flex: 1,
-                    height: '100%',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: 7,
+                    minWidth: 0,
+                    alignItems: 'stretch',
+                    gap: 4,
                   }}
                 >
-                  <View
-                    style={{
-                      width: '100%',
-                      minHeight: 3,
-                      height: `${Math.max(2, Number((item.value * 100n) / largestMonth))}%`,
-                      backgroundColor: tokens.primary,
-                      borderRadius: 3,
-                    }}
-                  />
-                  <Typography variant="small">{item.label}</Typography>
+                  <View style={{ height: 104, justifyContent: 'flex-end' }}>
+                    <View
+                      style={{
+                        minHeight: 2,
+                        height: `${Math.max(2, Number((item.value * 100n) / largestMonth))}%`,
+                        backgroundColor: item.value === 0n ? tokens.border : tokens.primary,
+                        borderRadius: 3,
+                      }}
+                    />
+                  </View>
+                  <Typography variant="caption" style={{ textAlign: 'center' }}>
+                    {item.label}
+                  </Typography>
                 </View>
               ))}
             </View>
@@ -197,8 +217,15 @@ export default function GroupAnalyticsScreen() {
               categoriesBySpend.map((item) => (
                 <View key={item.label} style={{ gap: 6 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                    <Typography variant="bodyLarge">{item.label}</Typography>
-                    <Typography variant="label">{formatMinor(item.value, currency)}</Typography>
+                    <Typography variant="small" style={{ flex: 1, minWidth: 0 }}>
+                      {item.label}
+                    </Typography>
+                    <Typography
+                      variant="label"
+                      style={{ flexShrink: 1, maxWidth: '55%', textAlign: 'right' }}
+                    >
+                      {formatMinor(item.value, currency)}
+                    </Typography>
                   </View>
                   <View
                     accessibilityRole="progressbar"
