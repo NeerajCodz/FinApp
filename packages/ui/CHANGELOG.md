@@ -1,5 +1,11 @@
 # UI library (@finapp/ui)
 
+## 1.15.0
+
+- Tighten finance forms, ledgers, and charts without hiding important actions or currency amounts on narrow screens.
+- Keep the saved accent, avatars, and category icons in the updated layouts.
+- Increase tap targets on Android for finance navigation, pickers, and filters.
+
 ## 1.14.1
 
 - Use the same balance calculation on Home, Accounts, and account details. Account edits and pending transactions no longer count the original amount twice.

@@ -2,6 +2,10 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.15.0
+
+- Ships with the FinApp 1.15.0 release. API compatibility and schema version remain unchanged.
+
 ## 1.14.1
 
 - Refresh synced account balances when background reconciliation completes without changing account metadata or creating an edit conflict.

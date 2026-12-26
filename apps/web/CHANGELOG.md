@@ -1,5 +1,11 @@
 # Web app (@finapp/web)
 
+## 1.15.0
+
+- Group the finance workspace links on Profile and use compact layouts on phone, tablet, and desktop.
+- Streamline list editing, archived lists, shared links, and list analytics. Keep sharing feedback next to the controls.
+- Bring meaningful balances, status, and actions to the top of finance pages instead of repeating them in cards.
+
 ## 1.14.1
 
 - Recover stale account balances on Home, Accounts, and account details after an interrupted sync.

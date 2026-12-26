@@ -6,6 +6,15 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.15.0
+
+Web 1.15.0 · Mobile 1.15.0 · UI 1.15.0 · Backend 1.15.0 · API 1 · Schema 13
+
+- Find all nine finance destinations in a compact, grouped workspace on Profile.
+- Use less screen space in Accounts, Categories, Goals, Recurring, Lists, People, Groups, Analytics, and Trash. Forms, filters, and ledger amounts adapt to narrow screens.
+- See and manage selected list transactions more easily, with clearer sharing controls and an empty state for archived lists.
+- Keep pending account balances out of Analytics until sync can calculate them reliably.
+
 ## 1.14.1
 
 Web 1.14.1 · Mobile 1.14.1 · UI 1.14.1 · Backend 1.14.1 · API 1 · Schema 13
