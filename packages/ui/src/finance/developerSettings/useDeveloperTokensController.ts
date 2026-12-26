@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ApiScope } from '@convex/publicApi/scopes';
+import { API_SCOPES, hasScope, type ApiScope } from '@convex/publicApi/scopes';
 import {
   DEFAULT_DEVELOPER_SCOPES,
   formatDeveloperError,
@@ -24,6 +24,7 @@ export type UseDeveloperTokensControllerOptions<
   createToken: (args: CreateDeveloperTokenArgs) => Promise<{ token: string }>;
   regenerateToken: (args: { tokenId: TId }) => Promise<{ token: string }>;
   revokeToken: (args: { tokenId: TId }) => Promise<unknown>;
+  restrictToken: (args: { tokenId: TId; scopes: ApiScope[] }) => Promise<unknown>;
 };
 
 const THIRTY_DAYS_MS = 30 * 86_400_000;
@@ -39,6 +40,7 @@ export function useDeveloperTokensController<
   createToken,
   regenerateToken,
   revokeToken,
+  restrictToken,
 }: UseDeveloperTokensControllerOptions<TToken, TId>) {
   const [creating, setCreating] = React.useState(false);
   const [name, setName] = React.useState('');
@@ -52,6 +54,36 @@ export function useDeveloperTokensController<
   const [message, setMessage] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const submitLock = React.useRef(false);
+  const [permissions, setPermissions] = React.useState<{
+    tokenId: TId;
+    allowed: readonly string[];
+    selected: ApiScope[];
+  } | null>(null);
+
+  function beginRestriction(tokenId: TId, allowed: readonly string[]) {
+    setMessage('');
+    setPermissions({
+      tokenId,
+      allowed,
+      selected: API_SCOPES.filter((scope) => hasScope(allowed, scope)),
+    });
+  }
+
+  async function saveRestriction() {
+    if (!permissions?.selected.length || submitLock.current) return;
+    submitLock.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      await restrictToken({ tokenId: permissions.tokenId, scopes: permissions.selected });
+      setPermissions(null);
+    } catch (cause) {
+      setMessage(formatDeveloperError(cause, 'Could not update API key permissions'));
+    } finally {
+      submitLock.current = false;
+      setBusy(false);
+    }
+  }
 
   const active = tokens?.filter((token) => token.status === 'active') ?? [];
   const inactive = tokens?.filter((token) => token.status !== 'active').slice(0, 10) ?? [];
@@ -133,6 +165,12 @@ export function useDeveloperTokensController<
     limit: limit ?? 25,
     active,
     inactive,
+    permissions,
+    beginRestriction,
+    setSelectedPermissions: (selected: ApiScope[]) =>
+      setPermissions((current) => (current ? { ...current, selected } : null)),
+    closeRestriction: () => setPermissions(null),
+    saveRestriction,
     submit,
     regenerate,
     revoke,

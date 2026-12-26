@@ -21,6 +21,7 @@ export function TokensSection({ live }: { live: boolean }) {
   const create = useMutation(api.pats.mutations.create);
   const revoke = useMutation(api.pats.mutations.revoke);
   const regenerate = useMutation(api.pats.mutations.regenerate);
+  const restrict = useMutation(api.pats.mutations.restrictScopes);
 
   const controller = useDeveloperTokensController({
     tokens: list?.tokens,
@@ -29,6 +30,7 @@ export function TokensSection({ live }: { live: boolean }) {
     createToken: create,
     regenerateToken: regenerate,
     revokeToken: revoke,
+    restrictToken: restrict,
   });
 
   async function onSubmit(event: React.FormEvent) {
@@ -39,12 +41,12 @@ export function TokensSection({ live }: { live: boolean }) {
   return (
     <SettingsGroup
       span
-      title="Personal access tokens"
-      description={`Use a token as "Authorization: Bearer fa_pat_…" to call the API as yourself. Up to ${controller.limit} active tokens.`}
+      title="API keys"
+      description={`For scripts and automations that act as you. Send the key in the Authorization: Bearer header. Up to ${controller.limit} active keys.`}
     >
       {controller.revealed ? (
         <SecretReveal
-          label="Your new token"
+          label="Your new API key"
           value={controller.revealed}
           onDone={controller.clearRevealed}
         />
@@ -88,12 +90,12 @@ export function TokensSection({ live }: { live: boolean }) {
             </label>
           ) : null}
           <div className={styles.field}>
-            <span>Scopes</span>
+            <span>Permissions</span>
             <ScopePicker value={controller.scopes} onChange={controller.setScopes} />
           </div>
           <div className={styles.row}>
             <button type="submit" className={styles.primary} disabled={controller.busy}>
-              {controller.busy ? 'Creating…' : 'Create token'}
+              {controller.busy ? 'Creating…' : 'Create API key'}
             </button>
             <button
               type="button"
@@ -113,7 +115,7 @@ export function TokensSection({ live }: { live: boolean }) {
               disabled={!live}
               onClick={() => controller.setCreating(true)}
             >
-              New token
+              New API key
             </button>
           </div>
         </div>
@@ -141,7 +143,52 @@ export function TokensSection({ live }: { live: boolean }) {
                 : 'never'}
             </p>
             <ScopeChips scopes={token.scopes} />
+            {controller.permissions?.tokenId === token.id ? (
+              <form
+                className={styles.permissionEditor}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void controller.saveRestriction();
+                }}
+              >
+                <p className={styles.note}>
+                  Remove permissions without changing the key. To revoke every permission, revoke
+                  the key.
+                </p>
+                <ScopePicker
+                  allowed={controller.permissions.allowed}
+                  value={controller.permissions.selected}
+                  onChange={controller.setSelectedPermissions}
+                />
+                <div className={styles.row}>
+                  <button
+                    className={styles.primary}
+                    disabled={controller.busy || !controller.permissions.selected.length}
+                  >
+                    Save permissions
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    disabled={controller.busy}
+                    onClick={controller.closeRestriction}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : null}
             <div className={styles.row}>
+              {controller.permissions?.tokenId !== token.id ? (
+                <button
+                  type="button"
+                  className={styles.ghost}
+                  disabled={controller.busy}
+                  onClick={() => controller.beginRestriction(token.id, token.scopes)}
+                >
+                  Reduce permissions
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={styles.ghost}
@@ -158,7 +205,7 @@ export function TokensSection({ live }: { live: boolean }) {
                     void controller.regenerate(token.id);
                 }}
               >
-                Regenerate
+                Rotate key
               </button>
               <button
                 type="button"
@@ -181,7 +228,10 @@ export function TokensSection({ live }: { live: boolean }) {
           </div>
         ))
       ) : (
-        <SettingsLink title="No active tokens" description="Create one to start using the API." />
+        <SettingsLink
+          title="No active API keys"
+          description="Create a key with only the permissions your integration needs."
+        />
       )}
       {controller.inactive.length ? (
         <details className={styles.item}>

@@ -1,5 +1,9 @@
 # Web app (@finapp/web)
 
+## 1.16.0
+
+- Separate API keys, OAuth apps, connected apps, webhooks and activity in responsive developer settings. Review why each permission is needed before granting it.
+
 ## 1.15.0
 
 - Group the finance workspace links on Profile and use compact layouts on phone, tablet, and desktop.

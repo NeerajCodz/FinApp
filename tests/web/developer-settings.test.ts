@@ -81,7 +81,7 @@ describe('developerSettings pure helpers', () => {
       'never',
     ]);
     expect(CLIENT_TYPES.map((option) => option.value)).toEqual(['confidential', 'public']);
-    expect(AUDIT_KIND_LABELS['token.created']).toBe('Token created');
+    expect(AUDIT_KIND_LABELS['token.created']).toBe('API key created');
     expect(AUDIT_KIND_LABELS['webhook.disabled']).toBe('Webhook paused');
     expect(AUDIT_KIND_LABELS['app.refresh_reuse_revoked']).toBe('App disconnected (token reuse)');
   });
@@ -275,6 +275,7 @@ describe('useDeveloperTokensController', () => {
       .mockRejectedValueOnce(new Error('Uncaught Error: TOKEN_REVOKED'))
       .mockResolvedValueOnce({ token: 'fa_pat_rotated_456' });
     const revokeToken = vi.fn().mockResolvedValue(undefined);
+    const restrictToken = vi.fn().mockResolvedValue(undefined);
 
     const tokens = [
       { id: 't1', status: 'active' },
@@ -292,6 +293,7 @@ describe('useDeveloperTokensController', () => {
         createToken,
         regenerateToken,
         revokeToken,
+        restrictToken,
       }),
     );
 
@@ -341,6 +343,20 @@ describe('useDeveloperTokensController', () => {
     hook.current.clearRevealed();
     hook.rerender();
     expect(hook.current.revealed).toBeNull();
+
+    hook.current.beginRestriction('t1', ['transactions:write', 'profile:read']);
+    hook.rerender();
+    expect(hook.current.permissions?.selected).toEqual([
+      'profile:read',
+      'transactions:read',
+      'transactions:write',
+    ]);
+    hook.current.setSelectedPermissions(['transactions:read']);
+    hook.rerender();
+    await hook.current.saveRestriction();
+    hook.rerender();
+    expect(restrictToken).toHaveBeenCalledWith({ tokenId: 't1', scopes: ['transactions:read'] });
+    expect(hook.current.permissions).toBeNull();
 
     await hook.current.revoke('t1');
     expect(revokeToken).toHaveBeenCalledWith({ tokenId: 't1' });

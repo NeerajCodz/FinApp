@@ -644,13 +644,44 @@ html[data-theme='dark'] .shiki span {
 
 /* ---------- API reference ---------- */
 
+.reference-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding-block: 10px;
+  border-block: 1px solid var(--finapp-border-subtle);
+}
+
+.reference-index a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 6px;
+  text-underline-offset: 4px;
+}
+
+.endpoint-details > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--finapp-foreground);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.endpoint-details > summary:focus-visible,
+.reference-index a:focus-visible {
+  outline: 2px solid var(--finapp-ring);
+  outline-offset: 2px;
+}
+
 .tag-section > p {
   color: var(--finapp-foreground-muted);
 }
 
 .endpoint {
-  margin: 0 0 40px;
+  margin: 0 0 24px;
   padding-top: 8px;
+  border-block-start: 1px solid var(--finapp-border-subtle);
 }
 
 .endpoint h3 {
@@ -856,6 +887,13 @@ html[data-theme='dark'] .shiki span {
 
   .main {
     padding: 24px 16px 72px;
+  }
+}
+
+@media (max-width: 380px) {
+  .topbar {
+    gap: 8px;
+    padding-inline: 10px;
   }
 }
 

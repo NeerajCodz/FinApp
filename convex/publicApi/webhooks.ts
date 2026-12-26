@@ -291,21 +291,33 @@ export function sanitizeForPayload(value: unknown, depth = 0): unknown {
   );
 }
 
+function canReceiveEvent(scopes: readonly string[], type: WebhookEventType, groupExpense: boolean) {
+  const scope = eventScope(type);
+  return (
+    hasScope(scopes, 'webhooks:manage') &&
+    (!scope || hasScope(scopes, scope)) &&
+    (!groupExpense || hasScope(scopes, 'splits:read'))
+  );
+}
+
 async function appMayReceive(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   endpoint: Doc<'webhookEndpoints'>,
   type: WebhookEventType,
+  now: number,
+  groupExpense: boolean,
 ) {
   if (!endpoint.appId) return true;
-  const scope = eventScope(type);
   const activeGrants = ctx.db
     .query('developerAppGrants')
     .withIndex('by_app_revokedAt_user', (index) =>
       index.eq('appId', endpoint.appId!).eq('revokedAt', undefined).eq('userId', endpoint.userId),
     );
-  if (type === 'ping' || !scope) return (await activeGrants.first()) !== null;
   const grants = await activeGrants.collect();
-  return grants.some((grant) => hasScope(grant.scopes, scope));
+  return grants.some(
+    (grant) =>
+      (grant.refreshExpiresAt ?? 0) > now && canReceiveEvent(grant.scopes, type, groupExpense),
+  );
 }
 
 async function tokenMayReceive(
@@ -313,6 +325,7 @@ async function tokenMayReceive(
   endpoint: Doc<'webhookEndpoints'>,
   type: WebhookEventType,
   now: number,
+  groupExpense: boolean,
 ) {
   if (!endpoint.tokenId) return true;
   const token = await ctx.db.get(endpoint.tokenId);
@@ -323,9 +336,7 @@ async function tokenMayReceive(
     (token.expiresAt !== undefined && token.expiresAt <= now)
   )
     return false;
-  if (type === 'ping') return true;
-  const scope = eventScope(type);
-  return !scope || hasScope(token.scopes, scope);
+  return canReceiveEvent(token.scopes, type, groupExpense);
 }
 
 /**
@@ -344,6 +355,7 @@ export async function emitWebhookEvent(
     .withIndex('by_user', (index) => index.eq('userId', userId))
     .collect();
   const now = Date.now();
+  const groupExpense = type.startsWith('transaction.') && typeof data.groupId === 'string';
   const targets = [];
   const appAllowed = new Map<Id<'developerApps'>, boolean>();
   const tokenAllowed = new Map<Id<'personalAccessTokens'>, boolean>();
@@ -353,7 +365,7 @@ export async function emitWebhookEvent(
     if (endpoint.appId) {
       let allowed = appAllowed.get(endpoint.appId);
       if (allowed === undefined) {
-        allowed = await appMayReceive(ctx, endpoint, type);
+        allowed = await appMayReceive(ctx, endpoint, type, now, groupExpense);
         appAllowed.set(endpoint.appId, allowed);
       }
       if (!allowed) continue;
@@ -361,7 +373,7 @@ export async function emitWebhookEvent(
     if (endpoint.tokenId) {
       let allowed = tokenAllowed.get(endpoint.tokenId);
       if (allowed === undefined) {
-        allowed = await tokenMayReceive(ctx, endpoint, type, now);
+        allowed = await tokenMayReceive(ctx, endpoint, type, now, groupExpense);
         tokenAllowed.set(endpoint.tokenId, allowed);
       }
       if (!allowed) continue;
@@ -383,7 +395,7 @@ export async function emitWebhookEvent(
       type,
       apiVersion: 'v1',
       createdAt: now,
-      data: { id: data.id, truncated: true },
+      data: { id: data.id, groupId: data.groupId, truncated: true },
     });
   const eventId = await ctx.db.insert('webhookEvents', { userId, type, payload, createdAt: now });
   for (const endpoint of targets) {
@@ -414,8 +426,21 @@ export async function emitForSyncChange(
 ) {
   const type = eventForSyncChange(entityType, document, updatedAt, deletedAt);
   if (!type) return;
+  let groupId: string | undefined;
+  if (entityType === 'transactions') {
+    if (document && typeof document === 'object') {
+      if ('groupId' in document && typeof document.groupId === 'string') groupId = document.groupId;
+    } else {
+      const id = ctx.db.normalizeId('transactions', documentId);
+      if (!id) return;
+      const transaction = await ctx.db.get(id);
+      if (!transaction) return; // Without the row we cannot classify this tombstone.
+      groupId = transaction.groupId;
+    }
+  }
   await emitWebhookEvent(ctx, userId, type, {
     id: documentId,
+    groupId,
     object: deletedAt !== undefined ? undefined : document,
   });
 }
@@ -434,11 +459,34 @@ export const deliveryContext = internalQuery({
     const user = await ctx.db.get(delivery.userId);
     if (!endpoint || !event || !(await isActiveUser(ctx, user))) return null;
     if (!endpoint.enabled && event.type !== 'ping') return null;
-    if (
-      endpoint.tokenId &&
-      !(await tokenMayReceive(ctx, endpoint, event.type as WebhookEventType, Date.now()))
-    )
-      return null;
+    const now = Date.now();
+    const type = event.type as WebhookEventType;
+    const payload = JSON.parse(event.payload) as {
+      id: string;
+      data?: { id?: string; groupId?: string; object?: { groupId?: string } };
+    };
+    let groupId = payload.data?.groupId ?? payload.data?.object?.groupId;
+    if (type.startsWith('transaction.') && !payload.data?.object && !groupId) {
+      // Pending deletions or truncated events from before groupId was written to the envelope.
+      const id = ctx.db.normalizeId('transactions', payload.data?.id ?? '');
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row) return null;
+      groupId = row.groupId;
+    }
+    if (type.startsWith('transaction.') && groupId) {
+      const id = ctx.db.normalizeId('groups', groupId);
+      if (
+        !id ||
+        !(await ctx.db
+          .query('groupMembers')
+          .withIndex('by_group_user', (q) => q.eq('groupId', id).eq('userId', endpoint.userId))
+          .first())
+      )
+        return null;
+    }
+    const groupExpense = type.startsWith('transaction.') && Boolean(groupId);
+    if (!(await tokenMayReceive(ctx, endpoint, type, now, groupExpense))) return null;
+    if (!(await appMayReceive(ctx, endpoint, type, now, groupExpense))) return null;
     return {
       endpointId: endpoint._id,
       url: endpoint.url,
@@ -450,7 +498,7 @@ export const deliveryContext = internalQuery({
       ],
       payload: event.payload,
       eventType: event.type,
-      publicEventId: (JSON.parse(event.payload) as { id: string }).id,
+      publicEventId: payload.id,
       attempt: delivery.attempt,
     };
   },

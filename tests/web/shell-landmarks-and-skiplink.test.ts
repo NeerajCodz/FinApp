@@ -70,7 +70,6 @@ describe('standardized shell SkipLink and top-level landmarks', () => {
 
     expect(login).toContain("from '@/components/auth/AccessFrame'");
     expect(login).not.toContain('#mcp-login-title');
-    expect(login).toContain('asideLabel="About connecting an MCP client"');
 
     expect(authorize).toContain("from '@/components/auth/AccessFrame'");
     expect(authorize).not.toContain('mcp-access-skip');

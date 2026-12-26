@@ -3,17 +3,20 @@ import { Alert, Linking, Share, View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@convex/_generated/api';
-import type { ApiScope } from '@convex/publicApi/scopes';
+import { SCOPE_DESCRIPTIONS, type ApiScope } from '@convex/publicApi/scopes';
 import { WEBHOOK_EVENT_TYPES } from '@convex/publicApi/webhookEvents';
-import { Check, Square, SquareCheck, Terminal } from 'lucide-react-native';
+import { Square, SquareCheck, Terminal } from 'lucide-react-native';
 import {
   AUDIT_KIND_LABELS,
   CLIENT_TYPES,
   DateTimePicker,
+  DEVELOPER_SECTIONS,
+  type DeveloperSection,
   EXPIRY_OPTIONS,
   filterScopeGroups,
   formatAuditActor,
   formatDeveloperTimestamp,
+  formatDeveloperError,
   formatScopeActionLabel,
   formatWebhookDeliverySummary,
   formatWebhookStatus,
@@ -150,11 +153,13 @@ function CheckRow({
   checked,
   onChange,
   mono,
+  description,
 }: {
   label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   mono?: boolean;
+  description?: string;
 }) {
   const { tokens } = useTheme();
   const Icon = checked ? SquareCheck : Square;
@@ -164,18 +169,27 @@ function CheckRow({
       accessibilityState={{ checked }}
       accessibilityLabel={label}
       onPress={() => onChange(!checked)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 6,
+        minHeight: 48,
+      }}
     >
       <Icon size={18} color={checked ? tokens.primary : tokens.foregroundMuted} />
-      <Text
-        style={{
-          color: tokens.foreground,
-          fontSize: 13,
-          fontFamily: mono ? 'monospace' : undefined,
-        }}
-      >
-        {label}
-      </Text>
+      <View style={{ flex: 1 }}>
+        <Text
+          style={{
+            color: tokens.foreground,
+            fontSize: 13,
+            fontFamily: mono ? 'monospace' : undefined,
+          }}
+        >
+          {label}
+        </Text>
+        {description ? <Meta>{description}</Meta> : null}
+      </View>
     </Pressable>
   );
 }
@@ -194,27 +208,22 @@ function ScopePicker({
   const groups = filterScopeGroups(allowed);
   return (
     <View style={{ gap: 8 }}>
+      <Meta>{value.length} selected · Write includes read.</Meta>
       {groups.map((group) => (
         <View
           key={group.resource}
           style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 12,
-            padding: 10,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: tokens.borderSubtle,
+            borderBottomWidth: 1,
+            borderBottomColor: tokens.borderSubtle,
+            paddingBottom: 6,
           }}
         >
-          <Text style={{ minWidth: 96, color: tokens.foreground, fontWeight: '600' }}>
-            {group.label}
-          </Text>
+          <Text style={{ color: tokens.foreground, fontWeight: '600' }}>{group.label}</Text>
           {group.scopes.map((scope) => (
             <CheckRow
               key={scope}
-              label={formatScopeActionLabel(scope)}
+              label={`${group.label}: ${formatScopeActionLabel(scope)}`}
+              description={SCOPE_DESCRIPTIONS[scope]}
               checked={value.includes(scope)}
               onChange={(on) => onChange(toggleApiScope(value, scope, on))}
             />
@@ -236,10 +245,9 @@ function SecretReveal({
   onDone: () => void;
 }) {
   const { tokens } = useTheme();
-  const [shared, setShared] = React.useState(false);
+  const [shareError, setShareError] = React.useState('');
   return (
     <View
-      accessibilityRole="alert"
       style={{
         margin: 8,
         padding: 12,
@@ -258,28 +266,20 @@ function SecretReveal({
       <Row>
         <Button
           size="sm"
-          onPress={() =>
-            void Share.share({ message: value })
-              .then(() => setShared(true))
-              .catch(() => undefined)
-          }
+          onPress={() => {
+            setShareError('');
+            void Share.share({ message: value }).catch(() =>
+              setShareError('Select and copy the value above.'),
+            );
+          }}
         >
-          {shared ? <Check size={16} color={tokens.primaryForeground} /> : null}
-          <Text
-            style={{
-              marginLeft: shared ? 6 : 0,
-              color: tokens.primaryForeground,
-              fontFamily: 'SpaceGrotesk_600SemiBold',
-              fontSize: 13,
-            }}
-          >
-            {shared ? 'Copied' : 'Copy'}
-          </Text>
+          Share secret
         </Button>
         <Button size="sm" variant="outline" onPress={onDone}>
           Done
         </Button>
       </Row>
+      <Message text={shareError} />
     </View>
   );
 }
@@ -289,6 +289,7 @@ function TokensSection({ live }: { live: boolean }) {
   const create = useMutation(api.pats.mutations.create);
   const revoke = useMutation(api.pats.mutations.revoke);
   const regenerate = useMutation(api.pats.mutations.regenerate);
+  const restrict = useMutation(api.pats.mutations.restrictScopes);
   const [showInactive, setShowInactive] = React.useState(false);
 
   const controller = useDeveloperTokensController({
@@ -298,16 +299,17 @@ function TokensSection({ live }: { live: boolean }) {
     createToken: create,
     regenerateToken: regenerate,
     revokeToken: revoke,
+    restrictToken: restrict,
   });
 
   return (
     <SettingsGroup
-      title="Personal access tokens"
-      description={`Use a token as "Authorization: Bearer fa_pat_…" to call the API as yourself. Up to ${controller.limit} active tokens.`}
+      title="API keys"
+      description={`For integrations that act as you. Send the key in the Authorization: Bearer header. Up to ${controller.limit} active keys.`}
     >
       {controller.revealed ? (
         <SecretReveal
-          label="Your new token"
+          label="Your new API key"
           value={controller.revealed}
           onDone={controller.clearRevealed}
         />
@@ -339,12 +341,12 @@ function TokensSection({ live }: { live: boolean }) {
             </View>
           ) : null}
           <View style={{ gap: 6 }}>
-            <FieldLabel>Scopes</FieldLabel>
+            <FieldLabel>Permissions</FieldLabel>
             <ScopePicker value={controller.scopes} onChange={controller.setScopes} />
           </View>
           <Row>
             <Button size="sm" disabled={controller.busy} onPress={() => void controller.submit()}>
-              {controller.busy ? 'Creating…' : 'Create token'}
+              {controller.busy ? 'Creating…' : 'Create API key'}
             </Button>
             <Button size="sm" variant="outline" onPress={() => controller.setCreating(false)}>
               Cancel
@@ -355,7 +357,7 @@ function TokensSection({ live }: { live: boolean }) {
         <Block>
           <Row>
             <Button size="sm" disabled={!live} onPress={() => controller.setCreating(true)}>
-              New token
+              New API key
             </Button>
           </Row>
         </Block>
@@ -375,7 +377,46 @@ function TokensSection({ live }: { live: boolean }) {
                 : 'never'}
             </Meta>
             <ScopeChips scopes={token.scopes} />
+            {controller.permissions?.tokenId === token.id ? (
+              <View style={{ gap: 8 }}>
+                <Meta>
+                  Remove permissions without changing the key. To remove all access, revoke the key.
+                </Meta>
+                <ScopePicker
+                  allowed={controller.permissions.allowed}
+                  value={controller.permissions.selected}
+                  onChange={controller.setSelectedPermissions}
+                />
+                <Row>
+                  <Button
+                    size="sm"
+                    disabled={controller.busy || !controller.permissions.selected.length}
+                    onPress={() => void controller.saveRestriction()}
+                  >
+                    Save permissions
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={controller.busy}
+                    onPress={controller.closeRestriction}
+                  >
+                    Cancel
+                  </Button>
+                </Row>
+              </View>
+            ) : null}
             <Row>
+              {controller.permissions?.tokenId !== token.id ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={controller.busy}
+                  onPress={() => controller.beginRestriction(token.id, token.scopes)}
+                >
+                  Reduce permissions
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 variant="outline"
@@ -388,7 +429,7 @@ function TokensSection({ live }: { live: boolean }) {
                   )
                 }
               >
-                Regenerate
+                Rotate key
               </Button>
               <Button
                 size="sm"
@@ -408,7 +449,10 @@ function TokensSection({ live }: { live: boolean }) {
           </Block>
         ))
       ) : (
-        <SettingsLink title="No active tokens" description="Create one to start using the API." />
+        <SettingsLink
+          title="No active API keys"
+          description="Create a key with only the permissions your integration needs."
+        />
       )}
       {controller.inactive.length ? (
         <Block gap={6}>
@@ -438,11 +482,13 @@ function TokensSection({ live }: { live: boolean }) {
 function ConnectedAppsSection({ live }: { live: boolean }) {
   const connected = useQuery(api.publicApi.oauthApps.listConnectedApps, live ? {} : 'skip');
   const revoke = useMutation(api.publicApi.oauthApps.revokeConnectedApp);
+  const [message, setMessage] = React.useState('');
   return (
     <SettingsGroup
       title="Connected apps"
-      description="Third-party apps you allowed to use your FinApp through the API"
+      description="Review the data each connected app can access."
     >
+      <Message text={message} />
       {connected === undefined ? (
         <SettingsLink title={live ? 'Loading…' : 'Connect to the internet to see apps'} />
       ) : connected.length ? (
@@ -459,7 +505,12 @@ function ConnectedAppsSection({ live }: { live: boolean }) {
                       `Disconnect ${grant.appName}?`,
                       'It loses access right away.',
                       'Disconnect',
-                      () => void revoke({ grantId: grant.grantId }),
+                      () => {
+                        setMessage('');
+                        void revoke({ grantId: grant.grantId }).catch((cause) =>
+                          setMessage(formatDeveloperError(cause, 'Could not disconnect the app')),
+                        );
+                      },
                     )
                   }
                 >
@@ -867,28 +918,60 @@ function ActivitySection({ live }: { live: boolean }) {
 export default function DeveloperSettingsScreen() {
   const { tokens } = useTheme();
   const { userId, isConnected } = useLocalSync();
+  const [section, setSection] = React.useState<DeveloperSection>('keys');
   const live = Boolean(userId && isConnected);
   return (
     <SettingsScreen
       title="API & developer"
-      subtitle="Connect your own tools and apps to FinApp"
+      subtitle="Choose what your integrations can do."
       onBack={back}
     >
       <SettingsHero
         icon={<Terminal size={24} color={tokens.primary} />}
-        title="The FinApp API"
-        description="A REST API at /api/v1 with scoped tokens, OAuth for third-party apps and signed webhooks. Every request runs the same checks as the app."
+        title="REST /api/v1"
+        description="API keys, OAuth connections and webhooks."
         action={
           <Button size="sm" onPress={() => void Linking.openURL(DOCS_URL).catch(() => undefined)}>
             Read the docs
           </Button>
         }
       />
-      <TokensSection live={live} />
-      <ConnectedAppsSection live={live} />
-      <WebhooksSection live={live} />
-      <AppsSection live={live} />
-      <ActivitySection live={live} />
+      <Row>
+        {DEVELOPER_SECTIONS.map(({ value, label }) => (
+          <Pressable
+            key={value}
+            accessibilityRole="button"
+            accessibilityState={{ selected: section === value }}
+            onPress={() => setSection(value)}
+            style={{
+              minHeight: 48,
+              justifyContent: 'center',
+              paddingHorizontal: 12,
+              borderRadius: 8,
+              backgroundColor: section === value ? tokens.surfaceSubtle : 'transparent',
+              borderWidth: 1,
+              borderColor: section === value ? tokens.primary : tokens.borderSubtle,
+            }}
+          >
+            <Text style={{ color: tokens.foreground, fontWeight: '600' }}>{label}</Text>
+          </Pressable>
+        ))}
+      </Row>
+      <View style={{ display: section === 'keys' ? 'flex' : 'none' }}>
+        <TokensSection live={live && section === 'keys'} />
+      </View>
+      <View style={{ display: section === 'apps' ? 'flex' : 'none' }}>
+        <AppsSection live={live && section === 'apps'} />
+      </View>
+      <View style={{ display: section === 'connections' ? 'flex' : 'none' }}>
+        <ConnectedAppsSection live={live && section === 'connections'} />
+      </View>
+      <View style={{ display: section === 'webhooks' ? 'flex' : 'none' }}>
+        <WebhooksSection live={live && section === 'webhooks'} />
+      </View>
+      <View style={{ display: section === 'activity' ? 'flex' : 'none' }}>
+        <ActivitySection live={live && section === 'activity'} />
+      </View>
     </SettingsScreen>
   );
 }

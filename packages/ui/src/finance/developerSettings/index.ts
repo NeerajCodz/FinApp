@@ -3,6 +3,8 @@ export {
   CLIENT_TYPES,
   DEFAULT_DEVELOPER_SCOPES,
   DEFAULT_WEBHOOK_EVENTS,
+  DEVELOPER_SECTIONS,
+  type DeveloperSection,
   EXPIRY_OPTIONS,
   filterScopeGroups,
   formatAuditActor,

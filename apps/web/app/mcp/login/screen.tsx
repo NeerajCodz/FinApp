@@ -16,22 +16,24 @@ export function McpLoginScreen() {
     )
       setNextPath(requested);
   }, []);
+  const appLogin = nextPath.startsWith('/oauth/consent?');
+  const backPath = appLogin ? nextPath : '/mcp/dashboard';
   return (
     <AccessFrame
       skipLabel="Skip to sign in"
       brand={
-        <Link className="mcp-access-brand" href="/mcp/dashboard">
+        <Link className="mcp-access-brand" href={backPath}>
           <FinappLogo size={42} decorative />
-          finapp<span>MCP</span>
+          finapp<span>{appLogin ? 'API' : 'MCP'}</span>
         </Link>
       }
       headerAction={
-        <Link className="mcp-access-back" href="/mcp/dashboard">
-          ← Connection dashboard
+        <Link className="mcp-access-back" href={backPath}>
+          {appLogin ? '← Back to request' : '← Connection dashboard'}
         </Link>
       }
       layoutVariant="login"
-      asideLabel="About connecting an MCP client"
+      asideLabel={appLogin ? 'About connecting an app' : 'About connecting an MCP client'}
       aside={
         <>
           <p className="mcp-access-eyebrow">YOUR ACCOUNT. YOUR PERMISSIONS.</p>
@@ -40,7 +42,11 @@ export function McpLoginScreen() {
             <br />
             <em>On your terms.</em>
           </h2>
-          <p>Connect an AI client to Finapp without handing over your password to that client.</p>
+          <p>
+            {appLogin
+              ? 'Connect a third-party app without giving it your FinApp password.'
+              : 'Connect an AI client to Finapp without handing over your password to that client.'}
+          </p>
           <ol className="mcp-access-steps">
             <li aria-current="step">
               <span>01</span>
@@ -60,7 +66,11 @@ export function McpLoginScreen() {
               <span>03</span>
               <div>
                 <strong>Stay in control</strong>
-                <small>Revoke access from your connection dashboard.</small>
+                <small>
+                  {appLogin
+                    ? 'Disconnect the app in Developer settings.'
+                    : 'Revoke access from your connection dashboard.'}
+                </small>
               </div>
             </li>
           </ol>
@@ -68,7 +78,7 @@ export function McpLoginScreen() {
       }
       footer={
         <>
-          Finapp MCP <span>Only approve clients you trust.</span>
+          {appLogin ? 'FinApp API' : 'Finapp MCP'} <span>Only approve clients you trust.</span>
           <Link href="/privacy">Privacy notes ↗</Link>
         </>
       }

@@ -5,7 +5,7 @@
  */
 import { ConvexError } from 'convex/values';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import type { Id, TableNames } from '../_generated/dataModel';
+import type { Doc, Id, TableNames } from '../_generated/dataModel';
 import * as accountQueries from '../accounts/queries';
 import * as accountMutations from '../accounts/mutations';
 import * as transactionMutations from '../transactions/mutations';
@@ -20,8 +20,16 @@ import * as userQueries from '../users/queries';
 import * as analyticsQueries from '../analytics/queries';
 import * as mcp from '../mcp';
 import { safeExportRow } from '../export/domain';
+import * as listQueries from '../lists/queries';
+import * as listMutations from '../lists/mutations';
+import { getListAccess } from '../lists/access';
+import * as socialQueries from '../social/queries';
+import * as attachments from '../transactions/attachments';
+import * as trash from '../trash';
+import { hasScope, type ApiScope } from './scopes';
 import {
   decodeConvexCursor,
+  CursorError,
   decodeOffsetCursor,
   encodeConvexCursor,
   filterFingerprint,
@@ -45,7 +53,7 @@ export type Principal = {
   appId?: Id<'developerApps'>;
   /** Set for personal access tokens. */
   tokenId?: Id<'personalAccessTokens'>;
-  /** Granted scopes for PAT requests (used to validate webhook event subscriptions). */
+  /** Granted scopes for bearer requests, including nested data and webhook permissions. */
   scopes?: readonly string[];
 };
 
@@ -192,6 +200,65 @@ async function owned<T extends 'accounts' | 'transactions' | 'categories' | 'goa
   return doc;
 }
 
+function permitted(op: OpContext, scope: ApiScope) {
+  return hasScope(op.principal.scopes ?? [], scope);
+}
+
+function requireScope(op: OpContext, scope: ApiScope) {
+  if (!permitted(op, scope))
+    throw new ConvexError({
+      code: 'insufficient_scope',
+      status: 403,
+      message: `This token is missing the '${scope}' scope.`,
+      requiredScope: scope,
+    });
+}
+
+function detailTransactions(op: OpContext, transactions: Doc<'transactions'>[]) {
+  return permitted(op, 'transactions:read')
+    ? transactions.filter((row) => row.groupId === undefined)
+    : [];
+}
+
+async function checkListSources(op: OpContext) {
+  const ids = op.input.body.transactionIds as string[];
+  if (!ids.length) return;
+  // Require a ledger grant before probing IDs; domain mutations still enforce ownership.
+  requireScope(op, 'transactions:read');
+  const rows = await Promise.all(ids.map((id) => owned(op, 'transactions', id, 'Transaction')));
+  for (const row of rows) {
+    if (row.groupId === undefined) continue;
+    requireScope(op, 'splits:read');
+    const detail = await call<{ group: unknown }>(mcp.getTransaction, op.ctx, {
+      transactionId: row._id,
+    });
+    if (detail.group === null) apiError('not_found', 404, 'Transaction not found.');
+  }
+}
+
+async function receiptFiles(op: OpContext, group: boolean) {
+  requireScope(op, group ? 'splits:read' : 'transactions:read');
+  const transactionId = idOf(
+    op.ctx,
+    'transactions',
+    group ? op.input.params.expenseId : op.input.params.transactionId,
+    'Transaction',
+  );
+  const row = await op.ctx.db.get(transactionId);
+  if (
+    !row ||
+    row.deletedAt !== undefined ||
+    (row.groupId !== undefined) !== group ||
+    (!group && row.ownerId !== op.principal.userId)
+  )
+    apiError('not_found', 404, 'Transaction not found.');
+  if (group) {
+    const detail = await call<{ group: unknown }>(mcp.getTransaction, op.ctx, { transactionId });
+    if (detail.group === null) apiError('not_found', 404, 'Transaction not found.');
+  }
+  return item(await call(attachments.list, op.ctx, { transactionId }));
+}
+
 function lineItems(ctx: Ctx, items: unknown, amountMinor: bigint | undefined) {
   if (items === undefined) return undefined;
   const rows = items as {
@@ -246,6 +313,9 @@ export const OPS: Record<string, Op> = {
       id: profile._id,
       displayName: profile.displayName,
       username: profile.username,
+      bio: profile.bio,
+      avatarId: profile.avatarId,
+      avatarUrl: profile.avatarUrl,
       defaultCurrency: profile.defaultCurrency,
       timezone: profile.timezone,
       defaultAccountId: profile.defaultAccountId ?? null,
@@ -256,9 +326,12 @@ export const OPS: Record<string, Op> = {
   listAccounts: async (op) => fromList(op, await call<unknown[]>(accountQueries.list, op.ctx, {})),
   getAccount: async (op) => {
     const accountId = idOf(op.ctx, 'accounts', op.input.params.accountId, 'Account');
-    const detail = await call(accountQueries.detail, op.ctx, { accountId });
+    const detail = await call<accountQueries.AccountDetail | null>(accountQueries.detail, op.ctx, {
+      accountId,
+      omitTransactions: permitted(op, 'transactions:read') ? undefined : true,
+    });
     if (!detail) apiError('not_found', 404, 'Account not found.');
-    return item(detail);
+    return item({ ...detail, transactions: detailTransactions(op, detail.transactions) });
   },
   createAccount: async ({ ctx, input, mutationId }) => {
     const body = input.body;
@@ -313,6 +386,7 @@ export const OPS: Record<string, Op> = {
         categoryId: q.categoryId,
         type: q.type,
         search: q.q,
+        personalOnly: true,
         minAmountMinor: q.minAmountMinor,
         maxAmountMinor: q.maxAmountMinor,
         paginationOpts: paginationOpts(op),
@@ -333,6 +407,8 @@ export const OPS: Record<string, Op> = {
     if (result.group !== null) apiError('not_found', 404, 'Transaction not found.');
     return item(result);
   },
+  listTransactionReceipts: (op) => receiptFiles(op, false),
+  listExpenseReceipts: (op) => receiptFiles(op, true),
   createTransaction: async ({ ctx, input, mutationId }) => {
     const body = input.body;
     const amountMinor = body.amountMinor as bigint;
@@ -411,14 +487,21 @@ export const OPS: Record<string, Op> = {
     fromList(op, await call<unknown[]>(categoryQueries.overview, op.ctx, {})),
   getCategory: async (op) => {
     const categoryId = idOf(op.ctx, 'categories', op.input.params.categoryId, 'Category');
-    const detail = await call(categoryQueries.detail, op.ctx, { categoryId });
+    const detail = await call<categoryQueries.CategoryDetail | null>(
+      categoryQueries.detail,
+      op.ctx,
+      { categoryId },
+    );
     if (!detail) apiError('not_found', 404, 'Category not found.');
-    return item(detail);
+    return item({ ...detail, transactions: detailTransactions(op, detail.transactions) });
   },
-  createCategory: async ({ ctx, input, mutationId }) =>
-    created(
+  createCategory: async (op) => {
+    const { ctx, input, mutationId } = op;
+    if (input.body.monthlyLimitMinor !== undefined) requireScope(op, 'budgets:write');
+    return created(
       await call(categoryMutations.create, ctx, { ...input.body, clientMutationId: mutationId }),
-    ),
+    );
+  },
   updateCategory: async (op) => {
     const category = await owned(op, 'categories', op.input.params.categoryId, 'Category');
     const body = op.input.body;
@@ -446,6 +529,7 @@ export const OPS: Record<string, Op> = {
   },
   archiveCategory: async (op) => {
     const categoryId = idOf(op.ctx, 'categories', op.input.params.categoryId, 'Category');
+    if (op.input.query.deleteTransactions === 'true') requireScope(op, 'transactions:write');
     await call(categoryMutations.archive, op.ctx, {
       categoryId,
       deleteTransactions: op.input.query.deleteTransactions === 'true' ? true : undefined,
@@ -691,6 +775,121 @@ export const OPS: Record<string, Op> = {
     return deleted(ruleId);
   },
 
+  // Lists
+  listLists: async (op) =>
+    fromList(
+      op,
+      await call<unknown[]>(
+        op.input.query.archived === 'true' ? listQueries.archived : listQueries.mine,
+        op.ctx,
+        {},
+      ),
+    ),
+  getList: async (op) => {
+    const listId = idOf(op.ctx, 'transactionLists', op.input.params.listId, 'List');
+    const user = await op.ctx.db.get(op.principal.userId);
+    if (!user) apiError('not_found', 404, 'List not found.');
+    const access = await getListAccess(op.ctx, listId, user);
+    if (!access) apiError('not_found', 404, 'List not found.');
+    const { name, description, icon, color, transactionCount, updatedAt } = access.list;
+    const items = await listQueries.visibleItems(op.ctx, access.list, user, access.role);
+    return item({
+      id: listId,
+      name,
+      description,
+      icon,
+      color,
+      transactionCount,
+      updatedAt,
+      role: access.role,
+      items: items.map(({ privateDetails, ...row }) =>
+        privateDetails && permitted(op, 'transactions:read') ? { ...row, privateDetails } : row,
+      ),
+    });
+  },
+  createList: async (op) => {
+    await checkListSources(op);
+    return created(await call(listMutations.create, op.ctx, op.input.body));
+  },
+  addListItems: async (op) => {
+    await checkListSources(op);
+    return item(
+      await call(listMutations.addItems, op.ctx, {
+        ...op.input.body,
+        listId: idOf(op.ctx, 'transactionLists', op.input.params.listId, 'List'),
+      }),
+    );
+  },
+  removeListItem: async (op) => {
+    const listId = idOf(op.ctx, 'transactionLists', op.input.params.listId, 'List');
+    const itemId = idOf(op.ctx, 'transactionListItems', op.input.params.itemId, 'List item');
+    await call(listMutations.removeItem, op.ctx, { listId, itemId });
+    return deleted(itemId);
+  },
+
+  // People and chats
+  listFriends: async (op) => fromList(op, await call<unknown[]>(socialQueries.friends, op.ctx, {})),
+  listFriendRequests: async (op) => item(await call(socialQueries.requests, op.ctx, {})),
+  listDirectConversations: async (op) => {
+    const { cursor, numItems } = paginationOpts(op);
+    const phase = cursor?.slice(0, 1) ?? '0';
+    if (phase !== '0' && phase !== '1') throw new CursorError();
+    const page = await call<{ items: unknown[]; nextCursor: string | null; isDone: boolean }>(
+      mcp.listDirectConversations,
+      op.ctx,
+      {
+        side: phase === '0' ? 'low' : 'high',
+        paginationOpts: { numItems, cursor: cursor?.slice(1) || null },
+      },
+    );
+    return fromConvexPage(op, {
+      items: page.items,
+      nextCursor: page.nextCursor ? phase + page.nextCursor : phase === '0' ? '1' : null,
+      isDone: phase === '1' && page.isDone,
+    });
+  },
+  listDirectMessages: async (op) => {
+    const conversationId = idOf(
+      op.ctx,
+      'directConversations',
+      op.input.params.conversationId,
+      'Conversation',
+    );
+    return fromConvexPage(
+      op,
+      await call(mcp.listDirectMessages, op.ctx, {
+        conversationId,
+        ...window(op.input.query, 30),
+        paginationOpts: paginationOpts(op),
+      }),
+    );
+  },
+  listGroupMessages: async (op) => {
+    const groupId = idOf(op.ctx, 'groups', op.input.params.groupId, 'Group');
+    return fromConvexPage(
+      op,
+      await call(mcp.listGroupMessages, op.ctx, {
+        groupId,
+        ...window(op.input.query, 30),
+        paginationOpts: paginationOpts(op),
+      }),
+    );
+  },
+
+  // Trash
+  listTrash: async (op) => {
+    const page = await call<{ items: unknown[]; cursor: string | null }>(trash.listPage, op.ctx, {
+      cursor:
+        decodeConvexCursor(op.input.query.cursor as string | undefined, fingerprint(op)) ??
+        undefined,
+    });
+    return fromConvexPage(op, {
+      items: page.items,
+      nextCursor: page.cursor,
+      isDone: page.cursor === null,
+    });
+  },
+
   // Notifications
   listNotifications: async (op) =>
     fromConvexPage(
@@ -740,7 +939,10 @@ export const OPS: Record<string, Op> = {
       .order('asc')
       .paginate(paginationOpts(op));
     return fromConvexPage(op, {
-      items: page.page.map(exportRow),
+      items: (resource === 'transactions'
+        ? page.page.filter((row) => row.groupId === undefined)
+        : page.page
+      ).map(exportRow),
       nextCursor: page.continueCursor,
       isDone: page.isDone,
     });

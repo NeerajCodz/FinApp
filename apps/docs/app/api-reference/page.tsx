@@ -84,6 +84,13 @@ export default async function ApiReferencePage() {
           <Link href="/developers/overview">overview</Link> and{' '}
           <Link href="/developers/authentication">authentication</Link>.
         </p>
+        <nav className="reference-index" aria-label="API resources">
+          {toc.map(({ id, text }) => (
+            <a key={id} href={`#${id}`}>
+              {text}
+            </a>
+          ))}
+        </nav>
         {rendered.map((tag) => (
           <section key={tag.name} className="tag-section">
             <h2 id={`tag-${tag.name.toLowerCase()}`}>{tag.name}</h2>
@@ -110,7 +117,7 @@ export default async function ApiReferencePage() {
                   ) : (
                     'No authentication'
                   )}
-                  {endpoint.list ? ' · paginated (limit, cursor)' : ''}
+                  {endpoint.list ? ' · paginated' : ''}
                   {endpoint.idempotent ? ' · supports Idempotency-Key' : ''}
                 </p>
                 <FieldTable fields={endpoint.pathParams} caption="Path parameters" />
@@ -118,12 +125,15 @@ export default async function ApiReferencePage() {
                 {endpoint.body ? (
                   <FieldTable fields={endpoint.body} caption="Request body (application/json)" />
                 ) : null}
-                <div dangerouslySetInnerHTML={{ __html: endpoint.samplesHtml }} />
-                <FieldTable
-                  fields={endpoint.response}
-                  caption={endpoint.list ? 'Response: each item in data[]' : 'Response: data'}
-                />
-                <div dangerouslySetInnerHTML={{ __html: endpoint.responseHtml }} />
+                <details className="endpoint-details">
+                  <summary>Request and response examples</summary>
+                  <div dangerouslySetInnerHTML={{ __html: endpoint.samplesHtml }} />
+                  <FieldTable
+                    fields={endpoint.response}
+                    caption={endpoint.list ? 'Response: each item in data[]' : 'Response: data'}
+                  />
+                  <div dangerouslySetInnerHTML={{ __html: endpoint.responseHtml }} />
+                </details>
               </section>
             ))}
           </section>
