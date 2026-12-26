@@ -98,7 +98,7 @@ export function NativeSelect({
                   setExpanded(false);
                 }}
                 style={({ pressed }) => ({
-                  minHeight: 44,
+                  minHeight: 48,
                   paddingHorizontal: 12,
                   paddingVertical: 10,
                   justifyContent: 'center',

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Pressable, Text, useTheme } from '@finapp/ui/native';
+import { NativeSelect, Pressable, Text, useTheme } from '@finapp/ui/native';
 import { withAlpha } from '@finapp/ui/tokens';
 import { router } from 'expo-router';
 import { useMutation, useQuery } from 'convex/react';
@@ -278,45 +278,21 @@ export default function TrashScreen() {
           ) : null}
         </View>
 
-        <ScrollView
-          horizontal
-          accessibilityRole="tablist"
-          accessibilityLabel="Filter Trash"
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filters}
-          style={!isConnected ? styles.dimmed : undefined}
-        >
-          {FILTERS.map((kind) => {
-            const active = isConnected && filter === kind;
-            const count =
-              trashState === 'offline' || trashState === 'loading'
-                ? null
-                : kind === 'all'
-                  ? items.length
-                  : (counts[kind] ?? 0);
-            return (
-              <Pressable
-                key={kind}
-                accessibilityRole="tab"
-                accessibilityLabel={`${LABEL[kind]}, ${count ?? 'count unavailable'}`}
-                accessibilityState={{ selected: active, disabled: !isConnected }}
-                disabled={!isConnected}
-                onPress={() => setFilter(kind)}
-                style={({ pressed }) => [
-                  styles.filter,
-                  {
-                    borderColor: active ? tokens.primary : tokens.borderSubtle,
-                    backgroundColor: active ? withAlpha(tokens.primary, 0.12) : tokens.background,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.buttonLabel, !active ? muted : undefined]}>{LABEL[kind]}</Text>
-                <Text style={[styles.count, muted]}>{count ?? '—'}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <NativeSelect
+          label="Filter Trash"
+          hideLabel
+          value={filter}
+          disabled={!live || trashState === 'loading'}
+          onChange={(value) => setFilter(value as (typeof FILTERS)[number])}
+          options={FILTERS.map((kind) => ({
+            value: kind,
+            label:
+              live && trashState !== 'loading'
+                ? `${LABEL[kind]} (${kind === 'all' ? items.length : (counts[kind] ?? 0)})`
+                : LABEL[kind],
+          }))}
+          style={styles.filterControl}
+        />
 
         <View style={[styles.ledger, border]}>
           {trashState === 'offline' ? (
@@ -444,19 +420,7 @@ const styles = StyleSheet.create({
   },
   labeledButton: { paddingHorizontal: 10, paddingVertical: 7 },
   buttonLabel: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  filters: { gap: 6, paddingTop: 6, paddingBottom: 8 },
-  filter: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderRadius: 12,
-  },
-  count: { fontSize: 12, lineHeight: 18, fontVariant: ['tabular-nums'] },
-  dimmed: { opacity: 0.55 },
+  filterControl: { marginTop: 6, marginBottom: 8 },
   ledger: { borderBottomWidth: StyleSheet.hairlineWidth },
   ledgerRow: {
     flexDirection: 'row',
