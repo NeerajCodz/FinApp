@@ -1,34 +1,26 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { AccountsIndexView } from '@finapp/ui/finance';
+import {
+  AccountsIndexView,
+  aggregateLocalAccountBalances,
+  isActiveAccountRecord,
+  projectAccountBalance,
+  projectAccountBalanceDeltas,
+} from '@finapp/ui/finance';
 import { useBrowserSync } from '@/lib/offline/BrowserSyncProvider';
 import { useLocalRecords } from '@/lib/offline/hooks';
 import type { LocalRecord } from '@/lib/offline/repository';
-import { aliasesOf, asMinor, belongsToUser, idOf, routeIdFor, SignInGate } from '../_personal';
+import { belongsToUser, idOf, routeIdFor, SignInGate } from '../_personal';
 
 type Account = LocalRecord & {
   name?: string;
   type?: string;
   customType?: string;
   currency?: string;
-  balanceMinor?: bigint | number | string;
-  balanceStatus?: 'ready' | 'pending_migration';
-  openingBalanceMinor?: bigint | number | string;
-  archivedAt?: number;
   icon?: string;
   color?: string;
   isIncludedInTotal?: boolean;
-};
-
-type Transaction = LocalRecord & {
-  accountId?: string;
-  transferAccountId?: string;
-  amountMinor?: bigint | number | string;
-  type?: string;
-  status?: string;
-  deletedAt?: number;
-  clientUpdatedAt?: number;
 };
 
 export default function AccountsPage() {
@@ -43,7 +35,7 @@ export default function AccountsPage() {
     records: transactionRecords,
     loading: transactionLoading,
     error: transactionError,
-  } = useLocalRecords<Transaction>('transaction');
+  } = useLocalRecords('transaction');
   const error = accountError ?? transactionError;
 
   if (!userId) {
@@ -54,41 +46,18 @@ export default function AccountsPage() {
     );
   }
 
+  const deltas = projectAccountBalanceDeltas(transactionRecords);
   const accounts = accountRecords
-    .filter((record) => belongsToUser(record, userId) && record.archivedAt === undefined)
+    .filter((record) => belongsToUser(record, userId) && isActiveAccountRecord(record))
     .map((record) => {
       const accountId = idOf(record);
-      const ids = new Set(aliasesOf(record));
-      const optimisticDelta = transactionRecords.reduce((delta, transaction) => {
-        if (
-          !ids.size ||
-          transaction.status !== 'posted' ||
-          transaction.deletedAt !== undefined ||
-          typeof transaction.clientUpdatedAt !== 'number'
-        )
-          return delta;
-        const amount = asMinor(transaction.amountMinor);
-        const source = ids.has(String(transaction.accountId ?? ''))
-          ? transaction.type === 'expense' || transaction.type === 'transfer'
-            ? -(transaction.accountAmountMinor === undefined
-                ? amount
-                : asMinor(transaction.accountAmountMinor))
-            : amount
-          : 0n;
-        const destination =
-          transaction.type === 'transfer' && ids.has(String(transaction.transferAccountId ?? ''))
-            ? amount
-            : 0n;
-        return delta + source + destination;
-      }, 0n);
       return {
         id: routeIdFor(accountId),
         name: record.name ?? 'Account',
         type: record.type ?? 'other',
         customType: record.customType,
         currency: record.currency ?? 'INR',
-        balanceMinor: asMinor(record.balanceMinor ?? record.openingBalanceMinor) + optimisticDelta,
-        balanceStatus: record.balanceStatus ?? 'ready',
+        balanceMinor: projectAccountBalance(record, deltas),
         icon: record.icon,
         color: record.color,
         isIncludedInTotal: record.isIncludedInTotal === true,
@@ -96,17 +65,7 @@ export default function AccountsPage() {
     })
     .filter((account) => account.id.length > 0)
     .sort((left, right) => left.name.localeCompare(right.name));
-  const totalsByCurrency = new Map<string, bigint>();
-  for (const account of accounts) {
-    if (!account.isIncludedInTotal || account.balanceStatus === 'pending_migration') continue;
-    totalsByCurrency.set(
-      account.currency,
-      (totalsByCurrency.get(account.currency) ?? 0n) + account.balanceMinor,
-    );
-  }
-  const totals = [...totalsByCurrency]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([currency, amountMinor]) => ({ currency, amountMinor }));
+  const totals = aggregateLocalAccountBalances(accounts);
 
   return (
     <AccountsIndexView

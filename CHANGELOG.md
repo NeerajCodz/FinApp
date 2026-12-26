@@ -6,6 +6,14 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.14.1
+
+Web 1.14.1 · Mobile 1.14.1 · UI 1.14.1 · Backend 1.14.1 · API 1 · Schema 13
+
+- Repair stale account balances after an interrupted sync, including accounts excluded from totals. **Sync now** can recover without clearing local data.
+- Show “Balance updating” instead of displaying an incomplete balance as current. Pending edits, transfers, and refunds are applied only once.
+- Improve FinApp widget compatibility with ChatGPT and other MCP Apps hosts. Connect more views to live tools and preview other cards with fictional data.
+
 ## 1.14.0
 
 Web 1.14.0 · Mobile 1.14.0 · UI 1.14.0 · Backend 1.14.0 · API 1 · Schema 13

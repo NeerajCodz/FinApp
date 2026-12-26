@@ -1,3 +1,5 @@
+import { projectAccountBalance, projectAccountBalanceDeltas } from '../finance/accountBalances';
+
 export type HomeRecord = Record<string, unknown> & {
   id?: string;
   _id?: string;
@@ -28,7 +30,7 @@ export type HomeTransactionItem = {
 };
 
 export type HomeDashboardData = {
-  balanceMinor: bigint;
+  balanceMinor: bigint | null;
   spentMinor: bigint;
   incomeMinor: bigint;
   netMinor: bigint;
@@ -364,32 +366,15 @@ export function buildHomeDashboard(input: HomeDashboardInput): HomeDashboardData
       transaction.occurredAt < input.endAt,
   );
 
-  let balanceMinor = selectedAccounts.reduce(
-    (total, account) => total + amount(account.balanceMinor ?? account.openingBalanceMinor),
-    0n,
-  );
-  for (const transaction of input.transactions) {
-    if (
-      transaction.currency !== input.currency ||
-      typeof transaction.clientUpdatedAt !== 'number' ||
-      !isPosted(transaction)
-    )
-      continue;
-    const sourceSelected = selectedAccountAliases.has(String(transaction.accountId ?? ''));
-    const destinationSelected =
-      transaction.type === 'transfer' &&
-      selectedAccountAliases.has(String(transaction.transferAccountId ?? ''));
-    if (!sourceSelected && !destinationSelected) continue;
-    const transactionAmount = amount(transaction.amountMinor);
-    if (sourceSelected)
-      balanceMinor +=
-        transaction.type === 'expense' || transaction.type === 'transfer'
-          ? // A group expense with other payers charges only the owner's part.
-            -(transaction.accountAmountMinor === undefined
-              ? transactionAmount
-              : amount(transaction.accountAmountMinor))
-          : transactionAmount;
-    if (destinationSelected) balanceMinor += transactionAmount;
+  const deltas = projectAccountBalanceDeltas(input.transactions);
+  let balanceMinor: bigint | null = 0n;
+  for (const account of selectedAccounts) {
+    const balance = projectAccountBalance(account, deltas);
+    if (balance === null) {
+      balanceMinor = null;
+      break;
+    }
+    balanceMinor += balance;
   }
 
   const categoryByAlias = buildCategoryAliasMap(input.categories);

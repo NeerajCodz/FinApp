@@ -1,5 +1,10 @@
 # Mobile app (@finapp/mobile)
 
+## 1.14.1
+
+- Recover account balances after an interrupted sync or app restart, without clearing local history or unsynced edits.
+- Show when a balance is still updating on Home, Accounts, and account details.
+
 ## 1.14.0
 
 - Rebuild Activity with transaction-style rows, date filters, and period comparisons.

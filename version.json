@@ -4,13 +4,13 @@
   "channel": "stable",
   "components": {
     "web": "1.14.1",
-    "mobile": "1.14.0",
-    "ui": "1.14.0",
-    "backend": "1.14.0"
+    "mobile": "1.14.1",
+    "ui": "1.14.1",
+    "backend": "1.14.1"
   },
   "build": {
-    "android": 30,
-    "ios": 30
+    "android": 31,
+    "ios": 31
   },
   "compatibility": {
     "minimumMobileVersion": "1.13.1",

@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { getLocalDatabase, initializeLocalDatabase, persistLocalDatabase } from './sqlite/database';
 import type { OutboxEntry } from './outbox/queue';
 import { deserializeLocalValue, serializeLocalValue } from './serialization';
+import { pullStart } from './sync/pull';
 export type LocalEntity =
   | 'profile'
   | 'settings'
@@ -66,13 +67,51 @@ function entityId(record: LocalRecord, type: LocalEntity): string {
   }
   throw new Error('LOCAL_RECORD_ID_REQUIRED');
 }
-function sameFinancialContent(left: LocalRecord, right: LocalRecord): boolean {
+const accountBalanceFields = [
+  'balanceMinor',
+  'balanceStatus',
+  'balanceVersion',
+  'balanceReconcileGeneration',
+] as const;
+
+function mergeAccountBalance(
+  account: LocalRecord,
+  snapshot: LocalRecord,
+  adjustOpeningBalance = false,
+): LocalRecord {
+  const merged = { ...account };
+  for (const field of accountBalanceFields) {
+    if (snapshot[field] === undefined) delete merged[field];
+    else merged[field] = snapshot[field];
+  }
+  if (
+    adjustOpeningBalance &&
+    typeof snapshot.balanceMinor === 'bigint' &&
+    typeof snapshot.openingBalanceMinor === 'bigint' &&
+    typeof account.openingBalanceMinor === 'bigint'
+  ) {
+    merged.balanceMinor =
+      snapshot.balanceMinor + account.openingBalanceMinor - snapshot.openingBalanceMinor;
+  }
+  return merged;
+}
+
+function sameFinancialContent(
+  left: LocalRecord,
+  right: LocalRecord,
+  omitAccountBalance = false,
+): boolean {
   const normalize = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(normalize);
     if (value && typeof value === 'object') {
       return Object.fromEntries(
         Object.entries(value)
-          .filter(([key]) => !['_id', '_creationTime', 'id', 'cloudId', 'updatedAt'].includes(key))
+          .filter(
+            ([key]) =>
+              !['_id', '_creationTime', 'id', 'cloudId', 'updatedAt', 'clientUpdatedAt'].includes(
+                key,
+              ) && !(omitAccountBalance && accountBalanceFields.some((field) => field === key)),
+          )
           .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
           .map(([key, item]) => [key, normalize(item)]),
       );
@@ -173,6 +212,10 @@ function putRecord(
   type: LocalEntity,
   record: LocalRecord,
 ): void {
+  if (type === 'transaction' && 'balanceBaseline' in record) {
+    record = { ...record };
+    delete record.balanceBaseline;
+  }
   const sourceTransactionId = record.transactionId;
   record = mapCloudForeignIds(db, userId, record) as LocalRecord;
   if (
@@ -341,6 +384,101 @@ const ACKNOWLEDGED_MUTATION_PREFIX = 'acknowledgedMutation:';
 
 function acknowledgedMutationKey(clientMutationId: string): string {
   return `${ACKNOWLEDGED_MUTATION_PREFIX}${clientMutationId}`;
+}
+
+function readMetadata(db: SQLiteDatabase, userId: string, key: string): string | null {
+  return (
+    db.getFirstSync<{ value: string }>(
+      'SELECT value FROM localMetadata WHERE userId = ? AND key = ?',
+      userId,
+      key,
+    )?.value ?? null
+  );
+}
+
+function writeMetadata(db: SQLiteDatabase, userId: string, key: string, value: string): void {
+  db.runSync(
+    `INSERT INTO localMetadata (userId, key, value) VALUES (?, ?, ?)
+     ON CONFLICT(userId, key) DO UPDATE SET value = excluded.value`,
+    userId,
+    key,
+    value,
+  );
+}
+
+function deleteMetadata(db: SQLiteDatabase, userId: string, key: string): void {
+  db.runSync('DELETE FROM localMetadata WHERE userId = ? AND key = ?', userId, key);
+}
+
+const ACCOUNT_SNAPSHOT_VERSION = '4';
+const ACCOUNT_SNAPSHOT_INVALIDATION = 'accountSnapshotInvalidation';
+const CATEGORY_ARCHIVE_TRANSACTION_PREFIX = 'categoryArchiveTransaction:';
+
+function categoryArchiveTransactionKey(id: string): string {
+  return `${CATEGORY_ARCHIVE_TRANSACTION_PREFIX}${id}`;
+}
+
+type CategoryArchiveTransaction = { localId: string; categoryId: string; deletedAt: number };
+
+function accountBalancesPending(db: SQLiteDatabase, userId: string): boolean {
+  return (
+    readMetadata(db, userId, 'accountSnapshotVersion') !== ACCOUNT_SNAPSHOT_VERSION ||
+    readMetadata(db, userId, ACCOUNT_SNAPSHOT_INVALIDATION) !== null
+  );
+}
+
+function invalidateAccountBalances(db: SQLiteDatabase, userId: string, revision: bigint): void {
+  const prior = readMetadata(db, userId, ACCOUNT_SNAPSHOT_INVALIDATION);
+  const required = prior ? BigInt(prior.split(':', 1)[0]!) : 0n;
+  // The token changes even if the revision does not (e.g. a manual repair during a fetch).
+  writeMetadata(
+    db,
+    userId,
+    ACCOUNT_SNAPSHOT_INVALIDATION,
+    `${revision > required ? revision : required}:${Crypto.randomUUID()}`,
+  );
+}
+
+function appliedRevision(db: SQLiteDatabase, userId: string): bigint | null {
+  const cursor = db.getFirstSync<{ cursor: string | null }>(
+    'SELECT cursor FROM syncState WHERE userId = ?',
+    userId,
+  )?.cursor;
+  const start = pullStart(cursor ?? null);
+  return start.kind === 'revision' ? start.afterRevision : null;
+}
+
+type AccountSnapshotTarget = { revision: bigint; invalidation: string | null };
+
+function transactionBalanceRows<T extends LocalRecord>(
+  db: SQLiteDatabase,
+  userId: string,
+  conditions = '',
+  args: readonly number[] = [],
+): T[] {
+  const rows = db.getAllSync<{ payload: string; baseline: string | null }>(
+    `SELECT tx.payload, CASE WHEN archive.key IS NOT NULL OR EXISTS (
+       SELECT 1 FROM outbox WHERE userId = tx.userId AND entityType = 'transaction'
+         AND recordId = tx.id AND status IN ('pending', 'failed', 'syncing', 'conflict')
+     ) THEN COALESCE(baseline.value, 'null') END AS baseline
+     FROM transactions AS tx
+     LEFT JOIN localMetadata AS baseline
+       ON baseline.userId = tx.userId AND baseline.key = 'lastCloudRecord:transaction:' || tx.id
+     LEFT JOIN localMetadata AS archive
+       ON archive.userId = tx.userId AND archive.key = '${CATEGORY_ARCHIVE_TRANSACTION_PREFIX}' || tx.id
+     WHERE tx.userId = ? ${conditions}`,
+    userId,
+    ...args,
+  );
+  return rows.map(({ payload, baseline }) => {
+    const record = decode<T>(payload);
+    if (baseline !== null) {
+      const cloud = decode<LocalRecord | null>(baseline);
+      (record as LocalRecord).balanceBaseline =
+        cloud === null ? null : mapCloudForeignIds(db, userId, cloud);
+    }
+    return record;
+  });
 }
 
 function readRecordPayload(
@@ -700,13 +838,26 @@ export async function readLocal<T extends LocalRecord>(
     receiptMetadata: 'receiptMetadata',
   };
 
+  if (type === 'transaction') return transactionBalanceRows<T>(db, userId);
+
   const table = tableByType[type];
   if (!table) throw new Error('UNSUPPORTED_LOCAL_ENTITY');
+  const pending = type === 'account' && accountBalancesPending(db, userId);
   const rows = db.getAllSync<{ payload?: string }>(
     `SELECT payload FROM ${table} WHERE userId = ?`,
     userId,
   );
-  return rows.flatMap((row) => (row.payload ? [decode<T>(row.payload)] : []));
+  return rows.flatMap(({ payload }) => {
+    if (!payload) return [];
+    const record = decode<T>(payload);
+    if (
+      pending &&
+      (typeof record.cloudId === 'string' || typeof record._id === 'string') &&
+      record.balanceStatus !== 'pending_migration'
+    )
+      (record as LocalRecord).balanceStatus = 'pending_sync';
+    return [record];
+  });
 }
 
 export async function readTransactionRange<T extends LocalRecord>(
@@ -718,13 +869,12 @@ export async function readTransactionRange<T extends LocalRecord>(
   assertRange(startAt, endAt);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  const rows = db.getAllSync<{ payload: string }>(
-    'SELECT payload FROM transactions WHERE userId = ? AND occurredAt >= ? AND occurredAt < ? ORDER BY occurredAt',
+  return transactionBalanceRows<T>(
+    db,
     userId,
-    startAt,
-    endAt,
+    'AND tx.occurredAt >= ? AND tx.occurredAt < ? ORDER BY tx.occurredAt',
+    [startAt, endAt],
   );
-  return rows.map((row) => decode<T>(row.payload));
 }
 
 export async function readGroupRange<T extends LocalRecord>(
@@ -796,6 +946,34 @@ function removeSplitRow(
       );
 }
 
+function rememberCloudBaseline(
+  db: SQLiteDatabase,
+  userId: string,
+  type: LocalEntity,
+  id: string,
+  payload: string,
+): void {
+  const record = decode<LocalRecord>(payload);
+  const version = db.getFirstSync<{ cloudUpdatedAt: number | null; clientUpdatedAt: number }>(
+    'SELECT cloudUpdatedAt, clientUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
+    userId,
+    type,
+    id,
+  );
+  const hasCloudOrigin =
+    typeof record.cloudId === 'string' ||
+    typeof record._id === 'string' ||
+    version?.cloudUpdatedAt != null;
+  if ((version?.clientUpdatedAt ?? 0) === 0 && hasCloudOrigin) {
+    db.runSync(
+      'INSERT OR IGNORE INTO localMetadata (userId, key, value) VALUES (?, ?, ?)',
+      userId,
+      lastCloudKey(type, id),
+      payload,
+    );
+  }
+}
+
 export async function applyLocalMutationAndEnqueue(
   userId: string,
   type: LocalEntity,
@@ -855,33 +1033,37 @@ export async function applyLocalMutationAndEnqueue(
     }
     const id = entityId(record, type);
     const existingPayload = readRecordPayload(db, userId, type, id);
-    if (existingPayload) {
-      const existingRecord = decode<LocalRecord>(existingPayload);
-      const versionRow = db.getFirstSync<{
-        cloudUpdatedAt: number | null;
-        clientUpdatedAt: number;
-      }>(
-        'SELECT cloudUpdatedAt, clientUpdatedAt FROM recordVersions WHERE userId = ? AND entityType = ? AND recordId = ?',
-        userId,
-        type,
-        id,
-      );
-      const hasCloudOrigin =
-        typeof existingRecord.cloudId === 'string' ||
-        typeof existingRecord._id === 'string' ||
-        (versionRow?.cloudUpdatedAt !== null && versionRow?.cloudUpdatedAt !== undefined);
-      if (hasCloudOrigin && (versionRow?.clientUpdatedAt ?? 0) === 0) {
-        db.runSync(
-          'INSERT OR IGNORE INTO localMetadata (userId, key, value) VALUES (?, ?, ?)',
-          userId,
-          lastCloudKey(type, id),
-          existingPayload,
-        );
-      }
+    if (type === 'account' && record.balanceStatus === 'pending_sync') {
+      record = { ...record };
+      const existing = existingPayload ? decode<LocalRecord>(existingPayload) : null;
+      if (existing?.balanceStatus !== undefined) record.balanceStatus = existing.balanceStatus;
+      else delete record.balanceStatus;
     }
+    if (existingPayload) rememberCloudBaseline(db, userId, type, id, existingPayload);
     for (const removed of removedRecords)
       removeSplitRow(db, userId, removed.entityType, removed.record);
-    for (const related of relatedRecords) putRecord(db, userId, related.entityType, related.record);
+    for (const related of relatedRecords) {
+      if (
+        entry.operation === 'category.archive' &&
+        related.entityType === 'transaction' &&
+        typeof related.record.deletedAt === 'number'
+      ) {
+        const transactionId = entityId(related.record, 'transaction');
+        const previous = readRecordPayload(db, userId, 'transaction', transactionId);
+        if (previous) rememberCloudBaseline(db, userId, 'transaction', transactionId, previous);
+        writeMetadata(
+          db,
+          userId,
+          categoryArchiveTransactionKey(transactionId),
+          encode({
+            localId: entry.localId,
+            categoryId: id,
+            deletedAt: related.record.deletedAt,
+          } satisfies CategoryArchiveTransaction),
+        );
+      }
+      putRecord(db, userId, related.entityType, related.record);
+    }
     putRecord(db, userId, type, record);
     db.runSync(
       `INSERT INTO outbox (localId, userId, operation, payload, clientMutationId, entityType, recordId,
@@ -922,6 +1104,172 @@ export async function applyLocalMutationAndEnqueue(
   ]);
 }
 
+function hasActiveWrite(
+  db: SQLiteDatabase,
+  userId: string,
+  type: LocalEntity,
+  id: string,
+  excluding?: string,
+): boolean {
+  return Boolean(
+    db.getFirstSync(
+      `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
+       AND status IN ('pending', 'failed', 'syncing', 'conflict')
+       ${excluding === undefined ? '' : 'AND localId <> ?'} LIMIT 1`,
+      userId,
+      type,
+      id,
+      ...(excluding === undefined ? [] : [excluding]),
+    ),
+  );
+}
+
+function hasOpenConflict(
+  db: SQLiteDatabase,
+  userId: string,
+  type: LocalEntity,
+  id: string,
+): boolean {
+  return Boolean(
+    db.getFirstSync(
+      `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
+       AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
+      userId,
+      type,
+      id,
+    ),
+  );
+}
+
+function undoCategoryArchiveTransactions(
+  db: SQLiteDatabase,
+  userId: string,
+  localId: string,
+): boolean {
+  const rows = db.getAllSync<{ key: string; value: string }>(
+    `SELECT key, value FROM localMetadata WHERE userId = ?
+     AND key GLOB '${CATEGORY_ARCHIVE_TRANSACTION_PREFIX}*' AND json_extract(value, '$.localId') = ?`,
+    userId,
+    localId,
+  );
+  for (const { key, value } of rows) {
+    const id = key.slice(CATEGORY_ARCHIVE_TRANSACTION_PREFIX.length);
+    deleteMetadata(db, userId, key);
+    const cloudKey = lastCloudKey('transaction', id);
+    const baseline = readMetadata(db, userId, cloudKey);
+    const current = readRecordPayload(db, userId, 'transaction', id);
+    if (hasActiveWrite(db, userId, 'transaction', id)) {
+      if (current) {
+        const transaction = decode<LocalRecord>(current);
+        if (transaction.deletedAt === decode<CategoryArchiveTransaction>(value).deletedAt) {
+          delete transaction.deletedAt;
+          putRecord(db, userId, 'transaction', transaction);
+        }
+      }
+    } else {
+      const cloudRecord = baseline ? decode<LocalRecord | null>(baseline) : null;
+      if (cloudRecord) putRecord(db, userId, 'transaction', cloudRecord);
+      else deleteRecordById(db, userId, 'transaction', id);
+      deleteMetadata(db, userId, cloudKey);
+    }
+  }
+  return rows.length > 0;
+}
+
+const mappedEntityTables: Partial<Record<LocalEntity, string>> = {
+  account: 'accounts',
+  category: 'categories',
+  group: 'groups',
+  budget: 'budgets',
+  goal: 'goals',
+  recurringRule: 'recurringRules',
+  transaction: 'transactions',
+};
+const cloudIdTables: Partial<Record<LocalEntity, string>> = {
+  account: 'accounts',
+  category: 'categories',
+  group: 'groups',
+  transaction: 'transactions',
+};
+
+function putCloudPageRecord(
+  db: SQLiteDatabase,
+  userId: string,
+  type: LocalEntity,
+  record: LocalRecord,
+  accountSnapshot = false,
+): boolean {
+  const cloudId = String(record.cloudId ?? record._id ?? '');
+  const table = cloudIdTables[type];
+  const mappedRecord =
+    cloudId && table
+      ? db.getFirstSync<{ id: string }>(
+          `SELECT id FROM ${table} WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1`,
+          userId,
+          cloudId,
+          cloudId,
+        )
+      : null;
+  const mappedId =
+    mappedRecord?.id ??
+    (cloudId
+      ? db.getFirstSync<{ localId: string }>(
+          'SELECT localId FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ?',
+          userId,
+          type,
+          cloudId,
+        )?.localId
+      : undefined);
+  const localId = mappedId ?? String(record.clientId ?? record._id ?? cloudId);
+  const cloudRecord: LocalRecord = {
+    ...record,
+    id: localId,
+    ...(cloudId ? { _id: cloudId, cloudId } : {}),
+  };
+  if (
+    (type === 'account' || type === 'transaction') &&
+    (hasActiveWrite(db, userId, type, localId) ||
+      hasOpenConflict(db, userId, type, localId) ||
+      (type === 'transaction' &&
+        readMetadata(db, userId, categoryArchiveTransactionKey(localId)) !== null))
+  ) {
+    if (!accountSnapshot) return false;
+    const local = readRecordPayload(db, userId, type, localId);
+    if (!local) return false;
+    writeMetadata(db, userId, lastCloudKey(type, localId), encode(cloudRecord));
+    putRecord(
+      db,
+      userId,
+      type,
+      mergeAccountBalance(
+        { ...decode<LocalRecord>(local), id: localId, _id: cloudId, cloudId },
+        cloudRecord,
+        true,
+      ),
+    );
+    return true;
+  }
+  if (type === 'transaction' && typeof cloudRecord.updatedAt === 'number') {
+    // A range request may have started before an outbox receipt cleared its pending write.
+    const current = db.getFirstSync<{ updatedAt: number | null }>(
+      "SELECT json_extract(payload, '$.updatedAt') AS updatedAt FROM transactions WHERE userId = ? AND id = ?",
+      userId,
+      localId,
+    );
+    if (typeof current?.updatedAt === 'number' && current.updatedAt > cloudRecord.updatedAt)
+      return false;
+  }
+  const entityTable = mappedEntityTables[type];
+  if (mappedId && entityTable) {
+    const recordId = entityId(record, type);
+    if (recordId !== mappedId) {
+      db.runSync(`DELETE FROM ${entityTable} WHERE userId = ? AND id = ?`, userId, recordId);
+    }
+  }
+  putRecord(db, userId, type, cloudRecord);
+  return true;
+}
+
 export async function upsertCloudPages(
   userId: string,
   pages: readonly CloudPageBatchItem[],
@@ -931,98 +1279,13 @@ export async function upsertCloudPages(
   if (nonEmpty.length === 0) return true;
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  const mappedEntityTables: Partial<Record<LocalEntity, string>> = {
-    account: 'accounts',
-    category: 'categories',
-    group: 'groups',
-    budget: 'budgets',
-    goal: 'goals',
-    recurringRule: 'recurringRules',
-    transaction: 'transactions',
-  };
-  const cloudIdTables: Partial<Record<LocalEntity, string>> = {
-    account: 'accounts',
-    category: 'categories',
-    group: 'groups',
-    transaction: 'transactions',
-  };
   let skipped = false;
   let hasAccounts = false;
   db.withTransactionSync(() => {
     for (const { entityType: type, records } of nonEmpty) {
       if (type === 'account') hasAccounts = true;
-      for (const record of records) {
-        const cloudId = String(record.cloudId ?? record._id ?? '');
-        const table = cloudIdTables[type];
-        const mappedRecord =
-          cloudId && table
-            ? db.getFirstSync<{ id: string }>(
-                `SELECT id FROM ${table} WHERE userId = ? AND cloudId = ? AND id <> ? LIMIT 1`,
-                userId,
-                cloudId,
-                cloudId,
-              )
-            : null;
-        const mapping = mappedRecord
-          ? { localId: mappedRecord.id }
-          : cloudId
-            ? db.getFirstSync<{ localId: string }>(
-                `SELECT localId FROM idMappings
-                 WHERE userId = ? AND entityType = ? AND cloudId = ?
-                 ORDER BY CASE WHEN localId = cloudId THEN 1 ELSE 0 END`,
-                userId,
-                type,
-                cloudId,
-              )
-            : null;
-        const localId = mapping?.localId ?? String(record.clientId ?? record._id ?? cloudId);
-        if (
-          (type === 'account' || type === 'transaction') &&
-          (db.getFirstSync(
-            `SELECT 1 FROM outbox WHERE userId = ? AND entityType = ? AND recordId = ?
-             AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
-            userId,
-            type,
-            localId,
-          ) ||
-            db.getFirstSync(
-              `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = ?
-               AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
-              userId,
-              type,
-              localId,
-            ))
-        ) {
-          skipped = true;
-          continue;
-        }
-        if (mapping) {
-          const recordId = entityId(record, type);
-          const entityTable = mappedEntityTables[type];
-          if (recordId !== mapping.localId && entityTable) {
-            db.runSync(`DELETE FROM ${entityTable} WHERE userId = ? AND id = ?`, userId, recordId);
-          }
-          db.runSync(
-            'DELETE FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ? AND localId = ?',
-            userId,
-            type,
-            cloudId,
-            cloudId,
-          );
-          putRecord(db, userId, type, {
-            ...record,
-            id: mapping.localId,
-            _id: cloudId,
-            cloudId,
-          });
-        } else {
-          putRecord(db, userId, type, {
-            ...record,
-            id: String(record.clientId ?? record._id ?? cloudId),
-            ...(cloudId ? { _id: cloudId, cloudId } : {}),
-          });
-        }
-      }
+      for (const record of records)
+        if (!putCloudPageRecord(db, userId, type, record)) skipped = true;
     }
   });
   await persistLocalDatabase();
@@ -1038,11 +1301,80 @@ export async function upsertCloudPage(
   await upsertCloudPages(userId, [{ entityType: type, records }]);
 }
 
-export async function upsertAccountSnapshotPage(
+export async function getAccountSnapshotTarget(
   userId: string,
-  records: readonly LocalRecord[],
+): Promise<AccountSnapshotTarget | null> {
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  const revision = appliedRevision(db, userId);
+  const invalidation = readMetadata(db, userId, ACCOUNT_SNAPSHOT_INVALIDATION);
+  if (revision === null || (invalidation && revision < BigInt(invalidation.split(':', 1)[0]!)))
+    return null;
+  return { revision, invalidation };
+}
+
+export async function publishAccountSnapshots(
+  userId: string,
+  target: AccountSnapshotTarget,
+  pages: readonly { page: readonly LocalRecord[]; related: readonly LocalRecord[] }[],
 ): Promise<boolean> {
-  return upsertCloudPages(userId, [{ entityType: 'account', records }]);
+  requireUser(userId);
+  await initializeLocalDatabase();
+  const db = await getLocalDatabase();
+  let published = false;
+  const skippedAccount = Symbol();
+  try {
+    db.withTransactionSync(() => {
+      if (
+        appliedRevision(db, userId) !== target.revision ||
+        readMetadata(db, userId, ACCOUNT_SNAPSHOT_INVALIDATION) !== target.invalidation
+      )
+        return;
+      for (const { page, related } of pages) {
+        for (const account of page)
+          if (!putCloudPageRecord(db, userId, 'account', account, true)) throw skippedAccount;
+        for (const member of related) putCloudPageRecord(db, userId, 'accountMember', member);
+      }
+      writeMetadata(db, userId, 'accountSnapshotVersion', ACCOUNT_SNAPSHOT_VERSION);
+      deleteMetadata(db, userId, ACCOUNT_SNAPSHOT_INVALIDATION);
+      published = true;
+    });
+  } catch (error) {
+    cloudToLocalIds.delete(userId);
+    if (error !== skippedAccount) throw error;
+  }
+  if (!published) return false;
+  try {
+    await persistLocalDatabase();
+  } catch (error) {
+    // Expo Go commits to memory before persisting. Leave that cache untrusted if persisting fails.
+    db.withTransactionSync(() => invalidateAccountBalances(db, userId, target.revision));
+    notify(userId, ['account', 'syncStatus']);
+    throw error;
+  }
+  notify(userId, ['account', 'accountMember', 'syncStatus']);
+  return true;
+}
+
+function affectsAccountBalances(
+  type: string | null,
+  operation?: string,
+  payload?: string,
+): boolean {
+  return (
+    type === 'account' ||
+    type === 'transaction' ||
+    operation?.startsWith('transaction.') === true ||
+    operation?.startsWith('account.') === true ||
+    operation === 'recurring.recordOccurrence' ||
+    operation === 'group.addExpense' ||
+    operation === 'group.updateExpense' ||
+    operation === 'group.deleteExpense' ||
+    operation === 'trash.restore' ||
+    (operation === 'category.archive' &&
+      (payload === undefined || decode<LocalRecord>(payload).deleteTransactions === true))
+  );
 }
 
 export async function applyCloudChanges(
@@ -1053,8 +1385,52 @@ export async function applyCloudChanges(
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
+  const scopes = new Set<LocalChangeScope>(['syncStatus']);
   db.withTransactionSync(() => {
+    const applied = appliedRevision(db, userId);
+    const next = pullStart(cursor);
+    if (applied !== null && next.kind === 'revision' && next.afterRevision < applied) return;
+    let balanceRevision = 0n;
+    let newest = next.kind === 'revision' ? next.afterRevision : 0n;
     for (const change of changes) {
+      const revision = BigInt(change.revision);
+      if (applied !== null && revision <= applied) continue;
+      if (revision > newest) newest = revision;
+      const { entityType: type, clientMutationId } = change;
+      scopes.add(type);
+      const balanceEntity = type === 'account' || type === 'transaction';
+      if (balanceEntity && revision > balanceRevision) balanceRevision = revision;
+      // A balance reconciliation signal carries only a revision, not a metadata edit.
+      if (!change.document && change.deletedAt === undefined) continue;
+      const echoedEntry =
+        balanceEntity && clientMutationId
+          ? db.getFirstSync<{
+              localId: string;
+              entityType: string | null;
+              recordId: string | null;
+              operation: string;
+            }>(
+              'SELECT localId, entityType, recordId, operation FROM outbox WHERE userId = ? AND clientMutationId = ?',
+              userId,
+              clientMutationId,
+            )
+          : null;
+      const echoRecordId =
+        echoedEntry?.entityType === type && !echoedEntry.operation.startsWith('transaction.bulk.')
+          ? echoedEntry.recordId
+          : undefined;
+      const directBalanceEcho =
+        balanceEntity &&
+        Boolean(
+          echoRecordId ||
+          (echoedEntry && affectsAccountBalances(echoedEntry.entityType, echoedEntry.operation)) ||
+          (clientMutationId &&
+            !echoedEntry &&
+            affectsAccountBalances(
+              null,
+              readMetadata(db, userId, acknowledgedMutationKey(clientMutationId)) ?? undefined,
+            )),
+        );
       const mapped = db.getFirstSync<{ localId: string }>(
         'SELECT localId FROM idMappings WHERE userId = ? AND entityType = ? AND cloudId = ?',
         userId,
@@ -1063,6 +1439,7 @@ export async function applyCloudChanges(
       );
       const localId =
         mapped?.localId ??
+        echoRecordId ??
         String(change.document?.clientId ?? change.document?._id ?? change.documentId);
       const localTable: Partial<Record<LocalEntity, string>> = {
         profile: 'appProfile',
@@ -1136,6 +1513,58 @@ export async function applyCloudChanges(
         change.entityType,
         localId,
       );
+      const cloudRecord = change.document && {
+        ...change.document,
+        id: localId,
+        _id: change.documentId,
+        cloudId: change.documentId,
+      };
+      const archiveKey = type === 'transaction' ? categoryArchiveTransactionKey(localId) : null;
+      const archive = archiveKey ? readMetadata(db, userId, archiveKey) : null;
+      const pendingBalanceWrite = balanceEntity && hasActiveWrite(db, userId, type, localId);
+      const keepBalanceMetadata =
+        balanceEntity &&
+        (hasOpenConflict(db, userId, type, localId) ||
+          (pendingBalanceWrite &&
+            (localVersion?.clientUpdatedAt ?? 0) > 0 &&
+            (!echoRecordId || hasActiveWrite(db, userId, type, localId, echoedEntry?.localId))));
+      const cloudKey = lastCloudKey(type, localId);
+      const priorCloud =
+        balanceEntity && (pendingBalanceWrite || keepBalanceMetadata || archive)
+          ? readMetadata(db, userId, cloudKey)
+          : null;
+      const previous = priorCloud ? decode<LocalRecord | null>(priorCloud) : null;
+      let relatedArchivePending = false;
+      let relatedArchiveEcho = false;
+      if (archiveKey && archive) {
+        const { categoryId } = decode<CategoryArchiveTransaction>(archive);
+        const incoming = mapCloudForeignIds(db, userId, cloudRecord) as LocalRecord | undefined;
+        const trashedWith = incoming?.trashedWith;
+        if (typeof trashedWith === 'string' && trashedWith.startsWith('category:')) {
+          const archivedCategoryId = trashedWith.slice('category:'.length);
+          const localCategoryId =
+            cloudToLocalIds.get(userId)?.get(archivedCategoryId) ?? archivedCategoryId;
+          relatedArchiveEcho = incoming?.deletedAt !== undefined && localCategoryId === categoryId;
+        }
+        // Scheduled category pages omit the mutation ID. A removal or a move out of the
+        // category also makes the side write unnecessary, without implying it was our echo.
+        relatedArchivePending =
+          change.deletedAt === undefined &&
+          incoming?.deletedAt === undefined &&
+          incoming?.categoryId === categoryId;
+        if (!relatedArchivePending) deleteMetadata(db, userId, archiveKey);
+      }
+      const ownBalanceEcho = directBalanceEcho || relatedArchiveEcho;
+      if (balanceEntity && (pendingBalanceWrite || keepBalanceMetadata || relatedArchivePending)) {
+        writeMetadata(
+          db,
+          userId,
+          cloudKey,
+          encode(change.deletedAt === undefined ? cloudRecord : null),
+        );
+      } else if (archive) {
+        deleteMetadata(db, userId, cloudKey);
+      }
       const bulkReadEcho =
         change.entityType === 'notification' && change.clientMutationId
           ? (db.getFirstSync<{ localId: string }>(
@@ -1191,6 +1620,7 @@ export async function applyCloudChanges(
         else if (
           table &&
           row &&
+          !keepBalanceMetadata &&
           ![
             'accountMembers',
             'groupMembers',
@@ -1203,13 +1633,22 @@ export async function applyCloudChanges(
       } else if (change.document) {
         if (
           !bulkReadEcho &&
+          !ownBalanceEcho &&
           row &&
           localVersion &&
           (localVersion.clientUpdatedAt > 0 ||
             (localVersion.cloudUpdatedAt ?? 0) > change.updatedAt)
         ) {
           const cloudPayload = encode(change.document);
-          if (!sameFinancialContent(decode<LocalRecord>(row.payload), change.document)) {
+          const localRecord = decode<LocalRecord>(row.payload);
+          const knownCloud = previous
+            ? (mapCloudForeignIds(db, userId, previous) as LocalRecord)
+            : localRecord;
+          const incoming = mapCloudForeignIds(db, userId, change.document) as LocalRecord;
+          if (
+            !sameFinancialContent(knownCloud, incoming, type === 'account') &&
+            !sameFinancialContent(localRecord, incoming, type === 'account')
+          ) {
             const conflictId = `${change.entityType}:${localId}:${change.revision}`;
             db.runSync(
               `INSERT OR IGNORE INTO conflicts
@@ -1250,38 +1689,19 @@ export async function applyCloudChanges(
             }
           }
         }
-        if (
-          change.entityType === 'account' &&
-          row &&
-          (db.getFirstSync(
-            `SELECT 1 FROM outbox WHERE userId = ? AND entityType = 'account' AND recordId = ?
-             AND status IN ('pending', 'failed', 'syncing', 'conflict') LIMIT 1`,
-            userId,
-            localId,
-          ) ||
-            db.getFirstSync(
-              `SELECT 1 FROM conflicts WHERE userId = ? AND entityType = 'account'
-               AND recordId = ? AND resolvedAt IS NULL LIMIT 1`,
-              userId,
-              localId,
-            ))
-        ) {
-          db.runSync(
-            `UPDATE recordVersions SET cloudUpdatedAt = MAX(COALESCE(cloudUpdatedAt, 0), ?), revision = ?
-             WHERE userId = ? AND entityType = 'account' AND recordId = ?`,
-            change.updatedAt,
-            String(change.revision),
-            userId,
-            localId,
-          );
-          continue;
+        if (!keepBalanceMetadata && cloudRecord) {
+          const existing =
+            row && (type === 'account' || relatedArchivePending)
+              ? decode<LocalRecord>(row.payload)
+              : null;
+          const replacement =
+            type === 'account' && existing
+              ? mergeAccountBalance(cloudRecord, existing)
+              : relatedArchivePending && existing
+                ? { ...cloudRecord, deletedAt: existing.deletedAt }
+                : cloudRecord;
+          putRecord(db, userId, type, replacement);
         }
-        putRecord(db, userId, change.entityType, {
-          ...change.document,
-          id: localId,
-          _id: change.documentId,
-          cloudId: change.documentId,
-        });
         db.runSync(
           'DELETE FROM tombstones WHERE userId = ? AND entityType = ? AND recordId = ?',
           userId,
@@ -1300,17 +1720,15 @@ export async function applyCloudChanges(
         localId,
         change.updatedAt,
         String(change.revision),
-        bulkReadEcho ? 1 : 0,
+        bulkReadEcho || (ownBalanceEcho && !keepBalanceMetadata) ? 1 : 0,
       );
     }
-    const current = db.getFirstSync<{ revision: string }>(
-      'SELECT revision FROM syncState WHERE userId = ?',
-      userId,
-    );
-    const revision = changes.reduce(
-      (maximum, change) => (BigInt(change.revision) > maximum ? BigInt(change.revision) : maximum),
-      BigInt(current?.revision ?? '0'),
-    );
+    if (balanceRevision > 0n) {
+      invalidateAccountBalances(db, userId, balanceRevision);
+      scopes.add('account');
+    }
+    const current = readSyncRevision(db, userId);
+    const revision = newest > current ? newest : current;
     db.runSync(
       `INSERT INTO syncState (userId, cursor, revision, lastSyncedAt) VALUES (?, ?, ?, ?)
        ON CONFLICT(userId) DO UPDATE SET cursor = excluded.cursor, revision = excluded.revision, lastSyncedAt = excluded.lastSyncedAt`,
@@ -1320,8 +1738,11 @@ export async function applyCloudChanges(
       Date.now(),
     );
   });
-  await persistLocalDatabase();
-  notify(userId, [...changes.map((change) => change.entityType), 'syncStatus']);
+  try {
+    await persistLocalDatabase();
+  } finally {
+    notify(userId, scopes);
+  }
 }
 
 export async function getMappedLocalIds(userId: string): Promise<Set<string>> {
@@ -1424,6 +1845,30 @@ export async function isRangeCovered(
 
 export type SyncReceipt = { serverId: string; revision: string; updatedAt: number };
 
+function readSyncRevision(db: SQLiteDatabase, userId: string): bigint {
+  return BigInt(
+    db.getFirstSync<{ revision: string }>('SELECT revision FROM syncState WHERE userId = ?', userId)
+      ?.revision ?? '0',
+  );
+}
+
+function recordReceiptRevision(
+  db: SQLiteDatabase,
+  userId: string,
+  receipt: SyncReceipt,
+  revision: bigint,
+): void {
+  const current = readSyncRevision(db, userId);
+  db.runSync(
+    `INSERT INTO syncState (userId, revision, lastSyncedAt) VALUES (?, ?, ?)
+     ON CONFLICT(userId) DO UPDATE SET revision = excluded.revision,
+       lastSyncedAt = MAX(COALESCE(syncState.lastSyncedAt, 0), excluded.lastSyncedAt)`,
+    userId,
+    (revision > current ? revision : current).toString(),
+    receipt.updatedAt,
+  );
+}
+
 export async function markSynced(
   userId: string,
   localId: string,
@@ -1437,7 +1882,30 @@ export async function markSynced(
   }
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
+  let invalidatesBalances = false;
   db.withTransactionSync(() => {
+    const entry = db.getFirstSync<{ operation: string; payload: string }>(
+      'SELECT operation, payload FROM outbox WHERE userId = ? AND localId = ?',
+      userId,
+      localId,
+    );
+    const revision = BigInt(receipt.revision);
+    const applied = appliedRevision(db, userId);
+    const receiptAlreadyPulled = applied !== null && revision <= applied;
+    invalidatesBalances = affectsAccountBalances(entityType, entry?.operation, entry?.payload);
+    if (invalidatesBalances) invalidateAccountBalances(db, userId, revision);
+    db.runSync(
+      'UPDATE outbox SET status = ?, lastError = NULL, nextRetryAt = NULL WHERE userId = ? AND localId = ?',
+      'synced',
+      userId,
+      localId,
+    );
+    const hasNewerBalanceWrite =
+      invalidatesBalances && hasActiveWrite(db, userId, entityType, localEntityId);
+    const relatedArchivePending =
+      entityType === 'transaction' &&
+      readMetadata(db, userId, categoryArchiveTransactionKey(localEntityId)) !== null;
+    const keepRecordVersion = hasNewerBalanceWrite || relatedArchivePending;
     db.runSync(
       'INSERT OR REPLACE INTO idMappings (userId, entityType, localId, cloudId) VALUES (?, ?, ?, ?)',
       userId,
@@ -1474,8 +1942,8 @@ export async function markSynced(
         id: localEntityId,
         _id: receipt.serverId,
         cloudId: receipt.serverId,
-        clientUpdatedAt: undefined,
-        updatedAt: receipt.updatedAt,
+        ...(keepRecordVersion ? {} : { clientUpdatedAt: undefined }),
+        ...(keepRecordVersion || receiptAlreadyPulled ? {} : { updatedAt: receipt.updatedAt }),
       });
     }
     const dependencies = db.getAllSync<{ localId: string; payload: string; dependencies: string }>(
@@ -1500,34 +1968,30 @@ export async function markSynced(
     db.runSync(
       `INSERT INTO recordVersions (userId, entityType, recordId, cloudUpdatedAt, clientUpdatedAt, revision)
        VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT(userId, entityType, recordId)
-       DO UPDATE SET cloudUpdatedAt = excluded.cloudUpdatedAt, clientUpdatedAt = 0, revision = excluded.revision`,
+       DO UPDATE SET cloudUpdatedAt = CASE WHEN ? = 1 THEN recordVersions.cloudUpdatedAt ELSE excluded.cloudUpdatedAt END,
+         clientUpdatedAt = CASE WHEN ? = 1 THEN recordVersions.clientUpdatedAt ELSE 0 END,
+         revision = CASE WHEN ? = 1 THEN recordVersions.revision ELSE excluded.revision END`,
       userId,
       entityType,
       localEntityId,
       receipt.updatedAt,
       receipt.revision,
+      receiptAlreadyPulled ? 1 : 0,
+      keepRecordVersion ? 1 : 0,
+      receiptAlreadyPulled ? 1 : 0,
     );
-    db.runSync(
-      `INSERT INTO syncState (userId, revision, lastSyncedAt) VALUES (?, ?, ?)
-       ON CONFLICT(userId) DO UPDATE SET revision = excluded.revision, lastSyncedAt = excluded.lastSyncedAt`,
-      userId,
-      receipt.revision,
-      receipt.updatedAt,
-    );
-    db.runSync(
-      'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
-      userId,
-      lastCloudKey(entityType, localEntityId),
-    );
-    db.runSync(
-      'UPDATE outbox SET status = ?, lastError = NULL, nextRetryAt = NULL WHERE userId = ? AND localId = ?',
-      'synced',
-      userId,
-      localId,
-    );
+    recordReceiptRevision(db, userId, receipt, revision);
+    if (!keepRecordVersion) deleteMetadata(db, userId, lastCloudKey(entityType, localEntityId));
   });
-  await persistLocalDatabase();
-  notify(userId, [entityType, 'syncStatus']);
+  try {
+    await persistLocalDatabase();
+  } finally {
+    notify(userId, [
+      entityType,
+      ...(invalidatesBalances ? ['account' as const] : []),
+      'syncStatus',
+    ]);
+  }
 }
 
 export async function markOperationSynced(
@@ -1540,14 +2004,27 @@ export async function markOperationSynced(
     throw new Error('SYNC_RECEIPT_REQUIRED');
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
+  let invalidatesBalances = false;
+  let transactionChanged = false;
   db.withTransactionSync(() => {
-    db.runSync(
-      `INSERT INTO syncState (userId, revision, lastSyncedAt) VALUES (?, ?, ?)
-       ON CONFLICT(userId) DO UPDATE SET revision = excluded.revision, lastSyncedAt = excluded.lastSyncedAt`,
+    const entry = db.getFirstSync<{
+      operation: string;
+      entityType: string | null;
+      payload: string;
+    }>(
+      'SELECT operation, entityType, payload FROM outbox WHERE userId = ? AND localId = ?',
       userId,
-      receipt.revision,
-      receipt.updatedAt,
+      localId,
     );
+    const revision = BigInt(receipt.revision);
+    invalidatesBalances = affectsAccountBalances(
+      entry?.entityType ?? null,
+      entry?.operation,
+      entry?.payload,
+    );
+    if (invalidatesBalances) invalidateAccountBalances(db, userId, revision);
+    transactionChanged = entry?.entityType === 'transaction';
+    recordReceiptRevision(db, userId, receipt, revision);
     db.runSync(
       'UPDATE outbox SET status = ?, lastError = NULL, nextRetryAt = NULL WHERE userId = ? AND localId = ?',
       'synced',
@@ -1555,8 +2032,15 @@ export async function markOperationSynced(
       localId,
     );
   });
-  await persistLocalDatabase();
-  notify(userId, ['syncStatus']);
+  try {
+    await persistLocalDatabase();
+  } finally {
+    notify(userId, [
+      ...(invalidatesBalances ? ['account' as const] : []),
+      ...(transactionChanged ? ['transaction' as const] : []),
+      'syncStatus',
+    ]);
+  }
 }
 
 export type ProfileDefaultField =
@@ -1830,6 +2314,15 @@ export async function discardFailedEntry(
     for (const id of discardedIds) {
       db.runSync('DELETE FROM outbox WHERE userId = ? AND localId = ?', userId, id);
     }
+    for (const entry of activeEntries) {
+      if (
+        entry.operation === 'category.archive' &&
+        discardedIds.has(entry.localId) &&
+        undoCategoryArchiveTransactions(db, userId, entry.localId)
+      ) {
+        mutatedScopes.add('transaction');
+      }
+    }
 
     const affectedRecords = new Map<
       string,
@@ -1866,7 +2359,13 @@ export async function discardFailedEntry(
       )?.value;
       const restored =
         (isRoot ? cloudRecord : null) ??
-        (savedCloudPayload ? decode<LocalRecord>(savedCloudPayload) : null);
+        (savedCloudPayload ? decode<LocalRecord | null>(savedCloudPayload) : null);
+      if (!restored && savedCloudPayload === 'null') {
+        mutatedScopes.add(entityType);
+        deleteRecordById(db, userId, entityType, recordId);
+        deleteMetadata(db, userId, lastCloudKey(entityType, recordId));
+        continue;
+      }
 
       if (restored) {
         const cleanRecord: LocalRecord = { ...restored, id: recordId };
@@ -1970,50 +2469,26 @@ export async function markBootstrapCompleted(userId: string): Promise<void> {
 export async function hasCompletedAccountSnapshotRepair(userId: string): Promise<boolean> {
   requireUser(userId);
   await initializeLocalDatabase();
-  const db = await getLocalDatabase();
-  return (
-    db.getFirstSync<{ value: string }>(
-      "SELECT value FROM localMetadata WHERE userId = ? AND key = 'accountSnapshotVersion'",
-      userId,
-    )?.value === '2'
-  );
+  return !accountBalancesPending(await getLocalDatabase(), userId);
 }
 
-export async function markAccountSnapshotRepairCompleted(userId: string): Promise<boolean> {
+export async function requestAccountSnapshotRepair(userId: string): Promise<void> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  let completed = false;
-  db.withTransactionSync(() => {
-    const dirty = db.getFirstSync(
-      `SELECT 1 FROM outbox WHERE userId = ? AND entityType = 'account'
-       AND status IN ('pending', 'failed', 'syncing', 'conflict')
-       UNION ALL
-       SELECT 1 FROM conflicts WHERE userId = ? AND entityType = 'account'
-       AND resolvedAt IS NULL LIMIT 1`,
-      userId,
-      userId,
-    );
-    if (dirty) return;
-    db.runSync(
-      `INSERT INTO localMetadata (userId, key, value) VALUES (?, 'accountSnapshotVersion', '2')
-       ON CONFLICT(userId, key) DO UPDATE SET value = '2'`,
-      userId,
-    );
-    completed = true;
-  });
-  if (completed) await persistLocalDatabase();
-  return completed;
+  db.withTransactionSync(() => invalidateAccountBalances(db, userId, 0n));
+  try {
+    await persistLocalDatabase();
+  } finally {
+    notify(userId, ['account', 'syncStatus']);
+  }
 }
 
 export async function getSyncRevision(userId: string): Promise<string> {
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  return (
-    db.getFirstSync<{ revision: string }>('SELECT revision FROM syncState WHERE userId = ?', userId)
-      ?.revision ?? '0'
-  );
+  return readSyncRevision(db, userId).toString();
 }
 
 export type LocalSyncWindow = 7 | 30 | 90 | 180 | 365 | 'all';
@@ -2024,6 +2499,7 @@ export type LocalSyncStatus = {
   failed: number;
   conflicts: number;
   lastSyncedAt: number | null;
+  accountBalancesPending: boolean;
 };
 
 export async function getSyncWindow(userId: string): Promise<LocalSyncWindow> {
@@ -2142,6 +2618,7 @@ export async function getLocalSyncStatus(userId: string): Promise<LocalSyncStatu
     failed: counts?.failed ?? 0,
     conflicts: counts?.conflicts ?? 0,
     lastSyncedAt: state?.lastSyncedAt ?? null,
+    accountBalancesPending: accountBalancesPending(db, userId),
   };
 }
 
@@ -2324,7 +2801,7 @@ export async function resolveConflict(
   requireUser(userId);
   await initializeLocalDatabase();
   const db = await getLocalDatabase();
-  let resolvedEntity: LocalEntity | undefined;
+  const scopes = new Set<LocalChangeScope>(['syncStatus']);
   db.withTransactionSync(() => {
     const conflict = db.getFirstSync<{
       entityType: LocalEntity;
@@ -2335,17 +2812,39 @@ export async function resolveConflict(
     }>('SELECT * FROM conflicts WHERE userId = ? AND id = ?', userId, conflictId);
     if (!conflict) throw new Error('CONFLICT_NOT_FOUND');
     if (conflict.resolvedAt !== null) throw new Error('CONFLICT_ALREADY_RESOLVED');
-    resolvedEntity = conflict.entityType;
+    scopes.add(conflict.entityType);
+    if (winner === 'cloud' && conflict.entityType === 'category') {
+      const archives = db.getAllSync<{ localId: string }>(
+        `SELECT localId FROM outbox WHERE userId = ? AND entityType = 'category'
+         AND recordId = ? AND status = 'conflict' AND operation = 'category.archive'`,
+        userId,
+        conflict.recordId,
+      );
+      for (const { localId } of archives) {
+        if (undoCategoryArchiveTransactions(db, userId, localId)) scopes.add('transaction');
+      }
+    }
     const chosen = decode<LocalRecord>(
       winner === 'local' ? conflict.localPayload : conflict.cloudPayload,
     );
     const cloudRecord = decode<LocalRecord>(conflict.cloudPayload);
-    putRecord(db, userId, conflict.entityType, { ...chosen, id: conflict.recordId });
-    db.runSync(
-      'DELETE FROM localMetadata WHERE userId = ? AND key = ?',
-      userId,
-      lastCloudKey(conflict.entityType, conflict.recordId),
-    );
+    const cloudKey = lastCloudKey(conflict.entityType, conflict.recordId);
+    const savedCloud = readMetadata(db, userId, cloudKey);
+    const latestCloud = savedCloud ? decode<LocalRecord | null>(savedCloud) : cloudRecord;
+    const replacement =
+      conflict.entityType === 'account' && latestCloud
+        ? mergeAccountBalance(chosen, latestCloud, true)
+        : chosen;
+    if (winner === 'cloud') delete replacement.clientUpdatedAt;
+    putRecord(db, userId, conflict.entityType, { ...replacement, id: conflict.recordId });
+    if (
+      winner === 'local' &&
+      (conflict.entityType === 'transaction' || conflict.entityType === 'account')
+    ) {
+      writeMetadata(db, userId, cloudKey, encode(latestCloud));
+    } else {
+      deleteMetadata(db, userId, cloudKey);
+    }
     db.runSync(
       'UPDATE conflicts SET resolvedAt = ? WHERE userId = ? AND id = ?',
       Date.now(),
@@ -2386,7 +2885,7 @@ export async function resolveConflict(
     );
   });
   await persistLocalDatabase();
-  notify(userId, resolvedEntity ? [resolvedEntity, 'syncStatus'] : ['syncStatus']);
+  notify(userId, scopes);
 }
 
 // Device-generated reminders are kept in the same inbox but never placed in the cloud outbox.

@@ -3,7 +3,11 @@
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { CardListSkeleton, Empty, useDocumentTitle } from '@finapp/ui/web';
-import { AccountDetailView } from '@finapp/ui/finance';
+import {
+  AccountDetailView,
+  projectAccountBalance,
+  projectAccountBalanceDeltas,
+} from '@finapp/ui/finance';
 import type { AccountActivityEntry } from '@finapp/ui/finance';
 import { formatTransactionDate } from '@finapp/ui/finance';
 import type { TransactionType } from '@finapp/ui/finance';
@@ -27,8 +31,6 @@ type Account = LocalRecord & {
   type?: string;
   customType?: string;
   currency?: string;
-  balanceMinor?: bigint | number | string;
-  openingBalanceMinor?: bigint | number | string;
   archivedAt?: number;
   createdAt?: number;
   updatedAt?: number;
@@ -53,7 +55,6 @@ type Transaction = LocalRecord & {
   occurredAt?: number;
   hasTime?: boolean;
   deletedAt?: number;
-  clientUpdatedAt?: number;
 };
 
 export default function PersonalAccountDetailPage() {
@@ -326,23 +327,7 @@ export default function PersonalAccountDetailPage() {
   }
 
   const currency = account.currency ?? 'INR';
-  const optimisticDelta = matchingActivity.reduce((delta, transaction) => {
-    if (typeof transaction.clientUpdatedAt !== 'number') return delta;
-    const amount = asMinor(transaction.amountMinor);
-    const source = accountAliases.has(String(transaction.accountId ?? ''))
-      ? transaction.type === 'expense' || transaction.type === 'transfer'
-        ? -(transaction.accountAmountMinor === undefined
-            ? amount
-            : asMinor(transaction.accountAmountMinor))
-        : amount
-      : 0n;
-    const destination =
-      transaction.type === 'transfer' &&
-      accountAliases.has(String(transaction.transferAccountId ?? ''))
-        ? amount
-        : 0n;
-    return delta + source + destination;
-  }, 0n);
+  const balanceMinor = projectAccountBalance(account, projectAccountBalanceDeltas(transactions));
 
   return (
     <div className="finance-page finance-page--wide">
@@ -353,8 +338,7 @@ export default function PersonalAccountDetailPage() {
           type: account.type ?? 'other',
           customType: account.customType,
           currency,
-          balanceMinor:
-            asMinor(account.balanceMinor ?? account.openingBalanceMinor) + optimisticDelta,
+          balanceMinor,
           icon: account.icon,
           color: account.color,
           isIncludedInTotal: account.isIncludedInTotal === true,
