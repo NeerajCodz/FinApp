@@ -6,6 +6,14 @@ changelogs: [web](apps/web/CHANGELOG.md), [mobile](apps/mobile/CHANGELOG.md),
 its manifest as `version.json`
 (`https://github.com/NeerajCodz/FinApp/releases/download/finapp-v<version>/version.json`).
 
+## 1.16.0
+
+Web 1.16.0 · Mobile 1.16.0 · UI 1.16.0 · Backend 1.16.0 · API 1 · Schema 13
+
+- Manage API keys, registered OAuth apps, connected apps, webhooks and activity in separate developer views on web and mobile.
+- Reduce an API key's permissions without rotating it. Disconnect an OAuth app once to end all its authorizations for your account.
+- Use scoped access to lists, receipts, friends, chats and Trash. Transaction details and webhook deliveries now enforce the associated data permissions.
+
 ## 1.15.0
 
 Web 1.15.0 · Mobile 1.15.0 · UI 1.15.0 · Backend 1.15.0 · API 1 · Schema 13

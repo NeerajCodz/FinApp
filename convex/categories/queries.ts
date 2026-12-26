@@ -27,9 +27,16 @@ export const list = query({
   },
 });
 
+export type CategoryDetail = {
+  category: Omit<Doc<'categories'>, 'kind'>;
+  monthSpentMinor: bigint;
+  monthReceivedMinor: bigint;
+  transactions: Doc<'transactions'>[];
+};
+
 export const detail = query({
   args: { categoryId: v.id('categories') },
-  handler: async (ctx, { categoryId }) => {
+  handler: async (ctx, { categoryId }): Promise<CategoryDetail | null> => {
     await requireIdentity(ctx);
     const user = await getOptionalUser(ctx);
     if (!user) return null;

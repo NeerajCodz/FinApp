@@ -13,7 +13,7 @@ A personal access token (PAT) acts as **you**, limited to the scopes you pick. U
 ### Create a token
 
 1. Open **Settings → API & developer** in the FinApp web app.
-2. Under **Personal access tokens**, choose **New token**.
+2. Under **API keys**, choose **New API key**.
 3. Give it a name (up to 80 characters), choose when it expires and tick the [scopes](/developers/scopes) it needs.
 4. Copy the token. It looks like `fa_pat_` followed by 43 characters and is **shown only once**.
 
@@ -33,8 +33,9 @@ Treat tokens like passwords. Don't commit them to source control or put them in 
 
 The token list shows each token's prefix (for example `fa_pat_Ab3x…`), scopes, creation date, expiry, and when it was **last used**. Next to "last used" you'll see a short fingerprint of the caller's network address. It is a salted hash, not the address itself, so you can notice a token being used from somewhere new without FinApp storing IP addresses.
 
-- **Regenerate** issues a new secret for the same token (same name and scopes, expiry restarted from today). The old value stops working immediately.
-- **Revoke** disables the token immediately.
+- **Reduce permissions** removes access immediately without changing the key. To add access, create a different key.
+- **Rotate key** issues a new secret for the same key (same name and permissions, expiry restarted from today). The old value stops working immediately.
+- **Revoke** disables the key immediately.
 
 ## OAuth access tokens
 

@@ -420,6 +420,11 @@ describe('personal access tokens and the gateway', () => {
     expect(validTx.status).toBe(200);
     expect(validTx.json.data.id).toBe(personalTxId);
     expect(validTx.json.data.group).toBeNull();
+    const ledger = await call(txOnlyPat.token, 'GET', `/transactions?endAt=${Date.now() + 1000}`);
+    expect(ledger.json.data.map((row: { id: string }) => row.id)).toEqual([personalTxId]);
+    const exporter = await pat(['export:read']);
+    const exported = await call(exporter.token, 'GET', '/export/transactions');
+    expect(exported.json.data.map((row: { id: string }) => row.id)).toEqual([personalTxId]);
 
     // Orphaned group expense (group document deleted while transaction still carries groupId)
     // must never be misclassified as a personal transaction and must return 404 on both endpoints.
@@ -433,6 +438,159 @@ describe('personal access tokens and the gateway', () => {
     const orphanedAsExpense = await call(splitsOnlyPat.token, 'GET', `/expenses/${groupExpenseId}`);
     expect(orphanedAsExpense.status).toBe(404);
     expect(orphanedAsExpense.json.error.code).toBe('not_found');
+  });
+
+  it('narrows a key without rotation and rejects widening or changing another user’s key', async () => {
+    const { user, t, pat, call } = await setup('restricted-key');
+    const { id, token } = await pat(['transactions:write', 'profile:read']);
+    expect((await call(token, 'GET', '/transactions')).status).toBe(200);
+    await user.mutation(api.pats.mutations.restrictScopes, {
+      tokenId: id,
+      scopes: ['transactions:read'],
+    });
+    expect((await call(token, 'GET', '/transactions')).status).toBe(200);
+    expect((await call(token, 'GET', '/me')).status).toBe(403);
+    expect((await call(token, 'POST', '/transactions', {})).json.error.requiredScope).toBe(
+      'transactions:write',
+    );
+    for (const scopes of [[], ['transactions:write'], ['approvals:admin']]) {
+      await expect(
+        user.mutation(api.pats.mutations.restrictScopes, { tokenId: id, scopes }),
+      ).rejects.toThrow('INVALID_SCOPE');
+    }
+    await t.run((ctx) => ctx.db.insert('users', { identityId: 'not-key-owner' }));
+    await expect(
+      t.withIdentity({ subject: 'not-key-owner' }).mutation(api.pats.mutations.restrictScopes, {
+        tokenId: id,
+        scopes: ['transactions:read'],
+      }),
+    ).rejects.toThrow('TOKEN_NOT_FOUND');
+  });
+
+  it('separates nested account, category, list and receipt data from their source ledger', async () => {
+    const { t, pat, call } = await setup('nested-access');
+    const { token: writer } = await pat([...ALL, 'lists:write']);
+    const account = await call(writer, 'POST', '/accounts', {
+      name: 'Checking',
+      currency: 'INR',
+      type: 'bank',
+      openingBalanceMinor: '10000',
+    });
+    const accountId = account.json.data.id;
+    const category = await call(writer, 'POST', '/categories', { name: 'Coffee', kind: 'expense' });
+    const categoryId = category.json.data.id;
+    const tx = await call(writer, 'POST', '/transactions', {
+      accountId,
+      categoryId,
+      title: 'Espresso',
+      type: 'expense',
+      amountMinor: '200',
+      currency: 'INR',
+      occurredAt: Date.now() - 1000,
+      note: 'Private note',
+    });
+    expect(tx.status).toBe(201);
+    const txId = tx.json.data.id;
+    const list = await call(writer, 'POST', '/lists', { name: 'Routines', transactionIds: [txId] });
+    expect(list.status).toBe(201);
+    const listId = list.json.data.id;
+    await t.run((ctx) => ctx.db.patch(listId, { publicToken: 'not-an-api-secret-to-return' }));
+
+    const { token: limited } = await pat([
+      'accounts:read',
+      'categories:write',
+      'lists:read',
+      'receipts:read',
+    ]);
+    expect((await call(limited, 'GET', `/accounts/${accountId}`)).json.data.transactions).toEqual(
+      [],
+    );
+    expect(
+      (await call(limited, 'GET', `/categories/${categoryId}`)).json.data.transactions,
+    ).toEqual([]);
+    const archive = await call(
+      limited,
+      'DELETE',
+      `/categories/${categoryId}?deleteTransactions=true`,
+    );
+    expect(archive.status).toBe(403);
+    expect(archive.json.error.requiredScope).toBe('transactions:write');
+    expect(archive.headers.get('www-authenticate')).toContain('scope="transactions:write"');
+    expect(
+      (
+        await call(limited, 'POST', '/categories', {
+          name: 'Budget escalation',
+          monthlyLimitMinor: '300',
+          limitCurrency: 'INR',
+        })
+      ).json.error.requiredScope,
+    ).toBe('budgets:write');
+    expect((await call(writer, 'GET', `/accounts/${accountId}`)).json.data.transactions[0].id).toBe(
+      txId,
+    );
+    const publicList = await call(limited, 'GET', `/lists/${listId}`);
+    expect(publicList.json.data.items[0]).toMatchObject({ title: 'Espresso', amountMinor: '200' });
+    expect(JSON.stringify(publicList.json)).not.toContain('Private note');
+    expect(JSON.stringify(publicList.json)).not.toContain('not-an-api-secret-to-return');
+    expect(JSON.stringify(publicList.json)).not.toContain(txId);
+    expect(
+      (await call(writer, 'GET', `/lists/${listId}`)).json.data.items[0].privateDetails.note,
+    ).toBe('Private note');
+    expect(
+      (await call(limited, 'GET', `/transactions/${txId}/receipts`)).json.error.requiredScope,
+    ).toBe('transactions:read');
+    expect(
+      (await call(writer, 'GET', `/transactions/${txId}/receipts`)).json.error.requiredScope,
+    ).toBe('receipts:read');
+    const receipts = await pat(['receipts:read', 'transactions:read']);
+    expect((await call(receipts.token, 'GET', `/transactions/${txId}/receipts`)).json.data).toEqual(
+      [],
+    );
+  });
+
+  it('checks ownership and scope on both pages of the direct-conversation directory', async () => {
+    const { t, userId, pat, call } = await setup('chat-owner');
+    const { first, second, foreign } = await t.run(async (ctx) => {
+      const a = await ctx.db.insert('users', { identityId: 'peer-a' });
+      const b = await ctx.db.insert('users', { identityId: 'peer-b' });
+      const now = Date.now() - 1000;
+      const first = await ctx.db.insert('directConversations', {
+        userLowId: userId,
+        userHighId: a,
+        updatedAt: now,
+        createdAt: now,
+      });
+      const second = await ctx.db.insert('directConversations', {
+        userLowId: b,
+        userHighId: userId,
+        updatedAt: now,
+        createdAt: now,
+      });
+      const foreign = await ctx.db.insert('directConversations', {
+        userLowId: b,
+        userHighId: a,
+        updatedAt: now,
+        createdAt: now,
+      });
+      return { first, second, foreign };
+    });
+    const { token } = await pat(['chats:read']);
+    const pageOne = await call(token, 'GET', '/chats');
+    expect(pageOne.json.data.map((chat: { id: string }) => chat.id)).toEqual([first]);
+    expect(pageOne.json.hasMore).toBe(true);
+    const pageTwo = await call(token, 'GET', `/chats?cursor=${pageOne.json.nextCursor}`);
+    expect(pageTwo.json.data.map((chat: { id: string }) => chat.id)).toEqual([second]);
+    expect(pageTwo.json.hasMore).toBe(false);
+    expect((await call(token, 'GET', `/chats/${first}/messages`)).status).toBe(200);
+    expect((await call(token, 'GET', `/chats/${foreign}/messages`)).status).toBe(404);
+    expect((await call(token, 'GET', '/people/friends')).status).toBe(403);
+    const extras = await pat(['people:read', 'trash:read']);
+    expect((await call(extras.token, 'GET', '/people/friends')).json.data).toEqual([]);
+    expect((await call(extras.token, 'GET', '/people/requests')).json.data).toEqual({
+      incoming: [],
+      outgoing: [],
+    });
+    expect((await call(extras.token, 'GET', '/trash')).status).toBe(200);
   });
 
   it('serves the OpenAPI document without authentication', async () => {
@@ -589,7 +747,7 @@ describe('webhooks', () => {
       type: 'transaction.created',
       apiVersion: 'v1',
       createdAt: now,
-      data: { id: 'tx_1' },
+      data: { id: 'tx_1', object: { id: 'tx_1', title: 'Coffee', amountMinor: '200' } },
     });
 
     // Simulate a retry delivery already queued in Convex's scheduler referencing the legacy
@@ -923,13 +1081,18 @@ describe('webhooks', () => {
     const firstGrant = await issueAppToken(user, ['accounts:read', 'webhooks:manage']);
 
     // Register two endpoints owned by the same app to exercise appMayReceive memoization.
+    const denied = await call(firstGrant.access_token, 'POST', '/webhooks', {
+      url: 'https://hooks.example.com/app-1',
+      events: ['transaction.created'],
+    });
+    expect(denied.json.error.code).toBe('insufficient_scope');
     const ep1 = await call(firstGrant.access_token, 'POST', '/webhooks', {
       url: 'https://hooks.example.com/app-1',
-      events: ['account.created', 'transaction.created'],
+      events: ['account.created'],
     });
     const ep2 = await call(firstGrant.access_token, 'POST', '/webhooks', {
       url: 'https://hooks.example.com/app-2',
-      events: ['account.created', 'transaction.created'],
+      events: ['account.created'],
     });
     expect(ep1.status).toBe(201);
     expect(ep2.status).toBe(201);
@@ -969,8 +1132,29 @@ describe('webhooks', () => {
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(deliveries).toHaveLength(0);
 
-    // 3. Multiple active grants: a second active grant with transactions:read unlocks delivery.
-    await issueAppToken(user, ['transactions:read']);
+    // Another grant can't authorize a webhook without its own webhook permission.
+    const readerGrant = await issueAppToken(user, ['transactions:read']);
+    expect(
+      (
+        await call(readerGrant.access_token, 'PATCH', `/webhooks/${ep1.json.data.id}`, {
+          events: ['transaction.created'],
+        })
+      ).status,
+    ).toBe(403);
+    const combined = await issueAppToken(user, [
+      'accounts:read',
+      'transactions:read',
+      'webhooks:manage',
+    ]);
+    for (const endpoint of [ep1, ep2]) {
+      expect(
+        (
+          await call(combined.access_token, 'PATCH', `/webhooks/${endpoint.json.data.id}`, {
+            events: ['account.created', 'transaction.created'],
+          })
+        ).status,
+      ).toBe(200);
+    }
     const tx2 = await call(userPat, 'POST', '/transactions', {
       accountId: account.json.data.id,
       type: 'expense',
@@ -1006,7 +1190,7 @@ describe('webhooks', () => {
       }),
     );
     const otherUser = t.withIdentity({ subject: 'other-app-user' });
-    await issueAppToken(otherUser, ['accounts:read', 'transactions:read']);
+    const otherGrant = await issueAppToken(otherUser, ['accounts:read', 'transactions:read']);
 
     // Revoke all of the primary user's grants for this app.
     const userGrants = await t.run((ctx) =>
@@ -1015,10 +1199,19 @@ describe('webhooks', () => {
         .withIndex('by_user_createdAt', (q) => q.eq('userId', userId))
         .collect(),
     );
-    expect(userGrants).toHaveLength(2);
-    for (const grant of userGrants) {
-      await user.mutation(api.publicApi.oauthApps.revokeConnectedApp, { grantId: grant._id });
+    expect(userGrants).toHaveLength(3);
+    const connections = await user.query(api.publicApi.oauthApps.listConnectedApps, {});
+    expect(connections).toHaveLength(1);
+    expect(connections[0]?.scopes).toEqual(
+      expect.arrayContaining(['accounts:read', 'transactions:read', 'webhooks:manage']),
+    );
+    await user.mutation(api.publicApi.oauthApps.revokeConnectedApp, {
+      grantId: connections[0]!.grantId,
+    });
+    for (const grant of [firstGrant, readerGrant, combined]) {
+      expect((await call(grant.access_token, 'GET', '/transactions')).status).toBe(401);
     }
+    expect((await call(otherGrant.access_token, 'GET', '/transactions')).status).toBe(200);
 
     deliveries.length = 0;
     const accountAfterRevoke = await call(userPat, 'POST', '/accounts', {
@@ -1038,6 +1231,58 @@ describe('webhooks', () => {
     expect(pingRevoked.eventId).toBeNull();
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(deliveries).toHaveLength(0);
+  });
+
+  it('requires split scope to deliver shared expense events', async () => {
+    const { t, userId, pat, call } = await setup('webhook-shared-expense');
+    const writer = await pat([
+      'accounts:write',
+      'groups:write',
+      'splits:write',
+      'transactions:write',
+    ]);
+    const personal = await pat(['webhooks:manage', 'transactions:read']);
+    const shared = await pat(['webhooks:manage', 'transactions:read', 'splits:read']);
+    for (const [name, key] of [
+      ['personal', personal],
+      ['shared', shared],
+    ] as const) {
+      const endpoint = await call(key.token, 'POST', '/webhooks', {
+        url: `https://hooks.example.com/${name}`,
+        events: ['transaction.created', 'transaction.deleted'],
+      });
+      expect(endpoint.status).toBe(201);
+    }
+
+    const callbacks: string[] = [];
+    mockWebhookHttps(204, ({ url }) => callbacks.push(url));
+    const account = await call(writer.token, 'POST', '/accounts', {
+      name: 'Checking',
+      currency: 'INR',
+      type: 'bank',
+      openingBalanceMinor: '10000',
+    });
+    const group = await call(writer.token, 'POST', '/groups', {
+      name: 'Travel',
+      currency: 'INR',
+    });
+    const expense = await call(writer.token, 'POST', `/groups/${group.json.data.id}/expenses`, {
+      accountId: account.json.data.id,
+      title: 'Trip',
+      amountMinor: '2000',
+      currency: 'INR',
+      occurredAt: Date.now(),
+      participants: [{ userId, amountMinor: '2000', method: 'equal' }],
+    });
+    expect(expense.status).toBe(201);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(callbacks).toEqual(['https://hooks.example.com/shared']);
+
+    callbacks.length = 0;
+    const removed = await call(writer.token, 'DELETE', `/expenses/${expense.json.data.id}`);
+    expect(removed.status).toBe(200);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect(callbacks).toEqual(['https://hooks.example.com/shared']);
   });
 
   it('rejects PAT webhook subscriptions outside token scopes and isolates PAT-owned endpoints', async () => {
@@ -1306,10 +1551,19 @@ describe('OAuth apps', () => {
     expect((await call(tokens.access_token, 'GET', '/me')).status).toBe(200);
     expect((await call(tokens.access_token, 'GET', '/transactions')).status).toBe(403);
 
+    await expect(
+      t.mutation(internal.publicApi.oauthApps.refresh, {
+        clientId: app.clientId,
+        clientSecret: app.clientSecret,
+        refreshToken: tokens.refresh_token,
+        scope: 'profile:read transactions:read',
+      }),
+    ).rejects.toThrow('INVALID_SCOPE');
     const rotated = (await t.mutation(internal.publicApi.oauthApps.refresh, {
       clientId: app.clientId,
       clientSecret: app.clientSecret,
       refreshToken: tokens.refresh_token,
+      scope: 'profile:read',
     })) as { access_token: string; refresh_token: string };
     expect((await call(tokens.access_token, 'GET', '/me')).status).toBe(401);
     expect((await call(rotated.access_token, 'GET', '/me')).status).toBe(200);
@@ -1322,6 +1576,49 @@ describe('OAuth apps', () => {
     expect((await call(rotated.access_token, 'GET', '/me')).status).toBe(401);
     const connected = await user.query(api.publicApi.oauthApps.listConnectedApps, {});
     expect(connected).toHaveLength(0);
+  });
+
+  it('lets a public OAuth client narrow a grant without allowing it to add back permissions', async () => {
+    const { t, user, call } = await setup('public-oauth-user');
+    const app = await user.mutation(api.publicApi.oauthApps.createApp, {
+      name: 'Browser client',
+      redirectUris: [redirectUri],
+      scopes: ['profile:read', 'lists:read'],
+      clientType: 'public',
+    });
+    const code = await user.mutation(api.publicApi.oauthApps.authorize, {
+      clientId: app.clientId,
+      redirectUri,
+      codeChallenge: challenge,
+      scopes: ['profile:read', 'lists:read'],
+    });
+    const exchange = { clientId: app.clientId, code, redirectUri, codeVerifier: verifier };
+    await expect(
+      t.mutation(internal.publicApi.oauthApps.exchangeCode, {
+        ...exchange,
+        redirectUri: `${redirectUri}/wrong`,
+      }),
+    ).rejects.toThrow('INVALID_GRANT');
+    const tokens = await t.mutation(internal.publicApi.oauthApps.exchangeCode, exchange);
+    await expect(t.mutation(internal.publicApi.oauthApps.exchangeCode, exchange)).rejects.toThrow(
+      'INVALID_GRANT',
+    );
+    expect((await call(tokens.access_token, 'GET', '/lists')).status).toBe(200);
+    const next = await t.mutation(internal.publicApi.oauthApps.refresh, {
+      clientId: app.clientId,
+      refreshToken: tokens.refresh_token,
+      scope: 'profile:read',
+    });
+    if ('error' in next) throw new Error(next.error);
+    expect(next.scope).toBe('profile:read');
+    expect((await call(next.access_token, 'GET', '/lists')).status).toBe(403);
+    await expect(
+      t.mutation(internal.publicApi.oauthApps.refresh, {
+        clientId: app.clientId,
+        refreshToken: next.refresh_token,
+        scope: 'lists:read',
+      }),
+    ).rejects.toThrow('INVALID_SCOPE');
   });
 
   it('tracks activeUsers and revokes only active grants on deleteApp', async () => {

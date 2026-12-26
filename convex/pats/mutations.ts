@@ -4,7 +4,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import { requireUser } from '../shared/auth';
 import { recordAudit } from '../publicApi/audit';
 import { isActiveUser, MAX_ACTIVE_TOKENS } from '../publicApi/principal';
-import { parseScopes } from '../publicApi/scopes';
+import { parseScopes, scopesOutside } from '../publicApi/scopes';
 import { hashToken, randomToken, resolveExpiry, tokenPrefix } from '../publicApi/tokens';
 
 const expiryValidator = v.union(
@@ -103,6 +103,37 @@ export const regenerate = mutation({
       label: existing.name,
     });
     return { id: existing._id, token, tokenPrefix: tokenPrefix(token), expiresAt };
+  },
+});
+
+/** Narrows a live key in place. A wider integration must use a new credential. */
+export const restrictScopes = mutation({
+  args: { tokenId: v.string(), scopes: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const user = await activeUser(ctx);
+    const token = await ownedToken(ctx, user._id, args.tokenId);
+    if (!isLive(token, Date.now())) throw new Error('TOKEN_NOT_ACTIVE');
+    const allowed = parseScopes(token.scopes);
+    const next = parseScopes(args.scopes);
+    if (
+      !allowed.ok ||
+      !next.ok ||
+      !next.scopes.length ||
+      scopesOutside(next.scopes, allowed.scopes).length
+    )
+      throw new Error('INVALID_SCOPE');
+    if (
+      token.scopes.length === next.scopes.length &&
+      token.scopes.every((scope, index) => scope === next.scopes[index])
+    )
+      return;
+    await ctx.db.patch(token._id, { scopes: next.scopes });
+    await recordAudit(ctx, user._id, {
+      kind: 'token.scopes_restricted',
+      actorType: 'user',
+      tokenId: token._id,
+      label: token.name,
+    });
   },
 });
 

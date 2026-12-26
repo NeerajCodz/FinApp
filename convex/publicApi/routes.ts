@@ -10,7 +10,7 @@ import { WEBHOOK_EVENT_TYPES } from './webhookEvents';
 export const API_VERSION = 'v1';
 export const API_BASE_PATH = '/api/v1';
 /** Date of the current v1 contract; sent as `FinApp-Api-Version`. */
-export const API_REVISION = '2026-11-28';
+export const API_REVISION = '2026-12-26';
 
 // ---------- Shared input schemas ----------
 
@@ -203,12 +203,64 @@ const Profile = z.object({
   id: idString,
   displayName: z.string().optional(),
   username: z.string().optional(),
+  bio: z.string().optional(),
+  avatarId: z.string().optional(),
+  avatarUrl: z.string().nullable().optional(),
   defaultCurrency: z.string().optional(),
   timezone: z.string().optional(),
   defaultAccountId: idString.nullable(),
 });
 const Analytics = z.looseObject({ currency: z.string() });
 const ExportRow = z.record(z.string(), z.unknown());
+const Receipt = z.object({
+  id: idString,
+  url: z.url().nullable(),
+  mimeType: z.string(),
+  size: z.number(),
+  createdAt: ts,
+  canRemove: z.boolean(),
+});
+const FinanceList = z.looseObject({
+  id: idString,
+  name: z.string(),
+  description: z.string().optional(),
+  transactionCount: z.number(),
+  updatedAt: ts,
+  role: z.enum(['owner', 'editor', 'viewer']),
+});
+const ListItem = z.looseObject({
+  id: idString,
+  title: z.string(),
+  amountMinor: money,
+  currency: z.string(),
+  type: transactionType,
+  canRemove: z.boolean(),
+  contributor: z.string(),
+  occurredAt: ts.optional(),
+});
+const Person = z.looseObject({
+  id: idString,
+  username: z.string().optional(),
+  displayName: z.string(),
+  avatarUrl: z.string().nullable().optional(),
+});
+const FriendRequest = z.object({ requestId: idString, createdAt: ts, user: Person });
+const Conversation = z.object({ id: idString, updatedAt: ts, person: Person });
+const Message = z.looseObject({
+  id: idString,
+  text: z.string().optional(),
+  kind: z.string(),
+  senderId: idString,
+  senderName: z.string(),
+  createdAt: ts,
+  mine: z.boolean(),
+});
+const TrashItem = z.looseObject({
+  id: idString,
+  kind: z.string(),
+  deletedAt: ts,
+  purgeAt: ts.nullable(),
+});
 const Webhook = z.object({
   id: idString,
   url: z.string(),
@@ -277,6 +329,9 @@ const p = {
   expenseId: z.object({ expenseId: docId('Expense') }),
   settlementId: z.object({ settlementId: docId('Settlement') }),
   ruleId: z.object({ ruleId: docId('Recurring rule') }),
+  listId: z.object({ listId: docId('List') }),
+  listItem: z.object({ listId: docId('List'), itemId: docId('List item') }),
+  conversationId: z.object({ conversationId: docId('Conversation') }),
   webhookId: z.object({ webhookId: docId('Webhook') }),
   exportResource: z.object({
     resource: z.enum([
@@ -355,11 +410,13 @@ export const ROUTES: RouteDef[] = [
     tag: 'Accounts',
     kind: 'query',
     summary: 'Get an account',
-    description: 'The account, its balance and its most recent transactions.',
+    description:
+      'The account and its balance. Personal transaction rows require transactions:read; group expenses are available through the splits endpoints.',
     params: p.accountId,
     response: z.looseObject({
       account: Account,
-      balanceMinor: money,
+      balanceMinor: money.optional(),
+      balanceStatus: z.enum(['ready', 'pending_migration']),
       transactions: z.array(Transaction),
     }),
   }),
@@ -469,6 +526,19 @@ export const ROUTES: RouteDef[] = [
     response: Transaction,
   }),
   route({
+    id: 'listTransactionReceipts',
+    method: 'GET',
+    path: '/transactions/{transactionId}/receipts',
+    scope: 'receipts:read',
+    tag: 'Receipts',
+    kind: 'query',
+    summary: 'Get receipt files for a personal transaction',
+    description:
+      'Also requires transactions:read. File URLs are private bearer links; do not publish or log them.',
+    params: p.transactionId,
+    response: z.array(Receipt),
+  }),
+  route({
     id: 'createTransaction',
     method: 'POST',
     path: '/transactions',
@@ -564,8 +634,9 @@ export const ROUTES: RouteDef[] = [
     tag: 'Categories',
     kind: 'query',
     summary: 'Get a category',
+    description: 'Includes monthly totals. Personal transaction rows require transactions:read.',
     params: p.categoryId,
-    response: z.looseObject({ category: Category }),
+    response: z.looseObject({ category: Category, transactions: z.array(Transaction) }),
   }),
   route({
     id: 'createCategory',
@@ -575,6 +646,7 @@ export const ROUTES: RouteDef[] = [
     tag: 'Categories',
     kind: 'mutation',
     summary: 'Create a category',
+    description: 'Setting an initial monthly limit also requires budgets:write.',
     status: 201,
     body: z.object({
       name: shortText(120),
@@ -621,7 +693,9 @@ export const ROUTES: RouteDef[] = [
       deleteTransactions: z
         .enum(['true', 'false'])
         .optional()
-        .describe("'true' also moves the category's transactions to Trash."),
+        .describe(
+          "'true' also moves the category's personal transactions to Trash; requires transactions:write.",
+        ),
     }),
     response: Deleted,
   }),
@@ -874,6 +948,19 @@ export const ROUTES: RouteDef[] = [
     response: Transaction,
   }),
   route({
+    id: 'listExpenseReceipts',
+    method: 'GET',
+    path: '/expenses/{expenseId}/receipts',
+    scope: 'receipts:read',
+    tag: 'Receipts',
+    kind: 'query',
+    summary: 'Get receipt files for a group expense',
+    description:
+      'Also requires splits:read and current group membership. Do not publish or log the returned file URLs.',
+    params: p.expenseId,
+    response: z.array(Receipt),
+  }),
+  route({
     id: 'createGroupExpense',
     method: 'POST',
     path: '/groups/{groupId}/expenses',
@@ -1051,6 +1138,166 @@ export const ROUTES: RouteDef[] = [
     response: Deleted,
   }),
 
+  // ---------- Lists ----------
+  route({
+    id: 'listLists',
+    method: 'GET',
+    path: '/lists',
+    scope: 'lists:read',
+    tag: 'Lists',
+    kind: 'query',
+    summary: 'List your visible lists',
+    query: z.object({
+      ...pageQuery,
+      archived: z
+        .enum(['true', 'false'])
+        .optional()
+        .describe('Show lists you personally archived.'),
+    }),
+    response: FinanceList,
+    list: true,
+  }),
+  route({
+    id: 'getList',
+    method: 'GET',
+    path: '/lists/{listId}',
+    scope: 'lists:read',
+    tag: 'Lists',
+    kind: 'query',
+    summary: 'Get a list and its visible items',
+    description:
+      'Respects sharing roles and visibility settings. Never returns public share links, collaborator emails or underlying transaction IDs.',
+    params: p.listId,
+    response: FinanceList.extend({ items: z.array(ListItem) }),
+  }),
+  route({
+    id: 'createList',
+    method: 'POST',
+    path: '/lists',
+    scope: 'lists:write',
+    tag: 'Lists',
+    kind: 'mutation',
+    summary: 'Create a private list',
+    status: 201,
+    description:
+      'Including transaction IDs requires transactions:read. Shared expenses additionally require splits:read and group membership.',
+    body: z.object({
+      name: shortText(80),
+      description: z.string().max(240).optional(),
+      icon: z.string().max(80).optional(),
+      color: z.string().max(32).optional(),
+      transactionIds: z.array(docId('Your transaction')).max(100).default([]),
+    }),
+    response: Created,
+  }),
+  route({
+    id: 'addListItems',
+    method: 'POST',
+    path: '/lists/{listId}/items',
+    scope: 'lists:write',
+    tag: 'Lists',
+    kind: 'mutation',
+    summary: 'Add your own transactions to a list',
+    description:
+      'You must be a list owner or editor and hold transactions:read. Shared expenses additionally require splits:read and group membership.',
+    params: p.listId,
+    body: z.object({ transactionIds: z.array(docId('Your transaction')).min(1).max(100) }),
+    response: z.object({ added: z.number(), transactionCount: z.number() }),
+  }),
+  route({
+    id: 'removeListItem',
+    method: 'DELETE',
+    path: '/lists/{listId}/items/{itemId}',
+    scope: 'lists:write',
+    tag: 'Lists',
+    kind: 'mutation',
+    summary: 'Remove a list item without deleting its underlying transaction',
+    params: p.listItem,
+    response: Deleted,
+  }),
+
+  // ---------- People and chats ----------
+  route({
+    id: 'listFriends',
+    method: 'GET',
+    path: '/people/friends',
+    scope: 'people:read',
+    tag: 'People',
+    kind: 'query',
+    summary: 'List your friends',
+    query: z.object(pageQuery),
+    response: Person,
+    list: true,
+  }),
+  route({
+    id: 'listFriendRequests',
+    method: 'GET',
+    path: '/people/requests',
+    scope: 'people:read',
+    tag: 'People',
+    kind: 'query',
+    summary: 'List your incoming and outgoing pending friend requests',
+    response: z.object({ incoming: z.array(FriendRequest), outgoing: z.array(FriendRequest) }),
+  }),
+  route({
+    id: 'listDirectConversations',
+    method: 'GET',
+    path: '/chats',
+    scope: 'chats:read',
+    tag: 'Chats',
+    kind: 'query',
+    summary: 'List your direct conversations',
+    query: z.object(pageQuery),
+    response: Conversation,
+    list: true,
+  }),
+  route({
+    id: 'listDirectMessages',
+    method: 'GET',
+    path: '/chats/{conversationId}/messages',
+    scope: 'chats:read',
+    tag: 'Chats',
+    kind: 'query',
+    summary: 'List messages in one of your direct conversations',
+    description:
+      'Newest first. Default window: the last 30 days; request earlier windows for older messages.',
+    params: p.conversationId,
+    query: z.object({ ...windowQuery, ...pageQuery }),
+    response: Message,
+    list: true,
+  }),
+  route({
+    id: 'listGroupMessages',
+    method: 'GET',
+    path: '/groups/{groupId}/messages',
+    scope: 'chats:read',
+    tag: 'Chats',
+    kind: 'query',
+    summary: 'List messages in a group you belong to',
+    description:
+      'Newest first. Default window: the last 30 days; expired messages are not returned.',
+    params: p.groupId,
+    query: z.object({ ...windowQuery, ...pageQuery }),
+    response: Message,
+    list: true,
+  }),
+
+  // ---------- Trash ----------
+  route({
+    id: 'listTrash',
+    method: 'GET',
+    path: '/trash',
+    scope: 'trash:read',
+    tag: 'Trash',
+    kind: 'query',
+    summary: 'List your Trash',
+    description:
+      'Pages through each type of deleted or archived item. Restore and permanent deletion stay in FinApp.',
+    query: z.object({ cursor: pageQuery.cursor }),
+    response: TrashItem,
+    list: true,
+  }),
+
   // ---------- Notifications ----------
   route({
     id: 'listNotifications',
@@ -1095,7 +1342,7 @@ export const ROUTES: RouteDef[] = [
     kind: 'query',
     summary: 'Export raw records',
     description:
-      'Pages through every record you own of one type (including archived and deleted ones), as stored, without secrets.',
+      'Pages through your own records of one type, including archived and deleted ones. Shared expenses and secrets are excluded.',
     params: p.exportResource,
     query: z.object({ ...pageQuery }),
     response: ExportRow,
@@ -1229,6 +1476,14 @@ export const TAGS: { name: string; description: string }[] = [
   { name: 'Groups', description: 'Shared groups, members and balances.' },
   { name: 'Splits', description: 'Shared group expenses and settlements.' },
   { name: 'Recurring', description: 'Recurring payment reminders.' },
+  {
+    name: 'Receipts',
+    description: 'Receipt files on visible personal transactions and shared expenses.',
+  },
+  { name: 'Lists', description: 'Private and shared transaction lists.' },
+  { name: 'People', description: 'Friends and pending friend requests.' },
+  { name: 'Chats', description: 'Read-only direct and group message history.' },
+  { name: 'Trash', description: 'Read-only view of deleted or archived items.' },
   { name: 'Notifications', description: 'Your notification inbox.' },
   { name: 'Analytics', description: 'Spending and income analytics.' },
   { name: 'Export', description: 'Raw record export.' },

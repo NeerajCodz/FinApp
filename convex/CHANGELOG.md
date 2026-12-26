@@ -2,6 +2,11 @@
 
 Versions are tracked in the root `version.json`; see `docs/versioning.md`.
 
+## 1.16.0
+
+- Add REST endpoints for visible lists, receipt files, people, chat history and Trash. Apply key and OAuth permissions to related data and webhook delivery.
+- Allow API key permission reductions and OAuth scope reductions on refresh. Disconnect all authorizations for an app from one control.
+
 ## 1.15.0
 
 - Ships with the FinApp 1.15.0 release. API compatibility and schema version remain unchanged.

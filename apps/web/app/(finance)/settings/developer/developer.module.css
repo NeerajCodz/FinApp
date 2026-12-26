@@ -1,3 +1,111 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(11rem, 13rem) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2rem);
+}
+
+.sidebar,
+.content,
+.permissionEditor {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
+.content [hidden] {
+  display: none;
+}
+
+.apiIntro {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--finapp-border-subtle);
+}
+
+.apiIntro div,
+.apiIntro a,
+.navigation button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.apiIntro div {
+  font-size: 0.78rem;
+  color: var(--finapp-foreground-muted);
+}
+
+.apiIntro a {
+  min-height: 44px;
+  color: var(--finapp-foreground);
+  font-size: 0.88rem;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.navigation {
+  display: grid;
+  gap: 4px;
+}
+
+.navigation button {
+  justify-content: flex-start;
+  min-height: 44px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--finapp-foreground-muted);
+  text-align: start;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.navigation button svg {
+  flex: none;
+}
+
+.navigation button:hover:not([aria-pressed='true']),
+.ghost:hover:not(:disabled),
+.secondary:hover:not(:disabled) {
+  background: var(--finapp-surface-raised);
+}
+
+.navigation button[aria-pressed='true'] {
+  background: var(--finapp-primary-soft);
+  color: var(--finapp-foreground);
+  border-color: var(--finapp-border-subtle);
+}
+
+.navigation button[aria-pressed='true'] svg,
+.apiIntro svg {
+  color: var(--finapp-primary);
+}
+
+@media (max-width: 725px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .apiIntro {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: 16px;
+    padding-block: 0;
+  }
+
+  .navigation {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
 .primary,
 .secondary,
 .danger,
@@ -6,13 +114,15 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 38px;
-  padding: 0 14px;
+  min-height: 44px;
+  padding: 6px 13px;
   border-radius: 12px;
   font: inherit;
   font-size: 0.86rem;
   font-weight: 600;
-  white-space: nowrap;
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -30,8 +140,7 @@
 }
 
 .ghost {
-  height: 32px;
-  padding: 0 10px;
+  padding-inline: 10px;
   font-size: 0.8rem;
 }
 
@@ -70,7 +179,7 @@
 .field select,
 .field textarea {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--finapp-border-subtle);
   border-radius: 12px;
@@ -93,8 +202,8 @@
 
 .scopes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0 16px;
 }
 
 .scope {
@@ -102,9 +211,9 @@
   gap: 6px;
   min-inline-size: 0;
   margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--finapp-border-subtle);
-  border-radius: 12px;
+  border: 0;
+  border-block-end: 1px solid var(--finapp-border-subtle);
+  padding: 12px 0;
 }
 
 .scope legend {
@@ -118,13 +227,25 @@
 
 .scope label {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 6px 3px;
+  gap: 9px;
   font-size: 0.82rem;
   cursor: pointer;
 }
 
+.scope label small {
+  display: block;
+  color: var(--finapp-foreground-muted);
+  line-height: 1.4;
+}
+
 .scope input {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: 2px 0 0;
   accent-color: var(--finapp-primary);
 }
 
@@ -157,7 +278,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
 
 .itemHead strong {
@@ -167,8 +289,28 @@
 .meta,
 .note {
   margin: 0;
-  color: var(--finapp-foreground-subtle);
-  font-size: 0.8rem;
+  color: var(--finapp-foreground-muted);
+  font-size: 0.83rem;
+  overflow-wrap: anywhere;
+}
+
+.appDetails {
+  padding-block: 4px;
+  color: var(--finapp-foreground-muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.appDetails summary {
+  display: list-item;
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+}
+
+.appDetails ul {
+  margin: 0 0 8px;
+  padding-inline-start: 20px;
 }
 
 .chips {
@@ -180,9 +322,10 @@
 .chips code,
 .status {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 5px;
   background: var(--finapp-surface-raised);
-  font-size: 0.72rem;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
 }
 
 .status[data-tone='positive'] {
@@ -229,6 +372,11 @@
   font-size: 0.85rem;
 }
 
+.navigation button:focus-visible,
+.appDetails summary:focus-visible,
+.apiIntro a:focus-visible,
+.field :is(input, textarea, select):focus-visible,
+.scope input:focus-visible,
 .primary:focus-visible,
 .secondary:focus-visible,
 .danger:focus-visible,

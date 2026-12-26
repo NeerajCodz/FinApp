@@ -19,8 +19,13 @@ type ConsentRequest = {
 };
 
 const isWrite = (scope: string) => scope.endsWith(':write') || scope === 'webhooks:manage';
+const sensitiveReads: Partial<Record<ApiScope, true>> = {
+  'export:read': true,
+  'receipts:read': true,
+  'chats:read': true,
+};
 
-export function AppConsentScreen() {
+export function AppConsentScreen({ issuer }: { issuer?: string }) {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const [request, setRequest] = useState<ConsentRequest | null>(null);
   const [checked, setChecked] = useState(false);
@@ -61,8 +66,7 @@ export function AppConsentScreen() {
       return;
     }
     setRequest(next);
-    // Reads start selected; writes start off and must be opted into.
-    setSelected(next.scopes.filter((scope) => !isWrite(scope)));
+    setSelected(next.scopes.filter((scope) => !isWrite(scope) && !sensitiveReads[scope]));
   }, []);
 
   const mismatch = Boolean(
@@ -88,7 +92,7 @@ export function AppConsentScreen() {
       const callback = new URL(request.redirectUri);
       callback.searchParams.set('code', code);
       callback.searchParams.set('state', request.state);
-      callback.searchParams.set('iss', currentIssuer());
+      callback.searchParams.set('iss', issuer ?? currentIssuer());
       window.location.assign(callback.toString());
     } catch {
       setError('Could not authorize this app. Try again.');
@@ -146,6 +150,7 @@ export function AppConsentScreen() {
   const denial = authorizationDenialUrl(
     { clientId: request.clientId, redirectUri: request.redirectUri, state: request.state },
     { clientId: app.clientId, redirectUris: app.redirectUris },
+    issuer,
   );
   const toggle = (scope: ApiScope) =>
     setSelected((current) =>
@@ -184,11 +189,7 @@ export function AppConsentScreen() {
         <section className="mcp-access-review" aria-labelledby="consent-app">
           <header className="mcp-access-client">
             <span className="mcp-access-client-icon" aria-hidden="true">
-              {app.logoUrl ? (
-                <img src={app.logoUrl} alt="" width={28} height={28} />
-              ) : (
-                app.name.slice(0, 1).toUpperCase()
-              )}
+              {app.name.slice(0, 1).toUpperCase()}
             </span>
             <div>
               <p className="mcp-access-eyebrow">REQUESTING APP</p>
@@ -226,7 +227,8 @@ export function AppConsentScreen() {
                 </span>
               </legend>
               <p className="mcp-access-permission-note">
-                Permissions that change your data start off.
+                Write, chat history, receipt files and bulk export start off. Write also lets the
+                app read that type of data.
               </p>
               {request.scopes.map((scope) => {
                 const on = selected.includes(scope);
@@ -243,7 +245,13 @@ export function AppConsentScreen() {
                         <strong>
                           <code>{scope}</code>
                         </strong>
-                        <span>{isWrite(scope) ? 'Changes data' : 'Read only'}</span>
+                        <span>
+                          {isWrite(scope)
+                            ? 'Can make changes'
+                            : scope === 'export:read'
+                              ? 'Bulk export'
+                              : 'Read only'}
+                        </span>
                       </span>
                       <small>{SCOPE_DESCRIPTIONS[scope]}</small>
                     </span>

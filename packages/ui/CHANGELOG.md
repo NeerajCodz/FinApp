@@ -1,5 +1,9 @@
 # UI library (@finapp/ui)
 
+## 1.16.0
+
+- Keep developer navigation and API key permission management consistent across web and mobile.
+
 ## 1.15.0
 
 - Tighten finance forms, ledgers, and charts without hiding important actions or currency amounts on narrow screens.

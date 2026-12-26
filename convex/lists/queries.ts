@@ -33,7 +33,7 @@ type SafeListItem = {
  * `id` is the list-item ID only when the authenticated actor may remove that item;
  * otherwise it is a position-based display key for existing clients.
  */
-async function visibleItems(
+export async function visibleItems(
   ctx: QueryCtx,
   list: Doc<'transactionLists'>,
   user: Doc<'users'> | null,

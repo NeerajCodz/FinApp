@@ -1,5 +1,9 @@
 # Mobile app (@finapp/mobile)
 
+## 1.16.0
+
+- Switch between developer sections without scrolling through unrelated settings. Reduce API key permissions directly on mobile.
+
 ## 1.15.0
 
 - Group workspace links on Profile, and keep the floating FinAI button off those links.

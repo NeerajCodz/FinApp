@@ -27,11 +27,18 @@ export function visibleAccounts(accounts: readonly AccountSummary[]): AccountSum
   return accounts.filter((account) => account.archivedAt === undefined);
 }
 
+export type AccountDetail = {
+  account: Omit<Doc<'accounts'>, 'balanceMinor'> & { balanceMinor?: bigint };
+  balanceMinor?: bigint;
+  balanceStatus: AccountBalanceStatus;
+  transactions: Doc<'transactions'>[];
+};
+
 const DETAIL_TRANSACTION_LIMIT = 50;
 
 export const detail = query({
-  args: { accountId: v.id('accounts') },
-  handler: async (ctx, { accountId }) => {
+  args: { accountId: v.id('accounts'), omitTransactions: v.optional(v.literal(true)) },
+  handler: async (ctx, { accountId, omitTransactions }): Promise<AccountDetail | null> => {
     await requireIdentity(ctx);
     const user = await getOptionalUser(ctx);
     if (!user) return null;
@@ -44,28 +51,32 @@ export const detail = query({
             balanceMinor: account.balanceMinor,
           })
         : resolveAccountBalance(ctx, account),
-      ctx.db
-        .query('transactions')
-        .withIndex('by_owner_account_deletedAt_status_occurredAt', (q) =>
-          q
-            .eq('ownerId', user._id)
-            .eq('accountId', accountId)
-            .eq('deletedAt', undefined)
-            .eq('status', 'posted'),
-        )
-        .order('desc')
-        .take(DETAIL_TRANSACTION_LIMIT),
-      ctx.db
-        .query('transactions')
-        .withIndex('by_owner_transferAccountId_deletedAt_status_occurredAt', (q) =>
-          q
-            .eq('ownerId', user._id)
-            .eq('transferAccountId', String(accountId))
-            .eq('deletedAt', undefined)
-            .eq('status', 'posted'),
-        )
-        .order('desc')
-        .take(DETAIL_TRANSACTION_LIMIT),
+      omitTransactions
+        ? []
+        : ctx.db
+            .query('transactions')
+            .withIndex('by_owner_account_deletedAt_status_occurredAt', (q) =>
+              q
+                .eq('ownerId', user._id)
+                .eq('accountId', accountId)
+                .eq('deletedAt', undefined)
+                .eq('status', 'posted'),
+            )
+            .order('desc')
+            .take(DETAIL_TRANSACTION_LIMIT),
+      omitTransactions
+        ? []
+        : ctx.db
+            .query('transactions')
+            .withIndex('by_owner_transferAccountId_deletedAt_status_occurredAt', (q) =>
+              q
+                .eq('ownerId', user._id)
+                .eq('transferAccountId', String(accountId))
+                .eq('deletedAt', undefined)
+                .eq('status', 'posted'),
+            )
+            .order('desc')
+            .take(DETAIL_TRANSACTION_LIMIT),
     ]);
     const transactionsById = new Map<Id<'transactions'>, Doc<'transactions'>>();
     for (const transaction of sourceTransactions) {

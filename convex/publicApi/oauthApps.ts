@@ -249,28 +249,41 @@ export const listConnectedApps = query({
   handler: async (ctx) => {
     const user = await getOptionalUser(ctx);
     if (!user || !(await isActiveUser(ctx, user))) return [];
+    const now = Date.now();
     const grants = await ctx.db
       .query('developerAppGrants')
       .withIndex('by_user_createdAt', (index) => index.eq('userId', user._id))
+      .filter((q) =>
+        q.and(q.eq(q.field('revokedAt'), undefined), q.gt(q.field('refreshExpiresAt'), now)),
+      )
       .order('desc')
-      .take(100);
+      .collect();
+    const byApp = new Map<Id<'developerApps'>, Doc<'developerAppGrants'>[]>();
+    for (const grant of grants) {
+      const group = byApp.get(grant.appId);
+      if (group) group.push(grant);
+      else byApp.set(grant.appId, [grant]);
+    }
     const rows = await Promise.all(
-      grants
-        .filter((grant) => grant.revokedAt === undefined)
-        .map(async (grant) => {
-          const app = await ctx.db.get(grant.appId);
-          return app
-            ? {
-                grantId: grant._id,
-                appName: app.name,
-                logoUrl: app.logoUrl,
-                homepageUrl: app.homepageUrl,
-                scopes: grant.scopes,
-                createdAt: grant.createdAt,
-                lastUsedAt: grant.lastUsedAt,
-              }
-            : null;
-        }),
+      [...byApp].map(async ([appId, active]) => {
+        const app = await ctx.db.get(appId);
+        if (!app) return null;
+        const scopes = new Set<string>();
+        let lastUsedAt: number | undefined;
+        for (const grant of active) {
+          for (const scope of grant.scopes) scopes.add(scope);
+          if ((grant.lastUsedAt ?? 0) > (lastUsedAt ?? 0)) lastUsedAt = grant.lastUsedAt;
+        }
+        return {
+          grantId: active[0]!._id,
+          appName: app.name,
+          logoUrl: app.logoUrl,
+          homepageUrl: app.homepageUrl,
+          scopes: [...scopes],
+          createdAt: active[active.length - 1]!.createdAt,
+          lastUsedAt,
+        };
+      }),
     );
     return rows.filter((row) => row !== null);
   },
@@ -283,12 +296,20 @@ export const revokeConnectedApp = mutation({
     const id = ctx.db.normalizeId('developerAppGrants', grantId);
     const grant = id ? await ctx.db.get(id) : null;
     if (!grant || grant.userId !== user._id) throw new Error('GRANT_NOT_FOUND');
-    if (grant.revokedAt === undefined) {
-      await ctx.db.patch(grant._id, {
-        revokedAt: Date.now(),
-        accessTokenHash: undefined,
-        refreshTokenHash: undefined,
-      });
+    const active = await ctx.db
+      .query('developerAppGrants')
+      .withIndex('by_app_revokedAt_user', (index) =>
+        index.eq('appId', grant.appId).eq('revokedAt', undefined).eq('userId', user._id),
+      )
+      .collect();
+    if (active.length) {
+      const revokedAt = Date.now();
+      for (const authorization of active)
+        await ctx.db.patch(authorization._id, {
+          revokedAt,
+          accessTokenHash: undefined,
+          refreshTokenHash: undefined,
+        });
       const app = await ctx.db.get(grant.appId);
       await recordAudit(ctx, user._id, {
         kind: 'app.revoked',
@@ -467,7 +488,12 @@ export const exchangeCode = internalMutation({
  * rotated-out token again revokes the whole authorization (token theft signal).
  */
 export const refresh = internalMutation({
-  args: { clientId: v.string(), clientSecret: v.optional(v.string()), refreshToken: v.string() },
+  args: {
+    clientId: v.string(),
+    clientSecret: v.optional(v.string()),
+    refreshToken: v.string(),
+    scope: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     if (args.refreshToken.length > 256) oauthError('invalid_grant');
     const app = await authenticateClient(ctx, args.clientId, args.clientSecret);
@@ -509,6 +535,18 @@ export const refresh = internalMutation({
       oauthError('invalid_grant');
     const user = await ctx.db.get(grant.userId);
     if (!(await isActiveUser(ctx, user))) oauthError('invalid_grant');
+    if (args.scope !== undefined) {
+      const requested = parseScopes(args.scope);
+      const current = parseScopes(grant.scopes);
+      if (
+        !requested.ok ||
+        !requested.scopes.length ||
+        !current.ok ||
+        scopesOutside(requested.scopes, current.scopes).length
+      )
+        oauthError('invalid_scope');
+      await ctx.db.patch(grant._id, { scopes: requested.scopes });
+    }
     return issueTokens(ctx, grant._id, digest);
   },
 });

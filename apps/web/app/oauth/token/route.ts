@@ -2,13 +2,26 @@ import { api, internal } from '@convex/_generated/api';
 import { decodeJwt } from 'jose';
 import { readClientCredentials } from '@convex/shared/mcpClients';
 import { convexAdminClient, mcpResourceUrl, prepareMcpAccessTokenSigner } from '@finapp/mcp/oauth';
-import { developerToken, isAppClientId } from '@/lib/developerOAuth';
+import {
+  browserOAuthPreflight,
+  browserOAuthResponse,
+  developerToken,
+  isAppClientId,
+} from '@/lib/developerOAuth';
 
 export const runtime = 'nodejs';
 
+export function OPTIONS() {
+  return browserOAuthPreflight();
+}
+
 export async function POST(request: Request) {
+  return browserOAuthResponse(await tokenResponse(request));
+}
+
+async function tokenResponse(request: Request) {
   if (
-    request.headers.get('content-type')?.split(';', 1)[0]?.trim() !==
+    request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !==
     'application/x-www-form-urlencoded'
   ) {
     return Response.json({ error: 'invalid_request' }, { status: 400 });
