@@ -59,19 +59,41 @@ export function parseMinor(input: string, currency: string): bigint {
   return negative ? -amount : amount;
 }
 
-export function formatMinor(amount: bigint, currency: string, locale = 'en-IN'): string {
+/** Formats exact minor units. String input is a canonical decimal integer, not major units. */
+export function formatMinor(amount: bigint | string, currency: string, locale = 'en-IN'): string {
   const digits = assertCurrency(currency);
-  const negative = amount < 0n;
-  const absolute = negative ? -amount : amount;
+  if (
+    typeof amount !== 'bigint' &&
+    (typeof amount !== 'string' || amount.match(/^-?(?:0|[1-9][0-9]*)$/)?.[0] !== amount)
+  ) {
+    throw new Error('INVALID_AMOUNT');
+  }
+  const minor = typeof amount === 'string' ? BigInt(amount) : amount;
+  const negative = minor < 0n;
+  const absolute = negative ? -minor : minor;
   const scale = 10n ** BigInt(digits);
   const whole = absolute / scale;
   const fractionalMinor = absolute % scale;
-  const fraction =
-    digits && fractionalMinor !== 0n ? `.${fractionalMinor.toString().padStart(digits, '0')}` : '';
+  let fraction = '';
+  if (digits > 0 && fractionalMinor !== 0n) {
+    const decimal =
+      new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      })
+        .formatToParts(0n)
+        .find((part) => part.type === 'decimal')?.value ?? '.';
+    const fractionDigits = new Intl.NumberFormat(locale, {
+      useGrouping: false,
+      minimumIntegerDigits: digits,
+      maximumFractionDigits: 0,
+    }).format(fractionalMinor);
+    fraction = `${decimal}${fractionDigits}`;
+  }
   const grouped = new Intl.NumberFormat(locale, {
     useGrouping: true,
     maximumFractionDigits: 0,
-  }).format(Number(whole));
+  }).format(whole);
   const symbol =
     new Intl.NumberFormat(locale, {
       style: 'currency',
@@ -80,7 +102,7 @@ export function formatMinor(amount: bigint, currency: string, locale = 'en-IN'):
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
     })
-      .formatToParts(0)
+      .formatToParts(0n)
       .find((part) => part.type === 'currency')?.value ?? currency;
   return `${negative ? '-' : ''}${symbol}${grouped}${fraction}`;
 }

@@ -34,7 +34,7 @@ export function Money({
         : { fontSize: 15, lineHeight: 20, letterSpacing: -0.1 };
   return (
     <Text
-      accessibilityLabel={hidden ? 'Balance hidden' : `${type} ${amount.toString()} ${currency}`}
+      accessibilityLabel={hidden ? 'Balance hidden' : `${type} ${formatted} ${currency}`}
       style={{
         color: color ?? (emphasize ? tokens.primary : tokens.foreground),
         fontFamily: 'SpaceGrotesk_600SemiBold',
