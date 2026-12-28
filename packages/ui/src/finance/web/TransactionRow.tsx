@@ -3,6 +3,7 @@ import { Tooltip, useTheme } from '@finapp/ui/web';
 import { semanticLabels, type SemanticType, type TransactionType } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { Money } from './Money';
+import { TransactionRowView, transactionAmountColor } from './TransactionRowView';
 
 export function TransactionRow({
   title,
@@ -31,12 +32,7 @@ export function TransactionRow({
   onPress?: () => void;
 }) {
   const { tokens } = useTheme();
-  const amountColor =
-    type === 'expense'
-      ? tokens.expense
-      : type === 'income' || type === 'refund'
-        ? tokens.income
-        : tokens.transfer;
+  const amountColor = transactionAmountColor(type, tokens);
   const categoryDetails = [
     category ? { label: 'Category', value: category } : undefined,
     merchant ? { label: 'Merchant', value: merchant } : undefined,
@@ -61,56 +57,6 @@ export function TransactionRow({
       ))}
     </span>
   ) : null;
-  const rowStyle: React.CSSProperties = {
-    display: 'flex',
-    width: '100%',
-    minHeight: 56,
-    alignItems: 'center',
-    gap: 10,
-    color: 'inherit',
-    font: 'inherit',
-    textAlign: 'left',
-  };
-  const mainStyle: React.CSSProperties = {
-    display: 'flex',
-    minWidth: 0,
-    flex: 1,
-    alignSelf: 'stretch',
-    minHeight: 'var(--finapp-target-min, 24px)',
-    alignItems: 'center',
-    gap: 10,
-    border: 0,
-    padding: 0,
-    background: 'transparent',
-    color: 'inherit',
-    font: 'inherit',
-    textAlign: 'left',
-    textDecoration: 'none',
-  };
-  const info = (
-    <>
-      <span
-        style={{
-          minWidth: 0,
-          flex: 1,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          fontSize: 15,
-          lineHeight: '20px',
-        }}
-      >
-        {title}
-      </span>
-      <time
-        style={{ flexShrink: 0, color: tokens.foregroundMuted, fontSize: 12, whiteSpace: 'nowrap' }}
-      >
-        {date ?? 'Date unavailable'}
-      </time>
-      <Money amountMinor={amountMinor} currency={currency} type={type} color={amountColor} />
-    </>
-  );
-  const descriptionId = React.useId();
   const supplementaryDetails = [
     semanticLabels[semanticType ?? type],
     category ?? 'Uncategorized',
@@ -120,8 +66,16 @@ export function TransactionRow({
     .filter(Boolean)
     .join(', ');
   return (
-    <div style={{ ...rowStyle, position: 'relative' }}>
-      <span style={{ display: 'inline-flex', flex: '0 0 40px' }}>
+    <TransactionRowView
+      title={title}
+      date={date}
+      mutedColor={tokens.foregroundMuted}
+      amount={
+        <Money amountMinor={amountMinor} currency={currency} type={type} color={amountColor} />
+      }
+      supplementaryDetails={supplementaryDetails}
+      onPress={onPress}
+      categoryControl={
         <Tooltip
           label={categoryTooltipContent}
           placement="bottom"
@@ -149,24 +103,7 @@ export function TransactionRow({
             <CategoryIcon label={category ?? title} icon={categoryIcon} />
           </button>
         </Tooltip>
-      </span>
-      {onPress ? (
-        <>
-          <button
-            type="button"
-            aria-describedby={descriptionId}
-            onClick={onPress}
-            style={{ ...mainStyle, cursor: 'pointer' }}
-          >
-            {info}
-          </button>
-          <span id={descriptionId} className="finapp-sr-only">
-            {supplementaryDetails}
-          </span>
-        </>
-      ) : (
-        <div style={mainStyle}>{info}</div>
-      )}
-    </div>
+      }
+    />
   );
 }

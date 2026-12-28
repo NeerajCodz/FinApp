@@ -94,10 +94,14 @@
       "browser": "./src/charts/web/index.ts",
       "default": "./src/charts/web/index.ts"
     },
-    "./charts/core": "./src/charts/core.ts"
+    "./charts/core": "./src/charts/core.ts",
+    "./widgets/catalog": "./src/widgets/catalog.ts",
+    "./widgets/web": "./src/widgets/web/index.ts",
+    "./widgets/transactions/model": "./src/widgets/transactions/model.ts"
   },
   "sideEffects": [
-    "./src/web/styles.css"
+    "./src/web/styles.css",
+    "./src/widgets/transactions/web/TransactionListWidget.module.css"
   ],
   "peerDependencies": {
     "@expo-google-fonts/manrope": "^0.4.1",

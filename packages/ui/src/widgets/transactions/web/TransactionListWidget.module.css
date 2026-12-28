@@ -1,0 +1,93 @@
+/* The Activity panel uses the same FinApp card spacing, tones and canonical row view. */
+.widget {
+  box-sizing: border-box;
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 12px;
+  padding: 17px;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background:
+    linear-gradient(var(--finapp-card), var(--finapp-card)), var(--finapp-background);
+  color: var(--finapp-foreground);
+  font-family: var(--finapp-font-sans);
+  line-height: 1.5;
+}
+.widget *,
+.widget *::before,
+.widget *::after {
+  box-sizing: border-box;
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.context,
+.status {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.context {
+  flex: 1 1 180px;
+}
+.context h2 {
+  margin: 0;
+  font-family: var(--finapp-font-brand);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.context p,
+.status p,
+.more p {
+  margin: 0;
+  color: var(--finapp-foreground-muted);
+  font-size: 0.8125rem;
+}
+.rows {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  min-width: 0;
+  border-top: 1px solid var(--finapp-border);
+  padding: 12px 0;
+}
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.header button,
+.more button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--finapp-border-control);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--finapp-surface-raised);
+  color: var(--finapp-foreground);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.widget button:focus-visible {
+  outline: 2px solid var(--finapp-foreground);
+  outline-offset: 2px;
+}
+.header button:disabled {
+  cursor: default;
+  opacity: 0.64;
+}

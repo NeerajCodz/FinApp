@@ -10,12 +10,7 @@ export function formatMinorSafe(value: bigint | null | undefined, currency: stri
   }
 }
 
-export function signedMinor(
-  amount: bigint,
-  type: 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment',
-): bigint {
-  return type === 'expense' ? -amount : amount;
-}
+export { signedMinor } from './transactionSign';
 
 export function minorToDecimal(amount: bigint, currency: string): string {
   const scale = parseMinor('1', currency);

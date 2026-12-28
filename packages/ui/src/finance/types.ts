@@ -1,8 +1,12 @@
 import type { ReceiptField } from '../ai/receiptScan';
+import type { TransactionType } from './transactionTypes';
 
-export type TransactionType = 'expense' | 'income' | 'transfer' | 'refund' | 'adjustment';
-export type SemanticType = TransactionType | 'split' | 'settlement';
-export type MoneySize = 'hero' | 'display' | 'body';
+export {
+  semanticLabels,
+  type TransactionType,
+  type SemanticType,
+  type MoneySize,
+} from './transactionTypes';
 export type VisualTone =
   'accent' | 'income' | 'expense' | 'split' | 'settlement' | 'warning' | 'destructive' | 'neutral';
 
@@ -42,12 +46,3 @@ export type TransactionTableItem = {
   type: TransactionType;
 };
 
-export const semanticLabels: Record<SemanticType, string> = {
-  expense: 'Expense',
-  income: 'Income',
-  transfer: 'Transfer',
-  split: 'Split',
-  settlement: 'Settlement',
-  refund: 'Refund',
-  adjustment: 'Adjustment',
-};
