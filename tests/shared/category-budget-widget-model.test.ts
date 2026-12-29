@@ -306,10 +306,11 @@ describe('monthly limit data, coverage and exact arithmetic', () => {
     expect(project(emptyPage, emptyComplete).budgets.status).toBe('empty');
   });
 
-  it('does not double-count duplicate rows or infer zero from missing measurements', () => {
+  it('invalidates duplicated identities and does not infer zero from missing measurements', () => {
     const repeated = snapshot('budgets', [budget('same', 100n, 0n), budget('same', 100n, 0n)]);
     const result = project(null, repeated).budgets;
-    expect(result.rows).toHaveLength(1);
+    expect(result.rows).toEqual([]);
+    expect(result.status).toBe('partial');
     expect(result.coverage).toBe('partial');
     const unknown = snapshot('categories', [
       category('missing', { monthSpentMinor: undefined, monthReceivedMinor: null }),
@@ -320,6 +321,139 @@ describe('monthly limit data, coverage and exact arithmetic', () => {
     expect(rows[0]).toMatchObject({ monthSpentMinor: null, monthReceivedMinor: null });
     expect(rows[1]).toMatchObject({ monthSpentMinor: null, monthReceivedMinor: null });
     expect(rows[2]?.monthSpentMinor).toBeNull();
+  });
+
+  it('rejects identical, conflicting and malformed same-stamp category duplicates in either order', () => {
+    const same = category('duplicate', { name: 'First report', monthSpentMinor: '12' });
+    const variations = [
+      category('duplicate', { name: 'First report', monthSpentMinor: '12' }),
+      category('duplicate', { name: 'Conflicting report', monthSpentMinor: '34' }),
+      category('duplicate', { name: undefined, monthCurrency: undefined }),
+    ];
+    const first = category('first');
+    const middle = category('middle', { monthSpentMinor: '-8' });
+    const last = category('last', { monthReceivedMinor: '20' });
+    for (const alternate of variations) {
+      for (const [a, b] of [[same, alternate], [alternate, same]]) {
+        const result = project(snapshot('categories', [first, a, middle, b, last],
+          { categoryWindow: window }), null).categories;
+        expect(result.rows.map(row => row.id)).toEqual(['first', 'middle', 'last']);
+        expect(result.rows.map(row => row.monthSpentMinor)).toEqual([0n, -8n, 0n]);
+        expect(result.rows[2]?.monthReceivedMinor).toBe(20n);
+        expect(result.status).toBe('partial');
+        expect(result.coverage).toBe('partial');
+      }
+    }
+  });
+
+  it('rejects identical, conflicting and malformed same-stamp budget duplicates in either order without altering unique measures', () => {
+    const same = budget('duplicate', 100n, 10n, { name: 'First report' });
+    const variations = [
+      budget('duplicate', 100n, 10n, { name: 'First report' }),
+      budget('duplicate', 100n, 95n, { name: 'Conflicting report' }),
+      budget('duplicate', 100n, 0n, { name: undefined, currency: undefined, remainingMinor: null }),
+    ];
+    const first = budget('first', 100n, 0n);
+    const middle = budget('middle', 100n, -1n);
+    const last = budget('last', 100n, 100n);
+    for (const alternate of variations) {
+      for (const [a, b] of [[same, alternate], [alternate, same]]) {
+        const result = project(null, snapshot('budgets', [first, a, middle, b, last],
+          { coverage: 'page', hasMore: true })).budgets;
+        expect(result.rows.map(row => row.categoryId)).toEqual(['first', 'middle', 'last']);
+        expect(result.rows.map(row => row.amounts?.spentMinor)).toEqual([0n, -1n, 100n]);
+        expect(result.rows.map(row => row.amounts?.remainingMinor)).toEqual([100n, 101n, 0n]);
+        expect(result.rows.map(row => row.amounts?.meterBasisPoints)).toEqual([0, 0, 10000]);
+        expect(result.rows.map(row => row.amounts?.status)).toEqual(['normal', 'normal', 'exceeded']);
+        expect(result.status).toBe('partial');
+        expect(result.coverage).toBe('partial');
+        expect(result.hasMore).toBe(true);
+      }
+    }
+  });
+
+  it('preflights all current canonical identities before consulting duplicate labels or amounts', () => {
+    let reads = 0;
+    function trap<T extends object>(row: T, key: 'id' | 'categoryId'): T {
+      return new Proxy(row, {
+        getOwnPropertyDescriptor(target, field) {
+          if (field !== key) { reads++; throw new Error('Duplicate body must not be inspected'); }
+          return Reflect.getOwnPropertyDescriptor(target, field);
+        },
+      });
+    }
+    const cat = category('same');
+    const bud = budget('same', 100n, 0n);
+    const trappedCategory = trap(cat, 'id');
+    const trappedBudget = trap(bud, 'categoryId');
+    for (const catRows of [[trappedCategory, cat, cat], [cat, cat, trappedCategory]]) {
+      const result = project(snapshot('categories', catRows, { categoryWindow: window }), null).categories;
+      expect(result.rows).toEqual([]);
+      expect(result.coverage).toBe('partial');
+    }
+    for (const budgetRows of [[trappedBudget, bud, bud], [bud, bud, trappedBudget]]) {
+      const result = project(null, snapshot('budgets', budgetRows)).budgets;
+      expect(result.rows).toEqual([]);
+      expect(result.coverage).toBe('partial');
+    }
+    expect(reads).toBe(0);
+  });
+
+  it('rejects foreign-stamp rows before their data descriptor and cannot let them shadow current identities', () => {
+    let reads = 0;
+    const old = { ...displayStamp, generation: 'old-generation' };
+    const foreign = { scopeKey: 'foreign-scope', generation: displayStamp.generation };
+    function trapped(stamp: typeof displayStamp, data: unknown) {
+      return new Proxy({ displayStamp: stamp, data }, {
+        getOwnPropertyDescriptor(target, field) {
+          if (field === 'data') { reads++; throw new Error('Foreign row body must not be inspected'); }
+          return Reflect.getOwnPropertyDescriptor(target, field);
+        },
+      });
+    }
+    const cat = category('same');
+    const bud = budget('same', 100n, 0n);
+    const currentCategory = { displayStamp, data: cat };
+    const currentBudget = { displayStamp, data: bud };
+    for (const wrong of [old, foreign]) {
+      for (const catRows of [
+        [trapped(wrong, cat), currentCategory], [currentCategory, trapped(wrong, cat)],
+      ]) {
+        const result = project(snapshot('categories', [], { categoryWindow: window, items: catRows }), null).categories;
+        expect(result.rows.map(row => row.id)).toEqual(['same']);
+        expect(result.status).toBe('partial');
+        expect(result.coverage).toBe('partial');
+      }
+      for (const budgetRows of [
+        [trapped(wrong, bud), currentBudget], [currentBudget, trapped(wrong, bud)],
+      ]) {
+        const result = project(null, snapshot('budgets', [], { items: budgetRows })).budgets;
+        expect(result.rows.map(row => row.categoryId)).toEqual(['same']);
+        expect(result.rows[0]?.amounts?.spentMinor).toBe(0n);
+        expect(result.status).toBe('partial');
+        expect(result.coverage).toBe('partial');
+      }
+    }
+    expect(reads).toBe(0);
+  });
+
+  it('does not match an unidentifiable row by label or erase a distinct valid category or budget identity', () => {
+    let reads = 0;
+    const malformedCategory = {
+      ...category('same'), get id() { reads++; return 'same'; },
+    };
+    const malformedBudget = {
+      ...budget('same', 100n, 0n), get categoryId() { reads++; return 'same'; },
+    };
+    const categoryResult = project(snapshot('categories', [category('same'), malformedCategory,
+      { ...category('same'), id: undefined }], { categoryWindow: window }), null).categories;
+    const budgetResult = project(null, snapshot('budgets', [budget('same', 100n, 0n), malformedBudget,
+      { ...budget('same', 100n, 0n), categoryId: undefined }])).budgets;
+    expect(categoryResult.rows.map(row => row.id)).toEqual(['same']);
+    expect(budgetResult.rows.map(row => row.categoryId)).toEqual(['same']);
+    expect(categoryResult.coverage).toBe('partial');
+    expect(budgetResult.coverage).toBe('partial');
+    expect(reads).toBe(0);
   });
 
   it('rejects sparse, accessor, custom iterator and over-limit rows rather than invoking them', () => {

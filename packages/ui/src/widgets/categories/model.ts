@@ -276,18 +276,35 @@ function project<Row>(
   const window = own(value, 'categoryWindow');
   const attestedMonth = observedInMonth && record(window) && own(window, 'kind') === 'provider-utc-month' &&
     windowMatches(window, expectedMonth);
-  const rows: Row[] = [], seen = new Set<string>();
+  // Preflight canonical identities before projecting any labels or amounts.
+  // Repetition in one current observation is ambiguous even if one body is
+  // malformed or both happen to be identical. A foreign row cannot shadow
+  // a current identity, and its data descriptor is not consulted.
+  const identityField = resource === 'categories' ? 'id' : 'categoryId';
+  const unique = new Map<string, Record<string, unknown>>();
+  const seen = new Set<string>();
   let rejected = false;
   for (const item of items) {
-    const rowStamp = record(item) ? stamp(own(item, 'displayStamp')) : null;
-    const raw = record(item) ? own(item, 'data') : undefined;
-    if (!rowStamp || !sameStamp(current.displayStamp, rowStamp) || !record(raw)) {
+    if (!record(item)) { rejected = true; continue; }
+    const rowStamp = stamp(own(item, 'displayStamp'));
+    if (!rowStamp || !sameStamp(current.displayStamp, rowStamp)) { rejected = true; continue; }
+    const raw = own(item, 'data');
+    if (!record(raw)) { rejected = true; continue; }
+    const identity = own(raw, identityField);
+    if (!text(identity, 128)) { rejected = true; continue; }
+    if (seen.has(identity)) {
+      unique.delete(identity);
       rejected = true;
       continue;
     }
+    seen.add(identity);
+    unique.set(identity, raw);
+  }
+
+  const rows: Row[] = [];
+  for (const [identity, raw] of unique) {
     const row = readRow(raw, expectedMonth, attestedMonth, observedInMonth);
-    if (!row || seen.has(rowKey(row))) { rejected = true; continue; }
-    seen.add(rowKey(row));
+    if (!row || rowKey(row) !== identity) { rejected = true; continue; }
     rows.push(row);
   }
   const coverage: Coverage = !hasMore && !rejected && status !== 'partial' && inputCoverage === 'complete'
