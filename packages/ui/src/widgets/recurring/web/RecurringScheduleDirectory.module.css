@@ -1,0 +1,40 @@
+/* Keep the actual FinApp recurring ledger/row CSS unchanged. Only this
+   portable root supplies standalone card, fonts, and metadata wrapping. */
+.widget {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 17px;
+  border-radius: 18px;
+  background: var(--finapp-card);
+  font-family: var(--finapp-font-sans);
+  line-height: 1.5;
+}
+.widget *,
+.widget *::before,
+.widget *::after {
+  box-sizing: border-box;
+}
+.header {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.header h2 {
+  margin: 0;
+  font-family: var(--finapp-font-brand);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.header p,
+.status {
+  margin: 0;
+  color: var(--finapp-foreground-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.metadata {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}

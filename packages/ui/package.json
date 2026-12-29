@@ -99,13 +99,24 @@
     "./widgets/web": "./src/widgets/web/index.ts",
     "./widgets/transactions/model": "./src/widgets/transactions/model.ts",
     "./widgets/groups/model": "./src/widgets/groups/model.ts",
-    "./widgets/groups/expenses/web": "./src/widgets/groups/web/GroupExpenseDirectory.tsx"
+    "./widgets/groups/expenses/web": "./src/widgets/groups/web/GroupExpenseDirectory.tsx",
+    "./widgets/recurring/model": "./src/widgets/recurring/model.ts",
+    "./widgets/recurring/web": "./src/widgets/recurring/web/RecurringScheduleDirectory.tsx",
+    "./widgets/categories/model": "./src/widgets/categories/model.ts",
+    "./widgets/categories/web": "./src/widgets/categories/web/CategoryDirectory.tsx",
+    "./widgets/budgets/web": "./src/widgets/budgets/web/BudgetUsageDirectory.tsx"
   },
   "sideEffects": [
     "./src/web/styles.css",
     "./src/widgets/transactions/web/TransactionListWidget.module.css",
     "./src/finance/web/GroupSettle.module.css",
-    "./src/widgets/groups/web/GroupExpenseDirectory.module.css"
+    "./src/widgets/groups/web/GroupExpenseDirectory.module.css",
+    "./src/finance/web/RecurringLayout.module.css",
+    "./src/widgets/recurring/web/RecurringScheduleDirectory.module.css",
+    "./src/finance/web/CategoriesOverview.module.css",
+    "./src/widgets/categories/web/CategoryDirectory.module.css",
+    "./src/charts/web/Charts.module.css",
+    "./src/widgets/budgets/web/BudgetUsageDirectory.module.css"
   ],
   "peerDependencies": {
     "@expo-google-fonts/manrope": "^0.4.1",

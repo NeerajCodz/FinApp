@@ -16,6 +16,8 @@ import { formatMinor } from '../money';
 import { nextOccurrence, type Recurrence } from '@convex/recurring/domain';
 import { FinanceEmptyState } from './FinanceEmptyState';
 import styles from './RecurringLayout.module.css';
+import { formatFrequencyInterval } from '../recurringCadence';
+import { RecurringCadenceText, RecurringRowIdentity } from './RecurringRowIdentity';
 export type RecurringRuleView = {
   id: string;
   name?: string;
@@ -162,20 +164,6 @@ function formatDateLabel(at: number): string {
     day: 'numeric',
     year: 'numeric',
   });
-}
-
-function formatFrequencyInterval(frequency?: string, interval?: number): string {
-  const count = Math.max(1, Number(interval ?? 1));
-  const unitMap: Record<string, [string, string]> = {
-    daily: ['day', 'days'],
-    weekly: ['week', 'weeks'],
-    monthly: ['month', 'months'],
-    yearly: ['year', 'years'],
-    custom: ['day', 'days'],
-  };
-  const unit = frequency ? unitMap[frequency] : undefined;
-  if (!unit) return frequency ?? 'Not set';
-  return `Every ${count} ${count === 1 ? unit[0] : unit[1]}`;
 }
 
 function resolveCategoryName(
@@ -669,18 +657,12 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
                     onClick={() => p.onOpen(r.id)}
                   >
                     <span className={styles.moneyRow}>
-                      <span className={styles.identity}>
-                        <span className={styles.tile}>
-                          <Repeat2 size={17} aria-hidden="true" />
-                        </span>
-                        <span className={styles.rowText}>
-                          <strong>{title}</strong>
-                          <small>{isIncome ? 'Recurring income' : 'Recurring expense'}</small>
-                          <small>
-                            {categoryLabel} · {accountLabel}
-                          </small>
-                        </span>
-                      </span>
+                      <RecurringRowIdentity title={title}>
+                        <small>{isIncome ? 'Recurring income' : 'Recurring expense'}</small>
+                        <small>
+                          {categoryLabel} · {accountLabel}
+                        </small>
+                      </RecurringRowIdentity>
                       <strong
                         className={`${styles.amount} ${isIncome ? styles.income : styles.expense}`}
                       >
@@ -690,10 +672,10 @@ export function RecurringIndexView(p: RecurringIndexViewProps) {
                     <ChevronRight size={16} className={styles.chevron} aria-hidden="true" />
                   </button>
                   <div className={styles.ruleFooter}>
-                    <span className={styles.cadence}>
+                    <RecurringCadenceText>
                       {formatFrequencyInterval(r.frequency, r.interval)} ·{' '}
                       {r.enabled ? (at ? formatDateLabel(at) : 'Not set') : 'Paused'}
-                    </span>
+                    </RecurringCadenceText>
                     <Button
                       variant={r.enabled ? 'ghost' : 'secondary'}
                       className={styles.toggle}

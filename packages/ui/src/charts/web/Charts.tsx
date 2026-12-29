@@ -42,6 +42,7 @@ import {
   type TooltipRow,
 } from '../types';
 import styles from './Charts.module.css';
+import { MeterView } from './MeterView';
 
 // ---------- Shared pieces ----------
 
@@ -933,32 +934,15 @@ export function Meter({
   const colors = useColors();
   const model = buildMeterModel({ value, max, warnAt, colors });
   return (
-    <div className={styles.meter}>
-      {label || detail ? (
-        <div className={styles.meterText}>
-          {label ? <span>{label}</span> : <span />}
-          {detail ? <small>{detail}</small> : null}
-        </div>
-      ) : null}
-      <div
-        className={styles.meterTrack}
-        style={{
-          height: thin ? 4 : 8,
-          background: `color-mix(in srgb, ${model.color} 18%, transparent)`,
-        }}
-        {...(decorative
-          ? { 'aria-hidden': true }
-          : {
-              role: 'meter',
-              'aria-valuemin': 0,
-              'aria-valuemax': max,
-              'aria-valuenow': value,
-              'aria-label': label,
-            })}
-      >
-        <span style={{ width: model.widthPercent, background: model.color }} />
-      </div>
-    </div>
+    <MeterView
+      value={value}
+      max={max}
+      label={label}
+      detail={detail}
+      thin={thin}
+      decorative={decorative}
+      model={model}
+    />
   );
 }
 

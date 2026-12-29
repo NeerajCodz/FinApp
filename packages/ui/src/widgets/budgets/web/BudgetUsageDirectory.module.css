@@ -1,0 +1,79 @@
+/* Scoped readonly wrapper; reuse the actual existing chart MeterView and
+   Charts.module.css unchanged. No dependency on global home layout CSS. */
+.widget {
+  box-sizing: border-box;
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 17px;
+  border-radius: 18px;
+  background: var(--finapp-card);
+  color: var(--finapp-foreground);
+  font-family: var(--finapp-font-sans);
+  line-height: 1.5;
+}
+.widget *,
+.widget *::before,
+.widget *::after {
+  box-sizing: border-box;
+}
+.header {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.header h2 {
+  margin: 0;
+  font-family: var(--finapp-font-brand);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.header p,
+.status {
+  margin: 0;
+  color: var(--finapp-foreground-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.rows {
+  display: grid;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.row {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  border-top: 1px solid var(--finapp-border-subtle);
+  padding: 12px 0;
+}
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.amounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.amounts > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.amounts dt {
+  font-size: 0.75rem;
+  color: var(--finapp-foreground-muted);
+}
+.amounts dd {
+  margin: 0;
+}

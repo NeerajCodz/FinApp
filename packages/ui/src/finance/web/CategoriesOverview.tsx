@@ -5,6 +5,7 @@ import { BarChart3, ChevronRight, Plus } from 'lucide-react';
 import { Button, Heading, PageHeader, SearchField } from '@finapp/ui/web';
 import { formatMinor } from '../money';
 import { CategoryIcon } from './CategoryIcon';
+import { CategoryRowIdentity } from './CategoryRowIdentity';
 import styles from './CategoriesOverview.module.css';
 import { Meter } from '../../charts/web';
 import { FinanceEmptyState } from './FinanceEmptyState';
@@ -136,20 +137,14 @@ export function CategoriesOverview({
                     type="button"
                     onClick={() => onOpenCategory(item.id)}
                   >
-                    <span className={styles.categoryName}>
-                      <span className={styles.icon} aria-hidden="true">
-                        <CategoryIcon label={item.name} icon={item.icon} />
-                      </span>
-                      <span className={styles.identity}>
-                        <strong>{item.name}</strong>
-                        <small>
-                          <span className={styles.kind}>{item.kind}</span>
-                          {' · '}
-                          {item.transactionCount}{' '}
-                          {item.transactionCount === 1 ? 'transaction' : 'transactions'} this month
-                        </small>
-                      </span>
-                    </span>
+                    <CategoryRowIdentity name={item.name} icon={<CategoryIcon label={item.name} icon={item.icon} />}>
+                      <small>
+                        <span className={styles.kind}>{item.kind}</span>
+                        {' · '}
+                        {item.transactionCount}{' '}
+                        {item.transactionCount === 1 ? 'transaction' : 'transactions'} this month
+                      </small>
+                    </CategoryRowIdentity>
                     <span className={styles.amount}>
                       <span className={styles.cellLabel}>This month</span>
                       <strong>
