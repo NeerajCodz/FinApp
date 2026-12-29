@@ -273,17 +273,32 @@ function project<Row>(current: GroupWidgetContext, raw: unknown, resource: Resou
   if ((coverage !== 'complete' && coverage !== 'page' && coverage !== 'unknown') || typeof hasMore !== 'boolean' ||
     !items || (state === 'empty' && items.length > 0) ||
     (single && (items.length !== 1 || coverage !== 'complete' || hasMore))) return unavailable('invalid-observation');
-  const rows = new Map<string, Row>(), seen = new Set<string>();
+  // First validate every wrapper's current stamp before consulting any
+  // of their data properties. A foreign or malformed stamp cannot shadow a
+  // current identity, and its data descriptor is not consulted.
+  const currentItems: Record<string, unknown>[] = [];
   let incomplete = false;
   for (const item of items) {
     if (!record(item)) { incomplete = true; continue; }
-    const rowStamp = stamp(own(item, 'displayStamp')), data = own(item, 'data');
-    if (!rowStamp || !sameStamp(current.displayStamp, rowStamp) || !record(data)) { incomplete = true; continue; }
-    // Reject duplicate identities even if one occurrence is otherwise malformed.
+    const rowStamp = stamp(own(item, 'displayStamp'));
+    if (!rowStamp || !sameStamp(current.displayStamp, rowStamp)) { incomplete = true; continue; }
+    currentItems.push(item);
+  }
+  // Preflight canonical identities across the whole current observation
+  // before projecting labels, amounts or nested rows. Duplicate identities
+  // are ambiguous even when one body is malformed or both are identical.
+  const unique = new Map<string, Record<string, unknown>>(), seen = new Set<string>();
+  for (const item of currentItems) {
+    const data = own(item, 'data');
+    if (!record(data)) { incomplete = true; continue; }
     const rawId = resource === 'group-balances' ? group?.groupId : own(data, 'id');
     if (!id(rawId)) { incomplete = true; continue; }
-    if (seen.has(rawId)) { rows.delete(rawId); incomplete = true; continue; }
+    if (seen.has(rawId)) { unique.delete(rawId); incomplete = true; continue; }
     seen.add(rawId);
+    unique.set(rawId, data);
+  }
+  const rows = new Map<string, Row>();
+  for (const [rawId, data] of unique) {
     const result = read(data);
     if (!result || result.key !== rawId) { incomplete = true; continue; }
     if (result.incomplete) incomplete = true;
