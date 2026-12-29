@@ -54,6 +54,12 @@ snapshots. The view has only caller callbacks for refresh, paging, reconnect and
 Appearance accepts the normal FinApp mode/accent values and bounded installed body/brand font
 family names, optionally followed by safe generic fallbacks. The widget reconstructs font CSS
 from names; arbitrary CSS, remote font URLs, and malformed settings fall back to FinApp defaults.
+The existing enabled Refresh or Connect FinApp header action uses FinApp's primary/contrast pair.
+Load more is secondary when a header action is present and primary only when it is the sole action.
+The neutral control border and visible neutral focus outline are retained for arbitrary valid accent
+colors. Disabled loading actions and read-only/no-action data remain neutral; transaction amount,
+category and status colors are not replaced by the customization accent. All theme tokens are scoped
+to the individual widget section, not the host root or storage.
 
 ## Staging and QA
 

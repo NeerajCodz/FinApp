@@ -56,11 +56,16 @@ export function TransactionListWidget({
     '--finapp-border': tokens.border,
     '--finapp-border-control': tokens.borderControl,
     '--finapp-surface-raised': tokens.surfaceRaised,
+    '--finapp-primary': tokens.primary,
+    '--finapp-primary-foreground': tokens.primaryForeground,
+    '--finapp-accent': tokens.accent,
+    '--finapp-accent-foreground': tokens.accentForeground,
     '--finapp-font-sans': appearance.fontFamily,
     '--finapp-font-brand': appearance.brandFontFamily,
     colorScheme: appearance.mode,
   } as CSSProperties;
   const connected = model.connection === 'connected';
+  const hasHeaderAction = connected ? Boolean(onRefresh) : Boolean(onReconnect);
   return (
     <section
       className={styles.widget}
@@ -90,11 +95,16 @@ export function TransactionListWidget({
           ) : null}
         </div>
         {connected && onRefresh ? (
-          <button type="button" onClick={onRefresh} disabled={model.loading}>
+          <button
+            type="button"
+            className={model.loading ? undefined : styles.primaryAction}
+            onClick={onRefresh}
+            disabled={model.loading}
+          >
             Refresh
           </button>
         ) : !connected && onReconnect ? (
-          <button type="button" onClick={onReconnect}>
+          <button type="button" className={styles.primaryAction} onClick={onReconnect}>
             Connect FinApp
           </button>
         ) : null}
@@ -137,7 +147,11 @@ export function TransactionListWidget({
         <footer className={styles.more}>
           <p>More transactions may be available.</p>
           {onLoadMore ? (
-            <button type="button" onClick={onLoadMore}>
+            <button
+            type="button"
+            className={hasHeaderAction ? undefined : styles.primaryAction}
+            onClick={onLoadMore}
+          >
               Load more
             </button>
           ) : null}

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SERIES_LIGHT } from '../../packages/ui/src/charts/core';
+import { resolveWidgetTheme } from '../../packages/ui/src/widgets/fontFamily';
 import {
   accentPalette,
   createTokens,
@@ -123,6 +124,53 @@ describe('design tokens', () => {
         }
       }
     }
+  });
+
+  it('resolves exact normal-widget accent pairs while retaining semantic and neutral control tokens', () => {
+    const cases = [
+      ['light', 'blue', '#315DBB', '#FFFFFF'],
+      ['dark', 'blue', '#5B8CFF', '#000000'],
+      ['light', 'volt', '#365D00', '#FFFFFF'],
+      ['dark', 'volt', '#B7FF4A', '#000000'],
+      ['light', 'white', '#4B5563', '#FFFFFF'],
+      ['dark', 'white', '#FFFFFF', '#000000'],
+      ['light', '#14532d', '#14532D', '#FFFFFF'],
+      ['dark', '#14532d', '#14532D', '#FFFFFF'],
+      ['light', '#000000', '#000000', '#FFFFFF'],
+      ['dark', '#000000', '#000000', '#FFFFFF'],
+      ['light', '#FFFFFF', '#8C8C8C', '#000000'],
+      ['dark', '#FFFFFF', '#FFFFFF', '#000000'],
+      ['light', 'not-an-accent', '#365D00', '#FFFFFF'],
+      ['dark', 'not-an-accent', '#B7FF4A', '#000000'],
+    ] as const;
+    const semanticAndNeutral = [
+      'income', 'expense', 'positive', 'warning', 'transfer', 'split', 'settlement',
+      'foreground', 'foregroundMuted', 'background', 'card', 'surfaceRaised', 'borderControl',
+    ] as const;
+    for (const [mode, accent, primary, foreground] of cases) {
+      const appearance = resolveWidgetTheme({ mode, accent });
+      const tokens = createTokens(appearance.mode, appearance.accent);
+      const baseline = createTokens(mode, 'volt');
+      const context = `${mode}/${accent}`;
+      expect(tokens.primary, context).toBe(primary);
+      expect(tokens.primaryForeground, context).toBe(foreground);
+      expect(tokens.accent, context).toBe(primary);
+      expect(tokens.accentForeground, context).toBe(foreground);
+      expect(contrastRatio(tokens.primaryForeground, tokens.primary), context).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(tokens.borderControl, tokens.card, tokens.background), context).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(tokens.foreground, tokens.card, tokens.background), context).toBeGreaterThanOrEqual(3);
+      for (const token of semanticAndNeutral) expect(tokens[token], `${context}/${token}`).toBe(baseline[token]);
+    }
+  });
+
+  it('maps the enabled normal-widget primary action to the pair without replacing its neutral edge and focus', () => {
+    const css = readFileSync(fileURLToPath(new URL(
+      '../../packages/ui/src/widgets/transactions/web/TransactionListWidget.module.css', import.meta.url,
+    )), 'utf8');
+    // Source guard only; actual computed paint/focus still requires the browser gate.
+    expect(css).toMatch(/\.widget button\.primaryAction:not\(:disabled\)\s*\{[^}]*background: var\(--finapp-primary\);[^}]*color: var\(--finapp-primary-foreground\);/);
+    expect(css).toMatch(/\.header button,\s*\.more button\s*\{[^}]*min-width: 44px;[^}]*min-height: 44px;[^}]*border: 1px solid var\(--finapp-border-control\);/);
+    expect(css).toMatch(/\.widget button:focus-visible\s*\{[^}]*outline: 2px solid var\(--finapp-foreground\);[^}]*outline-offset: 2px;/);
   });
 
   it('meets WCAG 2.2 SC 1.4.11 non-text contrast (3:1) for borderControl across surfaces', () => {
