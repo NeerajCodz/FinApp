@@ -21,6 +21,7 @@ import {
 import { EntityIcon } from './EntityIconPicker';
 import { PersonAvatar } from './GroupUI';
 import styles from './GroupSettle.module.css';
+import { GroupExpenseRowContent } from './GroupExpenseRowContent';
 
 export { styles as settleStyles };
 export type { SettlePerson };
@@ -395,13 +396,11 @@ export function GroupExpenseTimeline({
                 <ReceiptText size={18} aria-hidden="true" />
               )}
             </IconTile>
-            <span className={styles.choiceCopy}>
-              <strong>{expense.title}</strong>
-              <small>{expense.detail ?? expense.category ?? 'Shared expense'}</small>
-            </span>
-            <strong className={styles.amount}>
-              {formatMinor(expense.amountMinor, expense.currency)}
-            </strong>
+            <GroupExpenseRowContent
+              title={expense.title}
+              secondary={expense.detail ?? expense.category ?? 'Shared expense'}
+              amountText={formatMinor(expense.amountMinor, expense.currency)}
+            />
           </button>
         );
       })}

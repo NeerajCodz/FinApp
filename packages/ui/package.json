@@ -94,7 +94,9 @@
       "browser": "./src/charts/web/index.ts",
       "default": "./src/charts/web/index.ts"
     },
-    "./charts/core": "./src/charts/core.ts"
+    "./charts/core": "./src/charts/core.ts",
+    "./widgets/groups/model": "./src/widgets/groups/model.ts",
+    "./widgets/groups/expenses/web": "./src/widgets/groups/web/GroupExpenseDirectory.tsx"
   },
   "sideEffects": [
     "./src/web/styles.css"
