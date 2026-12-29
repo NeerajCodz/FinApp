@@ -104,7 +104,12 @@
     "./widgets/recurring/web": "./src/widgets/recurring/web/RecurringScheduleDirectory.tsx",
     "./widgets/categories/model": "./src/widgets/categories/model.ts",
     "./widgets/categories/web": "./src/widgets/categories/web/CategoryDirectory.tsx",
-    "./widgets/budgets/web": "./src/widgets/budgets/web/BudgetUsageDirectory.tsx"
+    "./widgets/budgets/web": "./src/widgets/budgets/web/BudgetUsageDirectory.tsx",
+    "./widgets/goals/model": "./src/widgets/goals/model.ts",
+    "./widgets/lists/model": "./src/widgets/lists/model.ts",
+    "./widgets/analytics/model": "./src/widgets/analytics/model.ts",
+    "./widgets/receipt-metadata/model": "./src/widgets/receipt-metadata/model.ts",
+    "./widgets/personal-itemization/model": "./src/widgets/personal-itemization/model.ts"
   },
   "sideEffects": [
     "./src/web/styles.css",
