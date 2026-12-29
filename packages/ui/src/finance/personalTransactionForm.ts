@@ -2,6 +2,9 @@ import { parseMinor, minorToDecimal } from './money';
 import { personalItemsState, type LineItemDraft } from './lineItems';
 import { rescaleReceiptFields, type ReceiptFormFields } from '../ai/receiptScan';
 import type { TransactionFormOption, TransactionFormType } from './useTransactionFormViewModel';
+import { asTransactionMinor } from './transactionMinor';
+
+export { asTransactionMinor };
 
 export const MAX_TRANSACTION_AMOUNT_MINOR = 9_223_372_036_854_775_807n;
 export const TRANSACTION_FORM_TYPES: readonly TransactionFormType[] = [
@@ -240,13 +243,6 @@ export function isTransactionFormType(
   value: string | null | undefined,
 ): value is TransactionFormType {
   return Boolean(value && TRANSACTION_FORM_TYPES.includes(value as TransactionFormType));
-}
-
-export function asTransactionMinor(value: unknown): bigint {
-  if (typeof value === 'bigint') return value;
-  if (typeof value === 'number' && Number.isFinite(value)) return BigInt(Math.trunc(value));
-  if (typeof value === 'string' && /^-?\d+$/.test(value)) return BigInt(value);
-  return 0n;
 }
 
 export function formatTransactionAmountInput(value: unknown, currency: string): string {

@@ -1,4 +1,4 @@
-import { asTransactionMinor } from './personalTransactionForm';
+import { asTransactionMinor } from './transactionMinor';
 
 type BalanceRecord = Record<string, unknown>;
 
