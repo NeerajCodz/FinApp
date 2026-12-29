@@ -7,6 +7,7 @@ import { formatGoalReminderLabel } from '../goalForm';
 import { formatMinor } from '../money';
 import { EntityIcon } from './EntityIconPicker';
 import { Bar, Panel } from './GoalsParts';
+import { GoalRowBalance, GoalRowIdentity } from './GoalRowContent';
 import s from './Goals.module.css';
 
 export type GoalOverviewItem = {
@@ -63,20 +64,18 @@ function GoalRow({
         >
           <EntityIcon value={goal.icon ?? 'lucide:Target'} size={20} />
         </span>
-        <span className={s.goalIdentity}>
-          <strong>{goal.name}</strong>
-          <span className={overdue ? s.warning : s.muted}>
-            {goal.completed ? 'Achieved' : overdue ? 'Past target date' : 'Active'}
-            {goal.targetDate ? ` · ${formatTransactionDate(goal.targetDate, false, 'UTC')}` : ''}
-          </span>
-          {(goal.notes || goal.goalType) && (
-            <span className={s.goalNote}>{goal.notes || goal.goalType}</span>
-          )}
-        </span>
-        <span className={s.goalBalance}>
-          <strong>{formatMinor(goal.saved, goal.currency)}</strong>
-          <span className={s.muted}>of {formatMinor(goal.target, goal.currency)}</span>
-        </span>
+        <GoalRowIdentity
+          name={goal.name}
+          warning={overdue}
+          status={goal.completed ? 'Achieved' : overdue ? 'Past target date' : 'Active'}
+          dateSuffix={goal.targetDate ? ` · ${formatTransactionDate(goal.targetDate, false, 'UTC')}` : ''}
+          note={goal.notes || goal.goalType}
+        />
+        <GoalRowBalance
+          primary={formatMinor(goal.saved, goal.currency)}
+          secondaryPrefix="of "
+          secondary={formatMinor(goal.target, goal.currency)}
+        />
         <ChevronRight aria-hidden="true" size={16} className={s.goalChevron} />
         <span className={s.goalProgress}>
           <span className={s.bar} aria-hidden="true">

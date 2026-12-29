@@ -109,7 +109,8 @@
     "./widgets/lists/model": "./src/widgets/lists/model.ts",
     "./widgets/analytics/model": "./src/widgets/analytics/model.ts",
     "./widgets/receipt-metadata/model": "./src/widgets/receipt-metadata/model.ts",
-    "./widgets/personal-itemization/model": "./src/widgets/personal-itemization/model.ts"
+    "./widgets/personal-itemization/model": "./src/widgets/personal-itemization/model.ts",
+    "./widgets/goals/web": "./src/widgets/goals/web/GoalTargetDirectory.tsx"
   },
   "sideEffects": [
     "./src/web/styles.css",
@@ -121,7 +122,9 @@
     "./src/finance/web/CategoriesOverview.module.css",
     "./src/widgets/categories/web/CategoryDirectory.module.css",
     "./src/charts/web/Charts.module.css",
-    "./src/widgets/budgets/web/BudgetUsageDirectory.module.css"
+    "./src/widgets/budgets/web/BudgetUsageDirectory.module.css",
+    "./src/finance/web/Goals.module.css",
+    "./src/widgets/goals/web/GoalTargetDirectory.module.css"
   ],
   "peerDependencies": {
     "@expo-google-fonts/manrope": "^0.4.1",

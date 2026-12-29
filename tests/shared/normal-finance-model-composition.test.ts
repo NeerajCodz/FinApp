@@ -296,13 +296,17 @@ describe('composed normal finance model source leaves', () => {
     expect(touched).toEqual([]);
   });
 
-  it('declares direct model-only source leaves without changing previous normal widget export targets', () => {
+  it('declares direct model source leaves and only the reviewed goal target presenter alongside previous normal widget exports', () => {
     const manifest = JSON.parse(readFileSync(new URL('../../packages/ui/package.json', import.meta.url), 'utf8')) as {
       exports: Record<string, unknown>;
     };
     for (const domain of ['goals', 'lists', 'analytics', 'receipt-metadata', 'personal-itemization']) {
       expect(manifest.exports['./widgets/' + domain + '/model']).toBe('./src/widgets/' + domain + '/model.ts');
-      expect(Object.prototype.hasOwnProperty.call(manifest.exports, './widgets/' + domain + '/web')).toBe(false);
+      if (domain === 'goals') {
+        expect(manifest.exports['./widgets/goals/web']).toBe('./src/widgets/goals/web/GoalTargetDirectory.tsx');
+      } else {
+        expect(Object.prototype.hasOwnProperty.call(manifest.exports, './widgets/' + domain + '/web')).toBe(false);
+      }
     }
     for (const [key, value] of Object.entries({
       './widgets/catalog': './src/widgets/catalog.ts',
