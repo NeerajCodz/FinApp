@@ -97,11 +97,15 @@
     "./charts/core": "./src/charts/core.ts",
     "./widgets/catalog": "./src/widgets/catalog.ts",
     "./widgets/web": "./src/widgets/web/index.ts",
-    "./widgets/transactions/model": "./src/widgets/transactions/model.ts"
+    "./widgets/transactions/model": "./src/widgets/transactions/model.ts",
+    "./widgets/groups/model": "./src/widgets/groups/model.ts",
+    "./widgets/groups/expenses/web": "./src/widgets/groups/web/GroupExpenseDirectory.tsx"
   },
   "sideEffects": [
     "./src/web/styles.css",
-    "./src/widgets/transactions/web/TransactionListWidget.module.css"
+    "./src/widgets/transactions/web/TransactionListWidget.module.css",
+    "./src/finance/web/GroupSettle.module.css",
+    "./src/widgets/groups/web/GroupExpenseDirectory.module.css"
   ],
   "peerDependencies": {
     "@expo-google-fonts/manrope": "^0.4.1",
